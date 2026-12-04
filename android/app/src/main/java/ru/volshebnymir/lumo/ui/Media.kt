@@ -78,7 +78,17 @@ import java.io.File
 object MediaUtil {
     fun read(ctx: Context, uri: Uri): ByteArray? = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
 
-    /** Открыть скачанный файл из кэша в подходящем приложении */
+    /** Открыть полученный файл в Lumo; APK передаём системному установщику Android. */
+    fun openInLumo(ctx: Context, f: java.io.File, displayName: String = f.name) {
+        val ext = displayName.substringAfterLast('.', f.extension).lowercase()
+        if (ext == "apk") {
+            ru.volshebnymir.lumo.core.AndroidInstaller.install(ctx, f)
+        } else {
+            ru.volshebnymir.lumo.core.AppModel.push(ru.volshebnymir.lumo.core.Screen.DocumentViewer(f.absolutePath, displayName.ifBlank { f.name }))
+        }
+    }
+
+    /** Открыть скачанный файл во внешнем приложении — резерв для неподдерживаемых форматов. */
     fun openLocal(ctx: Context, f: java.io.File) {
         val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
         val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
