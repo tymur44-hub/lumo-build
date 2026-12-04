@@ -80,11 +80,11 @@ jobs:
           [Setup]
           AppId={{8E70E154-2D4D-4C5B-AE79-6E2F31A3B8A0}
           AppName=FaceTime for Windows
-          AppVersion=0.1.2
+          AppVersion=0.2.0
           DefaultDirName={autopf}\FaceTime for Windows
           DefaultGroupName=FaceTime for Windows
           OutputDir=FaceTimeForWindows\installer
-          OutputBaseFilename=FaceTimeForWindows-Setup-x64-v0.1.2
+          OutputBaseFilename=FaceTimeForWindows-Setup-x64-v0.2.0
           Compression=lzma2
           SolidCompression=yes
           WizardStyle=modern
@@ -119,15 +119,15 @@ jobs:
       - name: Verify installer exists
         shell: pwsh
         run: |
-          $installer = 'FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.2.exe'
+          $installer = 'FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.2.0.exe'
           if (-not (Test-Path $installer)) { throw "Installer not found: $installer" }
           Write-Host "Installer size: $((Get-Item $installer).Length) bytes"
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: FaceTimeForWindows-Setup-x64-v0.1.2
-          path: FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.2.exe
+          name: FaceTimeForWindows-Setup-x64-v0.2.0
+          path: FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.2.0.exe
           if-no-files-found: error
           retention-days: 14
   build-ios-companion:
