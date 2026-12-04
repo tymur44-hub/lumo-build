@@ -100,7 +100,7 @@ fun rememberAnswer(): () -> Unit {
 @Composable
 fun VideoView(track: VideoTrack?, mirror: Boolean, overlay: Boolean, modifier: Modifier) {
     var view by remember { mutableStateOf<TextureRenderer?>(null) }
-    AndroidView({ c -> TextureRenderer(c).apply { init(Calls.eglBase.eglBaseContext, mirror); view = this } }, modifier, onRelease = { it.release() })
+    AndroidView({ c -> TextureRenderer(c).apply { init(Calls.eglBase.eglBaseContext, mirror); view = this } }, modifier, onRelease = { it.release() }, update = { it.setMirrored(mirror) })
     DisposableEffect(track, view) {
         val v = view
         if (v != null) track?.addSink(v)
@@ -233,6 +233,9 @@ object CallsUi {
         // в видеозвонке кнопки сами плавно прячутся через 5 секунд, касание экрана возвращает их
         var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
         val videoOn = showRemote || showRelay
+        var selfLarge by remember { mutableStateOf(false) }
+        val swapped = selfLarge && videoOn && Calls.localVideo != null && !Calls.camOff && !pip
+        LaunchedEffect(Calls.state) { if (Calls.state == Calls.State.Idle) selfLarge = false }
         val hide = (videoOn && now - lastTouch > 5000) || pip
         val uiAlpha by animateFloatAsState(if (hide) 0f else 1f, tween(450), label = "ui")
         Box(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -240,7 +243,8 @@ object CallsUi {
         }.clickable(remember { MutableInteractionSource() }, null) {}) {
             // временная тема: входящий — закат над океаном, разговор — ночная неоновая сетка
             if (Vice.on) { if (active) ViceNightWall() else ViceCallSunset() } else AuroraBackground(if (active) 0.7f else 1.4f)
-            if (showRemote) VideoView(Calls.remoteVideo, false, false, Modifier.fillMaxSize())
+            if (swapped) VideoView(Calls.localVideo, Calls.frontCamera, false, Modifier.fillMaxSize())
+            else if (showRemote) VideoView(Calls.remoteVideo, false, false, Modifier.fillMaxSize())
             else if (showRelay && relay != null) Image(relay.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             if (!(pip && videoOn)) Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().graphicsLayer { alpha = if (videoOn) uiAlpha else 1f },
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -287,8 +291,12 @@ object CallsUi {
             }
             val lv = Calls.localVideo
             if (!pip && Calls.video && lv != null && !Calls.camOff && Calls.state != Calls.State.Incoming) {
-                VideoView(lv, true, true, Modifier.statusBarsPadding().padding(top = 50.dp, end = 16.dp).align(Alignment.TopEnd)
-                    .size(112.dp, 160.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(16.dp)))
+                Box(Modifier.statusBarsPadding().padding(top = 50.dp, end = 16.dp).align(Alignment.TopEnd)
+                    .size(112.dp, 160.dp).clip(RoundedCornerShape(16.dp)).border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                    .clickable { if (videoOn) { selfLarge = !selfLarge; lastTouch = System.currentTimeMillis() } }) {
+                    if (swapped && showRelay && relay != null) Image(relay.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else VideoView(if (swapped) Calls.remoteVideo else lv, !swapped && Calls.frontCamera, true, Modifier.fillMaxSize())
+                }
             }
         }
     }
