@@ -43,10 +43,11 @@ object AndroidUpdater {
     var error by mutableStateOf<String?>(null)
         private set
 
+    @Suppress("DEPRECATION")
     val currentBuild: Int
         get() = if (!::appContext.isInitialized) 0 else runCatching {
             val p = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
-            if (Build.VERSION.SDK_INT >= 28) p.longVersionCode.toInt() else @Suppress("DEPRECATION") p.versionCode
+            if (Build.VERSION.SDK_INT >= 28) p.longVersionCode.toInt() else p.versionCode
         }.getOrDefault(0)
 
     val available: Boolean get() = latestBuild > currentBuild && !latestUrl.isNullOrBlank()
@@ -61,7 +62,6 @@ object AndroidUpdater {
         if (!::appContext.isInitialized) return
         val now = System.currentTimeMillis()
         if (!force && now - lastCheck < 20 * 60_000L) return
-        lastCheck = now
         try {
             val release = withContext(Dispatchers.IO) {
                 val request = Request.Builder()
@@ -95,6 +95,7 @@ object AndroidUpdater {
                     if (bestBuild > 0 && bestUrl != null) Triple(bestBuild, bestUrl, bestSize) else null
                 }
             }
+            lastCheck = System.currentTimeMillis()
             withContext(Dispatchers.Main) {
                 if (release != null) {
                     latestBuild = release.first
@@ -137,6 +138,10 @@ object AndroidUpdater {
         progress = 0f
         error = null
         try {
+            if (target.exists() && (latestSize <= 0L || target.length() == latestSize) && isApk(target)) {
+                state = if (AndroidInstaller.install(context, target)) "installing" else "waiting_permission"
+                return
+            }
             withContext(Dispatchers.IO) {
                 val request = Request.Builder().url(url).header("User-Agent", "Lumo-Android").build()
                 http.newCall(request).execute().use { response ->
@@ -182,6 +187,10 @@ object AndroidUpdater {
             AppModel.say("Не удалось обновить Lumo: ${error}")
         }
     }
+
+    private fun isApk(file: File): Boolean = runCatching {
+        file.inputStream().use { input -> input.read() == 0x50 && input.read() == 0x4B }
+    }.getOrDefault(false)
 
     fun installerLaunched() { state = "installing" }
 
