@@ -115,8 +115,8 @@ struct AppearanceView: View {
                                 Image(systemName: "sun.horizon.fill").font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
                                     .frame(width: 30, height: 30).background(RoundedRectangle(cornerRadius: 8).fill(Vice.outGrad))
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text("Vice Nights").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
-                                    Text("Закат, неон и пальмы — до 1 декабря").font(.system(size: 12.5)).foregroundColor(Theme.muted)
+                                    Text(Vice.title).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
+                                    Text(Vice.description).font(.system(size: 12.5)).foregroundColor(Theme.muted)
                                 }
                             }
                         }

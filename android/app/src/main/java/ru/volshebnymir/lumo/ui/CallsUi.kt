@@ -242,7 +242,7 @@ object CallsUi {
             awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); lastTouch = System.currentTimeMillis(); now = lastTouch } }
         }.clickable(remember { MutableInteractionSource() }, null) {}) {
             // временная тема: входящий — закат над океаном, разговор — ночная неоновая сетка
-            if (Vice.on) { if (active) ViceNightWall() else ViceCallSunset() } else AuroraBackground(if (active) 0.7f else 1.4f)
+            if (Vice.on) { if (Vice.generic) EventArt("call") else if (active) ViceNightWall() else ViceCallSunset() } else AuroraBackground(if (active) 0.7f else 1.4f)
             if (swapped) VideoView(Calls.localVideo, Calls.frontCamera, false, Modifier.fillMaxSize())
             else if (showRemote) VideoView(Calls.remoteVideo, false, false, Modifier.fillMaxSize())
             else if (showRelay && relay != null) Image(relay.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)

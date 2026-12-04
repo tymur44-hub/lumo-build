@@ -41,14 +41,18 @@ import kotlin.math.sin
  * Включает и выключает сервер (look.event), пользователь может отключить её в «Оформлении».
  */
 object Vice {
-    val pink = Color(0xFFFF4F8B); val orange = Color(0xFFFF8A3D); val sun = Color(0xFFFFD36B)
+    val pink get() = color("a1", 0xFFFF4F8B); val orange get() = color("a2", 0xFFFF8A3D); val sun get() = color("badge", 0xFFFFD36B)
     val teal = Color(0xFF2FD6D0); val night = Color(0xFF140A2E)
-    val outBrush = Brush.linearGradient(listOf(Color(0xFFFF4F8B), Color(0xFFFF8A3D)))
+    val outBrush get() = Brush.linearGradient(listOf(pink, orange))
+    val generic get() = RemoteConfig.eventDesign != null
+    val title get() = RemoteConfig.eventTitle
+    val description get() = if (generic) RemoteConfig.eventDescription else "Закат, неон и пальмы"
+    fun color(key: String, fallback: Long) = Color(RemoteConfig.eventColor(key) ?: fallback)
     private val prefs get() = AppModel.ctx.getSharedPreferences("lumo_vice", android.content.Context.MODE_PRIVATE)
     var off by mutableStateOf(runCatching { prefs.getBoolean("off", false) }.getOrDefault(false))
         private set
     fun changeOff(v: Boolean) { off = v; runCatching { prefs.edit().putBoolean("off", v).apply() } }
-    val available: Boolean get() = RemoteConfig.eventTheme == "vice"
+    val available: Boolean get() = RemoteConfig.eventTheme == "vice" || generic
     val on: Boolean get() = available && !off
     /** узкий жирный шрифт заголовков */
     val titleFont = FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD))
@@ -56,6 +60,19 @@ object Vice {
 
 /** Небо на закате за шапкой списка чатов: градиент, солнце, город и пальмы, плавно уходит в фон */
 fun Modifier.viceSky(height: androidx.compose.ui.unit.Dp = 240.dp): Modifier = composed {
+    if (Vice.generic) {
+        val painter = coil.compose.rememberAsyncImagePainter(RemoteConfig.eventImage("header") ?: RemoteConfig.eventImage("wall"))
+        val bg = P.bg
+        val start = Vice.color("bg", 0xFF101A32); val end = Vice.color("end", 0xFF243B59)
+        return@composed drawBehind {
+            val h = height.toPx().coerceAtMost(size.height)
+            if (h > 0) {
+                drawRect(Brush.verticalGradient(listOf(start, end), endY = h), size = Size(size.width, h))
+                with(painter) { draw(Size(size.width, h)) }
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, bg), startY = h * 0.65f, endY = h), size = Size(size.width, h))
+            }
+        }
+    }
     val t by rememberInfiniteTransition(label = "vice").animateFloat(0f, (2 * Math.PI).toFloat(), infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "t")
     val bg = P.bg
     drawBehind { drawSky(size.width, height.toPx(), t, bg) }
@@ -100,6 +117,7 @@ private fun DrawScope.drawSky(w: Float, h: Float, t: Float, bg: Color) {
 /** Ночная сцена для фона переписки: градиент, неоновая сетка и пальма */
 @Composable
 fun ViceNightWall() {
+    if (Vice.generic) { EventArt("wall"); return }
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width; val h = size.height
         drawRect(Brush.verticalGradient(listOf(Color(0xFF1A0B3A), Color(0xFF2B0F4F), Color(0xFF4A1559), Color(0xFF6B1D55))))
@@ -113,6 +131,14 @@ fun ViceNightWall() {
             val rad = Math.toRadians(a); val L = 70.dp.toPx()
             drawPath(Path().apply { moveTo(tip.x, tip.y); quadraticBezierTo(tip.x + (cos(rad) * L * 0.6).toFloat(), tip.y + (sin(rad) * L * 0.6).toFloat() - 8.dp.toPx(), tip.x + (cos(rad) * L).toFloat(), tip.y + (sin(rad) * L * 0.55).toFloat() + 22.dp.toPx()) }, col, style = Stroke(5.dp.toPx(), cap = StrokeCap.Round))
         }
+    }
+}
+
+@Composable
+fun EventArt(slot: String) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Vice.color("bg", 0xFF101A32), Vice.color("end", 0xFF243B59))))) {
+        val url = RemoteConfig.eventImage(slot) ?: RemoteConfig.eventImage("wall")
+        if (url != null) coil.compose.AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
     }
 }
 
@@ -146,6 +172,7 @@ fun VicePill(text: String, on: Boolean, onClick: () -> Unit) {
 /** Звёзды «уровня розыска»: сколько чатов с непрочитанными (до пяти) */
 @Composable
 fun ViceStars(n: Int) {
+    if (Vice.generic) return
     val t by rememberInfiniteTransition(label = "stars").animateFloat(0f, 1f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "s")
     Row(Modifier.padding(start = 4.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
         for (i in 0 until 5) {
@@ -160,6 +187,7 @@ fun ViceStars(n: Int) {
 /** Закат над океаном — фон входящего звонка */
 @Composable
 fun ViceCallSunset() {
+    if (Vice.generic) { EventArt("call"); return }
     Box(Modifier.fillMaxSize()) {
         ViceNightWall()
         Box(Modifier.fillMaxSize().viceSky(560.dp))
@@ -169,6 +197,16 @@ fun ViceCallSunset() {
 /** Вступление при запуске: комикс-панели, LUMO и плашка VICE NIGHTS */
 @Composable
 fun ViceIntro(onDone: () -> Unit) {
+    if (Vice.generic) {
+        LaunchedEffect(Unit) { kotlinx.coroutines.delay(2500); onDone() }
+        Box(Modifier.fillMaxSize().clickable { onDone() }, contentAlignment = Alignment.Center) {
+            EventArt("intro")
+            Column(Modifier.background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(24.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("LUMO", color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Black)
+                Text(Vice.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            }
+        }; return
+    }
     var step by remember { mutableIntStateOf(0) }
     var out by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {

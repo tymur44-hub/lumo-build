@@ -60,8 +60,21 @@ final class RemoteConfig: ObservableObject {
     /// id активной временной темы, если её срок ещё не вышел
     var eventTheme: String? {
         guard let e = look["event"] as? JSON, let id = e["id"] as? String, !id.isEmpty else { return nil }
-        if let u = e["until"] as? String, let t = ISO8601DateFormatter().date(from: u), t < Date() { return nil }
+        if let u = e["until"] as? String { guard let t = ISO8601DateFormatter().date(from: u), t > Date() else { return nil } }
+        if let u = e["starts_at"] as? String { guard let t = ISO8601DateFormatter().date(from: u), t <= Date() else { return nil } }
         return id
+    }
+    var eventDesign: JSON? {
+        guard eventTheme != nil, let e = look["event"] as? JSON,
+              let design = e["design"] as? JSON, design["version"] as? Int == 1 else { return nil }
+        return design
+    }
+    var eventDescription: String { ((look["event"] as? JSON)?["description"] as? String) ?? "Временное оформление Lumo" }
+    func eventColor(_ key: String) -> UInt32? { RemoteConfig.hex((eventDesign?["colors"] as? JSON)?[key]) }
+    func eventImage(_ key: String) -> URL? {
+        guard let s = (eventDesign?["images"] as? JSON)?[key] as? String,
+              let u = URL(string: s), u.scheme == "https", u.host != nil else { return nil }
+        return u
     }
     var eventTitle: String { ((look["event"] as? JSON)?["title"] as? String) ?? "Тема" }
 
@@ -73,6 +86,7 @@ final class RemoteConfig: ObservableObject {
     }
     /// Серверная палитра: look.palette.{light,dark}, только цвета #RRGGBB.
     func palette(_ key: String, dark: Bool) -> UInt32? {
+        if !UserDefaults.standard.bool(forKey: "vice_off"), let mode = (eventDesign?["palette"] as? JSON)?[dark ? "dark" : "light"] as? JSON, let c = RemoteConfig.hex(mode[key]) { return c }
         let mode = (look["palette"] as? JSON)?[dark ? "dark" : "light"] as? JSON
         return RemoteConfig.hex(mode?[key])
     }

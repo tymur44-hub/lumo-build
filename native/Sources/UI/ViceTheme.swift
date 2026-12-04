@@ -4,13 +4,19 @@ import SwiftUI
 /// Основные формы и «жидкое стекло» Lumo остаются — тема только добавляет краски.
 /// Включает и выключает сервер (look.event), пользователь может отключить её в «Оформлении».
 enum Vice {
-    static let pink = Color(hex: 0xff4f8b), orange = Color(hex: 0xff8a3d), sun = Color(hex: 0xffd36b)
+    static var pink: Color { color("a1", 0xff4f8b) }
+    static var orange: Color { color("a2", 0xff8a3d) }
+    static var sun: Color { color("badge", 0xffd36b) }
     static let teal = Color(hex: 0x2fd6d0), night = Color(hex: 0x140a2e), violet = Color(hex: 0x7b3ff2)
-    static let outGrad = LinearGradient(colors: [Color(hex: 0xff4f8b), Color(hex: 0xff8a3d)], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static var outGrad: LinearGradient { LinearGradient(colors: [pink, orange], startPoint: .topLeading, endPoint: .bottomTrailing) }
+    static var generic: Bool { RemoteConfig.shared.eventDesign != nil }
+    static var title: String { RemoteConfig.shared.eventTitle }
+    static var description: String { generic ? RemoteConfig.shared.eventDescription : "Закат, неон и пальмы" }
+    static func color(_ key: String, _ fallback: UInt32) -> Color { Color(hex: RemoteConfig.shared.eventColor(key) ?? fallback) }
     static let offKey = "vice_off"
 
     /// тема идёт на сервере (срок не вышел)
-    static var available: Bool { RemoteConfig.shared.eventTheme == "vice" }
+    static var available: Bool { RemoteConfig.shared.eventTheme == "vice" || generic }
     static var on: Bool { available && !UserDefaults.standard.bool(forKey: offKey) }
 }
 
@@ -21,13 +27,31 @@ final class ViceState: ObservableObject {
     @MainActor var on: Bool { Vice.available && !off }
 }
 
+/// Нативное оформление на основе серверных данных (только изображения и цвета).
+struct EventArt: View {
+    let slot: String
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                LinearGradient(colors: [Vice.color("bg", 0x101a32), Vice.color("end", 0x243b59)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                if let url = RemoteConfig.shared.eventImage(slot) ?? RemoteConfig.shared.eventImage("wall") {
+                    CachedImage(url: url) { $0.resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped() } placeholder: { Color.clear }
+                }
+            }.clipped()
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// Небо на закате за шапкой списка чатов: градиент, солнце, город и пальмы, плавно уходит в фон
 struct ViceSky: View {
     var height: CGFloat = 250
     @Environment(\.colorScheme) private var scheme
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20)) { tl in
-            Canvas { ctx, size in ViceSky.draw(&ctx, size, tl.date.timeIntervalSinceReferenceDate) }
+        Group {
+            if Vice.generic { EventArt(slot: "header") }
+            else { TimelineView(.animation(minimumInterval: 1 / 20)) { tl in
+                Canvas { ctx, size in ViceSky.draw(&ctx, size, tl.date.timeIntervalSinceReferenceDate) }
+            } }
         }
         .frame(height: height)
         .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.7), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
@@ -89,6 +113,9 @@ struct ViceSky: View {
 /// Ночная сцена для фона переписки: градиент, неоновая сетка и пальма
 struct ViceNightWall: View {
     var body: some View {
+        if Vice.generic { EventArt(slot: "wall") } else { legacy }
+    }
+    private var legacy: some View {
         Canvas { ctx, size in
             let w = size.width, h = size.height
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
@@ -161,6 +188,12 @@ struct ViceIntro: View {
     @State private var out = false
 
     var body: some View {
+        if Vice.generic {
+            ZStack { EventArt(slot: "intro"); VStack(spacing: 16) { Text("LUMO").font(.system(size: 64, weight: .black)).foregroundColor(.white); Text(Vice.title).font(.title2.bold()).foregroundColor(.white) }.padding(24).background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 24)) }
+                .ignoresSafeArea().onTapGesture { onDone() }.task { try? await Task.sleep(nanoseconds: 2_500_000_000); if !Task.isCancelled { onDone() } }
+        } else { legacy }
+    }
+    private var legacy: some View {
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
             ZStack {
@@ -262,7 +295,7 @@ struct ViceStars: View {
     let n: Int
     @State private var pulse = false
     var body: some View {
-        HStack(spacing: 1) {
+        if !Vice.generic { HStack(spacing: 1) {
             ForEach(0..<5, id: \.self) { i in
                 Image(systemName: "star.fill").font(.system(size: 11, weight: .bold))
                     .foregroundColor(i < n ? Vice.sun : Color.white.opacity(0.3))
@@ -272,13 +305,16 @@ struct ViceStars: View {
             }
         }
         .onAppear { pulse = true }
-        .accessibilityLabel("Чатов с непрочитанными: \(n)")
+        .accessibilityLabel("Чатов с непрочитанными: \(n)") }
     }
 }
 
 /// Закат с океаном для входящего звонка
 struct ViceCallSunset: View {
     var body: some View {
+        if Vice.generic { EventArt(slot: "call").ignoresSafeArea() } else { legacy }
+    }
+    private var legacy: some View {
         GeometryReader { g in
             ZStack(alignment: .top) {
                 ViceNightWall()

@@ -75,15 +75,25 @@ object RemoteConfig {
         val e = look.optJSONObject("event") ?: return null
         val id = e.optString("id").ifBlank { return null }
         e.optString("until").ifBlank { null }?.let { u -> runCatching { java.time.Instant.parse(u) }.getOrNull()?.let { if (it.isBefore(java.time.Instant.now())) return null } }
+        e.optString("starts_at").ifBlank { null }?.let { u -> val t = runCatching { java.time.Instant.parse(u) }.getOrNull() ?: return null; if (t.isAfter(java.time.Instant.now())) return null }
         return id
     }
+    val eventDesign: JSONObject? get() = if (eventTheme == null) null else look.optJSONObject("event")?.optJSONObject("design")?.takeIf { it.optInt("version") == 1 }
+    val eventTitle get() = look.optJSONObject("event")?.optString("title").orEmpty().ifBlank { "Тема" }
+    val eventDescription get() = look.optJSONObject("event")?.optString("description").orEmpty().ifBlank { "Временное оформление Lumo" }
+    fun eventColor(key: String) = hex(eventDesign?.optJSONObject("colors")?.optString(key))
+    fun eventImage(key: String): String? = eventDesign?.optJSONObject("images")?.optString(key)?.takeIf { it.startsWith("https://") && android.net.Uri.parse(it).host != null }
 
     // оформление
     private fun hex(s: String?): Long? {
         val h = s?.removePrefix("#") ?: return null
         return if (h.length == 6) h.toLongOrNull(16)?.let { 0xFF000000L or it } else null
     }
-    fun palette(key: String, dark: Boolean): Long? = hex(look.optJSONObject("palette")?.optJSONObject(if (dark) "dark" else "light")?.optString(key))
+    fun palette(key: String, dark: Boolean): Long? {
+        val mode = if (dark) "dark" else "light"
+        val active = if (!ru.volshebnymir.lumo.ui.Vice.off) hex(eventDesign?.optJSONObject("palette")?.optJSONObject(mode)?.optString(key)) else null
+        return active ?: hex(look.optJSONObject("palette")?.optJSONObject(mode)?.optString(key))
+    }
     private fun arr(o: JSONObject, k: String): List<JSONObject> = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 
     /** [{a:"#rrggbb", b:"#rrggbb", premium:true}] */

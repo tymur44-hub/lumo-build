@@ -96,7 +96,7 @@ struct CallView: View {
         ZStack {
             if vice.on {
                 // временная тема: входящий — закат над океаном, разговор — ночная неоновая сетка
-                if calls.state == .incoming { ViceCallSunset() } else { ViceNightWall().ignoresSafeArea() }
+                if Vice.generic { EventArt(slot: "call").ignoresSafeArea() } else if calls.state == .incoming { ViceCallSunset() } else { ViceNightWall().ignoresSafeArea() }
             } else {
                 AuroraBackground(intensity: calls.state == .active ? 0.8 : 1, speed: calls.state == .active ? 0.7 : 1.4)
             }
