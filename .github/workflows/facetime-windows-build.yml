@@ -7,7 +7,6 @@ on:
     paths:
       - 'FaceTimeForWindows/**'
       - 'FaceTimeCompanion/**'
-      - 'FaceTimeCompanion/**'
       - '.github/workflows/facetime-windows-build.yml'
   workflow_dispatch:
 
@@ -140,7 +139,7 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Generate Xcode project
-        run: xcodegen generate --spec FaceTimeCompanion/project.yml --project FaceTimeCompanion/FaceTimeCompanion.xcodeproj
+        run: cd FaceTimeCompanion && xcodegen generate --spec project.yml
       - name: Build iOS app
         run: xcodebuild -project FaceTimeCompanion/FaceTimeCompanion.xcodeproj -scheme FaceTimeCompanion -sdk iphoneos -configuration Release -derivedDataPath FaceTimeCompanion/build CODE_SIGNING_ALLOWED=NO
       - name: Package unsigned IPA
