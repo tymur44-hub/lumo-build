@@ -297,6 +297,103 @@ struct VicePlaque: View {
 
 // MARK: - Вступление при запуске: комикс-панели, LUMO и плашка VICE NIGHTS
 
+private struct AuroraIntro: View {
+    let onDone: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var sky = false
+    @State private var mark = false
+    @State private var subtitle = false
+    @State private var sweep = false
+    @State private var leaving = false
+
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                Color(hex: 0x080D20)
+                EventArt(slot: "intro")
+                    .scaleEffect(sky ? 1 : 1.12)
+                    .opacity(sky ? 1 : 0)
+                glow
+                    .scaleEffect(sky ? 1.25 : 0.65)
+                    .opacity(sky ? 0.8 : 0)
+                VStack(spacing: 16) {
+                    Image(systemName: "snowflake")
+                        .font(.system(size: 34, weight: .light))
+                        .foregroundStyle(Color(hex: 0xB9F9EF))
+                        .rotationEffect(.degrees(mark ? 0 : -55))
+                        .scaleEffect(mark ? 1 : 0.45)
+                        .opacity(mark ? 1 : 0)
+                    wordmark(width: g.size.width)
+                    Capsule()
+                        .fill(LinearGradient(colors: [.clear, Color(hex: 0x22DDB5), Color(hex: 0xB9F9EF), .clear], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: subtitle ? 148 : 0, height: 2)
+                        .opacity(subtitle ? 1 : 0)
+                    Text(Vice.title)
+                        .font(.system(size: 21, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.94))
+                        .offset(y: subtitle ? 0 : 18)
+                        .opacity(subtitle ? 1 : 0)
+                    Text("A U R O R A")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color(hex: 0xB9F9EF))
+                        .offset(y: subtitle ? 0 : 12)
+                        .opacity(subtitle ? 0.85 : 0)
+                }
+                .scaleEffect(leaving ? 1.06 : 1)
+            }
+            .frame(width: g.size.width, height: g.size.height)
+            .clipped()
+        }
+        .ignoresSafeArea()
+        .opacity(leaving ? 0 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture { finish() }
+        .task {
+            if reduced {
+                sky = true; mark = true; subtitle = true; sweep = true
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+            } else {
+                withAnimation(.easeOut(duration: 1.1)) { sky = true }
+                withAnimation(.spring(response: 0.85, dampingFraction: 0.86).delay(0.2)) { mark = true }
+                withAnimation(.easeOut(duration: 0.7).delay(0.85)) { subtitle = true }
+                withAnimation(.easeInOut(duration: 1.15).delay(0.65)) { sweep = true }
+                try? await Task.sleep(nanoseconds: 2_850_000_000)
+            }
+            if !Task.isCancelled { finish() }
+        }
+    }
+
+    private var glow: some View {
+        RadialGradient(colors: [Color(hex: 0x22DDB5).opacity(0.18), Color(hex: 0x7955EF).opacity(0.08), .clear], center: .center, startRadius: 8, endRadius: 230)
+            .allowsHitTesting(false)
+    }
+
+    private func wordmark(width: CGFloat) -> some View {
+        let fontSize = min(width * 0.23, 100)
+        return Text("LUMO")
+            .font(.system(size: fontSize, weight: .black))
+            .foregroundStyle(LinearGradient(colors: [.white, Color(hex: 0xDDF9FF), Color(hex: 0x72DCCB)], startPoint: .top, endPoint: .bottom))
+            .overlay {
+                GeometryReader { g in
+                    LinearGradient(colors: [.clear, .white.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * 0.32)
+                        .offset(x: sweep ? g.size.width : -g.size.width * 0.32)
+                }
+                .mask(Text("LUMO").font(.system(size: fontSize, weight: .black)))
+            }
+            .scaleEffect(mark ? 1 : 0.72)
+            .offset(y: mark ? 0 : 28)
+            .opacity(mark ? 1 : 0)
+    }
+
+    private func finish() {
+        guard !leaving else { return }
+        if reduced { leaving = true; onDone(); return }
+        withAnimation(.easeInOut(duration: 0.42)) { leaving = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) { onDone() }
+    }
+}
+
 struct ViceIntro: View {
     var onDone: () -> Void
     @State private var p1 = false
@@ -308,7 +405,9 @@ struct ViceIntro: View {
     @State private var out = false
 
     var body: some View {
-        if Vice.generic {
+        if RemoteConfig.shared.eventTheme == "aurora" {
+            AuroraIntro(onDone: onDone)
+        } else if Vice.generic {
             ZStack { EventArt(slot: "intro"); VStack(spacing: 16) { Text("LUMO").font(.system(size: 64, weight: .black)).foregroundColor(.white); Text(Vice.title).font(.title2.bold()).foregroundColor(.white) }.padding(24).background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 24)).scaleEffect(logo ? 1 : 0.82).opacity(logo ? 1 : 0) }
                 .onAppear { withAnimation(.easeOut(duration: 0.85)) { logo = true } }
                 .ignoresSafeArea().onTapGesture { onDone() }.task { try? await Task.sleep(nanoseconds: 2_500_000_000); if !Task.isCancelled { onDone() } }
