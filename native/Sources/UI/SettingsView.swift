@@ -968,9 +968,9 @@ struct PrivacyView: View {
                 }
                 .padding(.top, 12)
                 TGCard {
-                    Button { if e2e.status == .ready { Task { model.say(await e2e.autoBackup() ? "Ключи сохранены автоматически" : "Не удалось сохранить ключи, попробуйте позже") } } } label: {
+                    Button { if e2e.status == .ready { Task { model.say(await e2e.autoBackup() ? "Ключи сохранены автоматически" : "Не удалось сохранить ключи, попробуйте позже") } } else if e2e.status == .needRestore { e2e.promptBackup = true } } label: {
                         TGIconRow(icon: "lock.shield.fill", color: Theme.a1, title: "Сквозное шифрование",
-                                  value: e2e.status == .ready ? (e2e.backedUp ? "Копия ключей сохранена" : "Автоматическое сохранение") : "Личные чаты")
+                                  value: e2e.status == .ready ? (e2e.backedUp ? "Копия ключей сохранена" : "Автоматическое сохранение") : "Восстановить ключ")
                     }
                     .buttonStyle(RowButtonStyle())
                 }
