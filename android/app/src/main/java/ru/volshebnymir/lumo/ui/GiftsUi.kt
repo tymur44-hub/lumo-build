@@ -151,6 +151,9 @@ private fun safeGiftSvg(svg: String): String = svg
     .replace(Regex("(?i)\\s+on[a-z]+\\s*=\\s*(['\\\"]).*?\\1"), "")
     .replace(Regex("(?i)(href|xlink:href)\\s*=\\s*(['\\\"])https?://.*?\\2"), "")
 
+private fun localGiftSvg(ctx: Context, id: String): String? =
+    runCatching { ctx.assets.open("gifts/$id.svg").bufferedReader().use { it.readText() } }.getOrNull()
+
 /** Кэш декодированных миниатюр: ограничен по памяти и общий для всех карточек. */
 private object GiftArtworkCache {
     private val bitmaps = object : LruCache<String, Bitmap>(12 * 1024) {
