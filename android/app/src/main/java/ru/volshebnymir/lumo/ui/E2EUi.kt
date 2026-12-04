@@ -25,19 +25,20 @@ import ru.volshebnymir.lumo.core.E2E
 fun E2EDialogs() {
     val p = P
     val scope = rememberCoroutineScope()
-    if (E2E.status == E2E.Status.NeedRestore) {
+    if (E2E.status == E2E.Status.NeedRestore && E2E.promptBackup) {
         var pw by remember { mutableStateOf("") }
         var confirmReset by remember { mutableStateOf(false) }
         if (confirmReset) AlertDialog(onDismissRequest = { confirmReset = false }, title = { Text("Сбросить ключи?") },
             text = { Text("Будут созданы новые ключи. Старые личные переписки останутся зашифрованными и прочитать их будет нельзя. Новые сообщения будут работать как обычно.") },
             confirmButton = { TextButton({ confirmReset = false; scope.launch { if (E2E.reset()) { AppModel.say("Ключи созданы заново"); AppModel.loadChats() } else AppModel.say("Не удалось, попробуйте ещё раз") } }) { Text("Сбросить", color = p.danger) } },
             dismissButton = { TextButton({ confirmReset = false }) { Text("Отмена") } })
-        else AlertDialog(onDismissRequest = {}, title = { Text("Расшифровка переписок") },
+        else AlertDialog(onDismissRequest = { E2E.promptBackup = false }, title = { Text("Расшифровка переписок") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Личные чаты защищены сквозным шифрованием. Введите пароль резервной копии, который вы задали на другом устройстве.", color = p.muted, fontSize = 13.sp)
+                    Text("Повторите автоматическое восстановление или откройте Lumo на прежнем устройстве. Пароль нужен только для старой копии, если вы сами её создали.", color = p.muted, fontSize = 13.sp)
                     Spacer(Modifier.height(12.dp))
-                    LumoField(pw, { pw = it }, "Пароль резервной копии", password = true)
+                    TextButton({ scope.launch { if (E2E.retryRestore()) { E2E.promptBackup = false; AppModel.loadChats() } else AppModel.say("Ключ пока недоступен") } }) { Text("Восстановить автоматически") }
+                    LumoField(pw, { pw = it }, "Пароль старой копии (необязательно)", password = true)
                 }
             },
             confirmButton = { TextButton({
@@ -45,7 +46,7 @@ fun E2EDialogs() {
                 scope.launch { if (E2E.restore(pw)) { AppModel.say("Переписки расшифрованы"); AppModel.loadChats() } else AppModel.say("Неверный пароль") }
             }) { Text(if (E2E.busy) "Проверяю…" else "Расшифровать") } },
             dismissButton = { TextButton({ confirmReset = true }) { Text("Забыл пароль", color = p.danger) } })
-    } else if (E2E.promptBackup && E2E.status == E2E.Status.Ready) {
+    } else if (false && E2E.promptBackup && E2E.status == E2E.Status.Ready) {
         var pw by remember { mutableStateOf("") }
         var pw2 by remember { mutableStateOf("") }
         // копию ключей пропустить нельзя: закрыть можно только смену пароля уже существующей копии
