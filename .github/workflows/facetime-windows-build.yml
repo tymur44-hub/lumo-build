@@ -1,0 +1,83 @@
+name: FaceTime for Windows build
+
+on:
+  push:
+    branches:
+      - facetime-windows
+    paths:
+      - 'FaceTimeForWindows/**'
+      - '.github/workflows/facetime-windows-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    name: Build Windows x64 installer
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore FaceTimeForWindows/src/windows/FaceTimeForWindows/FaceTimeForWindows.csproj
+
+      - name: Publish self-contained Windows app
+        run: dotnet publish FaceTimeForWindows/src/windows/FaceTimeForWindows/FaceTimeForWindows.csproj --configuration Release --runtime win-x64 --self-contained true --output FaceTimeForWindows/publish -p:WindowsAppSDKSelfContained=true
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Create installer script
+        shell: pwsh
+        run: |
+          @'
+          [Setup]
+          AppId={{8E70E154-2D4D-4C5B-AE79-6E2F31A3B8A0}
+          AppName=FaceTime for Windows
+          AppVersion=0.1.0
+          DefaultDirName={autopf}\FaceTime for Windows
+          DefaultGroupName=FaceTime for Windows
+          OutputDir=FaceTimeForWindows\installer
+          OutputBaseFilename=FaceTimeForWindows-Setup-x64
+          Compression=lzma2
+          SolidCompression=yes
+          WizardStyle=modern
+          ArchitecturesInstallIn64BitMode=x64
+          PrivilegesRequired=admin
+
+          [Languages]
+          Name: "english"; MessagesFile: "compiler:Default.isl"
+
+          [Files]
+          Source: "FaceTimeForWindows\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+          [Icons]
+          Name: "{autoprograms}\FaceTime for Windows"; Filename: "{app}\FaceTimeForWindows.exe"
+          Name: "{autodesktop}\FaceTime for Windows"; Filename: "{app}\FaceTimeForWindows.exe"
+
+          [Run]
+          Filename: "{app}\FaceTimeForWindows.exe"; Description: "Launch FaceTime for Windows"; Flags: postinstall nowait skipifsilent
+          '@ | Set-Content -Path FaceTimeForWindows.iss -Encoding UTF8
+
+      - name: Compile installer
+        shell: pwsh
+        run: |
+          $compiler = Get-ChildItem -Path 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe','C:\Program Files\Inno Setup 6\ISCC.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $compiler) { throw 'Inno Setup compiler was not found.' }
+          & $compiler 'FaceTimeForWindows.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: FaceTimeForWindows-Setup-x64
+          path: FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 14
