@@ -33,44 +33,56 @@ final class ViceState: ObservableObject {
 struct AuroraMotion: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 8.0, paused: reduced)) { timeline in
+        TimelineView(.animation(minimumInterval: 0.125, paused: reduced)) { timeline in
             Canvas(rendersAsynchronously: true) { ctx, size in
-                let w = size.width, h = size.height
-                guard w > 0, h > 0 else { return }
-                let t = reduced ? 0.0 : timeline.date.timeIntervalSinceReferenceDate * 0.22
-
-                // Four broad, low-detail ribbons instead of thousands of tiny strokes.
-                for band in 0..<4 {
-                    var ribbon = Path()
-                    let base = h * (0.18 + CGFloat(band) * 0.065)
-                    for i in 0...20 {
-                        let x = w * CGFloat(i) / 20
-                        let wave = CGFloat(sin(Double(i) * 0.30 + t + Double(band) * 0.9)) * 0.075
-                            + CGFloat(sin(Double(i) * 0.13 - t * 0.7)) * 0.035
-                        let y = base + h * wave
-                        if i == 0 { ribbon.move(to: CGPoint(x: x, y: y)) }
-                        else { ribbon.addLine(to: CGPoint(x: x, y: y)) }
-                    }
-                    ctx.stroke(ribbon,
-                               with: .color((band.isMultiple(of: 2) ? Color(hex: 0x22DDB5) : Color(hex: 0x7955EF)).opacity(0.13)),
-                               style: StrokeStyle(lineWidth: max(12, h * 0.055), lineCap: .round))
-                }
-
-                // Snowfall is intentionally sparse and cheap to render.
-                for i in 0..<22 {
-                    let x = (CGFloat(i) * 73.37 + CGFloat(sin(t * 0.7 + Double(i))) * 9 + w)
-                        .truncatingRemainder(dividingBy: w)
-                    let speed = CGFloat(7 + i % 4 * 3)
-                    let y = (CGFloat(i) * 49.7 + CGFloat(t * 38) * speed)
-                        .truncatingRemainder(dividingBy: h)
-                    let diameter = CGFloat(1.2 + i % 3 * 0.45)
-                    let rect = CGRect(x: x, y: y, width: diameter, height: diameter)
-                    ctx.fill(Path(ellipseIn: rect), with: .color(.white.opacity(0.42)))
-                }
+                let t: Double = reduced ? 0 : timeline.date.timeIntervalSinceReferenceDate * 0.22
+                Self.draw(ctx, size: size, time: t)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private static func draw(_ ctx: GraphicsContext, size: CGSize, time: Double) {
+        guard size.width > 0, size.height > 0 else { return }
+        for band in 0..<4 {
+            drawRibbon(ctx, size: size, time: time, band: band)
+        }
+        for i in 0..<22 {
+            drawSnow(ctx, size: size, time: time, index: i)
+        }
+    }
+
+    private static func drawRibbon(_ ctx: GraphicsContext, size: CGSize, time: Double, band: Int) {
+        var ribbon = Path()
+        let base: CGFloat = size.height * (0.18 + CGFloat(band) * 0.065)
+        for i in 0...20 {
+            let x: CGFloat = size.width * CGFloat(i) / 20
+            let phase: Double = Double(i) * 0.30 + time + Double(band) * 0.9
+            let phase2: Double = Double(i) * 0.13 - time * 0.7
+            let wave1: CGFloat = CGFloat(sin(phase)) * 0.075
+            let wave2: CGFloat = CGFloat(sin(phase2)) * 0.035
+            let y: CGFloat = base + size.height * (wave1 + wave2)
+            let point = CGPoint(x: x, y: y)
+            if i == 0 { ribbon.move(to: point) } else { ribbon.addLine(to: point) }
+        }
+        let color: Color = band.isMultiple(of: 2) ? Color(hex: 0x22DDB5) : Color(hex: 0x7955EF)
+        let width: CGFloat = max(12, size.height * 0.055)
+        ctx.stroke(ribbon, with: .color(color.opacity(0.13)), style: StrokeStyle(lineWidth: width, lineCap: .round))
+    }
+
+    private static func drawSnow(_ ctx: GraphicsContext, size: CGSize, time: Double, index: Int) {
+        let w = size.width
+        let h = size.height
+        let drift: CGFloat = CGFloat(sin(time * 0.7 + Double(index))) * 9
+        let rawX: CGFloat = CGFloat(index) * 73.37 + drift
+        let x: CGFloat = (rawX.truncatingRemainder(dividingBy: w) + w).truncatingRemainder(dividingBy: w)
+        let speed: CGFloat = CGFloat(7 + index % 4 * 3)
+        let elapsed: CGFloat = CGFloat(time.truncatingRemainder(dividingBy: 10000)) * 38
+        let y: CGFloat = (CGFloat(index) * 49.7 + elapsed * speed).truncatingRemainder(dividingBy: h)
+        let diameter: CGFloat = 1.2 + CGFloat(index % 3) * 0.45
+        let rect = CGRect(x: x, y: y, width: diameter, height: diameter)
+        ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.42)))
     }
 }
 
