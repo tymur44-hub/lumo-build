@@ -65,11 +65,44 @@ public static class Vice
     }
 
     public static Brush OutBrush => T.Grad(ColorValue("a1", 0xFFFF4F8B), ColorValue("a2", 0xFFFF8A3D));
+    static UIElement AuroraArt() {
+        var canvas = new Canvas { Width = 800, Height = 600 };
+        var bands = new List<Microsoft.UI.Xaml.Shapes.Path>();
+        for (int i = 0; i < 32; i++) {
+            var p = new Microsoft.UI.Xaml.Shapes.Path { Stroke = T.B(i < 16 ? ColorValue("a1", 0xFF22DDB5) : ColorValue("a2", 0xFF7955EF)), StrokeThickness = 14, Opacity = .055 };
+            bands.Add(p); canvas.Children.Add(p);
+        }
+        for (int j = 0; j < 3; j++) {
+            var f = new PathFigure { StartPoint = new Windows.Foundation.Point(0,600), IsClosed = true };
+            for (int i = 0; i <= 40; i++) f.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(i*20, 430+j*48+Math.Sin(i*.35+j)*25) });
+            f.Segments.Add(new LineSegment { Point = new Windows.Foundation.Point(800,600) });
+            var geo = new PathGeometry(); geo.Figures.Add(f);
+            canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geo, Fill = T.B(j==0 ? 0xFF536D88u : j==1 ? 0xFF253D57u : 0xFF101E35u) });
+        }
+        var flakes = new List<Microsoft.UI.Xaml.Shapes.Ellipse>();
+        for (int i=0;i<65;i++) { var f=new Microsoft.UI.Xaml.Shapes.Ellipse { Width=2+i%4, Height=2+i%4, Fill=T.B(0xFFFFFFFF), Opacity=.65 }; flakes.Add(f); canvas.Children.Add(f); }
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        var timer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(50) };
+        void Frame() {
+            double t=clock.Elapsed.TotalSeconds;
+            for(int j=0;j<bands.Count;j++) {
+                var f=new PathFigure { StartPoint=new Windows.Foundation.Point(0,80+j*3+Math.Sin(t*.32+j/16)*45) };
+                for(int i=1;i<=32;i++) f.Segments.Add(new LineSegment { Point=new Windows.Foundation.Point(i*25,80+j*3+Math.Sin(i/32.0*6+t*.32+j/16)*45) });
+                var geo=new PathGeometry();geo.Figures.Add(f);bands[j].Data=geo;
+            }
+            for(int i=0;i<flakes.Count;i++){Canvas.SetLeft(flakes[i],(i*73.37+Math.Sin(t*.6+i)*12+800)%800);Canvas.SetTop(flakes[i],(i*49.7+t*(10+i%6*5))%600);}
+        }
+        timer.Tick += (_,_) => Frame();
+        canvas.Loaded += (_,_) => { Frame(); if(new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) timer.Start(); };
+        canvas.Unloaded += (_,_) => timer.Stop();
+        return new Viewbox { Stretch=Stretch.UniformToFill, Child=canvas, IsHitTestVisible=false };
+    }
     public static UIElement Art(string slot, double? height = null) {
         var g = new Grid { Background = T.Grad(ColorValue("bg", 0xFF101A32), ColorValue("end", 0xFF243B59)), IsHitTestVisible = false };
         if (height is double h) { g.Height = h; g.VerticalAlignment = VerticalAlignment.Top; }
         var url = ImageUrl(slot) ?? ImageUrl("wall");
         if (url != null && T.Bitmap(url, 1600) is { } bitmap) g.Children.Add(new Image { Source = bitmap, Stretch = Stretch.UniformToFill });
+        if (Prefs.Get("vice_id") == "aurora") g.Children.Add(AuroraArt());
         return g;
     }
     public static JsonObject CallDesign() => new() { ["legacy"] = On && !Generic, ["active"] = On && Generic, ["image"] = On ? ImageUrl("call") ?? ImageUrl("wall") : null, ["bg"] = "#" + (ColorValue("bg", 0xFF101A32) & 0xFFFFFF).ToString("X6"), ["end"] = "#" + (ColorValue("end", 0xFF243B59) & 0xFFFFFF).ToString("X6"), ["accent"] = "#" + (ColorValue("a1", 0xFF7C5CFF) & 0xFFFFFF).ToString("X6") };
