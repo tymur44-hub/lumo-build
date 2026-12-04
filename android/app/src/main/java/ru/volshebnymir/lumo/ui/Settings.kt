@@ -431,8 +431,8 @@ fun PrivacyScreen() {
         Spacer(Modifier.height(6.dp))
         Card {
             SettingsRow(Icons.Filled.Lock, p.a1, "Сквозное шифрование",
-                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) (if (ru.volshebnymir.lumo.core.E2E.backedUp) "Личные чаты · копия ключей сохранена" else "Личные чаты · задайте пароль копии") else "Личные чаты") {
-                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) ru.volshebnymir.lumo.core.E2E.promptBackup = true
+                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) (if (ru.volshebnymir.lumo.core.E2E.backedUp) "Личные чаты · копия ключей сохранена" else "Личные чаты · автоматическое сохранение") else "Личные чаты") {
+                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) scope.launch { AppModel.say(if (ru.volshebnymir.lumo.core.E2E.autoBackup()) "Ключи сохранены автоматически" else "Не удалось сохранить ключи, попробуйте позже") }
             }
         }
         Spacer(Modifier.height(6.dp))
