@@ -6,6 +6,7 @@ on:
       - facetime-windows
     paths:
       - 'FaceTimeForWindows/**'
+      - 'FaceTimeCompanion/**'
       - '.github/workflows/facetime-windows-build.yml'
   workflow_dispatch:
 
