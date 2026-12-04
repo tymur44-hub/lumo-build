@@ -38,7 +38,7 @@ final class ContactsService: ObservableObject {
             let request = CNContactFetchRequest(keysToFetch: keys)
             var output: [CompanionContact] = []
             try backgroundStore.enumerateContacts(with: request) { contact, _ in
-                let fullName = CNContactFormatter.string(from: contact, style: .full)
+                let fullName = CNContactFormatter.string(from: contact, style: .fullName)
                 let name = (fullName?.isEmpty == false) ? fullName! : (contact.organizationName.isEmpty ? "Без имени" : contact.organizationName)
                 output.append(CompanionContact(
                     id: contact.identifier,
