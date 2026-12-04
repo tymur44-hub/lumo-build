@@ -143,7 +143,7 @@ struct PinPadView: View {
                         else {
                             Button {
                                 if k == "⌫" { if !pin.isEmpty { pin.removeLast() } }
-                                else if pin.count < 4 { pin += k; if pin.count == 4 { let p = pin; onDone(p) } }
+                                else if pin.count < 4 { pin += k; if pin.count == 4 { let p = pin; pin = ""; onDone(p) } }
                             } label: {
                                 Text(k).font(.system(size: 26, weight: .medium)).foregroundColor(Theme.text)
                                     .frame(width: 70, height: 70).background(Circle().fill(Theme.panel2))
@@ -262,8 +262,8 @@ struct LockSettingsSheet: View {
                         if pin == first { ex.setPin(pin); model.say("Блокировка включена"); dismiss() } else { err = "Коды не совпали"; step = "new" }
                     }
                 }
-                Spacer()
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(24)
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Блокировка").navigationBarTitleDisplayMode(.inline)
