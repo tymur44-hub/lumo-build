@@ -9,6 +9,10 @@ on:
       - '.github/workflows/facetime-windows-build.yml'
   workflow_dispatch:
 
+concurrency:
+  group: facetime-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
