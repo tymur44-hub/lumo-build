@@ -102,7 +102,7 @@ public static class E2E
                 if (b == null || b.Int("iters") != 0) await AutoBackup();
                 return;
             }
-            if (local != null) { Prefs.Set("e2e_key_" + uid, null); chatKeys.Clear(); }
+            if (local != null) { chatKeys.Clear(); }
             if (srv != null)
             {
                 if (await AutoRestore(uid, srv)) return;
@@ -113,6 +113,8 @@ public static class E2E
         }
         catch { if (Status == State.Loading && myD != null) SetStatus(State.Ready); }
     }
+
+    public static async Task<bool> RetryRestore() { if (me == null) return false; await Setup(me); return Status == State.Ready; }
 
     static Task Publish(string uid, byte[] pub) =>
         Api.Raw("POST", "/rest/v1/lm_keys", Api.Q(("on_conflict", "user_id")), J.O(("user_id", uid), ("pub", B64(pub))),
