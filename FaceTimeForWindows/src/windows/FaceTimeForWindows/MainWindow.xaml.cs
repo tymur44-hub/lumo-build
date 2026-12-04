@@ -3,13 +3,11 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.Web.WebView2;
 
 namespace FaceTimeForWindows;
 
 public sealed partial class MainWindow : Window
 {
-    private static readonly SolidColorBrush BackgroundBrush = new(Color.FromArgb(255, 16, 17, 20));
     private static readonly SolidColorBrush CardBrush = new(Color.FromArgb(255, 27, 29, 34));
     private static readonly SolidColorBrush MutedBrush = new(Color.FromArgb(255, 161, 161, 170));
 
