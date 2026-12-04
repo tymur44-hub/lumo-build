@@ -38,7 +38,7 @@ public sealed partial class MainWindow : Window
     private StackPanel NewPage(string title, string subtitle)
     {
         var stack = new StackPanel { Spacing = 18, Margin = new Thickness(36) };
-        stack.Children.Add(new TextBlock { Text = title, FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White) });
+        stack.Children.Add(new TextBlock { Text = title, FontSize = 32, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)) });
         stack.Children.Add(new TextBlock { Text = subtitle, FontSize = 15, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap, MaxWidth = 900 });
         return stack;
     }
@@ -46,7 +46,7 @@ public sealed partial class MainWindow : Window
     private Border Card(string title, string description)
     {
         var content = new StackPanel { Spacing = 10 };
-        content.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Colors.White) });
+        content.Children.Add(new TextBlock { Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255)) });
         content.Children.Add(new TextBlock { Text = description, Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap });
         return new Border { Background = CardBrush, CornerRadius = new CornerRadius(16), Padding = new Thickness(22), Child = content, MaxWidth = 900, HorizontalAlignment = HorizontalAlignment.Stretch };
     }
