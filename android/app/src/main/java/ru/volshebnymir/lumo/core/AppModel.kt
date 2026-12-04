@@ -56,6 +56,7 @@ sealed class Screen {
     data object StorageUsage : Screen()
     data object NetUsage : Screen()
     data class AutoDl(val cellular: Boolean) : Screen()
+    data class DocumentViewer(val path: String, val name: String) : Screen()
 }
 
 enum class Tab { Contacts, Calls, Chats, Settings }
