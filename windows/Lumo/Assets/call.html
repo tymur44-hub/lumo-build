@@ -66,6 +66,7 @@ html,body{height:100%;background:transparent;color:var(--text);font-family:"Sego
 #call.vice .b.red{background:linear-gradient(135deg,#ff3b5c,#ff8a3d);border:0;box-shadow:0 0 0 2px #0c0620,4px 4px 0 2px #0c0620}
 #call.vice .b.green{background:#2bd67b;border:0;box-shadow:0 0 0 2px #0c0620,4px 4px 0 2px #0c0620}
 #call.vice .lab{color:#fff;opacity:.85}
+#call.swap #lv{inset:0;width:100%;height:100%;aspect-ratio:auto;border-radius:0;border:0;box-shadow:none;z-index:0} #call.swap #rv{inset:18px 18px auto auto;width:220px;height:165px;border-radius:16px;z-index:5;cursor:pointer} #call.swap #rvbg,#call.swap #fitbtn{display:none!important} #lv{cursor:pointer}
 </style>
 </head>
 <body>
@@ -271,7 +272,7 @@ function endCall(status,remote=false){
   try{ C.pc&&C.pc.getSenders().forEach(x=>{ try{ x.track&&x.track.stop(); }catch{} }); }catch{}
   try{ C.pc&&C.pc.close(); }catch{} try{ C.local&&C.local.getTracks().forEach(t=>t.stop()); }catch{}
   releaseDevices();
-  ['#rv','#rvbg','#lv','#ra'].forEach(s=>{ const v=$(s); try{ v.pause(); v.srcObject=null; }catch{} }); fitMode='auto'; try{$('#rvbg').style.display='none'}catch{}
+  ['#rv','#rvbg','#lv','#ra'].forEach(s=>{ const v=$(s); try{ v.pause(); v.srcObject=null; }catch{} }); fitMode='auto'; $('#call').dataset.swap='0'; try{$('#rvbg').style.display='none'}catch{}
   $('#code').style.display='none';
   Object.assign(C,{st:null,pc:null,local:null,remote:null,t0:0,peer:null,callId:null,pendingOffer:null,iceQ:[],secCid:null,secP:null,reconn:false,everUp:false,peerCamOff:false});
   if(remote&&status==='ended') toast('Звонок завершён');
@@ -317,6 +318,10 @@ function callUI(){
   const localVid=!!(C.local&&C.local.getVideoTracks().length&&!C.camOff);
   if(localVid){ if(lv.srcObject!==C.local){ lv.srcObject=C.local; lv.play().catch(()=>{}); } lv.style.display='block'; } else lv.style.display='none';
   box.classList.toggle('vid',remoteVid);
+  const swap=localVid&&remoteVid&&box.dataset.swap==='1'; box.classList.toggle('swap',swap);
+  if(localVid) lv.style.transform=C.local.getVideoTracks()[0].getSettings().facingMode==='environment'?'none':'scaleX(-1)';
+  lv.onclick=()=>{if(localVid&&remoteVid){box.dataset.swap=swap?'0':'1';callUI();}};
+  rv.onclick=()=>{if(swap){box.dataset.swap='0';callUI();}};
   let h='';
   if(C.st==='incoming'){
     h=btn('rej','red',I.end,'Отклонить')+btn('acc','green',C.video?I.vacc:I.acc,'Принять');
