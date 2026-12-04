@@ -167,7 +167,7 @@ public sealed class MainWindow : Window
         await Store.Start();
         if (Store.Demo) { _ = DemoScript(); return; }
         CallHost.I?.Attach();
-        if (E2E.Status == E2E.State.NeedRestore) await Dialogs.RestoreKeys(this);
+        if (E2E.Status == E2E.State.NeedRestore) Store.Say("Ключ недоступен. Восстановление — в настройках конфиденциальности.");
     }
 
     /// <summary>Демо-режим (LUMO_DEMO=1): открыть экраны по очереди и сохранить снимки окна — для проверки сборки</summary>
