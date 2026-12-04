@@ -58,7 +58,7 @@ object RemoteConfig {
     }.getOrDefault(0L)
     val needsUpdate get() = ::ctx.isInitialized && minV.optLong("android", 0) > build
     val updateText get() = minV.optString("text").ifBlank { "Вышла новая версия Lumo. Обновите приложение, чтобы продолжить." }
-    val updateUrl get() = minV.optString("url_android").ifBlank { null }
+    val updateUrl get() = minV.optString("url_android").ifBlank { "https://github.com/tymur44-hub/lumo-build/releases/latest/download/Lumo.apk" }
 
     // объявление
     val announce: Announce? get() {
