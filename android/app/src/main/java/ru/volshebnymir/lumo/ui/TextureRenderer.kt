@@ -25,6 +25,8 @@ class TextureRenderer(ctx: Context) : TextureView(ctx), TextureView.SurfaceTextu
         egl.setMirror(mirror)
     }
 
+    fun setMirrored(mirror: Boolean) { if (inited) egl.setMirror(mirror) }
+
     fun release() { if (inited) { inited = false; egl.release() } }
 
     override fun onFrame(frame: VideoFrame) {
