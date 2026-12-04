@@ -31,6 +31,15 @@ jobs:
       - name: Publish self-contained Windows app
         run: dotnet publish FaceTimeForWindows/src/windows/FaceTimeForWindows/FaceTimeForWindows.csproj --configuration Release --runtime win-x64 --self-contained true --output FaceTimeForWindows/publish -p:WindowsAppSDKSelfContained=true
 
+      - name: Download Microsoft Visual C++ Redistributable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path FaceTimeForWindows/prerequisites | Out-Null
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile 'FaceTimeForWindows/prerequisites/vc_redist.x64.exe'
+          if ((Get-Item 'FaceTimeForWindows/prerequisites/vc_redist.x64.exe').Length -lt 1000000) {
+            throw 'The Visual C++ Redistributable download appears incomplete.'
+          }
+
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
@@ -41,28 +50,31 @@ jobs:
           [Setup]
           AppId={{8E70E154-2D4D-4C5B-AE79-6E2F31A3B8A0}
           AppName=FaceTime for Windows
-          AppVersion=0.1.0
+          AppVersion=0.1.1
           DefaultDirName={autopf}\FaceTime for Windows
           DefaultGroupName=FaceTime for Windows
           OutputDir=FaceTimeForWindows\installer
-          OutputBaseFilename=FaceTimeForWindows-Setup-x64
+          OutputBaseFilename=FaceTimeForWindows-Setup-x64-v0.1.1
           Compression=lzma2
           SolidCompression=yes
           WizardStyle=modern
           ArchitecturesInstallIn64BitMode=x64
           PrivilegesRequired=admin
+          CloseApplications=yes
 
           [Languages]
           Name: "english"; MessagesFile: "compiler:Default.isl"
 
           [Files]
           Source: "FaceTimeForWindows\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          Source: "FaceTimeForWindows\prerequisites\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
           [Icons]
           Name: "{autoprograms}\FaceTime for Windows"; Filename: "{app}\FaceTimeForWindows.exe"
           Name: "{autodesktop}\FaceTime for Windows"; Filename: "{app}\FaceTimeForWindows.exe"
 
           [Run]
+          Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft Visual C++ Runtime..."; Flags: runhidden waituntilterminated
           Filename: "{app}\FaceTimeForWindows.exe"; Description: "Launch FaceTime for Windows"; Flags: postinstall nowait skipifsilent
           '@ | Set-Content -Path FaceTimeForWindows.iss -Encoding UTF8
 
@@ -74,10 +86,17 @@ jobs:
           & $compiler 'FaceTimeForWindows.iss'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify installer exists
+        shell: pwsh
+        run: |
+          $installer = 'FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.1.exe'
+          if (-not (Test-Path $installer)) { throw "Installer not found: $installer" }
+          Write-Host "Installer size: $((Get-Item $installer).Length) bytes"
+
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: FaceTimeForWindows-Setup-x64
-          path: FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64.exe
+          name: FaceTimeForWindows-Setup-x64-v0.1.1
+          path: FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.1.exe
           if-no-files-found: error
           retention-days: 14
