@@ -568,10 +568,11 @@ public static class Dialogs
 
     public static async Task RestoreKeys(MainWindow w)
     {
+        if (await E2E.RetryRestore()) { await Store.LoadChats(); return; }
         while (E2E.Status == E2E.State.NeedRestore)
         {
             var sp = new StackPanel { Spacing = 10, Width = 400 };
-            sp.Children.Add(T.Txt("Личные чаты защищены сквозным шифрованием. Чтобы читать их на этом компьютере, введите пароль резервной копии ключа (его задавали на телефоне).", 13, T.Muted));
+            sp.Children.Add(T.Txt("Автоматическое восстановление пока недоступно. Откройте Lumo на прежнем устройстве. Если вы ранее создали парольную копию, её можно восстановить здесь.", 13, T.Muted));
             var pw = new PasswordBox { PlaceholderText = "Пароль резервной копии" };
             sp.Children.Add(pw);
             sp.Children.Add(T.Txt("«Новые ключи» — если пароль забыт: старые зашифрованные сообщения прочитать будет нельзя, на телефоне ключ тоже сменится.", 12, T.Danger));
