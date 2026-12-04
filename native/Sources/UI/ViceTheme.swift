@@ -31,7 +31,7 @@ final class ViceState: ObservableObject {
 }
 
 struct AuroraMotion: View {
-    @Environment(\\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 8.0, paused: reduced)) { timeline in
             Canvas(rendersAsynchronously: true) { ctx, size in
