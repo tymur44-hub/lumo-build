@@ -1,5 +1,12 @@
 name: build-windows-native
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.lumo-build-request'
+
 jobs:
   win:
     runs-on: windows-latest
