@@ -87,10 +87,10 @@ public sealed class GiftsWeb : Grid, IFillPage
 
     static string SafeSvg(string svg)
     {
-        var safe = Regex.Replace(svg, @"(?is)<script\\b[^>]*>.*?</script\\s*>", "");
-        safe = Regex.Replace(safe, @"(?is)<foreignObject\\b[^>]*>.*?</foreignObject\\s*>", "");
-        safe = Regex.Replace(safe, @"\\s+on[a-z]+\\s*=\\s*(""[^""]*""|'[^']*')", "", RegexOptions.IgnoreCase);
-        safe = Regex.Replace(safe, @"\\s+(?:xlink:)?href\\s*=\\s*(""https?://[^""]*""|'https?://[^']*')", "", RegexOptions.IgnoreCase);
+        var safe = Regex.Replace(svg, @"(?is)<script\b[^>]*>.*?</script\s*>", "");
+        safe = Regex.Replace(safe, @"(?is)<foreignObject\b[^>]*>.*?</foreignObject\s*>", "");
+        safe = Regex.Replace(safe, @"\s+on[a-z]+\s*=\s*(""[^""]*""|'[^']*')", "", RegexOptions.IgnoreCase);
+        safe = Regex.Replace(safe, @"\s+(?:xlink:)?href\s*=\s*(""https?://[^""]*""|'https?://[^']*')", "", RegexOptions.IgnoreCase);
         return safe;
     }
 
