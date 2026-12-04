@@ -18,7 +18,7 @@ public partial class App : Application
 
     public App()
     {
-        WriteLog("=== FaceTime for Windows 0.1.1 startup ===");
+        WriteLog("=== FaceTime for Windows 0.1.2 startup ===");
         UnhandledException += OnUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
 

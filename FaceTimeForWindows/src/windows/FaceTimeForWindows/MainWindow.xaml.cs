@@ -6,33 +6,62 @@ using Microsoft.UI.Xaml.Media;
 
 namespace FaceTimeForWindows;
 
-public sealed partial class MainWindow : Window
+public sealed class MainWindow : Window
 {
     private static readonly SolidColorBrush CardBrush = new(Color.FromArgb(255, 27, 29, 34));
     private static readonly SolidColorBrush MutedBrush = new(Color.FromArgb(255, 161, 161, 170));
 
+    private readonly ContentControl _body = new()
+    {
+        HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        VerticalContentAlignment = VerticalAlignment.Stretch
+    };
+
+    private WebView2? _activeWebView;
+
     public MainWindow()
     {
-        InitializeComponent();
-        AppNavigation.SelectedItem = AppNavigation.MenuItems[0];
-        ContentFrame.Content = BuildRecent();
+        Title = "FaceTime for Windows — 0.1.2";
+        var layout = new Grid { Background = new SolidColorBrush(Color.FromArgb(255, 16, 17, 20)), RequestedTheme = ElementTheme.Dark };
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(252) });
+        layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var sidebar = new StackPanel { Spacing = 8, Padding = new Thickness(18, 24, 18, 18), Background = CardBrush };
+        sidebar.Children.Add(new TextBlock { Text = "FaceTime", FontSize = 25, FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 18) });
+        AddNavigation(sidebar, "Недавние", BuildRecent);
+        AddNavigation(sidebar, "Избранное", () => BuildSimplePage("Избранное", "Здесь будут контакты, которым вы звоните чаще всего."));
+        AddNavigation(sidebar, "Контакты", BuildContacts);
+        AddNavigation(sidebar, "Новый звонок", BuildNewCall);
+        AddNavigation(sidebar, "FaceTime-ссылки", BuildFaceTimeWeb);
+        AddNavigation(sidebar, "Подключить iPhone", BuildPairing);
+        AddNavigation(sidebar, "Настройки", BuildSettings);
+        sidebar.Children.Add(new TextBlock { Text = "Неофициальный клиент · 0.1.2", Foreground = MutedBrush, FontSize = 11, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 24, 0, 0) });
+        Grid.SetColumn(sidebar, 0);
+        var scroll = new ScrollViewer { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto };
+        Grid.SetColumn(scroll, 1);
+        layout.Children.Add(sidebar);
+        layout.Children.Add(scroll);
+        _body.Content = BuildRecent();
+        Content = layout;
+        Closed += (_, _) => CloseWebView();
     }
 
-    private void AppNavigation_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    private void AddNavigation(StackPanel sidebar, string label, Func<UIElement> build)
     {
-        if (args.IsSettingsSelected) { ContentFrame.Content = BuildSettings(); return; }
-        if (args.SelectedItem is not NavigationViewItem item || item.Tag is not string tag) return;
-
-        ContentFrame.Content = tag switch
+        var button = new Button { Content = label, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(12, 10, 12, 10) };
+        button.Click += (_, _) =>
         {
-            "Recent" => BuildRecent(),
-            "Favorites" => BuildSimplePage("Избранное", "Здесь будут контакты, которым вы звоните чаще всего."),
-            "Contacts" => BuildContacts(),
-            "NewCall" => BuildNewCall(),
-            "Web" => BuildFaceTimeWeb(),
-            "Pair" => BuildPairing(),
-            _ => BuildRecent()
+            CloseWebView();
+            try { _body.Content = build(); }
+            catch (Exception ex) { _body.Content = Card("Не удалось открыть раздел", ex.Message); }
         };
+        sidebar.Children.Add(button);
+    }
+
+    private void CloseWebView()
+    {
+        if (_activeWebView is null) return;
+        try { _activeWebView.Close(); } catch { }
+        _activeWebView = null;
     }
 
     private StackPanel NewPage(string title, string subtitle)
@@ -103,10 +132,11 @@ public sealed partial class MainWindow : Window
         var input = new TextBox { PlaceholderText = "https://facetime.apple.com/...", Width = 560, HorizontalAlignment = HorizontalAlignment.Left };
         var status = new TextBlock { Text = "Только официальные ссылки facetime.apple.com.", Foreground = MutedBrush, TextWrapping = TextWrapping.Wrap };
         var browser = new WebView2 { Height = 520, MinWidth = 640 };
+        _activeWebView = browser;
         var open = new Button { Content = "Открыть FaceTime" };
         open.Click += async (_, _) =>
         {
-            if (!Uri.TryCreate(input.Text.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.Host != "facetime.apple.com")
+            if (!Uri.TryCreate(input.Text.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.Host != "facetime.apple.com" || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo))
             {
                 status.Text = "Введите действительную ссылку https://facetime.apple.com/...";
                 return;

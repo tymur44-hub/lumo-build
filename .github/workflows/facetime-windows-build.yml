@@ -44,6 +44,31 @@ jobs:
             throw 'The Visual C++ Redistributable download appears incomplete.'
           }
 
+      - name: Smoke test native window startup
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:LOCALAPPDATA 'FaceTimeForWindows/startup.log'
+          Remove-Item $log -ErrorAction SilentlyContinue
+          $exe = (Resolve-Path 'FaceTimeForWindows/publish/FaceTimeForWindows.exe').Path
+          $p = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru
+          try {
+            $ok = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              Start-Sleep -Seconds 1
+              $p.Refresh()
+              if ($p.HasExited) { break }
+              if ((Test-Path $log) -and ((Get-Content $log -Raw) -match 'MainWindow activated successfully') -and ($p.MainWindowHandle -ne 0)) { $ok = $true; break }
+            }
+            if (Test-Path $log) { Get-Content $log }
+            if (-not $ok) { throw 'Application did not activate its main window.' }
+            Start-Sleep -Seconds 3
+            $p.Refresh()
+            if ($p.HasExited) { throw 'Application exited immediately after launch.' }
+            Write-Host 'Native window startup smoke test passed.'
+          } finally {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
+
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
 
@@ -54,11 +79,11 @@ jobs:
           [Setup]
           AppId={{8E70E154-2D4D-4C5B-AE79-6E2F31A3B8A0}
           AppName=FaceTime for Windows
-          AppVersion=0.1.1
+          AppVersion=0.1.2
           DefaultDirName={autopf}\FaceTime for Windows
           DefaultGroupName=FaceTime for Windows
           OutputDir=FaceTimeForWindows\installer
-          OutputBaseFilename=FaceTimeForWindows-Setup-x64-v0.1.1
+          OutputBaseFilename=FaceTimeForWindows-Setup-x64-v0.1.2
           Compression=lzma2
           SolidCompression=yes
           WizardStyle=modern
@@ -74,12 +99,12 @@ jobs:
           Source: "FaceTimeForWindows\prerequisites\vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
           [Icons]
-          Name: "{autoprograms}\FaceTime for Windows"; Filename: "{app}\FaceTimeForWindows.exe"
+          Name: "{autoprograms}\FaceTime for Windows"; Filename: "{app}\FaceTimeForWindows.exe"; WorkingDir: "{app}"
           Name: "{autodesktop}\FaceTime for Windows"; Filename: "{app}\FaceTimeForWindows.exe"
 
           [Run]
           Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft Visual C++ Runtime..."; Flags: runhidden waituntilterminated
-          Filename: "{app}\FaceTimeForWindows.exe"; Description: "Launch FaceTime for Windows"; Flags: postinstall nowait skipifsilent
+          Filename: "{app}\FaceTimeForWindows.exe"; Description: "Launch FaceTime for Windows"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
           '@ | Set-Content -Path FaceTimeForWindows.iss -Encoding UTF8
 
       - name: Compile installer
@@ -93,14 +118,14 @@ jobs:
       - name: Verify installer exists
         shell: pwsh
         run: |
-          $installer = 'FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.1.exe'
+          $installer = 'FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.2.exe'
           if (-not (Test-Path $installer)) { throw "Installer not found: $installer" }
           Write-Host "Installer size: $((Get-Item $installer).Length) bytes"
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
-          name: FaceTimeForWindows-Setup-x64-v0.1.1
-          path: FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.1.exe
+          name: FaceTimeForWindows-Setup-x64-v0.1.2
+          path: FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.2.exe
           if-no-files-found: error
           retention-days: 14
