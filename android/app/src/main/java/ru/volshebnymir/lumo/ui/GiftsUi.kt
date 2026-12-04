@@ -103,10 +103,10 @@ object Gifts {
             val loaded = applyArt(Api.rpc("lm_gift_art") as? org.json.JSONObject)
             if (loaded > 0) {
                 artLoadedAt = now
-                AppModel.ctx.let { App.Log("gift art loaded: $loaded") }
-            } else App.Log("gift art returned no SVG")
+                android.util.Log.d("LumoGifts", "gift art loaded: $loaded")
+            } else android.util.Log.w("LumoGifts", "gift art returned no SVG")
         } catch (e: Exception) {
-            App.Log("gift art request failed: " + (e.message ?: e.javaClass.simpleName))
+            android.util.Log.w("LumoGifts", "gift art request failed", e)
         }
     }
 
