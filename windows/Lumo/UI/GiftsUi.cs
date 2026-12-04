@@ -92,12 +92,13 @@ public static class Gifts
     }
 
     /// <summary>Купить подарок (себе или другу)</summary>
-    public static async Task<bool> Buy(Gift g, string? to)
+    public static async Task<bool> Buy(Gift g, string? to, Action<JsonNode?>? onReceipt = null)
     {
         try
         {
             var p = new JsonObject { ["p_gift"] = g.Id }; if (to != null) p["p_to"] = to;
             var r = await Api.Rpc("lm_gift_buy", p);
+            onReceipt?.Invoke(r);
             Store.Say((to == null ? "Подарок куплен" : "Подарок отправлен") + $" · №{r.Int("serial") ?? 0}");
             return true;
         }
