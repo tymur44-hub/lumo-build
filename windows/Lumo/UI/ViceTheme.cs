@@ -80,7 +80,7 @@ public static class Vice
             canvas.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geo, Fill = T.B(j==0 ? 0xFF536D88u : j==1 ? 0xFF253D57u : 0xFF101E35u) });
         }
         var flakes = new List<Microsoft.UI.Xaml.Shapes.Ellipse>();
-        for (int i=0;i<65;i++) { var f=new Microsoft.UI.Xaml.Shapes.Ellipse { Width=2+i%4, Height=2+i%4, Fill=T.B(0xFFFFFFFF), Opacity=.65 }; flakes.Add(f); canvas.Children.Add(f); }
+        for (int i=0;i<65;i++) { var f=new Microsoft.UI.Xaml.Shapes.Ellipse { Width=2+i%4, Height=2+i%4, Fill=T.B(0xFFFFFFFF), Opacity=.42 }; flakes.Add(f); canvas.Children.Add(f); }
         var clock=System.Diagnostics.Stopwatch.StartNew();
         var timer=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(50) };
         void Frame() {
@@ -90,12 +90,12 @@ public static class Vice
                 for(int i=1;i<=32;i++) f.Segments.Add(new LineSegment { Point=new Windows.Foundation.Point(i*25,80+j*3+Math.Sin(i/32.0*6+t*.32+j/16)*45) });
                 var geo=new PathGeometry();geo.Figures.Add(f);bands[j].Data=geo;
             }
-            for(int i=0;i<flakes.Count;i++){Canvas.SetLeft(flakes[i],(i*73.37+Math.Sin(t*.6+i)*12+800)%800);Canvas.SetTop(flakes[i],(i*49.7+t*(10+i%6*5))%600);}
+            for(int i=0;i<flakes.Count;i++){double x=(i*73.37+Math.Sin(t*.6+i)*12+800)%800; double y=(i*49.7+t*(10+i%6*5))%600; Canvas.SetLeft(flakes[i],x); Canvas.SetTop(flakes[i],y); double edge=Math.Min(1,Math.Min(x/100.0,(800-x)/100.0)); double vertical=Math.Min(1,Math.Min(y/90.0,(600-y)/130.0)); flakes[i].Opacity=.48*edge*vertical;}
         }
         timer.Tick += (_,_) => Frame();
         canvas.Loaded += (_,_) => { Frame(); if(new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) timer.Start(); };
         canvas.Unloaded += (_,_) => timer.Stop();
-        return new Viewbox { Stretch=Stretch.UniformToFill, Child=canvas, IsHitTestVisible=false };
+        return new Viewbox { Stretch=Stretch.UniformToFill, Child=canvas, IsHitTestVisible=false, OpacityMask = new LinearGradientBrush { StartPoint = new Windows.Foundation.Point(0,0), EndPoint = new Windows.Foundation.Point(0,1), GradientStops = { new GradientStop { Color = Windows.UI.Color.FromArgb(0,255,255,255), Offset = 0 }, new GradientStop { Color = Windows.UI.Color.FromArgb(210,255,255,255), Offset = .16 }, new GradientStop { Color = Windows.UI.Color.FromArgb(255,255,255,255), Offset = .55 }, new GradientStop { Color = Windows.UI.Color.FromArgb(0,255,255,255), Offset = 1 } } } };
     }
     public static UIElement Art(string slot, double? height = null) {
         var g = new Grid { Background = T.Grad(ColorValue("bg", 0xFF101A32), ColorValue("end", 0xFF243B59)), IsHitTestVisible = false };
