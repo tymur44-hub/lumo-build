@@ -174,10 +174,23 @@ body.vice #call .cbtns button.acc{background:#2bd67b;border:0;box-shadow:0 0 0 2
     const t=document.createElement('span'),b=document.createElement('b'),desc=document.createElement('small'),i=document.createElement('input');
     b.textContent=String(e.title||'Тема').slice(0,100);desc.textContent=String(e.description||'Временное оформление Lumo').slice(0,240);t.append(b,desc);i.type='checkbox';i.checked=!disabled();i.onchange=()=>{try{if(i.checked)localStorage.removeItem(OFF+':'+e.id);else localStorage.setItem(OFF+':'+e.id,'1')}catch{}apply()};label.append(t,i);hd.after(label);
   }
+  const motionStyle=document.createElement('style');
+  motionStyle.textContent=`@keyframes auroraDrift{50%{background-position:90% 30%,10% 70%,center}}@keyframes auroraSnow{to{transform:translateY(100px)}}@keyframes auroraLogo{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:scale(1)}}body.lm-aurora #side::before,body.lm-aurora #chat,body.lm-aurora #call,body.lm-aurora #lm-event-intro{background-image:radial-gradient(ellipse at 30% 20%,#22ddb577,transparent 55%),radial-gradient(ellipse at 75% 35%,#7955ef88,transparent 55%),linear-gradient(155deg,#080d20,#283061 65%,#101e35);background-size:150% 150%,150% 150%,cover;animation:auroraDrift 9s ease-in-out infinite alternate}body.lm-aurora #lm-event-intro div{animation:auroraLogo .85s ease both}#lm-aurora-snow{position:fixed;inset:0;pointer-events:none;z-index:99997;overflow:hidden}#lm-aurora-snow i{position:absolute;color:#fff;opacity:.65;animation:auroraSnow 4s linear infinite}@media(prefers-reduced-motion:reduce){body.lm-aurora *,#lm-aurora-snow i{animation:none!important}}`;
+  document.head.append(motionStyle);
+  function auroraMotion(on){
+    document.body.classList.toggle('lm-aurora',on);
+    let snow=document.getElementById('lm-aurora-snow');
+    if(!on){snow?.remove();return}
+    if(snow)return;
+    snow=document.createElement('div');snow.id='lm-aurora-snow';snow.setAttribute('aria-hidden','true');
+    for(let i=0;i<55;i++){const f=document.createElement('i');f.textContent=i%7===0?'❄':'•';f.style.cssText='left:'+(i*73.37%100)+'%;top:'+(i*49.7%110-10)+'%;font-size:'+(4+i%4*2)+'px;animation-delay:-'+(i%17/4)+'s;animation-duration:'+(3+i%5)+'s';snow.append(f)}
+    document.body.append(snow);
+  }
   function apply(){
     const on=active(e)&&!disabled(), d=on?e.design:null;
     const sig=JSON.stringify([on,e,document.documentElement.dataset.theme]);if(sig===signature){toggleRow();return}signature=sig;
     document.body.classList.toggle('lm-event',on);
+    auroraMotion(on&&e.id==='aurora');
     if(!on){vars.textContent='';document.getElementById('lm-event-intro')?.remove();toggleRow();return}
     const c=d.colors||{},a1=color(c.a1,'#7c5cff'),a2=color(c.a2,'#22c1ff');
     const map={bg:'--bg',panel:'--panel',panel2:'--panel2',chatBg:'--chatbg',bubble:'--in',text:'--text',muted:'--muted',a1:'--a1',a2:'--a2'};
