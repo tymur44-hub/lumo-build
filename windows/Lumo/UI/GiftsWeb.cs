@@ -54,12 +54,28 @@ public sealed class GiftsWeb : Grid, IFillPage
     static JsonObject GiftJson(string id, string name, string rarity)
     {
         var j = new JsonObject { ["id"] = id, ["name"] = name, ["rarity"] = rarity, ["rarityName"] = Gifts.RarityName(rarity) };
-        // анимированный рисунок, как в мобильной версии (SVG с анимацией)
+        // SVG отдаём прямо в WebView как data URI: не зависим от виртуального URL-хоста.
+        // Если RPC lm_gift_art недоступен (например, до авторизации), берём копию из Assets.
         var svgFile = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".svg");
-        if (Gifts.Svg(id) is string svg && svg.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+        string? svg = Gifts.Svg(id);
+        if (string.IsNullOrWhiteSpace(svg) || !svg.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+        {
+            try { if (File.Exists(svgFile)) svg = File.ReadAllText(svgFile); }
+            catch (Exception e) { App.Log("gift SVG fallback " + id + ": " + e.Message); }
+        }
+        if (!string.IsNullOrWhiteSpace(svg) && svg.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
             j["img"] = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg));
-        else if (File.Exists(svgFile))
-            j["img"] = "https://lumo.app.local/gifts/gift_" + id + ".svg";
+        else
+        {
+            var pngFile = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".png");
+            try
+            {
+                if (File.Exists(pngFile))
+                    j["img"] = "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(pngFile));
+                else App.Log("gift artwork missing: " + id);
+            }
+            catch (Exception e) { App.Log("gift artwork " + id + ": " + e.Message); }
+        }
         return j;
     }
 
