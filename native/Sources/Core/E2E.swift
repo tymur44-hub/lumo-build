@@ -80,7 +80,7 @@ final class E2E: ObservableObject {
     }
 
     func setup(_ uid: String) async {
-        if me == uid, status == .ready, priv != nil, verified { return }
+        if me == uid, status == .ready, priv != nil, verified { if !backedUp { await autoBackup() }; return }
         let local = loadLocal(uid)
         // ключ на устройстве есть — включаем шифрование сразу, без сети: сообщения видны и без интернета
         if let l = local, !(me == uid && priv != nil && status == .ready) {
@@ -97,10 +97,10 @@ final class E2E: ObservableObject {
                 status = .ready
                 promptBackup = false
                 // копии нет или она под паролем — тихо сохраняем копию без пароля
-                if b.first?.int("iters") != 0 { backedUp = await autoBackup() || !b.isEmpty } else { backedUp = true }
+                if b.first?.int("iters") != 0 { backedUp = await autoBackup() } else { backedUp = true }
                 return
             }
-            if local != nil { kcClear("key_" + uid); chatKeys = [:] } // на сервере другой ключ — это устройство отстало
+            if local != nil { chatKeys = [:] } // на сервере другой ключ — это устройство отстало
             if let s = srv {
                 if await autoRestore(uid, srvPub: s) { return }
                 me = uid; priv = nil; status = .needRestore; return
@@ -125,6 +125,12 @@ final class E2E: ObservableObject {
         try install(uid, d, p)
         backedUp = false
         status = .ready
+    }
+
+    func retryRestore() async -> Bool {
+        guard let uid = me else { return false }
+        await setup(uid)
+        return status == .ready
     }
 
     func forget() {
