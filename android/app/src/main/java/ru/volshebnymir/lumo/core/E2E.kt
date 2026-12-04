@@ -156,7 +156,7 @@ object E2E {
     }
 
     suspend fun setup(uid: String) {
-        if (me == uid && status == Status.Ready && myPriv != null && verified) return
+        if (me == uid && status == Status.Ready && myPriv != null && verified) { if (!backedUp) autoBackup(); return }
         installLocal(uid)
         runCatching {
             val srv = Api.select("lm_keys", mapOf("select" to "pub", "user_id" to "eq.$uid")).firstOrNull()?.str("pub")
@@ -169,10 +169,10 @@ object E2E {
                 status = Status.Ready
                 promptBackup = false
                 // копии нет или она под паролем — тихо сохраняем копию без пароля
-                backedUp = if (b?.int("iters") != 0) autoBackup() || b != null else true
+                backedUp = if (b?.int("iters") != 0) autoBackup() else true
                 return
             }
-            if (local != null) { clearLocal(uid); chatKeys.clear() } // на сервере другой ключ: это устройство отстало
+            if (local != null) { chatKeys.clear() } // на сервере другой ключ: это устройство отстало
             if (srv != null) {
                 if (autoRestore(uid, srv)) return@runCatching
                 me = uid; myPriv = null; status = Status.NeedRestore; return@runCatching
@@ -195,6 +195,8 @@ object E2E {
         saveLocal(uid, d, pub); install(uid, d, pub)
         backedUp = false; status = Status.Ready
     }
+
+    suspend fun retryRestore(): Boolean { val uid = me ?: return false; setup(uid); return status == Status.Ready }
 
     fun forget() {
         me = null; myPriv = null; myPub = null; chatKeys.clear(); chatPeer.clear(); peerPubs.clear(); noKeyAt.clear(); changed.clear()
