@@ -23,6 +23,7 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(0), navigationBarStyle = SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
         AppModel.init(applicationContext)
+        ru.volshebnymir.lumo.core.AndroidUpdater.init(applicationContext)
         ru.volshebnymir.lumo.core.RemoteConfig.init(applicationContext)
         AppModel.openUrl = { u -> ru.volshebnymir.lumo.ui.Browser.open(u) }
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
@@ -138,6 +139,15 @@ class MainActivity : FragmentActivity() {
         if (requestCode == 2) ru.volshebnymir.lumo.core.Calls.answer()
     }
 
-    override fun onResume() { super.onResume(); AppModel.foreground(true); AppModel.scope.launch { ru.volshebnymir.lumo.core.RemoteConfig.refresh() } }
+    override fun onResume() {
+        super.onResume()
+        AppModel.foreground(true)
+        val pendingInstaller = ru.volshebnymir.lumo.core.AndroidInstaller.resumePending(this)
+        if (!pendingInstaller) ru.volshebnymir.lumo.core.AndroidUpdater.onResume()
+        AppModel.scope.launch {
+            ru.volshebnymir.lumo.core.RemoteConfig.refresh()
+            ru.volshebnymir.lumo.core.AndroidUpdater.check()
+        }
+    }
     override fun onPause() { super.onPause(); AppModel.foreground(false) }
 }
