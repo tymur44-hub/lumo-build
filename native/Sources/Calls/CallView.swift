@@ -23,6 +23,7 @@ struct RTCVideoView: UIViewRepresentable {
 
     func updateUIView(_ v: AspectVideoView, context: Context) {
         v.alwaysFill = fill
+        v.video.transform = mirror ? CGAffineTransform(scaleX: -1, y: 1) : .identity
         if context.coordinator.track !== track {
             context.coordinator.track?.remove(v.video)
             track?.add(v.video)
@@ -82,6 +83,8 @@ struct CallView: View {
     @State private var now = Date()
     /// в видеозвонке кнопки сами прячутся через 5 секунд, касание экрана возвращает их
     @State private var uiShown = true
+    @State private var selfLarge = false
+    private var swapped: Bool { selfLarge && (showRemote || showRelay) && calls.localVideo != nil && !calls.camOff }
     @State private var lastTouch = Date()
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
@@ -98,7 +101,9 @@ struct CallView: View {
                 AuroraBackground(intensity: calls.state == .active ? 0.8 : 1, speed: calls.state == .active ? 0.7 : 1.4)
             }
             if calls.video && calls.state == .active { PiPAnchor().frame(width: 2, height: 2).opacity(0.01).allowsHitTesting(false) }
-            if showRemote {
+            if swapped, let lv = calls.localVideo {
+                RTCVideoView(track: lv, mirror: calls.front, fill: true).ignoresSafeArea()
+            } else if showRemote {
                 RTCVideoView(track: calls.remoteVideo).ignoresSafeArea()
             } else if showRelay, let im = calls.relayImage {
                 Image(uiImage: im).resizable().scaledToFill().ignoresSafeArea()
@@ -188,10 +193,17 @@ struct CallView: View {
                 VStack {
                     HStack {
                         Spacer()
-                        RTCVideoView(track: lv, mirror: true, fill: true)
+                        Group {
+                            if swapped {
+                                if showRemote { RTCVideoView(track: calls.remoteVideo, fill: true) }
+                                else if let im = calls.relayImage { Image(uiImage: im).resizable().scaledToFill() }
+                            } else { RTCVideoView(track: lv, mirror: calls.front, fill: true) }
+                        }
                             .frame(width: 112, height: 160)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
                             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.3)))
+                            .contentShape(Rectangle())
+                            .onTapGesture { if showRemote || showRelay { selfLarge.toggle(); touch() } }
                             .padding(.trailing, 16).padding(.top, 50)
                     }
                     Spacer()
@@ -206,6 +218,7 @@ struct CallView: View {
                 withAnimation(.easeInOut(duration: 0.45)) { uiShown = false }
             }
         }
+        .onChange(of: calls.state) { if $0 == .idle { selfLarge = false } }
         .onChange(of: calls.remoteVideo) { CallPiP.shared.setTrack(calls.video ? $0 : nil) }
         .onChange(of: calls.relayImage) { if let im = $0 { CallPiP.shared.push(im) } }
         .onAppear { CallPiP.shared.setTrack(calls.video ? calls.remoteVideo : nil) }
