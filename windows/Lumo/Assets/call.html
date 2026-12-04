@@ -67,6 +67,7 @@ html,body{height:100%;background:transparent;color:var(--text);font-family:"Sego
 #call.vice .b.green{background:#2bd67b;border:0;box-shadow:0 0 0 2px #0c0620,4px 4px 0 2px #0c0620}
 #call.vice .lab{color:#fff;opacity:.85}
 #call.swap #lv{inset:0;width:100%;height:100%;aspect-ratio:auto;border-radius:0;border:0;box-shadow:none;z-index:0} #call.swap #rv{inset:18px 18px auto auto;width:220px;height:165px;border-radius:16px;z-index:5;cursor:pointer} #call.swap #rvbg,#call.swap #fitbtn{display:none!important} #lv{cursor:pointer}
+#call.event-theme{background:var(--event-art,linear-gradient(145deg,#101a32,#243b59)) center/cover no-repeat}#call.event-theme #av{box-shadow:0 0 0 3px var(--event-accent,#7c5cff)}
 </style>
 </head>
 <body>
@@ -119,9 +120,19 @@ const LIVE=new Set();
 function releaseDevices(){ LIVE.forEach(t=>{ try{ t.stop(); }catch{} }); LIVE.clear(); }
 setInterval(()=>{ if(!C.st && (typeof G==='undefined'||!G) && LIVE.size) releaseDevices(); },4000);
 
+let eventTheme=null;
+function applyEventTheme(box){
+  const t=eventTheme; const color=(x,d)=>/^#[0-9a-f]{6}$/i.test(x||'')?x:d;
+  box.classList.toggle('event-theme',!!t?.active);
+  if(t?.active){let u=null;try{const p=new URL(t.image);if(p.protocol==='https:')u=p.href}catch{}
+    box.style.setProperty('--event-art',u?'linear-gradient(#0003,#0005),url('+JSON.stringify(u)+')':'linear-gradient(145deg,'+color(t.bg,'#101a32')+','+color(t.end,'#243b59')+')');
+    box.style.setProperty('--event-accent',color(t.accent,'#7c5cff'));
+  }else{box.style.removeProperty('--event-art');box.style.removeProperty('--event-accent');}
+}
 window.LC={cmd(m){
   switch(m.op){
-    case 'init': ME=m.me; if(m.ice&&m.ice.length) ICE=m.ice; Object.assign(CFG,m.cfg||{}); break;
+    case 'theme': eventTheme=m.theme; if(C.st) callUI(); else if(G) gUI(); break;
+    case 'init': eventTheme=m.theme||null; ME=m.me; if(m.ice&&m.ice.length) ICE=m.ice; Object.assign(CFG,m.cfg||{}); break;
     case 'cfg': Object.assign(CFG,m.cfg||{}); break;
     case 'res': { const r=reqs.get(m.id); if(r){ reqs.delete(m.id); r(m.value); } break; }
     case 'sig': onSig(m.payload); break;
@@ -299,7 +310,8 @@ function btn(id,cls,icon,label,fn){ return `<div class="bw"><button class="b ${c
 function callUI(){
   const box=$('#call');
   if(!C.st){ if(G){ gUI(); return; } box.className=''; post({op:'hide'}); return; }
-  box.className='on'+(location.hash.includes('vice')?' vice':'')+(C.st==='incoming'?' inc':'')+(C.st==='active'&&C.everUp&&!C.reconn?' good':'');
+  box.className='on'+((eventTheme?eventTheme.legacy:location.hash.includes('vice'))?' vice':'')+(C.st==='incoming'?' inc':'')+(C.st==='active'&&C.everUp&&!C.reconn?' good':'');
+  applyEventTheme(box);
   const av=$('#av'); const c=AV[((C.peerColor||0)%8+8)%8];
   av.style.background=C.peerAvatar?`url("${C.peerAvatar}") center/cover`:`linear-gradient(135deg,${c[0]},${c[1]})`;
   av.textContent=C.peerAvatar?'':initials(C.peerName);
@@ -371,7 +383,7 @@ function gend(remote){
 function pMeta(p){ try{ return JSON.parse(p.metadata||'{}'); }catch{ return {}; } }
 function gUI(){
   if(!G){ return; }
-  const box=$('#call'); box.className='on grp';
+  const box=$('#call'); box.className='on grp'; applyEventTheme(box);
   $('#gtitle').textContent=G.title+' · '+(G.room.remoteParticipants.size+1)+' '+(((G.room.remoteParticipants.size+1)%10===1&&(G.room.remoteParticipants.size+1)%100!==11)?'участник':'участника');
   const L=window.LivekitClient;
   const ps=[G.room.localParticipant,...G.room.remoteParticipants.values()];

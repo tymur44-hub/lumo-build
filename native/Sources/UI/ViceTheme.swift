@@ -23,7 +23,7 @@ enum Vice {
 /// Наблюдатель для перерисовки при включении/выключении темы
 final class ViceState: ObservableObject {
     static let shared = ViceState()
-    @Published var off: Bool = UserDefaults.standard.bool(forKey: Vice.offKey) { didSet { UserDefaults.standard.set(off, forKey: Vice.offKey) } }
+    @Published var off: Bool = UserDefaults.standard.bool(forKey: Vice.offKey) { didSet { UserDefaults.standard.set(off, forKey: Vice.offKey); Appearance.shared.objectWillChange.send() } }
     @MainActor var on: Bool { Vice.available && !off }
 }
 
@@ -189,7 +189,7 @@ struct ViceIntro: View {
 
     var body: some View {
         if Vice.generic {
-            ZStack { EventArt(slot: "intro"); VStack(spacing: 16) { Text("LUMO").font(.system(size: 64, weight: .black)).foregroundColor(.white); Text(Vice.title).font(.title2.bold()).foregroundColor(.white) }.padding(24).background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 24)) }
+            ZStack { EventArt(slot: "intro"); VStack(spacing: 16) { Text("LUMO").font(.system(size: 64, weight: .black)).foregroundColor(.white); Text(Vice.title).font(.title2.bold()).foregroundColor(.white) }.padding(24).background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 24)) }
                 .ignoresSafeArea().onTapGesture { onDone() }.task { try? await Task.sleep(nanoseconds: 2_500_000_000); if !Task.isCancelled { onDone() } }
         } else { legacy }
     }

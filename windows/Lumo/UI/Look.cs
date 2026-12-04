@@ -59,8 +59,8 @@ public sealed class LookWeb : Grid, IFillPage
             var ic = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(9), Background = Vice.OutBrush, Child = T.Icon("\uE706", 16, T.White) };
             row.Children.Add(ic);
             var tx = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            tx.Children.Add(T.Txt("Vice Nights", 15, bold: true));
-            tx.Children.Add(T.Txt("Закат, неон и пальмы — до 1 декабря", 12.5, T.Muted));
+            tx.Children.Add(T.Txt(Vice.Title, 15, bold: true));
+            tx.Children.Add(T.Txt(Vice.Description, 12.5, T.Muted));
             Grid.SetColumn(tx, 1); row.Children.Add(tx);
             var sw = new ToggleSwitch { IsOn = !Vice.Off, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
             sw.Toggled += (_, _) => Vice.SetOff(!sw.IsOn);

@@ -968,8 +968,8 @@ fun AppearanceScreen() {
                     Icon(Icons.Filled.WbTwilight, null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text("Vice Nights", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Text("Закат, неон и пальмы — до 1 декабря", color = p.muted, fontSize = 12.5.sp)
+                    Text(Vice.title, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                    Text(Vice.description, color = p.muted, fontSize = 12.5.sp)
                 }
                 androidx.compose.material3.Switch(!Vice.off, { Vice.changeOff(!it) },
                     colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Vice.pink))

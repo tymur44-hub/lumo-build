@@ -34,6 +34,7 @@ public sealed class CallHost
         win = w; this.layer = layer; I = this;
         layer.Children.Add(web);
         Collapse();
+        Vice.Changed += SyncTheme;
         _ = Init();
     }
 
@@ -79,6 +80,7 @@ public sealed class CallHost
         Send(new JsonObject
         {
             ["op"] = "init",
+            ["theme"] = Vice.CallDesign(),
             ["me"] = J.O(("id", me.Id), ("name", me.Name), ("avatar", Net.Px(me.AvatarUrl)), ("color", me.Color)),
             ["ice"] = ice,
             ["cfg"] = new JsonObject
@@ -89,6 +91,8 @@ public sealed class CallHost
             },
         });
     }
+
+    void SyncTheme() { if (ready) Send(new JsonObject { ["op"] = "theme", ["theme"] = Vice.CallDesign() }); }
 
     void Send(JsonObject m)
     {
@@ -152,6 +156,7 @@ public sealed class CallHost
         {
             case "ready":
                 ready = true;
+                SyncTheme();
                 foreach (var js in pending) try { _ = web.CoreWebView2.ExecuteScriptAsync(js); } catch { }
                 pending.Clear();
                 if (attachedTo != null) await SendInit();

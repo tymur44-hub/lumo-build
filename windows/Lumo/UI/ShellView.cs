@@ -56,8 +56,8 @@ public sealed class ShellView : Grid
         ToolTipService.SetToolTip(stars, "Уровень розыска: чаты с непрочитанными");
         void SyncStars()
         {
-            stars.Visibility = Vice.On ? Visibility.Visible : Visibility.Collapsed;
-            if (!Vice.On) return;
+            stars.Visibility = Vice.On && !Vice.Generic ? Visibility.Visible : Visibility.Collapsed;
+            if (!Vice.On || Vice.Generic) return;
             var n = Math.Min(5, Store.Chats.Count(c => c.Unread > 0 && !c.Muted));
             for (int i = 0; i < 5; i++) ((FontIcon)stars.Children[i]).Foreground = i < n ? T.B(0xFFFFD36B) : T.B(0x4DFFFFFF);
         }

@@ -117,6 +117,8 @@ struct RootView: View {
     @ObservedObject private var savedAccounts = Accounts.shared
     @ObservedObject private var rc = RemoteConfig.shared
     @State private var viceIntro = Vice.on
+    @State private var shownEvent = Vice.on ? RemoteConfig.shared.eventTheme : nil
+    @Environment(\.scenePhase) private var themePhase
 
     var body: some View {
         ZStack {
@@ -152,6 +154,14 @@ struct RootView: View {
                 .transition(.opacity)
                 .allowsHitTesting(false)
             }
+        }
+        .onChange(of: rc.eventTheme) { id in
+            if id != shownEvent && Vice.on { shownEvent = id; viceIntro = true }
+            if id == nil { viceIntro = false }
+        }
+        .task(id: themePhase) {
+            guard themePhase == .active else { return }
+            while !Task.isCancelled { await rc.refresh(); try? await Task.sleep(nanoseconds: 60_000_000_000) }
         }
         .animation(.easeInOut(duration: 0.2), value: model.toast)
         .fullScreenCover(isPresented: $calls.showUI) { CallView().environmentObject(calls) }

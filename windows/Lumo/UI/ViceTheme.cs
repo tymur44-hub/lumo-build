@@ -1,4 +1,5 @@
 using Lumo.Core;
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
@@ -14,18 +15,34 @@ namespace Lumo.UI;
 public static class Vice
 {
     public static event Action? Changed;
+    static JsonNode? Read(string key) { try { return JsonNode.Parse(Prefs.Get(key) ?? "{}"); } catch { return null; } }
+    static JsonNode? Event => Read("remote_event");
+    public static JsonNode? Design => Available && Event.Get("design").Int("version") == 1 ? Event.Get("design") : null;
+    public static bool Generic => Design != null;
+    public static string Title => Event.Str("title") ?? "Vice Nights";
+    public static string Description => Event.Str("description") ?? (Generic ? "Временное оформление Lumo" : "Закат, неон и пальмы");
+    public static string? ImageUrl(string slot) { var v = Design.Get("images").Str(slot); return Uri.TryCreate(v, UriKind.Absolute, out var u) && u.Scheme == "https" ? u.AbsoluteUri : null; }
+    public static uint ColorValue(string key, uint fallback) { var v = Design.Get("colors").Str(key)?.TrimStart('#'); return v != null && v.Length == 6 && uint.TryParse(v, System.Globalization.NumberStyles.HexNumber, null, out var n) ? 0xFF000000u | n : fallback; }
     public static bool Available
     {
         get
         {
             if (Environment.GetEnvironmentVariable("LUMO_DEMO") == "1") return true;   // скриншоты сборки
-            if (Prefs.Get("vice_id") != "vice") return false;
-            return DateTimeOffset.TryParse(Prefs.Get("vice_until"), out var u) ? u > DateTimeOffset.UtcNow : true;
+            if (Prefs.Get("vice_id") != "vice" && Event.Get("design").Int("version") != 1) return false;
+            var start = Event.Str("starts_at"); var end = Prefs.Get("vice_until");
+            if (!string.IsNullOrEmpty(start) && (!DateTimeOffset.TryParse(start, out var a) || a > DateTimeOffset.UtcNow)) return false;
+            return string.IsNullOrEmpty(end) || (DateTimeOffset.TryParse(end, out var u) && u > DateTimeOffset.UtcNow);
         }
     }
     public static bool Off => Prefs.GetBool("vice_off");
     public static bool On => Available && !Off;
-    public static void SetOff(bool v) { Prefs.Set("vice_off", v); Changed?.Invoke(); }
+    public static void SetOff(bool v) { Prefs.Set("vice_off", v); ApplyPalette(); Changed?.Invoke(); }
+    static void ApplyPalette() {
+        var p = Read("remote_palette") as JsonObject ?? new JsonObject();
+        if (On && Design.Get("palette").Get("dark") is JsonObject e) foreach (var kv in e) p[kv.Key] = kv.Value?.DeepClone();
+        T.ApplyRemotePalette(p);
+    }
+    static string? signature;
 
     /// <summary>Узнать у сервера, идёт ли тема (запоминается, работает и без сети)</summary>
     public static async Task Refresh()
@@ -34,22 +51,33 @@ public static class Vice
         {
             var o = await Api.Rpc("lm_get_config");
             var e = o.Get("look").Get("event");
-            T.ApplyRemotePalette(o.Get("look").Get("palette").Get("dark"));
-            var was = On;
-            Prefs.Set("vice_id", e.Str("id") ?? "");
-            Prefs.Set("vice_until", e.Str("until") ?? "");
-            if (was != On) Changed?.Invoke();
+            var eventText = e?.ToJsonString() ?? "{}";
+            var paletteText = o.Get("look").Get("palette").Get("dark")?.ToJsonString() ?? "{}";
+            if (Prefs.Get("remote_event") != eventText) Prefs.Set("remote_event", eventText);
+            if (Prefs.Get("remote_palette") != paletteText) Prefs.Set("remote_palette", paletteText);
+            if (Prefs.Get("vice_id") != (e.Str("id") ?? "")) Prefs.Set("vice_id", e.Str("id") ?? "");
+            if (Prefs.Get("vice_until") != (e.Str("until") ?? "")) Prefs.Set("vice_until", e.Str("until") ?? "");
+            var sig = eventText + paletteText + On;
+            if (signature != sig) { signature = sig; ApplyPalette(); Changed?.Invoke(); }
         }
         catch { }
     }
 
-    public static Brush OutBrush => T.Grad(0xFFFF4F8B, 0xFFFF8A3D);
+    public static Brush OutBrush => T.Grad(ColorValue("a1", 0xFFFF4F8B), ColorValue("a2", 0xFFFF8A3D));
+    public static UIElement Art(string slot, double? height = null) {
+        var g = new Grid { Background = T.Grad(ColorValue("bg", 0xFF101A32), ColorValue("end", 0xFF243B59)), IsHitTestVisible = false };
+        if (height is double h) { g.Height = h; g.VerticalAlignment = VerticalAlignment.Top; }
+        var url = ImageUrl(slot) ?? ImageUrl("wall");
+        if (url != null && T.Bitmap(url, 1600) is { } bitmap) g.Children.Add(new Image { Source = bitmap, Stretch = Stretch.UniformToFill });
+        return g;
+    }
+    public static JsonObject CallDesign() => new() { ["legacy"] = On && !Generic, ["active"] = On && Generic, ["image"] = On ? ImageUrl("call") ?? ImageUrl("wall") : null, ["bg"] = "#" + (ColorValue("bg", 0xFF101A32) & 0xFFFFFF).ToString("X6"), ["end"] = "#" + (ColorValue("end", 0xFF243B59) & 0xFFFFFF).ToString("X6"), ["accent"] = "#" + (ColorValue("a1", 0xFF7C5CFF) & 0xFFFFFF).ToString("X6") };
     public static readonly FontFamily TitleFont = new("Bahnschrift SemiBold Condensed, Bahnschrift, Segoe UI");
 
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
 
     /// <summary>Небо на закате за шапкой списка чатов: солнце, город и пальмы, плавно уходит в фон</summary>
-    public static UIElement Sky() => Safe(() => (UIElement)XamlReader.Load($@"
+    public static UIElement Sky() => Generic ? Art("header", 230) : Safe(() => (UIElement)XamlReader.Load($@"
 <Grid {Ns} Height='230' VerticalAlignment='Top' IsHitTestVisible='False'>
   <Rectangle>
     <Rectangle.Fill>
@@ -81,7 +109,7 @@ public static class Vice
 </Grid>"));
 
     /// <summary>Ночная сцена для фона переписки: градиент, неоновая сетка и пальма</summary>
-    public static UIElement NightWall() => Safe(() => (UIElement)XamlReader.Load($@"
+    public static UIElement NightWall() => Generic ? Art("wall") : Safe(() => (UIElement)XamlReader.Load($@"
 <Grid {Ns} IsHitTestVisible='False'>
   <Rectangle>
     <Rectangle.Fill>
@@ -109,6 +137,7 @@ public static class Vice
     /// <summary>Плашка-«стикер» для даты, как на загрузочных экранах: жёлтая, с обводкой и тенью</summary>
     public static UIElement Plaque(string text)
     {
+        if (Generic) return new Border { Background = T.B(ColorValue("badge", 0xFF5279B5)), CornerRadius = new CornerRadius(10), Padding = new Thickness(11, 4, 11, 4), HorizontalAlignment = HorizontalAlignment.Center, Child = T.Txt(text, 13, T.White, bold: true) };
         var g = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 6), RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5), RenderTransform = new RotateTransform { Angle = -2 } };
         g.Children.Add(new Border { Background = T.B(0xFF0C0620), CornerRadius = new CornerRadius(7), Margin = new Thickness(3, 3, -3, -3) });
         var tb = new TextBlock { Text = text.ToUpperInvariant(), FontFamily = TitleFont, FontSize = 14, Foreground = T.B(0xFF140A2E), CharacterSpacing = 60 };

@@ -88,7 +88,7 @@ public sealed class MainWindow : Window
         Grid.SetRowSpan(toast, 2);
         root.Children.Add(toast);
         Content = root;
-        if (Vice.On) ShowViceIntro();
+        if (Vice.On && !HasAppLock) ShowViceIntro();
 
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         try
@@ -385,6 +385,16 @@ public sealed class MainWindow : Window
     /// <summary>Временная тема Vice Nights: комикс-вступление поверх окна при запуске</summary>
     void ShowViceIntro()
     {
+        if (Vice.Generic) {
+            var cover = new Grid { Background = T.Bg };
+            cover.Children.Add(Vice.Art("intro"));
+            var text = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 12 };
+            text.Children.Add(T.Txt("LUMO", 64, T.White, bold: true)); text.Children.Add(T.Txt(Vice.Title, 24, T.White, bold: true)); cover.Children.Add(text);
+            Grid.SetRowSpan(cover, 2); root.Children.Add(cover);
+            var timer = DispatcherQueue.CreateTimer(); timer.Interval = TimeSpan.FromSeconds(2.5); timer.IsRepeating = false;
+            void Close() { timer.Stop(); root.Children.Remove(cover); }
+            timer.Tick += (_, _) => Close(); cover.Tapped += (_, _) => Close(); timer.Start(); return;
+        }
         try
         {
             var web = new Microsoft.UI.Xaml.Controls.WebView2 { DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 0x14, 0x0A, 0x2E) };

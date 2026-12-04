@@ -53,6 +53,15 @@ class MainActivity : FragmentActivity() {
                 ru.volshebnymir.lumo.ui.PayHost()
                 // временная тема: комикс-вступление при запуске
                 var viceIntro by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(ru.volshebnymir.lumo.ui.Vice.on) }
+                val event = ru.volshebnymir.lumo.core.RemoteConfig.eventTheme
+                var shownEvent by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(if (viceIntro) event else null) }
+                androidx.compose.runtime.LaunchedEffect(event) {
+                    if (event != shownEvent && ru.volshebnymir.lumo.ui.Vice.on) { shownEvent = event; viceIntro = true }
+                    if (event == null) viceIntro = false
+                }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    while (true) { kotlinx.coroutines.delay(60000); if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) ru.volshebnymir.lumo.core.RemoteConfig.refresh() }
+                }
                 if (viceIntro) ru.volshebnymir.lumo.ui.ViceIntro { viceIntro = false }
             }
             ru.volshebnymir.lumo.ui.AccountFlip.Overlay()
