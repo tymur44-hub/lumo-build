@@ -192,7 +192,7 @@ fun SettingsScreen() {
         Card {
             SettingsRow(Icons.Filled.PersonAdd, Color(0xFFFF5B8A), "Пригласить друзей", "Вам и другу — по 25 люменов") { inviteDlg = true }
             Divider()
-            SettingsRow(Icons.Filled.Info, Color(0xFF8E8EA8), "О Lumo") { AppModel.push(Screen.About) }
+            SettingsRow(Icons.Filled.SystemUpdate, Color(0xFF3D8BFF), "Обновить Lumo", "Проверить новую версию и скачать APK") {\n                scope.launch {\n                    runCatching { ru.volshebnymir.lumo.core.RemoteConfig.refresh(force = true) }\n                    val url = ru.volshebnymir.lumo.core.RemoteConfig.updateUrl ?: "https://github.com/tymur44-hub/lumo-build/releases"\n                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }\n                        .onFailure { AppModel.say("Не удалось открыть страницу обновления") }\n                }\n            }\n            SettingsRow(Icons.Filled.Info, Color(0xFF8E8EA8), "О Lumo") { AppModel.push(Screen.About) }
         }
         Card {
             SettingsRow(Icons.AutoMirrored.Filled.Logout, Color(0xFFFF3B5C), "Выйти из аккаунта", titleColor = p.danger) { confirm = true }
