@@ -968,9 +968,9 @@ struct PrivacyView: View {
                 }
                 .padding(.top, 12)
                 TGCard {
-                    Button { if e2e.status == .ready { e2e.promptBackup = true } } label: {
+                    Button { if e2e.status == .ready { Task { model.say(await e2e.autoBackup() ? "Ключи сохранены автоматически" : "Не удалось сохранить ключи, попробуйте позже") } } } label: {
                         TGIconRow(icon: "lock.shield.fill", color: Theme.a1, title: "Сквозное шифрование",
-                                  value: e2e.status == .ready ? (e2e.backedUp ? "Копия ключей сохранена" : "Задайте пароль копии") : "Личные чаты")
+                                  value: e2e.status == .ready ? (e2e.backedUp ? "Копия ключей сохранена" : "Автоматическое сохранение") : "Личные чаты")
                     }
                     .buttonStyle(RowButtonStyle())
                 }
@@ -1017,7 +1017,7 @@ struct PrivacyView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .sheet(isPresented: $showLock) { LockSettingsSheet().environmentObject(model) }
+        .fullScreenCover(isPresented: $showLock) { LockSettingsSheet().environmentObject(model) }
         .sheet(isPresented: $showPolicy) { PolicyView() }
         .navigationTitle("Конфиденциальность")
         .navigationBarTitleDisplayMode(.inline)
