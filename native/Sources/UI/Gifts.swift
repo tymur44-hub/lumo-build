@@ -128,7 +128,7 @@ struct GiftWebView: UIViewRepresentable {
         if let u = Bundle.main.url(forResource: "gift_" + id, withExtension: "svg"),
            let s = try? String(contentsOf: u, encoding: .utf8) { svg = s }
         else if let s = GiftStore.shared.art[id] { svg = s }
-        let motionCSS = animated ? "" : "svg *{animation:none!important;transition:none!important}"
+        let motionCSS = animated ? "" : "svg,svg *{animation:none!important;transition:none!important}"
         let html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}svg{width:100%;height:100%;display:block;preserveAspectRatio:xMidYMid meet}\(motionCSS)</style></head><body>\(svg)</body></html>"
         w.loadHTMLString(html, baseURL: nil)
         return w
