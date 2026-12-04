@@ -26,8 +26,25 @@ public static class T
         return g;
     }
 
-    public static Brush Accent => Grad(0xFF7C5CFF, 0xFF22C1FF);
-    public static Brush Out => Vice.On ? Vice.OutBrush : Grad(0xFF6A4CF5, 0xFF3A7BFF);
+    static readonly LinearGradientBrush accentBrush = Grad(0xFF7C5CFF, 0xFF22C1FF);
+    static readonly LinearGradientBrush outBrush = Grad(0xFF6A4CF5, 0xFF3A7BFF);
+    public static Brush Accent => accentBrush;
+    public static Brush Out => Vice.On ? Vice.OutBrush : outBrush;
+    public static void ApplyRemotePalette(System.Text.Json.Nodes.JsonNode? p)
+    {
+        uint Read(string k, uint fallback)
+        {
+            var v = p.Str(k)?.TrimStart('#');
+            return v != null && v.Length == 6 && uint.TryParse(v, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var c) ? 0xFF000000u | c : fallback;
+        }
+        foreach (var (k, brush, fallback) in new (string, SolidColorBrush, uint)[] {
+            ("bg", Bg, 0xFF0C0D1A), ("panel", Panel, 0xFF13142A), ("panel2", Panel2, 0xFF1A1C36),
+            ("chatBg", ChatBg, 0xFF0E0F22), ("bubble", Bubble, 0xFF1D1F3D), ("text", Text, 0xFFEEF0FF),
+            ("muted", Muted, 0xFF8D90B8), ("a1", A1, 0xFF7C5CFF), ("a2", A2, 0xFF22C1FF)
+        }) brush.Color = C(Read(k, fallback));
+        accentBrush.GradientStops[0].Color = A1.Color; accentBrush.GradientStops[1].Color = A2.Color;
+        outBrush.GradientStops[0].Color = C(Read("a1", 0xFF6A4CF5)); outBrush.GradientStops[1].Color = C(Read("a2", 0xFF3A7BFF));
+    }
 
     static readonly (uint, uint)[] pairs =
     {

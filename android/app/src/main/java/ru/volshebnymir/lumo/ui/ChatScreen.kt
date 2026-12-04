@@ -288,8 +288,8 @@ fun ChatScreen(chatId: String) {
                 LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
                     items(rows, key = { it.key }) { r ->
                         when (r) {
-                            is Row2.Day -> Box(Modifier.animateItem()) { DayChip(r.d) }
-                            is Row2.Msg -> MessageRow(modifier = Modifier.animateItem(fadeInSpec = null),
+                            is Row2.Day -> Box { DayChip(r.d) }
+                            is Row2.Msg -> MessageRow(modifier = Modifier,
                                 m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id,
                                 onTap = { m ->
                                     if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }

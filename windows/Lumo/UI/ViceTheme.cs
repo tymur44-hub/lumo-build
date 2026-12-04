@@ -34,6 +34,7 @@ public static class Vice
         {
             var o = await Api.Rpc("lm_get_config");
             var e = o.Get("look").Get("event");
+            T.ApplyRemotePalette(o.Get("look").Get("palette").Get("dark"));
             var was = On;
             Prefs.Set("vice_id", e.Str("id") ?? "");
             Prefs.Set("vice_until", e.Str("until") ?? "");

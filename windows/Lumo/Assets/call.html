@@ -314,11 +314,12 @@ function callUI(){
   const remoteVid=!!(C.remote&&C.remote.getVideoTracks().length&&!C.peerCamOff);
   if(C.remote){ if(ra.srcObject!==C.remote){ ra.srcObject=C.remote; ra.play().catch(()=>{}); } }
   const rbg=$('#rvbg');
-  if(remoteVid){ if(rv.srcObject!==C.remote){ rv.srcObject=C.remote; rv.muted=true; rv.play().catch(()=>{}); rbg.srcObject=C.remote; rbg.play().catch(()=>{}); } rv.style.display='block'; fitVideo(); } else { rv.style.display='none'; rbg.style.display='none'; }
+  if(remoteVid){ if(rv.srcObject!==C.remote){ rv.srcObject=C.remote; rv.muted=true; rv.play().catch(()=>{}); rbg.srcObject=C.remote; } rv.style.display='block'; fitVideo(); } else { rv.style.display='none'; rbg.style.display='none'; }
   const localVid=!!(C.local&&C.local.getVideoTracks().length&&!C.camOff);
   if(localVid){ if(lv.srcObject!==C.local){ lv.srcObject=C.local; lv.play().catch(()=>{}); } lv.style.display='block'; } else lv.style.display='none';
   box.classList.toggle('vid',remoteVid);
   const swap=localVid&&remoteVid&&box.dataset.swap==='1'; box.classList.toggle('swap',swap);
+  if(swap) rbg.pause(); else if(remoteVid && rbg.style.display!=='none' && rbg.paused) rbg.play().catch(()=>{});
   if(localVid) lv.style.transform=C.local.getVideoTracks()[0].getSettings().facingMode==='environment'?'none':'scaleX(-1)';
   lv.onclick=()=>{if(localVid&&remoteVid){box.dataset.swap=swap?'0':'1';callUI();}};
   rv.onclick=()=>{if(swap){box.dataset.swap='0';callUI();}};

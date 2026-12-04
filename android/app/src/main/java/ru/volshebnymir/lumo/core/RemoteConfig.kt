@@ -83,6 +83,7 @@ object RemoteConfig {
         val h = s?.removePrefix("#") ?: return null
         return if (h.length == 6) h.toLongOrNull(16)?.let { 0xFF000000L or it } else null
     }
+    fun palette(key: String, dark: Boolean): Long? = hex(look.optJSONObject("palette")?.optJSONObject(if (dark) "dark" else "light")?.optString(key))
     private fun arr(o: JSONObject, k: String): List<JSONObject> = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 
     /** [{a:"#rrggbb", b:"#rrggbb", premium:true}] */

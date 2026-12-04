@@ -60,6 +60,8 @@ public static class PrivacyPage
         sec.Children.Add(Sep());
         sec.Children.Add(Row("", 0xFFFF8A3D, "Двухэтапная защита", "На телефоне", (_, _) =>
             Plaque.Show("", "Двухэтапная защита", "Пароль для входа включается в приложении Lumo на телефоне: Настройки → Конфиденциальность.")));
+        sec.Children.Add(Sep());
+        sec.Children.Add(Row("", 0xFF5B6CFF, "Блокировка приложения", MainWindow.HasAppLock ? "Включена" : "Код при входе", (_, _) => App.Win?.ShowPinScreen()));
         sp.Children.Add(sec);
 
         // ---- кто что видит ----

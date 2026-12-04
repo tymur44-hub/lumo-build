@@ -510,7 +510,7 @@ fun ChatListScreen() {
                 if (folder == "all" && archivedList.isNotEmpty()) item(key = "archive") { ArchiveRow(archivedList) }
                 if (pinRow) item(key = "pinned") { PinnedRow(pinnedList) }
                 if (!AppModel.chatsLoaded) items(8) { i -> SkeletonChatRow(i) }
-                items(if (pinRow) list.filter { !it.pinned } else list, key = { it.id }) { c -> ChatRow(c, Modifier.animateItem()) }
+                items(if (pinRow) list.filter { !it.pinned } else list, key = { it.id }) { c -> ChatRow(c, Modifier) }
                 if (AppModel.chatsLoaded && list.isEmpty()) item {
                     Text(if (folder == "all") "Пока нет чатов.\nНайдите людей через поиск или нажмите карандаш" else "Здесь пусто",
                         color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp))

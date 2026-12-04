@@ -173,22 +173,22 @@ enum Theme {
             t.userInterfaceStyle == .dark ? UIColor(hex: dark, alpha: da) : UIColor(hex: light, alpha: la)
         })
     }
-    static var bg: Color { dyn(0xeef0fb, 0x0c0d1a) }
-    static var panel: Color { dyn(0xffffff, 0x13142a) }
-    static var panel2: Color { dyn(0xf4f5fd, 0x1a1c36) }
-    static var chatBg: Color { dyn(0xe7e9fb, 0x0e0f22) }
-    static var bubble: Color { dyn(0xffffff, 0x1d1f3d) }
-    static var text: Color { dyn(0x14163a, 0xeef0ff) }
-    static var muted: Color { dyn(0x7276a0, 0x8d90b8) }
+    static var bg: Color { dyn(RemoteConfig.shared.palette("bg", dark: false) ?? 0xeef0fb, RemoteConfig.shared.palette("bg", dark: true) ?? 0x0c0d1a) }
+    static var panel: Color { dyn(RemoteConfig.shared.palette("panel", dark: false) ?? 0xffffff, RemoteConfig.shared.palette("panel", dark: true) ?? 0x13142a) }
+    static var panel2: Color { dyn(RemoteConfig.shared.palette("panel2", dark: false) ?? 0xf4f5fd, RemoteConfig.shared.palette("panel2", dark: true) ?? 0x1a1c36) }
+    static var chatBg: Color { dyn(RemoteConfig.shared.palette("chatBg", dark: false) ?? 0xe7e9fb, RemoteConfig.shared.palette("chatBg", dark: true) ?? 0x0e0f22) }
+    static var bubble: Color { dyn(RemoteConfig.shared.palette("bubble", dark: false) ?? 0xffffff, RemoteConfig.shared.palette("bubble", dark: true) ?? 0x1d1f3d) }
+    static var text: Color { dyn(RemoteConfig.shared.palette("text", dark: false) ?? 0x14163a, RemoteConfig.shared.palette("text", dark: true) ?? 0xeef0ff) }
+    static var muted: Color { dyn(RemoteConfig.shared.palette("muted", dark: false) ?? 0x7276a0, RemoteConfig.shared.palette("muted", dark: true) ?? 0x8d90b8) }
     static var line: Color { dyn(0x14163c, 0xffffff, 0.08, 0.07) }
     static var hover: Color { dyn(0x14163c, 0xffffff, 0.045, 0.05) }
     static var active: Color { a1.opacity(0.16) }
-    static var a1: Color { Color(hex: Appearance.shared.pair.0) }
-    static var a2: Color { Color(hex: Appearance.shared.pair.1) }
+    static var a1: Color { dyn(RemoteConfig.shared.palette("a1", dark: false) ?? Appearance.shared.pair.0, RemoteConfig.shared.palette("a1", dark: true) ?? Appearance.shared.pair.0) }
+    static var a2: Color { dyn(RemoteConfig.shared.palette("a2", dark: false) ?? Appearance.shared.pair.1, RemoteConfig.shared.palette("a2", dark: true) ?? Appearance.shared.pair.1) }
     static let ok = Color(hex: 0x3ee0a0)
     static var accent: LinearGradient { LinearGradient(colors: [a1, a2], startPoint: .topLeading, endPoint: .bottomTrailing) }
     static var out: LinearGradient {
-        Appearance.shared.accent == 0
+        Appearance.shared.accent == 0 && RemoteConfig.shared.palette("a1", dark: true) == nil && RemoteConfig.shared.palette("a1", dark: false) == nil
             ? LinearGradient(colors: [Color(hex: 0x6a4cf5), Color(hex: 0x3a7bff)], startPoint: .topLeading, endPoint: .bottomTrailing)
             : accent
     }

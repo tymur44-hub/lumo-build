@@ -53,7 +53,7 @@ class Palette(
     val text: Color, val muted: Color, val line: Color, val a1: Color, val a2: Color,
 ) {
     val accent: Brush get() = Brush.linearGradient(listOf(a1, a2))
-    val out: Brush get() = if (Look.accent == 0) Brush.linearGradient(listOf(Color(0xFF6A4CF5), Color(0xFF3A7BFF))) else accent
+    val out: Brush get() = if (Look.accent == 0 && ru.volshebnymir.lumo.core.RemoteConfig.palette("a1", dark) == null) Brush.linearGradient(listOf(Color(0xFF6A4CF5), Color(0xFF3A7BFF))) else accent
     val danger = Color(0xFFFF5B7A)
     val ok = Color(0xFF3EE0A0)
     val names = listOf(0xFFFF7A6B, 0xFFA48BFF, 0xFF36B8FF, 0xFF25C99A, 0xFFF0A23A, 0xFFFF5B9A, 0xFF6AA8FF, 0xFF52C46E).map { Color(it) }
@@ -69,10 +69,11 @@ val LocalPalette = staticCompositionLocalOf { makePalette(true) }
 
 fun makePalette(dark: Boolean): Palette {
     val (c1, c2) = Look.accents[Look.accent.coerceIn(0, Look.accents.size - 1)]
-    return if (dark) Palette(true, Color(0xFF0C0D1A), Color(0xFF13142A), Color(0xFF1A1C36), Color(0xFF0E0F22), Color(0xFF1D1F3D),
-        Color(0xFFEEF0FF), Color(0xFF8D90B8), Color(0x12FFFFFF), Color(c1), Color(c2))
-    else Palette(false, Color(0xFFEEF0FB), Color(0xFFFFFFFF), Color(0xFFF4F5FD), Color(0xFFE7E9FB), Color(0xFFFFFFFF),
-        Color(0xFF14163A), Color(0xFF7276A0), Color(0x1414163C), Color(c1), Color(c2))
+    fun col(key: String, fallback: Long) = Color(ru.volshebnymir.lumo.core.RemoteConfig.palette(key, dark) ?: fallback)
+    return if (dark) Palette(true, col("bg", 0xFF0C0D1A), col("panel", 0xFF13142A), col("panel2", 0xFF1A1C36), col("chatBg", 0xFF0E0F22), col("bubble", 0xFF1D1F3D),
+        col("text", 0xFFEEF0FF), col("muted", 0xFF8D90B8), Color(0x12FFFFFF), col("a1", c1), col("a2", c2))
+    else Palette(false, col("bg", 0xFFEEF0FB), col("panel", 0xFFFFFFFF), col("panel2", 0xFFF4F5FD), col("chatBg", 0xFFE7E9FB), col("bubble", 0xFFFFFFFF),
+        col("text", 0xFF14163A), col("muted", 0xFF7276A0), Color(0x1414163C), col("a1", c1), col("a2", c2))
 }
 
 val P: Palette @Composable get() = LocalPalette.current

@@ -27,6 +27,11 @@ public sealed class MainWindow : Window
     ShellView? shell;
     public ShellView? Shell => shell;
     bool loggedIn;
+    DateTimeOffset? inactiveAt;
+    Grid? pinLayer;
+    int badPins;
+    DateTimeOffset nextPinAttempt;
+    public static bool HasAppLock => !string.IsNullOrEmpty(Prefs.Get("app_lock_v1"));
     public XamlRoot? Root => root.XamlRoot;
 
     public MainWindow()
@@ -113,6 +118,12 @@ public sealed class MainWindow : Window
         Activated += (_, e) =>
         {
             Store.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            if (!Store.WindowActive) inactiveAt ??= DateTimeOffset.UtcNow;
+            else {
+                if (inactiveAt is { } t && DateTimeOffset.UtcNow - t > TimeSpan.FromMinutes(1) && loggedIn && HasAppLock && !Store.Demo) ShowPinScreen(true);
+                inactiveAt = null;
+                if (loggedIn && !Store.Demo) _ = Vice.Refresh();
+            }
             if (Store.WindowActive && Store.OpenChatId != null) { Store.MarkRead(Store.OpenChatId); Notifications.ClearChat(Store.OpenChatId); }
         };
         Closed += (_, _) => { Store.Presence(false); Notifications.Shutdown(); };
@@ -131,6 +142,71 @@ public sealed class MainWindow : Window
             Route();
         });
         Route();
+    }
+
+    static bool ValidPin(string pin) => pin.Length == 4 && pin.All(c => c >= '0' && c <= '9');
+    static string HashPin(string pin, byte[] salt) => Convert.ToBase64String(System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(pin, salt, 200000, System.Security.Cryptography.HashAlgorithmName.SHA256, 32));
+    static bool CheckPin(string pin)
+    {
+        if (!ValidPin(pin)) return false;
+        try {
+            var parts = Prefs.Get("app_lock_v1")!.Split(':');
+            return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(parts[1]), Convert.FromBase64String(HashPin(pin, Convert.FromBase64String(parts[0]))));
+        } catch { return false; }
+    }
+    public void ShowPinScreen(bool unlock = false)
+    {
+        if (pinLayer != null) return;
+        var overlay = new Grid { Background = T.Bg };
+        pinLayer = overlay;
+        Grid.SetRowSpan(overlay, 2);
+        root.Children.Add(overlay);
+        host.Visibility = Visibility.Collapsed;
+        var sp = new StackPanel { Width = 280, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        overlay.Children.Add(sp);
+        var title = T.Txt("Блокировка Lumo", 24, bold: true);
+        var note = T.Txt("", 14, T.Muted);
+        var pw = new PasswordBox { MaxLength = 4, PlaceholderText = "4 цифры" };
+        var err = T.Txt("", 13, T.Danger);
+        var submit = T.Primary("Продолжить", () => {});
+        var cancel = T.Primary("Закрыть", () => ClosePin());
+        var off = T.Primary("Выключить блокировку", () => {});
+        sp.Children.Add(title); sp.Children.Add(note); sp.Children.Add(pw); sp.Children.Add(err); sp.Children.Add(submit);
+        if (!unlock) { sp.Children.Add(off); sp.Children.Add(cancel); }
+        var step = unlock ? "unlock" : HasAppLock ? "old" : "new";
+        string first = "";
+        void ClosePin() { if (pinLayer == overlay) { root.Children.Remove(overlay); pinLayer = null; host.Visibility = Visibility.Visible; } }
+        void Draw() {
+            pw.Password = ""; err.Text = "";
+            title.Text = step switch { "unlock" => "Введите код доступа", "old" => "Введите текущий код", "new" => "Придумайте код", _ => "Повторите код" };
+            note.Text = "Четырёхзначный код хранится только на этом компьютере.";
+            off.Visibility = step == "old" ? Visibility.Visible : Visibility.Collapsed;
+            pw.Focus(FocusState.Programmatic);
+        }
+        bool Verify() {
+            if (DateTimeOffset.UtcNow < nextPinAttempt) { err.Text = "Подождите перед повторной попыткой"; return false; }
+            if (CheckPin(pw.Password)) { badPins = 0; return true; }
+            if (++badPins >= 5) { nextPinAttempt = DateTimeOffset.UtcNow.AddSeconds(30); badPins = 0; }
+            err.Text = "Неверный код"; pw.Password = ""; return false;
+        }
+        void Continue() {
+            if (step == "unlock" || step == "old") {
+                if (!Verify()) return;
+                if (step == "unlock") { ClosePin(); return; }
+                step = "new"; Draw(); return;
+            }
+            if (!ValidPin(pw.Password)) { err.Text = "Введите ровно 4 цифры"; return; }
+            if (step == "new") { first = pw.Password; step = "again"; Draw(); return; }
+            if (pw.Password != first) { step = "new"; Draw(); err.Text = "Коды не совпали"; return; }
+            var salt = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+            Prefs.Set("app_lock_v1", Convert.ToBase64String(salt) + ":" + HashPin(first, salt));
+            ClosePin(); Store.Say("Блокировка включена");
+        }
+        submit.Click += (_, _) => Continue();
+        off.Click += (_, _) => { if (step == "old" && Verify()) { Prefs.Remove("app_lock_v1"); ClosePin(); Store.Say("Блокировка выключена"); } };
+        pw.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) Continue(); };
+        overlay.Loaded += (_, _) => pw.Focus(FocusState.Programmatic);
+        Draw();
     }
 
     void UpdateTitle()
@@ -157,6 +233,7 @@ public sealed class MainWindow : Window
         {
             shell = new ShellView(this);
             host.Children.Add(shell);
+            if (HasAppLock && !Store.Demo) ShowPinScreen(true);
             _ = StartAsync();
         }
         UpdateTitle();
@@ -166,6 +243,7 @@ public sealed class MainWindow : Window
     {
         await Store.Start();
         if (Store.Demo) { _ = DemoScript(); return; }
+        await Vice.Refresh();
         CallHost.I?.Attach();
         if (E2E.Status == E2E.State.NeedRestore) Store.Say("Ключ недоступен. Восстановление — в настройках конфиденциальности.");
     }

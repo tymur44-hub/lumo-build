@@ -57,7 +57,7 @@ final class AspectVideoView: UIView, RTCVideoViewDelegate {
             guard s.width > 0, s.height > 0, s != self.size else { return }
             self.size = s
             self.setNeedsLayout()
-            UIView.animate(withDuration: 0.25) { self.layoutIfNeeded() }
+            self.layoutIfNeeded()
         }
     }
 

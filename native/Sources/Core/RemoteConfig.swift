@@ -24,7 +24,10 @@ final class RemoteConfig: ObservableObject {
         lastFetch = Date()
         guard let o = (try? await API.shared.rpc("lm_get_config")) as? JSON else { return }
         if let data = try? JSONSerialization.data(withJSONObject: o) { d.set(data, forKey: "lm_rcfg") }
-        await MainActor.run { self.cfg = o }
+        await MainActor.run {
+            self.cfg = o
+            Appearance.shared.objectWillChange.send()
+        }
         await syncGames()
     }
 
@@ -67,6 +70,11 @@ final class RemoteConfig: ObservableObject {
         guard var s = v as? String else { return nil }
         s = s.replacingOccurrences(of: "#", with: "")
         return s.count == 6 ? UInt32(s, radix: 16) : nil
+    }
+    /// Серверная палитра: look.palette.{light,dark}, только цвета #RRGGBB.
+    func palette(_ key: String, dark: Bool) -> UInt32? {
+        let mode = (look["palette"] as? JSON)?[dark ? "dark" : "light"] as? JSON
+        return RemoteConfig.hex(mode?[key])
     }
     /// дополнительные цвета: [{a:"#rrggbb", b:"#rrggbb", premium:true}]
     var accents: [(UInt32, UInt32, Bool)] {
