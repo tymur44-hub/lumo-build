@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800">
+<style>
+:root{--ease:cubic-bezier(.45,0,.55,1)}
+*{transform-box:fill-box}
+.scene{animation:sceneGlow 5s var(--ease) infinite}
+@keyframes sceneGlow{0%,100%{opacity:.82}50%{opacity:1}}
+.aurora-a{animation:auroraA 9s ease-in-out infinite;transform-origin:400px 350px;transform-box:view-box}
+.aurora-b{animation:auroraB 12s ease-in-out infinite;transform-origin:400px 350px;transform-box:view-box}
+@keyframes auroraA{0%,100%{transform:translate(-12px,4px) rotate(-3deg);opacity:.62}50%{transform:translate(18px,-8px) rotate(4deg);opacity:1}}
+@keyframes auroraB{0%,100%{transform:translate(14px,0) scaleX(.94);opacity:.5}50%{transform:translate(-16px,5px) scaleX(1.06);opacity:.9}}
+.globe{animation:globeBreathe 5.5s var(--ease) infinite;transform-origin:400px 360px;transform-box:view-box}
+@keyframes globeBreathe{0%,100%{transform:scale(1)}50%{transform:scale(1.012)}}
+.star-float{animation:starFloat 4.8s var(--ease) infinite;transform-origin:400px 340px;transform-box:view-box}
+@keyframes starFloat{0%,100%{transform:translateY(7px) rotate(-2deg)}50%{transform:translateY(-9px) rotate(2deg)}}
+.star-turn{animation:starTurn 16s ease-in-out infinite;transform-origin:400px 340px;transform-box:view-box}
+@keyframes starTurn{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(4deg)}}
+.orbit{animation:orbit 24s linear infinite;transform-origin:400px 350px;transform-box:view-box}
+@keyframes orbit{to{transform:rotate(360deg)}}
+.snow-a{animation:snowA 6.8s linear infinite}
+.snow-b{animation:snowB 8.2s linear infinite}
+.snow-c{animation:snowC 7.4s linear infinite}
+@keyframes snowA{0%{transform:translate(0,-38px);opacity:0}12%{opacity:1}88%{opacity:.9}100%{transform:translate(18px,68px);opacity:0}}
+@keyframes snowB{0%{transform:translate(0,-44px);opacity:0}15%{opacity:.9}85%{opacity:.8}100%{transform:translate(-20px,74px);opacity:0}}
+@keyframes snowC{0%{transform:translate(0,-34px);opacity:0}18%{opacity:1}82%{opacity:.8}100%{transform:translate(12px,66px);opacity:0}}
+.twinkle{animation:twinkle 2.8s var(--ease) infinite;transform-origin:center}
+.twinkle2{animation:twinkle 3.6s var(--ease) infinite -1.3s;transform-origin:center}
+@keyframes twinkle{0%,100%{opacity:.18;transform:scale(.55)}50%{opacity:1;transform:scale(1.35)}}
+.sweep{animation:sweep 5.2s var(--ease) infinite;transform-box:view-box}
+@keyframes sweep{0%,24%{transform:translateX(-430px);opacity:0}38%{opacity:.85}68%,100%{transform:translateX(430px);opacity:0}}
+.halo{animation:halo 4.4s var(--ease) infinite;transform-origin:400px 360px;transform-box:view-box}
+@keyframes halo{0%,100%{opacity:.38;transform:scale(.94)}50%{opacity:.8;transform:scale(1.08)}}
+.pedestal-glow{animation:pedestalGlow 3.8s var(--ease) infinite}
+@keyframes pedestalGlow{0%,100%{opacity:.55;transform:scaleX(.92)}50%{opacity:1;transform:scaleX(1.08)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+</style>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="43%" r="68%"><stop offset="0" stop-color="#18295a"/><stop offset=".58" stop-color="#101735"/><stop offset="1" stop-color="#080d20"/></radialGradient>
+  <radialGradient id="aura" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#4bf4d1" stop-opacity=".36"/><stop offset=".48" stop-color="#7965ff" stop-opacity=".16"/><stop offset="1" stop-color="#7965ff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="glass" x1=".12" y1=".08" x2=".88" y2=".92"><stop stop-color="#e4ffff" stop-opacity=".34"/><stop offset=".2" stop-color="#74dfff" stop-opacity=".08"/><stop offset=".55" stop-color="#9c8bff" stop-opacity=".04"/><stop offset=".82" stop-color="#42e8d1" stop-opacity=".12"/><stop offset="1" stop-color="#d9caff" stop-opacity=".3"/></linearGradient>
+  <linearGradient id="rim" x1=".1" y1="0" x2=".9" y2="1"><stop stop-color="#f3ffff"/><stop offset=".22" stop-color="#78dcff"/><stop offset=".52" stop-color="#a58bff"/><stop offset=".78" stop-color="#54f0db"/><stop offset="1" stop-color="#f1eaff"/></linearGradient>
+  <linearGradient id="ice" x1=".12" y1="0" x2=".86" y2="1"><stop stop-color="#ffffff"/><stop offset=".24" stop-color="#b8f5ff"/><stop offset=".52" stop-color="#79aaff"/><stop offset=".76" stop-color="#d2c8ff"/><stop offset="1" stop-color="#55e8e1"/></linearGradient>
+  <linearGradient id="iceDark" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#4776bd"/><stop offset=".5" stop-color="#a3caff"/><stop offset="1" stop-color="#514db1"/></linearGradient>
+  <linearGradient id="base" x1="0" y1="0" x2="0.9" y2="1"><stop stop-color="#e7ffff"/><stop offset=".22" stop-color="#719bd4"/><stop offset=".5" stop-color="#273c78"/><stop offset=".78" stop-color="#9c8dff"/><stop offset="1" stop-color="#1a315d"/></linearGradient>
+  <linearGradient id="aurora1" x1="0" y1="0" x2="1" y2=".2"><stop stop-color="#28f0c4" stop-opacity="0"/><stop offset=".28" stop-color="#48f4d0" stop-opacity=".78"/><stop offset=".62" stop-color="#43baff" stop-opacity=".55"/><stop offset="1" stop-color="#8d63ff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="aurora2" x1="0" y1="0" x2="1" y2=".1"><stop stop-color="#866aff" stop-opacity="0"/><stop offset=".38" stop-color="#9c77ff" stop-opacity=".72"/><stop offset=".7" stop-color="#3debd2" stop-opacity=".42"/><stop offset="1" stop-color="#3debd2" stop-opacity="0"/></linearGradient>
+  <radialGradient id="starCore"><stop stop-color="#ffffff"/><stop offset=".3" stop-color="#dffcff"/><stop offset=".7" stop-color="#80d8ff"/><stop offset="1" stop-color="#8c83ff"/></radialGradient>
+  <clipPath id="globeClip"><circle cx="400" cy="348" r="225"/></clipPath>
+  <filter id="blur24" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="24"/></filter>
+  <filter id="blur9" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="9"/></filter>
+  <filter id="starGlow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="11" result="b"/><feColorMatrix in="b" type="matrix" values="0 0 0 0 .30 0 0 0 0 .75 0 0 0 0 1 0 0 0 .9 0" result="c"/><feMerge><feMergeNode in="c"/><feMergeNode in="SourceGraphic"/></filter>
+  <filter id="softGlow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="14"/></filter>
+  <mask id="shineMask"><linearGradient id="shineGrad" x1="0" y1="0" x2="1" y2="0"><stop stop-color="black"/><stop offset=".42" stop-color="white"/><stop offset=".58" stop-color="white"/><stop offset="1" stop-color="black"/></linearGradient><rect x="0" y="0" width="800" height="800" fill="url(#shineGrad)"/></mask>
+</defs>
+<rect width="800" height="800" rx="54" fill="url(#bg)"/>
+<g class="scene">
+  <ellipse cx="400" cy="685" rx="255" ry="48" fill="#37cfff" opacity=".17" filter="url(#blur24)"/>
+  <ellipse class="pedestal-glow" cx="400" cy="678" rx="210" ry="24" fill="#52dfff" opacity=".5" filter="url(#blur9)"/>
+  <circle cx="400" cy="348" r="285" fill="url(#aura)" filter="url(#blur24)"/>
+  <g class="globe">
+    <circle cx="400" cy="348" r="237" fill="#14234b" fill-opacity=".46" stroke="url(#rim)" stroke-width="13"/>
+    <circle cx="400" cy="348" r="226" fill="url(#glass)" stroke="#e4fbff" stroke-opacity=".58" stroke-width="2.5"/>
+    <g clip-path="url(#globeClip)">
+      <rect x="170" y="118" width="460" height="460" fill="#101b3c" fill-opacity=".34"/>
+      <ellipse cx="400" cy="350" rx="250" ry="190" fill="#4c56c7" opacity=".16" filter="url(#blur24)"/>
+      <g class="aurora-a" filter="url(#blur9)">
+        <path d="M145 350 C230 245 285 290 354 230 S490 200 550 280 S650 340 695 240 L710 355 C615 420 560 330 485 345 S315 415 235 355 S170 385 145 420Z" fill="url(#aurora1)"/>
+      </g>
+      <g class="aurora-b" filter="url(#blur9)">
+        <path d="M145 420 C235 330 275 395 350 315 S485 290 545 355 S640 415 690 330 L710 455 C610 505 560 430 480 455 S300 505 230 440 S170 475 145 490Z" fill="url(#aurora2)"/>
+      </g>
+      <path d="M205 275 Q300 215 390 260 T600 250" fill="none" stroke="#8ffff0" stroke-opacity=".26" stroke-width="3" filter="url(#blur9)"/>
+      <g class="orbit" fill="none" stroke="#c7faff" stroke-opacity=".52" stroke-width="2" stroke-dasharray="2 13">
+        <ellipse cx="400" cy="348" rx="188" ry="112" transform="rotate(-22 400 348)"/>
+      </g>
+      <g class="snow-a" fill="#efffff"><path d="M260 205v28m-12-14h24m-20-9 16 18m0-18-16 18" stroke="#eaffff" stroke-width="2.8" stroke-linecap="round"/><circle cx="260" cy="219" r="3"/></g>
+      <g class="snow-b" fill="#efffff"><path d="M548 280v25m-11-12.5h22m-18-8 14 16m0-16-14 16" stroke="#efffff" stroke-width="2.5" stroke-linecap="round"/></g>
+      <g class="snow-c" fill="#efffff"><path d="M330 430v22m-10-11h20m-16-7 12 14m0-14-12 14" stroke="#efffff" stroke-width="2.5" stroke-linecap="round"/></g>
+      <g class="snow-b" fill="#efffff" style="animation-delay:-3.2s"><path d="M495 165v19m-9.5-9.5h19m-15-6 11 12m0-12-11 12" stroke="#efffff" stroke-width="2.2" stroke-linecap="round"/></g>
+      <g class="twinkle"><circle cx="235" cy="370" r="3.5" fill="#fff"/><circle cx="235" cy="370" r="12" fill="#7af5ed" opacity=".5" filter="url(#blur9)"/></g>
+      <g class="twinkle2"><circle cx="555" cy="390" r="3" fill="#fff"/><circle cx="555" cy="390" r="10" fill="#8da6ff" opacity=".6" filter="url(#blur9)"/></g>
+      <g class="twinkle"><circle cx="460" cy="205" r="2.8" fill="#fff"/></g>
+      <g class="star-float">
+        <g class="star-turn" filter="url(#starGlow)">
+          <path d="M400 205 L432 305 L535 340 L432 374 L400 480 L368 374 L265 340 L368 305Z" fill="url(#iceDark)" stroke="#d8fbff" stroke-width="5" stroke-linejoin="round"/>
+          <path d="M400 205 L400 340 L368 305Z" fill="#f2ffff" fill-opacity=".88"/>
+          <path d="M400 205 L432 305 L400 340Z" fill="#79d9ff" fill-opacity=".9"/>
+          <path d="M432 305 L535 340 L400 340Z" fill="#b9c9ff" fill-opacity=".9"/>
+          <path d="M535 340 L432 374 L400 340Z" fill="#6b83d5" fill-opacity=".9"/>
+          <path d="M432 374 L400 480 L400 340Z" fill="#e9ffff" fill-opacity=".82"/>
+          <path d="M400 480 L368 374 L400 340Z" fill="#75cce8" fill-opacity=".9"/>
+          <path d="M368 374 L265 340 L400 340Z" fill="#a4a8f4" fill-opacity=".9"/>
+          <path d="M265 340 L368 305 L400 340Z" fill="#e2faff" fill-opacity=".85"/>
+          <path d="M400 205 L400 340 L535 340 L400 480 L265 340 L400 205Z" fill="none" stroke="#f3ffff" stroke-opacity=".8" stroke-width="2.2"/>
+          <path d="M400 228 L414 326 L400 340 L386 326Z" fill="#fff" fill-opacity=".52"/>
+          <circle cx="400" cy="340" r="13" fill="url(#starCore)" stroke="#fff" stroke-width="2"/>
+        </g>
+      </g>
+      <g class="sweep" opacity=".8" mask="url(#shineMask)"><path d="M240 190 L315 160 L535 500 L460 530Z" fill="#fff" opacity=".16" filter="url(#blur9)"/></g>
+      <path d="M225 215 Q280 155 350 158" fill="none" stroke="#fff" stroke-opacity=".65" stroke-width="7" stroke-linecap="round"/>
+      <path d="M230 235 Q265 205 302 200" fill="none" stroke="#bafcff" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <circle cx="400" cy="348" r="237" fill="none" stroke="#efffff" stroke-opacity=".28" stroke-width="2"/>
+    <path d="M235 205 Q285 150 365 139" fill="none" stroke="#fff" stroke-opacity=".76" stroke-width="8" stroke-linecap="round"/>
+    <path d="M220 235 Q246 198 280 183" fill="none" stroke="#b7faff" stroke-opacity=".48" stroke-width="3" stroke-linecap="round"/>
+    <path d="M565 500 Q600 465 615 420" fill="none" stroke="#a8dfff" stroke-opacity=".45" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g class="halo"><ellipse cx="400" cy="608" rx="168" ry="28" fill="#5bdbff" opacity=".18" filter="url(#blur9)"/></g>
+  <g>
+    <path d="M255 566 Q400 600 545 566 L520 638 Q400 680 280 638Z" fill="url(#base)" stroke="#b9eaff" stroke-width="5"/>
+    <path d="M270 577 Q400 612 530 577" fill="none" stroke="#f2ffff" stroke-opacity=".82" stroke-width="6"/>
+    <path d="M282 625 Q400 658 518 625" fill="none" stroke="#7fe8ff" stroke-opacity=".72" stroke-width="4"/>
+    <path d="M300 586 L340 646 L370 590 L400 652 L430 590 L460 646 L500 586" fill="none" stroke="#e4fbff" stroke-opacity=".8" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M400 585 L431 620 L400 655 L369 620Z" fill="url(#ice)" stroke="#f1ffff" stroke-width="4"/>
+    <path d="M400 592 L400 649 M374 620 L426 620" stroke="#fff" stroke-opacity=".7" stroke-width="2"/>
+    <path d="M255 566 Q400 600 545 566" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="3"/>
+  </g>
+  <g class="twinkle"><path d="M205 620v32m-16-16h32m-27-11 22 22m0-22-22 22" stroke="#efffff" stroke-width="3" stroke-linecap="round"/><circle cx="205" cy="636" r="15" fill="#4edfff" opacity=".28" filter="url(#blur9)"/></g>
+  <g class="twinkle2"><path d="M600 560v26m-13-13h26m-22-9 18 18m0-18-18 18" stroke="#efffff" stroke-width="3" stroke-linecap="round"/></g>
+</g>
+
+<g class="gift-meta">
+  <rect x="174" y="694" width="452" height="84" rx="22" fill="#0a1532" fill-opacity=".88" stroke="#9cecff" stroke-opacity=".62" stroke-width="2"/>
+  <path d="M205 708h390" stroke="#bafaff" stroke-opacity=".22" stroke-width="1"/>
+  <text x="400" y="731" text-anchor="middle" fill="#f2ffff" font-family="Arial, DejaVu Sans, sans-serif" font-size="21" font-weight="800" letter-spacing="2.2">СЕВЕРНАЯ ЗВЕЗДА</text>
+  <rect x="306" y="743" width="188" height="24" rx="12" fill="#1c4672" stroke="#a8f3ff" stroke-opacity=".9" stroke-width="1.2"/>
+  <circle cx="324" cy="755" r="3" fill="#d9ffff"/>
+  <circle cx="476" cy="755" r="3" fill="#d9ffff"/>
+  <text x="400" y="759" text-anchor="middle" fill="#d9ffff" font-family="Arial, DejaVu Sans, sans-serif" font-size="11" font-weight="800" letter-spacing="2.1">ЛЕГЕНДАРНЫЙ</text>
+</g>
+
+</svg>
