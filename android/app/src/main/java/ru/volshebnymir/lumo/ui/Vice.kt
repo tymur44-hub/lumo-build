@@ -62,6 +62,8 @@ object Vice {
 /** Небо на закате за шапкой списка чатов: градиент, солнце, город и пальмы, плавно уходит в фон */
 fun Modifier.viceSky(height: androidx.compose.ui.unit.Dp = 240.dp): Modifier = composed {
     if (Vice.generic) {
+        val aurora = RemoteConfig.eventTheme == "aurora"
+        val phase by rememberInfiniteTransition(label = "auroraHeader").animateFloat(0f, (2 * Math.PI).toFloat(), infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "phase")
         val painter = coil.compose.rememberAsyncImagePainter(RemoteConfig.eventImage("header") ?: RemoteConfig.eventImage("wall"))
         val bg = P.bg
         val start = Vice.color("bg", 0xFF101A32); val end = Vice.color("end", 0xFF243B59)
@@ -70,6 +72,7 @@ fun Modifier.viceSky(height: androidx.compose.ui.unit.Dp = 240.dp): Modifier = c
             if (h > 0) {
                 drawRect(Brush.verticalGradient(listOf(start, end), endY = h), size = Size(size.width, h))
                 with(painter) { draw(Size(size.width, h)) }
+                if (aurora) drawAurora(size.width, h, phase)
                 drawRect(Brush.verticalGradient(listOf(Color.Transparent, bg), startY = h * 0.65f, endY = h), size = Size(size.width, h))
             }
         }
@@ -77,6 +80,32 @@ fun Modifier.viceSky(height: androidx.compose.ui.unit.Dp = 240.dp): Modifier = c
     val t by rememberInfiniteTransition(label = "vice").animateFloat(0f, (2 * Math.PI).toFloat(), infiniteRepeatable(tween(6000, easing = LinearEasing)), label = "t")
     val bg = P.bg
     drawBehind { drawSky(size.width, height.toPx(), t, bg) }
+}
+
+private fun DrawScope.drawAurora(w: Float, h: Float, t: Float) {
+    if (w <= 0f || h <= 0f) return
+    for (band in 0..3) for (layer in 0..19) {
+        val p = Path()
+        for (i in 0..48) {
+            val x = w * i / 48f
+            val y = h * (.13f + band * .07f + sin(i / 48f * 6f + band + t) * .09f) + layer * 2.dp.toPx()
+            if (i == 0) p.moveTo(x,y) else p.lineTo(x,y)
+        }
+        drawPath(p, (if (band % 2 == 0) Vice.pink else Vice.orange).copy(alpha = .07f * (1f-layer/20f)), style = Stroke(9.dp.toPx()))
+    }
+    for (ridge in 0..2) {
+        val p = Path().apply {
+            moveTo(0f,h)
+            for (i in 0..40) lineTo(w*i/40f,h*(.72f+ridge*.09f+sin(i*.35f+ridge)*.045f))
+            lineTo(w,h); close()
+        }
+        drawPath(p, listOf(Color(0xFF536D88),Color(0xFF253D57),Color(0xFF101E35))[ridge])
+    }
+    for (i in 0..64) {
+        val x = ((i*73.37f + sin(t+i)*12f)%w+w)%w
+        val y = (i*49.7f + t*h*(1+i%3)/(2*Math.PI).toFloat())%h
+        drawCircle(Color.White.copy(alpha=.65f), (1+i%3).dp.toPx()/2, Offset(x,y))
+    }
 }
 
 private fun DrawScope.drawSky(w: Float, h: Float, t: Float, bg: Color) {
@@ -140,6 +169,10 @@ fun EventArt(slot: String) {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Vice.color("bg", 0xFF101A32), Vice.color("end", 0xFF243B59))))) {
         val url = RemoteConfig.eventImage(slot) ?: RemoteConfig.eventImage("wall")
         if (url != null) coil.compose.AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        if (RemoteConfig.eventTheme == "aurora") {
+            val phase by rememberInfiniteTransition(label = "auroraArt").animateFloat(0f, (2 * Math.PI).toFloat(), infiniteRepeatable(tween(16000, easing = LinearEasing)), label = "phase")
+            Canvas(Modifier.fillMaxSize()) { drawAurora(size.width, size.height, phase) }
+        }
     }
 }
 
@@ -201,10 +234,12 @@ fun ViceCallSunset() {
 @Composable
 fun ViceIntro(onDone: () -> Unit) {
     if (Vice.generic) {
-        LaunchedEffect(Unit) { kotlinx.coroutines.delay(2500); onDone() }
+        var entered by remember { mutableStateOf(false) }
+        val reveal by animateFloatAsState(if (entered) 1f else 0f, tween(850), label = "reveal")
+        LaunchedEffect(Unit) { entered = true; kotlinx.coroutines.delay(2500); onDone() }
         Box(Modifier.fillMaxSize().clickable { onDone() }, contentAlignment = Alignment.Center) {
             EventArt("intro")
-            Column(Modifier.background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(24.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.graphicsLayer { alpha = reveal; scaleX = .82f + .18f * reveal; scaleY = scaleX }.background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(24.dp)).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("LUMO", color = Color.White, fontSize = 64.sp, fontWeight = FontWeight.Black)
                 Text(Vice.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             }
