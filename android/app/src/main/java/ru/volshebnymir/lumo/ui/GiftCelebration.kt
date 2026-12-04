@@ -25,14 +25,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.delay
 import ru.volshebnymir.lumo.core.AppModel
 import kotlin.math.*
 import kotlin.random.Random
 
 private fun giftGlow(id: String) = when (id) {
     "pearl" -> Color(0xFF35D6E8); "comet" -> Color(0xFFFF8A3D); "crystal" -> Color(0xFF7D8DFF)
-    "key" -> Color(0xFFFFC247); "flower" -> Color(0xFFC066FF); "pumpkin" -> Color(0xFFFF8A21); "crown" -> Color(0xFFFF2EC4); else -> Color(0xFFB069FF)
+    "key" -> Color(0xFFFFC247); "flower" -> Color(0xFFC066FF); "pumpkin" -> Color(0xFFFF8A21); "crown" -> Color(0xFFFF2EC4); "aurora_star" -> Color(0xFF22DDB5); else -> Color(0xFFB069FF)
 }
 
 private class Spark(val a: Float, val r: Float, val s: Float, val d: Float)
@@ -49,7 +48,7 @@ fun GiftCelebration(giftId: String, to: String?, name: String, serial: Int, supp
     val confCols = remember(glow) { listOf(glow, Color.White, Color(0xFFFFC247), Color(0xFFFF6FB5)) }
     LaunchedEffect(Unit) {
         t.animateTo(if (gifting) 6.2f else 5.6f, tween(if (gifting) 6200 else 5600, easing = LinearEasing))
-        delay(500); onClose()
+        onClose()
     }
     val time = t.value
     val reveal = 1.4f
