@@ -21,12 +21,17 @@ public static class Gifts
     {
         var a = await Api.Rpc("lm_gift_list") as JsonArray;
         Catalog = (a ?? new JsonArray()).OfType<JsonObject>().Select(j => new Gift(j.Str("id") ?? "", j.Str("name") ?? "", j.Str("rarity") ?? "", j.Int("price") ?? 0, j.Int("supply") ?? 0, j.Int("sold") ?? 0)).ToList();
+        art.Clear();
         try
         {
             if (await Api.Rpc("lm_gift_art") is JsonObject o)
-                foreach (var kv in o) if (kv.Value is JsonValue v && v.TryGetValue<string>(out var s) && s.Contains("<svg")) art[kv.Key] = s;
+                foreach (var kv in o)
+                    if (kv.Value is JsonValue v && v.TryGetValue<string>(out var s) &&
+                        s.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+                        art[kv.Key] = s;
+            if (art.Count == 0) App.Log("gift art: сервер не вернул SVG");
         }
-        catch { }
+        catch (Exception e) { App.Log("gift art load: " + e.Message); }
     }
 
     public static async Task<List<OwnedGift>> Owned(string? user)
@@ -56,7 +61,17 @@ public static class Gifts
             _ = Load(src, svg);
             img.Source = src;
         }
-        else return new Border { Width = size, Height = size, Child = T.Icon("\uF133", size * 0.5, T.White) };
+        else
+        {
+            var svgFile = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".svg");
+            if (File.Exists(svgFile))
+            {
+                var src = new SvgImageSource { RasterizePixelWidth = size * 2, RasterizePixelHeight = size * 2 };
+                _ = Load(src, File.ReadAllText(svgFile));
+                img.Source = src;
+            }
+            else return new Border { Width = size, Height = size, Child = T.Icon("\\uF133", size * 0.5, T.White) };
+        }
         return img;
     }
     static async Task Load(SvgImageSource src, string svg)
