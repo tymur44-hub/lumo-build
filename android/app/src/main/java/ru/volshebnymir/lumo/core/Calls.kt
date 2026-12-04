@@ -482,7 +482,12 @@ object Calls {
         log("video_on")
     }
 
-    fun flipCamera() { capturer?.switchCamera(null) }
+    var frontCamera by mutableStateOf(true)
+        private set
+    fun flipCamera() { capturer?.switchCamera(object : org.webrtc.CameraVideoCapturer.CameraSwitchHandler {
+        override fun onCameraSwitchDone(isFrontCamera: Boolean) { android.os.Handler(android.os.Looper.getMainLooper()).post { frontCamera = isFrontCamera } }
+        override fun onCameraSwitchError(errorDescription: String?) { }
+    }) }
 
     // ---------- конец ----------
 
@@ -571,6 +576,7 @@ object Calls {
         if (video && localVideo == null && camOk) {
             val en = Camera2Enumerator(ctx)
             val name = en.deviceNames.firstOrNull { en.isFrontFacing(it) } ?: en.deviceNames.firstOrNull() ?: return
+            frontCamera = en.isFrontFacing(name)
             val cap = en.createCapturer(name, null) ?: return
             val vs = f.createVideoSource(false)
             val th = SurfaceTextureHelper.create("lumo-cam", eglBase.eglBaseContext)
