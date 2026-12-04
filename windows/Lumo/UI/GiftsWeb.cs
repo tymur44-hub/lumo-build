@@ -17,6 +17,8 @@ public sealed class GiftsWeb : Grid, IFillPage
     readonly Action openWallet;
     readonly Action? done;
     bool ready;
+    bool purchasing;
+    bool closeAfterCelebration;
 
     public GiftsWeb(string? to, Action openWallet, Action? done = null)
     {
@@ -62,7 +64,7 @@ public sealed class GiftsWeb : Grid, IFillPage
     }
 
     /// <summary>Отправить странице свежие данные: каталог, мои подарки, баланс</summary>
-    public async Task Push(string? celebrate = null)
+    public async Task Push(string? celebrate = null, JsonNode? receipt = null, string? recipient = null)
     {
         try
         {
@@ -85,10 +87,18 @@ public sealed class GiftsWeb : Grid, IFillPage
                 j["from"] = g.From != null ? Store.DisplayName(g.From) : null; j["sell"] = g.Price;
                 my.Add(j);
             }
+            JsonObject? celebration = null;
+            if (celebrate != null && Gifts.Catalog.FirstOrDefault(g => g.Id == celebrate) is Gift selected)
+            {
+                celebration = GiftJson(selected.Id, selected.Name, selected.Rarity);
+                celebration["serial"] = receipt.Int("serial") ?? 0;
+                celebration["supply"] = receipt.Int("supply") ?? selected.Supply;
+                celebration["recipient"] = recipient != null ? Store.DisplayName(recipient) : null;
+            }
             var data = new JsonObject
             {
                 ["to"] = to != null ? Store.DisplayName(to) : null,
-                ["balance"] = bal, ["catalog"] = cat, ["mine"] = my, ["celebrate"] = celebrate,
+                ["balance"] = bal, ["catalog"] = cat, ["mine"] = my, ["celebrate"] = celebration,
             };
             await web.CoreWebView2.ExecuteScriptAsync("window.lumo && lumo.render(" + data.ToJsonString() + ")");
         }
@@ -103,14 +113,24 @@ public sealed class GiftsWeb : Grid, IFillPage
         switch (t)
         {
             case "wallet": openWallet(); break;
+            case "celebrationDone":
+                if (closeAfterCelebration) { closeAfterCelebration = false; done?.Invoke(); }
+                break;
             case "buy":
             {
                 var g = Gifts.Catalog.FirstOrDefault(x => x.Id == m.Str("id")); if (g == null) return;
                 var target = to;
                 if (target == null) { target = await Gifts.PickRecipient(); if (target == null) { await Push(); return; } if (target == "") target = null; }
-                var ok = await Gifts.Buy(g, target);
-                await Push(ok ? g.Id : null);
-                if (ok && to != null && done != null) { await Task.Delay(1600); done(); }
+                if (purchasing) return;
+                purchasing = true;
+                try
+                {
+                    JsonNode? receipt = null;
+                    var ok = await Gifts.Buy(g, target, r => receipt = r);
+                    closeAfterCelebration = ok && to != null && done != null;
+                    await Push(ok ? g.Id : null, receipt, target);
+                }
+                finally { purchasing = false; }
                 break;
             }
             case "hide":
@@ -178,6 +198,16 @@ body{padding:6px 28px 40px;overflow-x:hidden}
 .load{display:flex;gap:6px;justify-content:center;padding:60px}.load i{width:9px;height:9px;border-radius:50%;background:var(--a1);animation:dot 1s infinite ease-in-out}.load i:nth-child(2){animation-delay:.15s}.load i:nth-child(3){animation-delay:.3s}
 @keyframes dot{0%,100%{transform:scale(.5);opacity:.4}50%{transform:scale(1);opacity:1}}
 canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:50}
+.gift-reveal{position:fixed;inset:0;z-index:1000;background:radial-gradient(ellipse at 50% 40%,var(--glow),#05060f 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden;color:white;cursor:pointer;perspective:700px}
+.gift-reveal canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.gift-reveal .object{position:absolute;left:50%;top:40%;width:min(250px,46vw,42vh);aspect-ratio:1;display:grid;place-items:center;will-change:transform,opacity;transform:translate(-50%,-50%) scale(.2);opacity:0}
+.gift-reveal .object img{width:100%;height:100%;object-fit:contain;border-radius:20px}
+.gift-reveal .label{position:absolute;top:calc(40% + min(125px,23vw,21vh) + 18px);left:12px;right:12px;text-align:center;opacity:0;font-size:14px;color:#ffffffbf}
+.gift-reveal .label h2{margin:8px 0;font-size:clamp(20px,4.6vw,32px);font-weight:900;color:#fff;line-height:1.15}
+.gift-reveal .label h2 span{display:inline-block;opacity:0;transform:translateY(12px);white-space:pre}
+.gift-reveal .number{display:inline-block;margin:4px;padding:8px 18px;border-radius:30px;background:var(--glow);font-size:17px;font-weight:700;color:white;opacity:0}
+.gift-reveal .recipient{margin-top:8px;color:#ffffffcc}
+.gift-reveal .skip{position:absolute;bottom:15px;left:0;right:0;text-align:center;color:#ffffff80;font-size:12px}
 .toast{position:fixed;left:50%;bottom:30px;transform:translate(-50%,40px);opacity:0;padding:12px 20px;border-radius:16px;background:linear-gradient(135deg,var(--a1),var(--a2));font-weight:700;box-shadow:0 10px 30px rgba(0,0,0,.4);transition:all .4s cubic-bezier(.2,.9,.3,1.3);z-index:60}
 .toast.on{transform:translate(-50%,0);opacity:1}
 .err{color:#ff7a90;padding:30px;text-align:center}
@@ -225,14 +255,65 @@ function toast(t){const e=document.getElementById('toast');e.textContent=t;e.cla
 function confetti(){const c=document.getElementById('fx'),x=c.getContext('2d');c.width=innerWidth;c.height=innerHeight;
  const cols=['#7c5cff','#22c1ff','#f5b942','#ff5b8a','#3ee0a0','#fff'];const P=[];for(let i=0;i<160;i++)P.push({x:c.width/2,y:c.height*0.45,vx:(Math.random()-.5)*16,vy:-Math.random()*15-4,s:Math.random()*7+4,r:Math.random()*6,vr:(Math.random()-.5)*.4,c:cols[i%cols.length],l:1});
  let f=0;(function step(){x.clearRect(0,0,c.width,c.height);P.forEach(p=>{p.vy+=.45;p.vx*=.99;p.x+=p.vx;p.y+=p.vy;p.r+=p.vr;p.l-=.008;x.save();x.globalAlpha=Math.max(0,p.l);x.translate(p.x,p.y);x.rotate(p.r);x.fillStyle=p.c;x.fillRect(-p.s/2,-p.s/4,p.s,p.s/2);x.restore()});if(++f<160)requestAnimationFrame(step);else x.clearRect(0,0,c.width,c.height)})()}
-let shown=0;
+let activeReveal=null;
+function celebrateGift(g){
+ if(activeReveal)activeReveal();
+ const colors={pearl:'#35d6e8',comet:'#ff8a3d',crystal:'#7d8dff',key:'#ffc247',flower:'#c066ff',pumpkin:'#ff8a21',crown:'#ff2ec4',aurora_star:'#22ddb5'};
+ const hex=colors[g.id]||'#b069ff', gifting=!!g.recipient, total=gifting?6.2:5.6, reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const overlay=document.createElement('div');overlay.className='gift-reveal';overlay.style.setProperty('--glow',hex+'47');
+ overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label','Подарок: '+g.name);
+ overlay.innerHTML='<canvas></canvas><div class="object"></div><div class="label"><div class="heading"></div><h2></h2><div class="number"></div><div class="recipient"></div></div><div class="skip">Нажмите, чтобы закрыть</div>';
+ const object=overlay.querySelector('.object'),label=overlay.querySelector('.label'),heading=overlay.querySelector('.heading'),name=overlay.querySelector('h2'),num=overlay.querySelector('.number'),recipient=overlay.querySelector('.recipient');
+ if(g.img){const img=document.createElement('img');img.src=g.img;img.alt=g.name;object.appendChild(img)}else object.innerHTML=art({});
+ heading.textContent=gifting?'Подарок отправлен':'Ваш подарок';
+ for(const ch of Array.from(g.name||'Подарок')){const span=document.createElement('span');span.textContent=ch;name.appendChild(span)}
+ const letters=Array.from(name.children);
+ num.textContent=g.serial>0?('№'+g.serial+(g.supply>0?' из '+g.supply:'')):'';
+ recipient.textContent=gifting?'Получатель: '+g.recipient:'';
+ document.body.appendChild(overlay);
+ const cv=overlay.querySelector('canvas'),ctx=cv.getContext('2d'),dpr=Math.min(1.5,devicePixelRatio||1);
+ let W=0,H=0,m=0,cx=0,cy=0;
+ function resize(){W=overlay.clientWidth;H=overlay.clientHeight;m=Math.min(W,H);cx=W/2;cy=H*.4;cv.width=Math.max(1,Math.round(W*dpr));cv.height=Math.max(1,Math.round(H*dpr));if(ctx)ctx.setTransform(dpr,0,0,dpr,0,0)}
+ resize();window.addEventListener('resize',resize);
+ const clamp=x=>Math.max(0,Math.min(1,x)),rand=(a,b)=>a+Math.random()*(b-a);
+ const sparks=Array.from({length:48},()=>({a:rand(0,Math.PI*2),r:rand(.55,1.05),s:rand(1.5,4),d:Math.random()}));
+ const conf=Array.from({length:40},()=>({x:Math.random(),v:rand(.25,.75),w:rand(.4,1.4),ph:rand(0,6.28),sz:rand(5,11),col:[hex,'#fff','#ffc247','#ff6fb5'][Math.floor(Math.random()*4)]}));
+ let raf=0,timer=0,closed=false,start=performance.now();
+ function close(){if(closed)return;closed=true;cancelAnimationFrame(raf);clearTimeout(timer);window.removeEventListener('resize',resize);document.removeEventListener('keydown',key);overlay.remove();if(activeReveal===close)activeReveal=null;post({t:'celebrationDone'})}
+ function key(e){if(e.key==='Escape'){e.preventDefault();close()}}
+ document.addEventListener('keydown',key);overlay.onclick=close;activeReveal=close;
+ function dot(x,y,r,col,a){if(!ctx||a<=0)return;ctx.globalAlpha=clamp(a);ctx.fillStyle=col;ctx.beginPath();ctx.arc(x,y,Math.max(.1,r),0,Math.PI*2);ctx.fill()}
+ function frame(now){
+  if(closed)return;const t=(now-start)/1000;if(t>=total){close();return}
+  if(ctx){ctx.clearRect(0,0,W,H);
+   if(t<1.4){const k=t/1.4;for(const p of sparks){const r=m*.55*p.r*Math.pow(1-k,1.6),a=p.a+k*5*(1+p.d);dot(cx+Math.cos(a)*r,cy+Math.sin(a)*r,p.s,hex,.2+.8*k)}dot(cx,cy,m*.10*(.3+.7*k),hex,.45*k);dot(cx,cy,m*.045*(.3+.7*k),'#fff',k)}
+   else {const a=t-1.4,fade=clamp(a/.8)*(gifting?clamp(1-Math.max(0,t-3.8)/1.2):1);
+    ctx.globalAlpha=.35*clamp(1-a/.55);ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);
+    for(let i=0;i<2;i++){const k=clamp((a-i*.18)/1.3);if(k>0&&k<1){ctx.globalAlpha=(1-k)*.8;ctx.strokeStyle=hex;ctx.lineWidth=6*(1-k)+1;ctx.beginPath();ctx.arc(cx,cy,m*(.1+.85*k),0,Math.PI*2);ctx.stroke()}}
+    for(let i=0;i<14;i++){const ang=i*Math.PI*2/14+a*.3,len=m*(.55+.1*Math.sin(a*2+i));const x=cx+Math.cos(ang)*len,y=cy+Math.sin(ang)*len;const gr=ctx.createLinearGradient(cx,cy,x,y);gr.addColorStop(0,hex);gr.addColorStop(1,hex+'00');ctx.globalAlpha=.25*fade;ctx.strokeStyle=gr;ctx.lineWidth=5+2*(i%3);ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(x,y);ctx.stroke()}
+    for(let i=0;i<sparks.length;i+=2){const p=sparks[i],ang=p.a+a*(.8+p.d),r=m*(.22+.2*p.r),al=(.4+.6*Math.abs(Math.sin(a*4+p.d*9)))*fade,x=cx+Math.cos(ang)*r,y=cy+Math.sin(ang)*r*.8;dot(x,y,p.s*2,hex,al*.35);dot(x,y,p.s*.8,'#fff',al)}
+    if(a>.15){const ca=a-.15;for(const f of conf){const y=cy-m*.15+ca*f.v*m*.55-m*.18*(1-Math.min(1,ca*2));if(y>H+20)continue;const x=f.x*W+Math.sin(ca*3*f.w+f.ph)*28;ctx.save();ctx.translate(x,y);ctx.rotate(ca*3.5*f.w+f.ph);ctx.globalAlpha=clamp(1-ca/4.5);ctx.fillStyle=f.col;ctx.fillRect(0,0,f.sz*.6,f.sz);ctx.restore()}}
+    if(gifting){const b=(t-3.55)/1.1;if(b>=0&&b<=1)for(let i=0;i<28;i++){const p=sparks[i],ang=i*Math.PI*2/28+p.d,r=m*.5*b*(.5+p.d);dot(cx+Math.cos(ang)*r,H*.08+Math.sin(ang)*r,4*(1-b)+1,hex,1-b)}}
+   }ctx.globalAlpha=1;
+  }
+  const appear=clamp((t-.98)/1.1),fly=gifting?clamp((t-3)/.9):0,ease=fly*fly,sc=(.2+.8*(1-Math.pow(1-appear,3)))*(1-.8*ease);
+  object.style.opacity=String(appear*(fly>=1?0:1));object.style.transform='translate(-50%,-50%) translateY('+(-ease*H*.85)+'px) rotateY('+((1-appear)*540)+'deg) scale('+sc+')';
+  const a=t-1.9;label.style.opacity=String(a<0?0:gifting?clamp(1-Math.max(0,t-5.4)/.5):1);
+  letters.forEach((el,i)=>{const k=clamp((a-i*.06)/.5);el.style.opacity=String(k);el.style.transform='translateY('+((1-k)*12)+'px)'});
+  const pk=clamp((a-.6)/.5);num.style.opacity=String(pk);num.style.transform='scale('+(.8+.2*pk)+')';recipient.style.opacity=String(pk);
+  raf=requestAnimationFrame(frame);
+ }
+ if(reduced){object.style.opacity='1';object.style.transform='translate(-50%,-50%)';label.style.opacity='1';letters.forEach(el=>{el.style.opacity='1';el.style.transform='none'});num.style.opacity='1';timer=setTimeout(close,1800)}
+ else {raf=requestAnimationFrame(frame);timer=setTimeout(close,total*1000+100)}
+}
+
 window.lumo={render(d){const first=!D;D=d;
  document.getElementById('balN').textContent=fmt(d.balance);
  document.getElementById('who').innerHTML=d.to?'Подарок для <b>'+esc(d.to)+'</b>':'Коллекционные подарки за люмены';
  document.getElementById('tabs').style.display=d.to?'none':'inline-flex';
  if(d.to)tab='shop';
  indicator();draw();
- if(d.celebrate){confetti();toast(d.to?'Подарок отправлен':'Подарок у вас!')}},
+ if(d.celebrate){celebrateGift(d.celebrate)}},
  error(m){document.getElementById('list').innerHTML='<div class="err">'+esc(m)+'</div>'}};
 addEventListener('resize',indicator);setTimeout(indicator,50);
 </script></body></html>
