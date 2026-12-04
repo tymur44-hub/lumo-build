@@ -12,11 +12,11 @@ struct E2ESheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(item: Binding<E2EScreen?>(
-            get: { e2e.status == .needRestore ? .restore : (e2e.promptBackup && e2e.status == .ready ? .backup : nil) },
+            get: { e2e.status == .needRestore && e2e.promptBackup ? .restore : nil },
             // копию ключей пропустить нельзя: закрыть можно только смену пароля уже существующей копии
-            set: { if $0 == nil, e2e.status == .ready, e2e.promptBackup, e2e.backedUp { e2e.promptBackup = false } })) { s in
+            set: { if $0 == nil { e2e.promptBackup = false } })) { s in
             switch s {
-            case .restore: E2ERestoreView().environmentObject(model).interactiveDismissDisabled()
+            case .restore: E2ERestoreView().environmentObject(model)
             case .backup: E2EBackupView().environmentObject(model).interactiveDismissDisabled(!e2e.backedUp)
             }
         }
@@ -34,9 +34,10 @@ struct E2ERestoreView: View {
             VStack(spacing: 16) {
                 Image(systemName: "lock.shield.fill").font(.system(size: 46)).foregroundStyle(Theme.accent).padding(.top, 34)
                 Text("Расшифровка переписок").font(.title3.bold()).foregroundColor(Theme.text)
-                Text("Личные чаты защищены сквозным шифрованием. Введите пароль резервной копии, который вы задали на другом устройстве.")
+                Text("Если автоматическое восстановление не удалось, повторите его или откройте Lumo на прежнем устройстве. Пароль нужен только для старой резервной копии, если вы сами её создали.")
                     .font(.subheadline).foregroundColor(Theme.muted).multilineTextAlignment(.center)
-                SecureField("Пароль резервной копии", text: $pw)
+                Button("Восстановить автоматически") { Task { if await e2e.retryRestore() { e2e.promptBackup = false; await model.loadChats() } else { model.say("Ключ пока недоступен") } } }
+                SecureField("Пароль старой копии (необязательно)", text: $pw)
                     .padding(.horizontal, 16).frame(minHeight: 52).background(Theme.panel2, in: RoundedRectangle(cornerRadius: 16))
                     .foregroundColor(Theme.text)
                 GradientButton(title: "Расшифровать", loading: e2e.busy) {
