@@ -76,7 +76,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     private var audioTrack: RTCAudioTrack?
     private var capturer: RTCCameraVideoCapturer?
     private var videoSource: RTCVideoSource?
-    private var front = true
+    @Published private(set) var front = true
     private var reRing: Timer?
     private var timeout: Timer?
     private var heartbeat: Timer?
@@ -894,6 +894,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         guard let cap = capturer else { return }
         let devices = RTCCameraVideoCapturer.captureDevices()
         guard let dev = devices.first(where: { $0.position == (front ? .front : .back) }) ?? devices.first else { return }
+        front = dev.position == .front
         let formats = RTCCameraVideoCapturer.supportedFormats(for: dev)
         func area(_ f: AVCaptureDevice.Format) -> Int {
             let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
