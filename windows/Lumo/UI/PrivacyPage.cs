@@ -54,7 +54,7 @@ public static class PrivacyPage
         sec.Children.Add(Sep());
         sec.Children.Add(Row("", 0xFF7C5CFF, "Сквозное шифрование", E2E.Status == E2E.State.Ready ? "Включено" : "Восстановить ключ", async (_, _) =>
         {
-            if (E2E.Status == E2E.State.Ready) Plaque.Show("", "Сквозное шифрование", "Личные чаты зашифрованы. Ключ сохранён на этом компьютере.");
+            if (E2E.Status == E2E.State.Ready) Store.Say(await E2E.AutoBackup() ? "Ключи сохранены автоматически" : "Не удалось сохранить ключи, попробуйте позже");
             else if (App.Win != null) await Dialogs.RestoreKeys(App.Win);
         }));
         sec.Children.Add(Sep());
