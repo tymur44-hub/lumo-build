@@ -2,16 +2,4 @@
     x:Class="FaceTimeForWindows.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    RequestedTheme="Dark">
-    <Application.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#101114" />
-                    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#1B1D22" />
-                    <SolidColorBrush x:Key="AccentBrush" Color="#3B82F6" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-        </ResourceDictionary>
-    </Application.Resources>
-</Application>
+    RequestedTheme="Dark" />
