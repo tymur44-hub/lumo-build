@@ -3,7 +3,9 @@ import SwiftUI
 private func giftGlow(_ id: String) -> Color {
     switch id {
     case "pearl": return Color(hex: 0x35d6e8); case "comet": return Color(hex: 0xff8a3d); case "crystal": return Color(hex: 0x7d8dff)
-    case "key": return Color(hex: 0xffc247); case "flower": return Color(hex: 0xc066ff); default: return Color(hex: 0xb069ff)
+    case "key": return Color(hex: 0xffc247); case "flower": return Color(hex: 0xc066ff)
+    case "pumpkin": return Color(hex: 0xff8a21); case "crown": return Color(hex: 0xff2ec4)
+    case "aurora_star": return Color(hex: 0x22ddb5); default: return Color(hex: 0xb069ff)
     }
 }
 
