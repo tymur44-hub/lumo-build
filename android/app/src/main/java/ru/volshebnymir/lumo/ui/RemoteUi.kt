@@ -33,6 +33,7 @@ import ru.volshebnymir.lumo.core.RemoteConfig
 fun UpdateRequiredScreen() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { ru.volshebnymir.lumo.core.AndroidUpdater.check(force = true) }
     Box(Modifier.fillMaxSize().background(Color(0xFF0C0D1A))) {
         AuroraBackground(1f)
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -45,12 +46,38 @@ fun UpdateRequiredScreen() {
             Spacer(Modifier.height(10.dp))
             Text(RemoteConfig.updateText, color = Color.White.copy(alpha = 0.85f), fontSize = 16.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.weight(1f))
-            RemoteConfig.updateUrl?.let { u ->
-                GradientButton("Обновить") { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-                Spacer(Modifier.height(12.dp))
+            GradientButton(
+                when (ru.volshebnymir.lumo.core.AndroidUpdater.state) {
+                    "downloading" -> "Скачиваем обновление…"
+                    "installing" -> "Открываем установщик…"
+                    else -> "Скачать и установить"
+                }
+            ) {
+                if (ru.volshebnymir.lumo.core.AndroidUpdater.latestUrl != null)
+                    ru.volshebnymir.lumo.core.AndroidUpdater.install(ctx)
+                else scope.launch {
+                    ru.volshebnymir.lumo.core.AndroidUpdater.check(force = true)
+                    if (ru.volshebnymir.lumo.core.AndroidUpdater.latestUrl == null) {
+                        val u = RemoteConfig.updateUrl
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    } else ru.volshebnymir.lumo.core.AndroidUpdater.install(ctx)
+                }
             }
+            if (ru.volshebnymir.lumo.core.AndroidUpdater.state == "downloading") {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { ru.volshebnymir.lumo.core.AndroidUpdater.progress },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.2f)
+                )
+            }
+            Text(
+                if (ru.volshebnymir.lumo.core.AndroidUpdater.latestBuild > 0) "Последняя сборка: ${ru.volshebnymir.lumo.core.AndroidUpdater.latestBuild}" else "Проверяем последнюю версию…",
+                color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp
+            )
             Text("Проверить ещё раз", color = Color.White.copy(alpha = 0.8f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                modifier = Modifier.bouncy { scope.launch { RemoteConfig.refresh(force = true) } }.padding(10.dp))
+                modifier = Modifier.bouncy { scope.launch { RemoteConfig.refresh(force = true); ru.volshebnymir.lumo.core.AndroidUpdater.check(force = true) } }.padding(10.dp))
         }
     }
 }
