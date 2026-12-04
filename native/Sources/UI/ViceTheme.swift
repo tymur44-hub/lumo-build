@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import QuartzCore
 
 /// Временная тема «Vice Nights» (до 1 декабря): закат над океаном, неон, пальмы.
 /// Основные формы и «жидкое стекло» Lumo остаются — тема только добавляет краски.
@@ -30,59 +32,112 @@ final class ViceState: ObservableObject {
     @MainActor var on: Bool { Vice.available && !off }
 }
 
-struct AuroraMotion: View {
+// Static gradient textures animated by Core Animation, without per-frame SwiftUI layout.
+private struct AuroraMotion: UIViewRepresentable {
+    let animated: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 0.125, paused: reduced)) { timeline in
-            Canvas(rendersAsynchronously: true) { ctx, size in
-                let t: Double = reduced ? 0 : timeline.date.timeIntervalSinceReferenceDate * 0.22
-                Self.draw(ctx, size: size, time: t)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    @Environment(\.scenePhase) private var scenePhase
+
+    func makeUIView(context: Context) -> AuroraLayerView {
+        AuroraLayerView()
     }
 
-    private static func draw(_ ctx: GraphicsContext, size: CGSize, time: Double) {
-        guard size.width > 0, size.height > 0 else { return }
-        for band in 0..<4 {
-            drawRibbon(ctx, size: size, time: time, band: band)
+    func updateUIView(_ view: AuroraLayerView, context: Context) {
+        view.setMotion(animated && !reduced && scenePhase == .active)
+    }
+}
+
+private final class AuroraLayerView: UIView {
+    private let ribbons = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
+    private let snow = CAReplicatorLayer()
+    private let flake = CALayer()
+    private var moving = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isOpaque = false
+        clipsToBounds = true
+        for (i, ribbon) in ribbons.enumerated() {
+            let tint = i == 1 ? UIColor(red: 0.47, green: 0.33, blue: 0.94, alpha: 1) : UIColor(red: 0.13, green: 0.87, blue: 0.71, alpha: 1)
+            ribbon.colors = [tint.withAlphaComponent(0).cgColor, tint.withAlphaComponent(0.23).cgColor, tint.withAlphaComponent(0.08).cgColor, tint.withAlphaComponent(0).cgColor]
+            ribbon.locations = [0, 0.38, 0.63, 1]
+            ribbon.startPoint = CGPoint(x: 0.15, y: 0)
+            ribbon.endPoint = CGPoint(x: 0.85, y: 1)
+            layer.addSublayer(ribbon)
         }
-        for i in 0..<22 {
-            drawSnow(ctx, size: size, time: time, index: i)
-        }
+        snow.instanceCount = 12
+        snow.instanceDelay = 0.75
+        flake.backgroundColor = UIColor.white.withAlphaComponent(0.45).cgColor
+        flake.bounds = CGRect(x: 0, y: 0, width: 2, height: 2)
+        flake.cornerRadius = 1
+        snow.addSublayer(flake)
+        layer.addSublayer(snow)
     }
 
-    private static func drawRibbon(_ ctx: GraphicsContext, size: CGSize, time: Double, band: Int) {
-        var ribbon = Path()
-        let base: CGFloat = size.height * (0.18 + CGFloat(band) * 0.065)
-        for i in 0...20 {
-            let x: CGFloat = size.width * CGFloat(i) / 20
-            let phase: Double = Double(i) * 0.30 + time + Double(band) * 0.9
-            let phase2: Double = Double(i) * 0.13 - time * 0.7
-            let wave1: CGFloat = CGFloat(sin(phase)) * 0.075
-            let wave2: CGFloat = CGFloat(sin(phase2)) * 0.035
-            let y: CGFloat = base + size.height * (wave1 + wave2)
-            let point = CGPoint(x: x, y: y)
-            if i == 0 { ribbon.move(to: point) } else { ribbon.addLine(to: point) }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (i, ribbon) in ribbons.enumerated() {
+            ribbon.bounds = CGRect(x: 0, y: 0, width: bounds.width * 1.65, height: bounds.height * 0.56)
+            ribbon.position = CGPoint(x: bounds.midX, y: bounds.height * (0.18 + CGFloat(i) * 0.13))
+            ribbon.transform = CATransform3DMakeRotation(CGFloat(i - 1) * 0.13, 0, 0, 1)
         }
-        let color: Color = band.isMultiple(of: 2) ? Color(hex: 0x22DDB5) : Color(hex: 0x7955EF)
-        let width: CGFloat = max(12, size.height * 0.055)
-        ctx.stroke(ribbon, with: .color(color.opacity(0.13)), style: StrokeStyle(lineWidth: width, lineCap: .round))
+        snow.frame = bounds
+        snow.instanceTransform = CATransform3DMakeTranslation(max(1, bounds.width / 12), 0, 0)
+        flake.position = CGPoint(x: 4, y: -4)
+        CATransaction.commit()
+        if moving { startMotion() }
     }
 
-    private static func drawSnow(_ ctx: GraphicsContext, size: CGSize, time: Double, index: Int) {
-        let w = size.width
-        let h = size.height
-        let drift: CGFloat = CGFloat(sin(time * 0.7 + Double(index))) * 9
-        let rawX: CGFloat = CGFloat(index) * 73.37 + drift
-        let x: CGFloat = (rawX.truncatingRemainder(dividingBy: w) + w).truncatingRemainder(dividingBy: w)
-        let speed: CGFloat = CGFloat(7 + index % 4 * 3)
-        let elapsed: CGFloat = CGFloat(time.truncatingRemainder(dividingBy: 10000)) * 38
-        let y: CGFloat = (CGFloat(index) * 49.7 + elapsed * speed).truncatingRemainder(dividingBy: h)
-        let diameter: CGFloat = 1.2 + CGFloat(index % 3) * 0.45
-        let rect = CGRect(x: x, y: y, width: diameter, height: diameter)
-        ctx.fill(Path(ellipseIn: rect), with: .color(Color.white.opacity(0.42)))
+    func setMotion(_ enabled: Bool) {
+        guard moving != enabled else { return }
+        moving = enabled
+        if enabled { startMotion() } else { stopMotion() }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stopMotion() } else if moving { startMotion() }
+    }
+
+    private func stopMotion() {
+        ribbons.forEach { $0.removeAllAnimations() }
+        flake.removeAllAnimations()
+        snow.isHidden = true
+    }
+
+    private func startMotion() {
+        guard window != nil, bounds.width > 0, bounds.height > 0 else { return }
+        snow.isHidden = false
+        for (i, ribbon) in ribbons.enumerated() {
+            if ribbon.animation(forKey: "drift") != nil { continue }
+            let drift = CABasicAnimation(keyPath: "transform.translation.x")
+            drift.fromValue = -bounds.width * 0.09
+            drift.toValue = bounds.width * 0.09
+            drift.duration = 7 + Double(i) * 2
+            drift.autoreverses = true
+            drift.repeatCount = .infinity
+            drift.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            ribbon.add(drift, forKey: "drift")
+        }
+        flake.removeAllAnimations()
+        let fall = CABasicAnimation(keyPath: "position.y")
+        fall.fromValue = -4
+        fall.toValue = bounds.height + 4
+        fall.duration = 9
+        fall.repeatCount = .infinity
+        fall.timingFunction = CAMediaTimingFunction(name: .linear)
+        flake.add(fall, forKey: "fall")
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 1, 1, 0]
+        fade.keyTimes = [0, 0.15, 0.8, 1]
+        fade.duration = 9
+        fade.repeatCount = .infinity
+        flake.add(fade, forKey: "fade")
     }
 }
 
@@ -93,7 +148,7 @@ struct EventArt: View {
         GeometryReader { g in
             ZStack {
                 LinearGradient(colors: [Vice.color("bg", 0x101a32), Vice.color("end", 0x243b59)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                if RemoteConfig.shared.eventTheme == "aurora" { AuroraMotion() }
+                if RemoteConfig.shared.eventTheme == "aurora" { AuroraMotion(animated: slot != "wall") }
                 if let url = RemoteConfig.shared.eventImage(slot) ?? RemoteConfig.shared.eventImage("wall") {
                     CachedImage(url: url) { $0.resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped() } placeholder: { Color.clear }
                 }
