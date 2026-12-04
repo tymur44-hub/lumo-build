@@ -2,6 +2,11 @@ name: Собрать отдельное приложение (Swift)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'native/**'
+      - '.lumo-build-request'
 
 permissions:
   contents: write
