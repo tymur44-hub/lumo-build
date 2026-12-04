@@ -8,8 +8,7 @@
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="True"
                         SelectionChanged="AppNavigation_SelectionChanged"
-                        Background="#15171B"
-                        PaneBackground="#15171B">
+                        Background="#15171B">
             <NavigationView.Header>
                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <FontIcon Glyph="&#xE8BB;" FontSize="20" />
