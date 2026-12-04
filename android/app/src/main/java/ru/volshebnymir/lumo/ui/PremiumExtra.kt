@@ -258,7 +258,7 @@ private fun PinPad(title: String, error: String?, onDone: (String) -> Unit) {
                     if (k.isEmpty()) Spacer(Modifier.size(64.dp))
                     else Box(Modifier.size(64.dp).clip(CircleShape).background(p.panel2).bouncy {
                         if (k == "⌫") { if (pin.isNotEmpty()) pin = pin.dropLast(1) }
-                        else if (pin.length < 4) { pin += k; if (pin.length == 4) onDone(pin) }
+                        else if (pin.length < 4) { pin += k; if (pin.length == 4) { val entered = pin; pin = ""; onDone(entered) } }
                     }, contentAlignment = Alignment.Center) { Text(k, color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Medium) }
                 }
             }
@@ -301,8 +301,9 @@ fun LockSettingsDialog(onClose: () -> Unit) {
     var step by remember { mutableStateOf(if (Extra.hasLock) "menu" else "new") }
     var first by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
-    Dialog(onDismissRequest = onClose) {
-        Column(Modifier.clip(RoundedCornerShape(26.dp)).background(p.panel).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(p.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            if (step != "menu") Text("Закрыть", color = p.muted, modifier = Modifier.bouncy { onClose() }.padding(12.dp))
             when (step) {
                 "menu" -> {
                     Text("Блокировка включена", color = p.text, fontWeight = FontWeight.Black, fontSize = 20.sp)
