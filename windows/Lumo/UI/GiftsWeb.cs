@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Lumo.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -64,7 +65,12 @@ public sealed class GiftsWeb : Grid, IFillPage
             catch (Exception e) { App.Log("gift SVG fallback " + id + ": " + e.Message); }
         }
         if (!string.IsNullOrWhiteSpace(svg) && svg.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+        {
+            svg = SafeSvg(svg);
+            // Встраиваем SVG непосредственно в DOM: WebView2 запускает CSS-анимацию и не зависит от data-URI декодера.
+            j["svg"] = svg;
             j["img"] = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg));
+        }
         else
         {
             var pngFile = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".png");
@@ -77,6 +83,15 @@ public sealed class GiftsWeb : Grid, IFillPage
             catch (Exception e) { App.Log("gift artwork " + id + ": " + e.Message); }
         }
         return j;
+    }
+
+    static string SafeSvg(string svg)
+    {
+        var safe = Regex.Replace(svg, @"(?is)<script\b[^>]*>.*?</script\s*>", "");
+        safe = Regex.Replace(safe, @"(?is)<foreignObject\b[^>]*>.*?</foreignObject\s*>", "");
+        safe = Regex.Replace(safe, @"\s+on[a-z]+\s*=\s*(""[^""]*""|'[^']*')", "", RegexOptions.IgnoreCase);
+        safe = Regex.Replace(safe, @"\s+(?:xlink:)?href\s*=\s*(""https?://[^""]*""|'https?://[^']*')", "", RegexOptions.IgnoreCase);
+        return safe;
     }
 
     /// <summary>Отправить странице свежие данные: каталог, мои подарки, баланс</summary>
@@ -188,6 +203,7 @@ body{padding:6px 28px 40px;overflow-x:hidden}
 .stage.noart::before{content:"";position:absolute;inset:-40%;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.28),transparent 55%);animation:pulse 3.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:.55;transform:scale(.9)}50%{opacity:1;transform:scale(1.05)}}
 .stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.stage .gift-svg{position:absolute;inset:0;width:100%;height:100%;display:block}.stage .gift-svg svg{width:100%;height:100%;display:block}
 @keyframes float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-9px) rotate(2deg)}}
 
 .shine::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-18deg);animation:shine 3.8s ease-in-out infinite}
@@ -218,6 +234,7 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:50}
 .gift-reveal canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .gift-reveal .object{position:absolute;left:50%;top:40%;width:min(250px,46vw,42vh);aspect-ratio:1;display:grid;place-items:center;will-change:transform,opacity;transform:translate(-50%,-50%) scale(.2);opacity:0}
 .gift-reveal .object img{width:100%;height:100%;object-fit:contain;border-radius:20px}
+.gift-reveal .object .gift-svg,.gift-reveal .object .gift-svg svg{width:100%;height:100%;display:block}
 .gift-reveal .label{position:absolute;top:calc(40% + min(125px,23vw,21vh) + 18px);left:12px;right:12px;text-align:center;opacity:0;font-size:14px;color:#ffffffbf}
 .gift-reveal .label h2{margin:8px 0;font-size:clamp(20px,4.6vw,32px);font-weight:900;color:#fff;line-height:1.15}
 .gift-reveal .label h2 span{display:inline-block;opacity:0;transform:translateY(12px);white-space:pre}
@@ -242,8 +259,8 @@ const fmt=n=>Number(n).toLocaleString('ru-RU');
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const rare=r=>['legendary','mythic','ultra'].includes(r);
 function sparks(r){if(!rare(r))return'';let s='';for(let i=0;i<7;i++)s+=`<span class="spark" style="left:${8+Math.random()*84}%;top:${8+Math.random()*80}%;animation-delay:${(Math.random()*2.4).toFixed(2)}s"></span>`;return s}
-function art(g){return g.img?`<img src="${g.img}" alt="">`:`<svg viewBox="0 0 24 24" width="80" height="80"><path fill="#fff" d="M20 7h-2.2A3 3 0 0012 3.8 3 3 0 006.2 7H4a1 1 0 00-1 1v3a1 1 0 001 1h1v8a1 1 0 001 1h12a1 1 0 001-1v-8h1a1 1 0 001-1V8a1 1 0 00-1-1z"/></svg>`}
-function stage(g){return g.img?`<div class="stage">${art(g)}</div>`:`<div class="stage noart r-${g.rarity} ${rare(g.rarity)?'shine':''}">${sparks(g.rarity)}${art(g)}</div>`}
+function art(g){if(g.svg)return `<div class="gift-svg">${g.svg}</div>`;return g.img?`<img src="${g.img}" alt="">`:`<svg viewBox="0 0 24 24" width="80" height="80"><path fill="#fff" d="M20 7h-2.2A3 3 0 0012 3.8 3 3 0 006.2 7H4a1 1 0 00-1 1v3a1 1 0 001 1h1v8a1 1 0 001 1h12a1 1 0 001-1v-8h1a1 1 0 001-1V8a1 1 0 00-1-1z"/></svg>`}
+function stage(g){return (g.svg||g.img)?`<div class="stage">${art(g)}</div>`:`<div class="stage noart r-${g.rarity} ${rare(g.rarity)?'shine':''}">${sparks(g.rarity)}${art(g)}</div>`}
 function indicator(){const b=document.querySelector('.tabs button.on');const ind=document.getElementById('ind');ind.style.left=b.offsetLeft+'px';ind.style.width=b.offsetWidth+'px'}
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));indicator();draw()});
 document.getElementById('bal').onclick=()=>post({t:'wallet'});
@@ -280,7 +297,7 @@ function celebrateGift(g){
  overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label','Подарок: '+g.name);
  overlay.innerHTML='<canvas></canvas><div class="object"></div><div class="label"><div class="heading"></div><h2></h2><div class="number"></div><div class="recipient"></div></div><div class="skip">Нажмите, чтобы закрыть</div>';
  const object=overlay.querySelector('.object'),label=overlay.querySelector('.label'),heading=overlay.querySelector('.heading'),name=overlay.querySelector('h2'),num=overlay.querySelector('.number'),recipient=overlay.querySelector('.recipient');
- if(g.img){const img=document.createElement('img');img.src=g.img;img.alt=g.name;object.appendChild(img)}else object.innerHTML=art({});
+ if(g.svg)object.innerHTML=art(g);else if(g.img){const img=document.createElement('img');img.src=g.img;img.alt=g.name;object.appendChild(img)}else object.innerHTML=art({});
  heading.textContent=gifting?'Подарок отправлен':'Ваш подарок';
  for(const ch of Array.from(g.name||'Подарок')){const span=document.createElement('span');span.textContent=ch;name.appendChild(span)}
  const letters=Array.from(name.children);

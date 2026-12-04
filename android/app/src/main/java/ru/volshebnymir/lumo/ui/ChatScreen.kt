@@ -293,13 +293,16 @@ fun ChatScreen(chatId: String) {
                                 m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id,
                                 onTap = { m ->
                                     if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }
-                                    else if (m.parts.isNotEmpty()) scope.launch { AppModel.fetchBig(ctx, m)?.let { MediaUtil.openLocal(ctx, it) } }
+                                    else if (m.parts.isNotEmpty()) scope.launch {
+                                        val f = AppModel.fetchBig(ctx, m)
+                                        if (f != null) MediaUtil.openInLumo(ctx, f, m.fileName)
+                                    }
                                     else if (m.kind == "image" || m.kind == "video") viewer = m
                                     else if (m.kind == "file" && Music.isAudio(m.fileName)) { if (Music.track?.id == m.id) Music.toggle() else Music.play(m, msgs) }
                                     else if (m.kind == "file") m.mediaUrl?.let { u -> scope.launch {
-                                        // файл скачивается один раз и дальше открывается с телефона
+                                        // файл скачивается один раз; документы открываются в Lumo, APK — системным установщиком
                                         val f = ru.volshebnymir.lumo.core.FileStore.fetch(u, ru.volshebnymir.lumo.core.DataKind.File)
-                                        if (f != null) MediaUtil.openLocal(ctx, f) else AppModel.say("Не удалось скачать файл")
+                                        if (f != null) MediaUtil.openInLumo(ctx, f, m.fileName) else AppModel.say("Не удалось скачать файл")
                                     } }
                                 },
                                 onLong = { m -> if (selecting) { if (m.id > 0 && m.id !in selected) selected.add(m.id) } else if (m.kind != "system") menuFor = m },

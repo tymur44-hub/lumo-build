@@ -172,6 +172,7 @@ fun Root() {
         CallsUi.Overlay()
         if (AppModel.loggedIn) LockOverlay()
         if (ru.volshebnymir.lumo.core.RemoteConfig.needsUpdate) UpdateRequiredScreen()
+        if (AppModel.loggedIn && ru.volshebnymir.lumo.core.AndroidUpdater.available) AndroidUpdateBanner(Modifier.align(Alignment.TopCenter).statusBarsPadding())
         AnimatedVisibility(AppModel.toast != null, Modifier.align(Alignment.BottomCenter).padding(bottom = 110.dp, start = 24.dp, end = 24.dp),
             enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut()) {
             Box(Modifier.clip(RoundedCornerShape(22.dp)).background(Color(0xEE1D1F3D)).padding(horizontal = 16.dp, vertical = 11.dp)) {
@@ -203,6 +204,7 @@ private fun ScreenContent(s: Screen?) {
         Screen.StorageUsage -> StorageUsageScreen()
         Screen.NetUsage -> NetUsageScreen()
         is Screen.AutoDl -> AutoDlScreen(s.cellular)
+        is Screen.DocumentViewer -> DocumentViewerScreen(s.path, s.name)
         Screen.Blocked -> BlockedScreen()
         is Screen.ChatSearch -> ChatSearchScreen(s.chatId)
         is Screen.PrivacyKey -> PrivacyKeyScreen(s.key)
