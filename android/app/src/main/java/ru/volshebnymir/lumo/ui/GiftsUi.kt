@@ -195,7 +195,7 @@ private data class GiftArtLoad(val bitmap: Bitmap?)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun GiftSvg(svg: String, modifier: Modifier = Modifier, animated: Boolean = true) {
-    val motionCss = if (animated) "" else "svg *{animation:none!important;transition:none!important}"
+    val motionCss = if (animated) "" else "svg,svg *{animation:none!important;transition:none!important}"
     AndroidView(factory = { c ->
         WebView(c).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
