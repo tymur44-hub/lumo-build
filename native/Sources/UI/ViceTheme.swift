@@ -30,6 +30,47 @@ final class ViceState: ObservableObject {
     @MainActor var on: Bool { Vice.available && !off }
 }
 
+struct AuroraMotion: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: reduced)) { timeline in
+            Canvas { ctx, size in
+                let w = size.width, h = size.height
+                let t = reduced ? 0.0 : timeline.date.timeIntervalSinceReferenceDate
+                for band in 0..<4 {
+                    for layer in 0..<20 {
+                        var path = Path()
+                        for i in 0...48 {
+                            let x = w * CGFloat(i) / 48
+                            let phase = Double(i) / 48 * 6 + Double(band)
+                            let y = h * (0.13 + CGFloat(band) * 0.07 + CGFloat(sin(phase + t * 0.32)) * 0.09) + CGFloat(layer) * 2
+                            if i == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
+                        }
+                        ctx.stroke(path, with: .color((band % 2 == 0 ? Vice.pink : Vice.orange).opacity(0.07 * (1 - Double(layer) / 20))), lineWidth: 9)
+                    }
+                }
+                for ridge in 0..<3 {
+                    var path = Path()
+                    path.move(to: CGPoint(x: 0, y: h))
+                    for i in 0...40 {
+                        let x = w * CGFloat(i) / 40
+                        let y = h * (0.72 + CGFloat(ridge) * 0.09 + CGFloat(sin(Double(i) * 0.35 + Double(ridge))) * 0.045)
+                        path.addLine(to: CGPoint(x: x, y: y))
+                    }
+                    path.addLine(to: CGPoint(x: w, y: h)); path.closeSubpath()
+                    ctx.fill(path, with: .color(Color(hex: ridge == 0 ? 0x536d88 : ridge == 1 ? 0x253d57 : 0x101e35)))
+                }
+                for i in 0..<65 {
+                    let x = (CGFloat(i) * 73.37 + CGFloat(sin(t * 0.6 + Double(i))) * 12 + w).truncatingRemainder(dividingBy: max(w, 1))
+                    let y = (CGFloat(i) * 49.7 + CGFloat(t.truncatingRemainder(dividingBy: 10000)) * CGFloat(10 + i % 6 * 5)).truncatingRemainder(dividingBy: max(h, 1))
+                    let r = CGFloat(1 + i % 3)
+                    ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r, height: r)), with: .color(.white.opacity(0.65)))
+                }
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// Нативное оформление на основе серверных данных (только изображения и цвета).
 struct EventArt: View {
     let slot: String
@@ -37,6 +78,7 @@ struct EventArt: View {
         GeometryReader { g in
             ZStack {
                 LinearGradient(colors: [Vice.color("bg", 0x101a32), Vice.color("end", 0x243b59)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                if RemoteConfig.shared.eventTheme == "aurora" { AuroraMotion() }
                 if let url = RemoteConfig.shared.eventImage(slot) ?? RemoteConfig.shared.eventImage("wall") {
                     CachedImage(url: url) { $0.resizable().scaledToFill().frame(width: g.size.width, height: g.size.height).clipped() } placeholder: { Color.clear }
                 }
@@ -197,7 +239,8 @@ struct ViceIntro: View {
 
     var body: some View {
         if Vice.generic {
-            ZStack { EventArt(slot: "intro"); VStack(spacing: 16) { Text("LUMO").font(.system(size: 64, weight: .black)).foregroundColor(.white); Text(Vice.title).font(.title2.bold()).foregroundColor(.white) }.padding(24).background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 24)) }
+            ZStack { EventArt(slot: "intro"); VStack(spacing: 16) { Text("LUMO").font(.system(size: 64, weight: .black)).foregroundColor(.white); Text(Vice.title).font(.title2.bold()).foregroundColor(.white) }.padding(24).background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 24)).scaleEffect(logo ? 1 : 0.82).opacity(logo ? 1 : 0) }
+                .onAppear { withAnimation(.easeOut(duration: 0.85)) { logo = true } }
                 .ignoresSafeArea().onTapGesture { onDone() }.task { try? await Task.sleep(nanoseconds: 2_500_000_000); if !Task.isCancelled { onDone() } }
         } else { legacy }
     }
