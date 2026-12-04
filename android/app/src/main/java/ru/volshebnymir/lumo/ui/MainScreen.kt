@@ -204,6 +204,7 @@ private fun ScreenContent(s: Screen?) {
         Screen.StorageUsage -> StorageUsageScreen()
         Screen.NetUsage -> NetUsageScreen()
         is Screen.AutoDl -> AutoDlScreen(s.cellular)
+        is Screen.DocumentViewer -> DocumentViewerScreen(s.path, s.name)
         Screen.Blocked -> BlockedScreen()
         is Screen.ChatSearch -> ChatSearchScreen(s.chatId)
         is Screen.PrivacyKey -> PrivacyKeyScreen(s.key)
