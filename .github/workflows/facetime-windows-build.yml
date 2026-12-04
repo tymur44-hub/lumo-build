@@ -7,6 +7,7 @@ on:
     paths:
       - 'FaceTimeForWindows/**'
       - 'FaceTimeCompanion/**'
+      - 'FaceTimeCompanion/**'
       - '.github/workflows/facetime-windows-build.yml'
   workflow_dispatch:
 
@@ -128,5 +129,31 @@ jobs:
         with:
           name: FaceTimeForWindows-Setup-x64-v0.1.2
           path: FaceTimeForWindows/installer/FaceTimeForWindows-Setup-x64-v0.1.2.exe
+          if-no-files-found: error
+          retention-days: 14
+  build-ios-companion:
+    name: Build unsigned iPhone Companion
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate --spec FaceTimeCompanion/project.yml --project FaceTimeCompanion/FaceTimeCompanion.xcodeproj
+      - name: Build iOS app
+        run: xcodebuild -project FaceTimeCompanion/FaceTimeCompanion.xcodeproj -scheme FaceTimeCompanion -sdk iphoneos -configuration Release -derivedDataPath FaceTimeCompanion/build CODE_SIGNING_ALLOWED=NO
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          mkdir -p FaceTimeCompanion/Payload
+          cp -R FaceTimeCompanion/build/Build/Products/Release-iphoneos/FaceTimeCompanion.app FaceTimeCompanion/Payload/
+          cd FaceTimeCompanion
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload FaceTimeCompanion-Unsigned.ipa
+      - name: Upload unsigned iPhone package
+        uses: actions/upload-artifact@v4
+        with:
+          name: FaceTimeCompanion-Unsigned-IPA
+          path: FaceTimeCompanion/FaceTimeCompanion-Unsigned.ipa
           if-no-files-found: error
           retention-days: 14

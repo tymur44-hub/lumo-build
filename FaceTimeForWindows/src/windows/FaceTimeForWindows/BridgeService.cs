@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace FaceTimeForWindows;
 
@@ -78,8 +79,7 @@ public sealed class BridgeService : IAsyncDisposable
     public async Task<bool> SendCallAsync(string address, string kind)
     {
         if (!IsRunning || _clients.IsEmpty) return false;
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new BridgeCallCommand("call", kind, address),
-            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(new BridgeCallCommand("call", kind, address), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
         var sent = 0;
         foreach (var item in _clients.ToArray())
         {

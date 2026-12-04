@@ -1,0 +1,21 @@
+name: FaceTimeCompanion
+options:
+  bundleIdPrefix: com.lumo
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  FaceTimeCompanion:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    info:
+      path: Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lumo.FaceTimeCompanion
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGNING_ALLOWED: "NO"
+        GENERATE_INFOPLIST_FILE: "NO"

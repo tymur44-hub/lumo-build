@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>FaceTime Companion</string>
+<key>CFBundleIdentifier</key><string>com.lumo.FaceTimeCompanion</string>
+<key>CFBundleName</key><string>FaceTimeCompanion</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>NSCameraUsageDescription</key><string>Камера нужна для сканирования QR-кода сопряжения с FaceTime for Windows.</string>
+<key>NSContactsUsageDescription</key><string>Контакты нужны, чтобы показать их в FaceTime for Windows и запускать вызовы через FaceTime на iPhone.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Локальная сеть нужна для защищённого соединения с FaceTime for Windows на вашем компьютере.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInLocalNetworking</key><true/></dict>
+<key>UILaunchScreen</key><dict/>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+</dict></plist>
