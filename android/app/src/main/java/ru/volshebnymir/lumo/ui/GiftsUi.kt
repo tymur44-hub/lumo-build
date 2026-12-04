@@ -257,7 +257,7 @@ fun GiftThumb(id: String, modifier: Modifier = Modifier) {
 }
 
 private class GiftAnimationImageView(context: Context) : ImageView(context) {
-    init { scaleType = ScaleType.FIT_CENTER }
+    init { scaleType = ImageView.ScaleType.FIT_CENTER }
 
     fun show(next: Drawable?) {
         if (drawable === next) return
