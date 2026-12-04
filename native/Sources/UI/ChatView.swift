@@ -725,7 +725,6 @@ struct ChatView: View {
                     }
                 }
                 .padding(.horizontal, 8)
-                .animation(Motion.snappy, value: model.messages[chatId]?.last?.id)
             }
             .rotationEffect(.degrees(180))
             .scaleEffect(x: -1, y: 1)

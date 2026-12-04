@@ -467,6 +467,7 @@ final class AppModel: ObservableObject {
             if let oc = onlineChannel { Realtime.shared.track(oc, ["at": Int(Date().timeIntervalSince1970 * 1000)]) }
             presence(true)
             Task {
+                if E2E.shared.status == .needRestore || (E2E.shared.status == .ready && !E2E.shared.backedUp), let uid = myId { await E2E.shared.setup(uid) }
                 await refreshing {
                     await loadChats()
                     if let c = openChatId { await loadMessages(c); markRead(c) }
@@ -1556,6 +1557,7 @@ final class AppModel: ObservableObject {
             if kind == "text", let b = body {
                 await prep(chatId)
                 if let e = E2E.shared.encrypt(chatId, b) { wire = e }
+                else if let c = chat(chatId), c.isPrivate && !c.peerBot && !isBotUser(c.peerId) { throw APIError(message: "Ключ шифрования пока недоступен. Сообщение не отправлено", status: 409) }
             }
             var row: JSON = ["chat_id": chatId, "sender_id": me, "kind": kind, "meta": meta]
             if let b = wire { row["body"] = b }
@@ -1689,7 +1691,9 @@ final class AppModel: ObservableObject {
 
     func edit(_ m: Message, text: String) async {
         await prep(m.chatId)
-        let wire = m.kind == "text" ? (E2E.shared.encrypt(m.chatId, text) ?? text) : text
+        let encrypted = m.kind == "text" ? E2E.shared.encrypt(m.chatId, text) : nil
+        if m.kind == "text", let c = chat(m.chatId), c.isPrivate && !c.peerBot && !isBotUser(c.peerId), encrypted == nil { say("Ключ шифрования пока недоступен"); return }
+        let wire = encrypted ?? text
         do { try await API.shared.update("lm_messages", match: ["id": String(m.id)], ["body": wire, "edited_at": DateParser.string(Date())]) }
         catch { say(error.localizedDescription) }
     }

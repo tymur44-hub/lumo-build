@@ -481,6 +481,7 @@ object AppModel {
             presence(true)
             scope.launch { ru.volshebnymir.lumo.ui.Dnd.checkEnded(); ru.volshebnymir.lumo.ui.Reminders.load(); ru.volshebnymir.lumo.ui.Streaks.load() }
             scope.launch {
+                if (E2E.status == E2E.Status.NeedRestore || (E2E.status == E2E.Status.Ready && !E2E.backedUp)) myId?.let { E2E.setup(it) }
                 loadMe() // статус (Premium, эмодзи-статус и т.п.) мог поменяться, пока приложение было в фоне
                 loadChats()
                 openChatId?.let { loadMessages(it); markRead(it) }
@@ -848,7 +849,12 @@ object AppModel {
         return try {
             suspend fun insertRow(): JSONObject? {
                 var wire = body
-                if (kind == "text" && body != null) { prep(chatId); E2E.encrypt(chatId, body)?.let { wire = it } }
+                if (kind == "text" && body != null) {
+                    prep(chatId)
+                    val encrypted = E2E.encrypt(chatId, body)
+                    if (encrypted != null) wire = encrypted
+                    else if (chat(chatId)?.let { it.isPrivate && !it.peerBot && !isBotUser(it.peerId) } == true) throw ApiError("Ключ шифрования пока недоступен. Сообщение не отправлено", 409)
+                }
                 val row = jsonOf("chat_id" to chatId, "sender_id" to me, "kind" to kind, "meta" to meta)
                 wire?.let { row.put("body", it) }; media?.let { row.put("media_url", it) }
                 replyTo?.let { row.put("reply_to", it) }; forwardedFrom?.let { row.put("forwarded_from", it) }
@@ -1016,7 +1022,9 @@ object AppModel {
 
     suspend fun edit(m: Message, text: String) {
         prep(m.chatId)
-        val wire = if (m.kind == "text") E2E.encrypt(m.chatId, text) ?: text else text
+        val encrypted = if (m.kind == "text") E2E.encrypt(m.chatId, text) else null
+        if (m.kind == "text" && encrypted == null && chat(m.chatId)?.let { it.isPrivate && !it.peerBot && !isBotUser(it.peerId) } == true) { say("Ключ шифрования пока недоступен"); return }
+        val wire = encrypted ?: text
         runCatching { Api.update("lm_messages", mapOf("id" to m.id.toString()), jsonOf("body" to wire, "edited_at" to Dates.string(Date()))) }.onFailure { say(it.message ?: "") }
     }
 

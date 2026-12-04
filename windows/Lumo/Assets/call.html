@@ -257,7 +257,9 @@ function fitVideo(){
   if(fitMode==='fit') fit=true;
   else if(fitMode==='auto' && vw && vh && box.width && box.height){ const vr=vw/vh, br=box.width/box.height; fit=Math.max(vr,br)/Math.min(vr,br)>1.25; }
   rv.classList.toggle('fit',fit);
-  bg.style.display=fit&&rv.style.display!=='none'?'block':'none';
+  const backgroundVisible=fit&&rv.style.display!=='none'&&!$('#call').classList.contains('swap');
+  bg.style.display=backgroundVisible?'block':'none';
+  if(backgroundVisible&&bg.paused&&bg.srcObject) bg.play().catch(()=>{}); else if(!backgroundVisible) bg.pause();
   if(b) b.textContent=fit?'Заполнить окно':'Показать целиком';
 }
 function toggleFit(){ const rv=$('#rv'); fitMode=rv.classList.contains('fit')?'fill':'fit'; fitVideo(); }
@@ -319,7 +321,7 @@ function callUI(){
   if(localVid){ if(lv.srcObject!==C.local){ lv.srcObject=C.local; lv.play().catch(()=>{}); } lv.style.display='block'; } else lv.style.display='none';
   box.classList.toggle('vid',remoteVid);
   const swap=localVid&&remoteVid&&box.dataset.swap==='1'; box.classList.toggle('swap',swap);
-  if(swap) rbg.pause(); else if(remoteVid && rbg.style.display!=='none' && rbg.paused) rbg.play().catch(()=>{});
+  if(remoteVid) fitVideo(); else rbg.pause();
   if(localVid) lv.style.transform=C.local.getVideoTracks()[0].getSettings().facingMode==='environment'?'none':'scaleX(-1)';
   lv.onclick=()=>{if(localVid&&remoteVid){box.dataset.swap=swap?'0':'1';callUI();}};
   rv.onclick=()=>{if(swap){box.dataset.swap='0';callUI();}};

@@ -1,2 +1,3 @@
-Lumo build request: 2026-12-04
+Lumo native update 2026-12-04
 Platforms: iOS, Android, Windows
+Includes: independent native call layout, app lock, key recovery, remote palette, rendering improvements.

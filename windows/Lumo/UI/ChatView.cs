@@ -347,8 +347,15 @@ public sealed class ChatView : Grid
         }
         bubbles.Clear();
         foreach (var kv in keep) bubbles[kv.Key] = kv.Value;
-        msgs.Children.Clear();
-        foreach (var c in children) msgs.Children.Add(c);
+        // Keep unchanged message views attached; avoid rebuilding the whole visual tree on every event.
+        var wanted = children.ToHashSet();
+        for (int i = msgs.Children.Count - 1; i >= 0; i--) if (!wanted.Contains(msgs.Children[i])) msgs.Children.RemoveAt(i);
+        for (int i = 0; i < children.Count; i++) {
+            var child = children[i];
+            if (i < msgs.Children.Count && ReferenceEquals(msgs.Children[i], child)) continue;
+            for (int j = i + 1; j < msgs.Children.Count; j++) if (ReferenceEquals(msgs.Children[j], child)) { msgs.Children.RemoveAt(j); break; }
+            msgs.Children.Insert(i, child);
+        }
         if (firstLoad && list.Count > 0)
         {
             firstLoad = false;

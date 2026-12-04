@@ -67,6 +67,7 @@ public static class Store
         db.OnChange = OnDB;
         Realtime.OnReconnect = async () =>
         {
+            if (E2E.Status == E2E.State.NeedRestore) await E2E.RetryRestore();
             await LoadChats();
             if (OpenChatId != null) await LoadMessages(OpenChatId);
         };
@@ -101,7 +102,7 @@ public static class Store
         while (!t.IsCancellationRequested)
         {
             try { await Task.Delay(45000, t); } catch { return; }
-            if (WindowActive) { Presence(true); _ = TouchSession(); }
+            if (WindowActive) { Presence(true); _ = TouchSession(); await Lumo.UI.Vice.Refresh(); }
         }
     }
 
@@ -471,7 +472,7 @@ public static class Store
         async Task<JsonObject?> InsertRow()
         {
             var wire = body;
-            if (kind == "text" && body != null) { await Prep(chatId); var enc = E2E.Encrypt(chatId, body); if (enc != null) wire = enc; }
+            if (kind == "text" && body != null) { await Prep(chatId); var enc = E2E.Encrypt(chatId, body); if (enc != null) wire = enc; else if (Chat(chatId) is { IsPrivate: true, PeerBot: false }) throw new ApiError("Ключ шифрования пока недоступен. Сообщение не отправлено", 409); }
             var row = J.O(("chat_id", chatId), ("sender_id", me), ("kind", kind), ("meta", meta));
             if (wire != null) row["body"] = wire;
             if (media != null) row["media_url"] = media;
@@ -632,7 +633,9 @@ public static class Store
     public static async Task Edit(Message m, string text)
     {
         await Prep(m.ChatId);
-        var wire = m.Kind == "text" ? E2E.Encrypt(m.ChatId, text) ?? text : text;
+        var enc = m.Kind == "text" ? E2E.Encrypt(m.ChatId, text) : null;
+        if (m.Kind == "text" && enc == null && Chat(m.ChatId) is { IsPrivate: true, PeerBot: false }) { Say("Ключ шифрования пока недоступен"); return; }
+        var wire = enc ?? text;
         try
         {
             await Api.Update("lm_messages", Api.Q(("id", m.Id.ToString())), J.O(("body", wire), ("edited_at", Dates.Iso(DateTimeOffset.UtcNow))));

@@ -29,6 +29,7 @@ public sealed class MainWindow : Window
     bool loggedIn;
     DateTimeOffset? inactiveAt;
     Grid? pinLayer;
+    bool pinUnlock;
     int badPins;
     DateTimeOffset nextPinAttempt;
     public static bool HasAppLock => !string.IsNullOrEmpty(Prefs.Get("app_lock_v1"));
@@ -156,7 +157,8 @@ public sealed class MainWindow : Window
     }
     public void ShowPinScreen(bool unlock = false)
     {
-        if (pinLayer != null) return;
+        if (pinLayer != null) { if (!unlock || pinUnlock) return; root.Children.Remove(pinLayer); pinLayer = null; }
+        pinUnlock = unlock;
         var overlay = new Grid { Background = T.Bg };
         pinLayer = overlay;
         Grid.SetRowSpan(overlay, 2);
@@ -221,6 +223,7 @@ public sealed class MainWindow : Window
         var want = Api.Session != null || Store.Demo;
         if (want == loggedIn && host.Children.Count > 0) return;
         loggedIn = want;
+        if (!want && pinLayer != null) { root.Children.Remove(pinLayer); pinLayer = null; host.Visibility = Visibility.Visible; }
         shell?.Detach();
         host.Children.Clear();
         if (!want)
