@@ -27,6 +27,6 @@ Example (not activated):
 }
 ```
 
-Upload original static image assets to a public HTTPS bucket. Use actual URLs, not placeholders. Prefer compressed WebP/PNG/JPEG at sensible sizes. Missing images fall back to a gradient or wall image. Each native client renders its own components. The existing vice switch controls event appearance on native clients; web stores per-event opt-out. The intro uses a built-in presentation (not an arbitrary custom animation). Windows supports the dark palette. Custom chat wallpapers take precedence where already supported.
+Upload original static image assets to a public HTTPS bucket. Use actual URLs, not placeholders. Prefer compressed WebP/PNG/JPEG at sensible sizes. Missing images fall back to a gradient or wall image. Each native client renders its own components. The appearance switch controls event appearance; all clients preserve the user's opt-out separately for each event ID. The intro uses a built-in presentation (not an arbitrary custom animation). Windows supports the dark palette. Custom chat wallpapers take precedence where already supported.
 
 Activate with an admin-only UPDATE on lm_config key='look', replacing value.event using jsonb_set. Preserve other look settings. Expiration and start time use ISO 8601 UTC. To end an event, set its until timestamp to now or remove look.event. No new builds are required for events using this schema after compatible clients are installed. New behavior outside the schema (custom motion logic, alternate app icons, new widgets) still needs a client update.

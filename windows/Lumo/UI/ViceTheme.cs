@@ -34,9 +34,10 @@ public static class Vice
             return string.IsNullOrEmpty(end) || (DateTimeOffset.TryParse(end, out var u) && u > DateTimeOffset.UtcNow);
         }
     }
-    public static bool Off => Prefs.GetBool("vice_off");
+    static string OffKey => Prefs.Get("vice_id") is { Length: > 0 } id && id != "vice" ? "event_off_" + id : "vice_off";
+    public static bool Off => Prefs.GetBool(OffKey);
     public static bool On => Available && !Off;
-    public static void SetOff(bool v) { Prefs.Set("vice_off", v); ApplyPalette(); Changed?.Invoke(); }
+    public static void SetOff(bool v) { Prefs.Set(OffKey, v); ApplyPalette(); Changed?.Invoke(); }
     static void ApplyPalette() {
         var p = Read("remote_palette") as JsonObject ?? new JsonObject();
         if (On && Design.Get("palette").Get("dark") is JsonObject e) foreach (var kv in e) p[kv.Key] = kv.Value?.DeepClone();
@@ -72,7 +73,7 @@ public static class Vice
         return g;
     }
     public static JsonObject CallDesign() => new() { ["legacy"] = On && !Generic, ["active"] = On && Generic, ["image"] = On ? ImageUrl("call") ?? ImageUrl("wall") : null, ["bg"] = "#" + (ColorValue("bg", 0xFF101A32) & 0xFFFFFF).ToString("X6"), ["end"] = "#" + (ColorValue("end", 0xFF243B59) & 0xFFFFFF).ToString("X6"), ["accent"] = "#" + (ColorValue("a1", 0xFF7C5CFF) & 0xFFFFFF).ToString("X6") };
-    public static readonly FontFamily TitleFont = new("Bahnschrift SemiBold Condensed, Bahnschrift, Segoe UI");
+    public static FontFamily TitleFont => new(Generic ? "Segoe UI Variable Display, Segoe UI" : "Bahnschrift SemiBold Condensed, Bahnschrift, Segoe UI");
 
     const string Ns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'";
 
@@ -137,7 +138,7 @@ public static class Vice
     /// <summary>Плашка-«стикер» для даты, как на загрузочных экранах: жёлтая, с обводкой и тенью</summary>
     public static UIElement Plaque(string text)
     {
-        if (Generic) return new Border { Background = T.B(ColorValue("badge", 0xFF5279B5)), CornerRadius = new CornerRadius(10), Padding = new Thickness(11, 4, 11, 4), HorizontalAlignment = HorizontalAlignment.Center, Child = T.Txt(text, 13, T.White, bold: true) };
+        if (Generic) return new Border { Background = T.B(ColorValue("badge", 0xFF5279B5)), CornerRadius = new CornerRadius(10), Padding = new Thickness(11, 4, 11, 4), HorizontalAlignment = HorizontalAlignment.Center, Child = T.Txt(text, 13, T.B(ColorValue("badge_text", 0xFFFFFFFF)), bold: true) };
         var g = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 6), RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5), RenderTransform = new RotateTransform { Angle = -2 } };
         g.Children.Add(new Border { Background = T.B(0xFF0C0620), CornerRadius = new CornerRadius(7), Margin = new Thickness(3, 3, -3, -3) });
         var tb = new TextBlock { Text = text.ToUpperInvariant(), FontFamily = TitleFont, FontSize = 14, Foreground = T.B(0xFF140A2E), CharacterSpacing = 60 };

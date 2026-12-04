@@ -49,9 +49,10 @@ object Vice {
     val description get() = if (generic) RemoteConfig.eventDescription else "Закат, неон и пальмы"
     fun color(key: String, fallback: Long) = Color(RemoteConfig.eventColor(key) ?: fallback)
     private val prefs get() = AppModel.ctx.getSharedPreferences("lumo_vice", android.content.Context.MODE_PRIVATE)
-    var off by mutableStateOf(runCatching { prefs.getBoolean("off", false) }.getOrDefault(false))
-        private set
-    fun changeOff(v: Boolean) { off = v; runCatching { prefs.edit().putBoolean("off", v).apply() } }
+    private var offRevision by mutableIntStateOf(0)
+    private val offKey get() = RemoteConfig.eventTheme?.takeIf { it != "vice" }?.let { "event_off_$it" } ?: "off"
+    val off: Boolean get() { val revision = offRevision; return runCatching { prefs.getBoolean(offKey, false) }.getOrDefault(false) }
+    fun changeOff(v: Boolean) { runCatching { prefs.edit().putBoolean(offKey, v).apply() }; offRevision++ }
     val available: Boolean get() = RemoteConfig.eventTheme == "vice" || generic
     val on: Boolean get() = available && !off
     /** узкий жирный шрифт заголовков */
@@ -145,6 +146,7 @@ fun EventArt(slot: String) {
 /** Плашка-«стикер» как на загрузочных экранах: жёлтая, с чёрной обводкой и тенью, чуть наклонена */
 @Composable
 fun VicePlaque(text: String) {
+    if (Vice.generic) { Text(text, color = Vice.color("badge_text", 0xFFFFFFFF), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.background(Vice.sun, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 5.dp)); return }
     Box(Modifier.rotate(-2f)) {
         Box(Modifier.matchParentSize().offset(2.5.dp, 2.5.dp).background(Color(0xFF0C0620), RoundedCornerShape(7.dp)))
         Text(text.uppercase(), color = Color(0xFF140A2E), fontSize = 13.sp, fontWeight = FontWeight.Black, fontFamily = Vice.titleFont, letterSpacing = 0.8.sp,
@@ -153,12 +155,13 @@ fun VicePlaque(text: String) {
 }
 
 /** Заголовок в стиле темы: узкий жирный капслок с неоновым свечением */
-val viceTitleStyle = TextStyle(color = Color.White, fontFamily = Vice.titleFont, fontWeight = FontWeight.Black,
+val viceTitleStyle get() = if (Vice.generic) TextStyle(fontWeight = FontWeight.ExtraBold, shadow = Shadow(Vice.pink.copy(alpha = 0.35f), Offset.Zero, 6f)) else TextStyle(color = Color.White, fontFamily = Vice.titleFont, fontWeight = FontWeight.Black,
     shadow = Shadow(Color(0xCCFF4F8B), Offset(0f, 2f), 14f))
 
 /** Папка в списке чатов в теме: выбранная — жёлтая плашка с тенью, остальные — белым на стеклянной полосе */
 @Composable
 fun VicePill(text: String, on: Boolean, onClick: () -> Unit) {
+    if (Vice.generic) { Box(Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) Vice.sun else P.panel2).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)) { Text(text, color = if (on) Vice.color("badge_text", 0xFFFFFFFF) else P.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1) }; return }
     Box(Modifier.then(if (on) Modifier.rotate(-2f) else Modifier)) {
         if (on) Box(Modifier.matchParentSize().offset(2.dp, 2.dp).background(Color(0xFF0C0620), RoundedCornerShape(10.dp)))
         Box(Modifier.clip(RoundedCornerShape(10.dp)).background(if (on) Vice.sun else Color(0x57160A30))

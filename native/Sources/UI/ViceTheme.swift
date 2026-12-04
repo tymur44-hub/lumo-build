@@ -13,7 +13,7 @@ enum Vice {
     static var title: String { RemoteConfig.shared.eventTitle }
     static var description: String { generic ? RemoteConfig.shared.eventDescription : "Закат, неон и пальмы" }
     static func color(_ key: String, _ fallback: UInt32) -> Color { Color(hex: RemoteConfig.shared.eventColor(key) ?? fallback) }
-    static let offKey = "vice_off"
+    static var offKey: String { guard let id = RemoteConfig.shared.eventTheme, id != "vice" else { return "vice_off" }; return "lm_event_off_" + id }
 
     /// тема идёт на сервере (срок не вышел)
     static var available: Bool { RemoteConfig.shared.eventTheme == "vice" || generic }
@@ -23,7 +23,10 @@ enum Vice {
 /// Наблюдатель для перерисовки при включении/выключении темы
 final class ViceState: ObservableObject {
     static let shared = ViceState()
-    @Published var off: Bool = UserDefaults.standard.bool(forKey: Vice.offKey) { didSet { UserDefaults.standard.set(off, forKey: Vice.offKey); Appearance.shared.objectWillChange.send() } }
+    var off: Bool {
+        get { UserDefaults.standard.bool(forKey: Vice.offKey) }
+        set { objectWillChange.send(); UserDefaults.standard.set(newValue, forKey: Vice.offKey); Appearance.shared.objectWillChange.send() }
+    }
     @MainActor var on: Bool { Vice.available && !off }
 }
 
@@ -149,11 +152,12 @@ struct ViceNightWall: View {
 
 extension Text {
     /// Заголовок в стиле темы: узкий жирный капслок с неоновым свечением
-    func viceTitle(_ size: CGFloat) -> some View {
-        self.font(.system(size: size, weight: .black).width(.condensed))
+    @ViewBuilder func viceTitle(_ size: CGFloat) -> some View {
+        if Vice.generic { self.font(.system(size: size, weight: .heavy, design: .rounded)).foregroundColor(Theme.text).shadow(color: Vice.pink.opacity(0.35), radius: 5) }
+        else { self.font(.system(size: size, weight: .black).width(.condensed))
             .foregroundColor(.white)
             .shadow(color: Color(hex: 0xff4f8b).opacity(0.8), radius: 8)
-            .shadow(color: Color(hex: 0x2a0f52), radius: 0, x: 0, y: 2)
+            .shadow(color: Color(hex: 0x2a0f52), radius: 0, x: 0, y: 2) }
     }
 }
 
@@ -161,6 +165,10 @@ extension Text {
 struct VicePlaque: View {
     let text: String
     var body: some View {
+        if Vice.generic { Text(text).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundColor(Vice.color("badge_text", 0xffffff)).padding(.horizontal, 12).padding(.vertical, 5).background(Vice.sun, in: RoundedRectangle(cornerRadius: 10)) }
+        else { legacy }
+    }
+    private var legacy: some View {
         Text(text.uppercased())
             .font(.system(size: 12.5, weight: .black).width(.condensed)).tracking(0.8)
             .foregroundColor(Color(hex: 0x140a2e))

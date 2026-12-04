@@ -151,7 +151,7 @@ body.vice #call .cbtns button.acc{background:#2bd67b;border:0;box-shadow:0 0 0 2
   let e=null, signature='', lastIntro=null, lastCheck=0, busy=false;
   try{e=JSON.parse(localStorage.getItem(KEY)||'null')}catch{}
   const active=x=>{if(!x||!x.id||x.id==='vice'||x.design?.version!==1)return false;const n=Date.now();return (!x.starts_at||(Number.isFinite(Date.parse(x.starts_at))&&Date.parse(x.starts_at)<=n))&&(!x.until||(Number.isFinite(Date.parse(x.until))&&Date.parse(x.until)>n));};
-  const disabled=()=>{try{return localStorage.getItem(OFF)===e?.id}catch{return false}};
+  const disabled=()=>{try{return localStorage.getItem(OFF+':'+e?.id)==='1'}catch{return false}};
   const color=(x,d)=>typeof x==='string'&&/^#[a-f0-9]{6}$/i.test(x)?x:d;
   const image=x=>{try{const u=new URL(x);return u.protocol==='https:'&&u.hostname?u.href:null}catch{return null}};
   const art=(slot,d,colors)=>{const u=image(d.images?.[slot])||image(d.images?.wall);const g='linear-gradient(145deg,'+color(colors.bg,'#101a32')+','+color(colors.end,'#243b59')+')';return u?'linear-gradient(#0002,#0004),url('+JSON.stringify(u)+'),'+g:g};
@@ -172,7 +172,7 @@ body.vice #call .cbtns button.acc{background:#2bd67b;border:0;box-shadow:0 0 0 2
     row?.remove();
     const label=document.createElement('label');label.className='lm-event-switch';label.dataset.id=e.id;
     const t=document.createElement('span'),b=document.createElement('b'),desc=document.createElement('small'),i=document.createElement('input');
-    b.textContent=String(e.title||'Тема').slice(0,100);desc.textContent=String(e.description||'Временное оформление Lumo').slice(0,240);t.append(b,desc);i.type='checkbox';i.checked=!disabled();i.onchange=()=>{try{if(i.checked)localStorage.removeItem(OFF);else localStorage.setItem(OFF,e.id)}catch{}apply()};label.append(t,i);hd.after(label);
+    b.textContent=String(e.title||'Тема').slice(0,100);desc.textContent=String(e.description||'Временное оформление Lumo').slice(0,240);t.append(b,desc);i.type='checkbox';i.checked=!disabled();i.onchange=()=>{try{if(i.checked)localStorage.removeItem(OFF+':'+e.id);else localStorage.setItem(OFF+':'+e.id,'1')}catch{}apply()};label.append(t,i);hd.after(label);
   }
   function apply(){
     const on=active(e)&&!disabled(), d=on?e.design:null;

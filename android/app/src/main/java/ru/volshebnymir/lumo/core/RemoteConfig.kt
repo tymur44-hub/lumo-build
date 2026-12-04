@@ -74,7 +74,7 @@ object RemoteConfig {
     val eventTheme: String? get() {
         val e = look.optJSONObject("event") ?: return null
         val id = e.optString("id").ifBlank { return null }
-        e.optString("until").ifBlank { null }?.let { u -> runCatching { java.time.Instant.parse(u) }.getOrNull()?.let { if (it.isBefore(java.time.Instant.now())) return null } }
+        e.optString("until").ifBlank { null }?.let { u -> val t = runCatching { java.time.Instant.parse(u) }.getOrNull() ?: return null; if (!t.isAfter(java.time.Instant.now())) return null }
         e.optString("starts_at").ifBlank { null }?.let { u -> val t = runCatching { java.time.Instant.parse(u) }.getOrNull() ?: return null; if (t.isAfter(java.time.Instant.now())) return null }
         return id
     }

@@ -27,6 +27,7 @@ final class RemoteConfig: ObservableObject {
         await MainActor.run {
             self.cfg = o
             Appearance.shared.objectWillChange.send()
+            ViceState.shared.objectWillChange.send()
         }
         await syncGames()
     }
@@ -86,7 +87,7 @@ final class RemoteConfig: ObservableObject {
     }
     /// Серверная палитра: look.palette.{light,dark}, только цвета #RRGGBB.
     func palette(_ key: String, dark: Bool) -> UInt32? {
-        if !UserDefaults.standard.bool(forKey: "vice_off"), let mode = (eventDesign?["palette"] as? JSON)?[dark ? "dark" : "light"] as? JSON, let c = RemoteConfig.hex(mode[key]) { return c }
+        if !UserDefaults.standard.bool(forKey: Vice.offKey), let mode = (eventDesign?["palette"] as? JSON)?[dark ? "dark" : "light"] as? JSON, let c = RemoteConfig.hex(mode[key]) { return c }
         let mode = (look["palette"] as? JSON)?[dark ? "dark" : "light"] as? JSON
         return RemoteConfig.hex(mode?[key])
     }
