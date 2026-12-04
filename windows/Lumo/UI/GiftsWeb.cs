@@ -54,8 +54,10 @@ public sealed class GiftsWeb : Grid, IFillPage
         var j = new JsonObject { ["id"] = id, ["name"] = name, ["rarity"] = rarity, ["rarityName"] = Gifts.RarityName(rarity) };
         // анимированный рисунок, как в мобильной версии (SVG с анимацией)
         var svgFile = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".svg");
-        if (File.Exists(svgFile)) j["img"] = "https://lumo.app.local/gifts/gift_" + id + ".svg";
-        else if (Gifts.Svg(id) is string svg) j["img"] = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg));
+        if (Gifts.Svg(id) is string svg && svg.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
+            j["img"] = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg));
+        else if (File.Exists(svgFile))
+            j["img"] = "https://lumo.app.local/gifts/gift_" + id + ".svg";
         return j;
     }
 
