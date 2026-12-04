@@ -5,14 +5,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.ImageDecoder
-import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.Drawable
 import android.util.LruCache
 import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.ImageView
 import com.caverock.androidsvg.SVG
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -256,55 +252,15 @@ fun GiftThumb(id: String, modifier: Modifier = Modifier) {
     }
 }
 
-private class GiftAnimationImageView(context: Context) : ImageView(context) {
-    init { scaleType = ImageView.ScaleType.FIT_CENTER }
-
-    fun show(next: Drawable?) {
-        if (drawable === next) return
-        (drawable as? AnimatedImageDrawable)?.stop()
-        setImageDrawable(next)
-        val animation = next as? AnimatedImageDrawable ?: return
-        animation.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-        if (isAttachedToWindow) animation.start()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        (drawable as? AnimatedImageDrawable)?.start()
-    }
-
-    override fun onDetachedFromWindow() {
-        (drawable as? AnimatedImageDrawable)?.stop()
-        super.onDetachedFromWindow()
-    }
-}
-
-/** Анимация декодируется в фоне и работает только пока её ImageView находится на экране. */
+/** Оригинальный SVG-аниматор: без тяжёлого WebP-декодирования и с сохранением исходной геометрии подарка. */
 @Composable
 fun GiftAnimated(id: String, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
-    val hasBundled = remember(id) { runCatching { ctx.assets.open("gifts/$id.webp").use { true } }.getOrDefault(false) }
     val localSvg = remember(id) { localGiftSvg(ctx, id) }
     val svg = Gifts.art[id] ?: localSvg
-    if (hasBundled && android.os.Build.VERSION.SDK_INT >= 28) {
-        val drawable by produceState<Drawable?>(initialValue = null, id) {
-            value = withContext(Dispatchers.IO) {
-                runCatching { ImageDecoder.decodeDrawable(ImageDecoder.createSource(ctx.assets, "gifts/$id.webp")) }.getOrNull()
-            }
-        }
-        Box(modifier.clip(RoundedCornerShape(26.dp))) {
-            GiftThumb(id, Modifier.fillMaxSize())
-            AndroidView(
-                factory = { GiftAnimationImageView(it) },
-                update = { it.show(drawable) },
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-    } else if (svg != null) {
-        GiftSvg(svg, modifier.clip(RoundedCornerShape(26.dp)), animated = true)
-    } else {
-        GiftThumb(id, modifier)
-    }
+    if (svg == null) LaunchedEffect(id) { Gifts.ensureArt() }
+    if (svg != null) GiftSvg(svg, modifier.clip(RoundedCornerShape(26.dp)), animated = true)
+    else GiftThumb(id, modifier)
 }
 
 @Composable
