@@ -1,3 +1,2 @@
-Lumo native update 2026-12-04
-Platforms: iOS, Android, Windows
-Includes: independent native call layout, app lock, key recovery, remote palette, rendering improvements.
+Lumo data-driven theme engine v1, 2026-12-04
+Build iOS, Android, Windows with independent event artwork support.
