@@ -420,6 +420,7 @@ fun privLabel(v: String) = when (v) { "contacts" -> "Контакты"; "none" -
 
 @Composable
 fun PrivacyScreen() {
+    val scope = rememberCoroutineScope()
     val p = P
     val me = AppModel.me
     LaunchedEffect(Unit) { AppModel.loadBlocks(); AppModel.loadMe() }
@@ -432,7 +433,7 @@ fun PrivacyScreen() {
         Card {
             SettingsRow(Icons.Filled.Lock, p.a1, "Сквозное шифрование",
                 if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) (if (ru.volshebnymir.lumo.core.E2E.backedUp) "Личные чаты · копия ключей сохранена" else "Личные чаты · автоматическое сохранение") else "Личные чаты") {
-                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) scope.launch { AppModel.say(if (ru.volshebnymir.lumo.core.E2E.autoBackup()) "Ключи сохранены автоматически" else "Не удалось сохранить ключи, попробуйте позже") }
+                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) scope.launch { AppModel.say(if (ru.volshebnymir.lumo.core.E2E.autoBackup()) "Ключи сохранены автоматически" else "Не удалось сохранить ключи, попробуйте позже") } else if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.NeedRestore) ru.volshebnymir.lumo.core.E2E.promptBackup = true
             }
         }
         Spacer(Modifier.height(6.dp))
