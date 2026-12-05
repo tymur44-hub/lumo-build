@@ -61,12 +61,38 @@ public sealed class GiftsWeb : Grid, IFillPage
                 if (Environment.GetEnvironmentVariable("LUMO_DEMO") == "1")
                 {
                     await Task.Delay(1500);
-                    try { var dir = Path.Combine(Prefs.Dir, "shots"); Directory.CreateDirectory(dir); using var fs = File.Create(Path.Combine(dir, "web-gifts.png")); await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs.AsRandomAccessStream()); } catch (Exception ex) { App.Log("capture: " + ex.Message); }
+                    try
+                    {
+                        var dir = Path.Combine(Prefs.Dir, "shots");
+                        Directory.CreateDirectory(dir);
+                        using (var fs = File.Create(Path.Combine(dir, "web-gifts.png")))
+                            await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs.AsRandomAccessStream());
+                        if (Environment.GetEnvironmentVariable("LUMO_DEMO_GIFTS") != "1") return;
+                        if (!await DemoImageReady(".stage img")) return;
+                        await cw.ExecuteScriptAsync("document.querySelector('.stage').click()");
+                        if (!await DemoImageReady("#gift-preview[open] img")) return;
+                        using (var fs = File.Create(Path.Combine(dir, "web-gift-preview.png")))
+                            await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs.AsRandomAccessStream());
+                        File.WriteAllText(Path.Combine(dir, "gifts-ok.txt"), "ok");
+                    }
+                    catch (Exception ex) { App.Log("capture: " + ex.Message); }
                 }
             };
             cw.Navigate("https://lumo.web.local/gifts.html");
         }
         catch (Exception e) { App.Log("gifts web: " + e); Children.Add(T.Txt("Не удалось открыть подарки: " + e.Message, 13, T.Danger)); }
+    }
+
+    async Task<bool> DemoImageReady(string selector)
+    {
+        var target = JsonValue.Create(selector)!.ToJsonString();
+        for (var i = 0; i < 20; i++)
+        {
+            var ready = await web.CoreWebView2.ExecuteScriptAsync("Boolean(document.querySelector(" + target + ")?.naturalWidth)");
+            if (ready == "true") return true;
+            await Task.Delay(250);
+        }
+        return false;
     }
 
     static JsonObject GiftJson(string id, string name, string rarity)
@@ -75,8 +101,7 @@ public sealed class GiftsWeb : Grid, IFillPage
         var svg = Gifts.Svg(id) ?? Gifts.BundledSvg(id);
         if (svg != null) j["svg"] = svg;
 
-        // Для каталога используем лёгкую статичную миниатюру. Новые подарки без PNG
-        // остаются видимыми как статичный SVG, а не запускают десятки анимаций одновременно.
+        // PNG используется, если SVG отсутствует или не декодируется.
         var pngFile = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".png");
         try
         {
@@ -95,8 +120,8 @@ public sealed class GiftsWeb : Grid, IFillPage
         try
         {
             await Gifts.LoadCatalog();
-            var bal = await Gifts.Balance();
-            var mine = to == null ? await Gifts.Owned(null) : new List<OwnedGift>();
+            var bal = Store.Demo ? 200 : await Gifts.Balance();
+            var mine = to == null && !Store.Demo ? await Gifts.Owned(null) : new List<OwnedGift>();
             await Store.LoadProfiles(mine.Where(x => x.From != null).Select(x => x.From!).Distinct().ToList());
             var cat = new JsonArray();
             foreach (var g in Gifts.Catalog)
@@ -266,13 +291,14 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const rare=r=>['legendary','mythic','ultra'].includes(r);
 function sparks(r){if(!rare(r))return'';let s='';for(let i=0;i<7;i++)s+=`<span class="spark" style="left:${8+Math.random()*84}%;top:${8+Math.random()*80}%;animation-delay:${(Math.random()*2.4).toFixed(2)}s"></span>`;return s}
 const placeholder='<svg viewBox="0 0 24 24" width="80" height="80"><path fill="#fff" d="M20 7h-2.2A3 3 0 0012 3.8 3 3 0 006.2 7H4a1 1 0 00-1 1v3a1 1 0 001 1h1v8a1 1 0 001 1h12a1 1 0 001-1v-8h1a1 1 0 001-1V8a1 1 0 00-1-1z"/></svg>';
-function art(g,animated=false){
- if(g.img&&(!animated||!g.svg))return `<img class="gift-picture" src="${esc(g.img)}" alt="">`;
+function art(g,animated=false,lazy=false){
+ const loading=lazy?' loading="lazy"':'';
+ if(g.img&&!g.svg)return `<img class="gift-picture"${loading} src="${esc(g.img)}" alt="">`;
  if(!g.svg)return placeholder;
  let svg=g.svg;
  const end=animated?-1:svg.lastIndexOf('</svg>');
  if(end>=0)svg=svg.slice(0,end)+'<style>svg,svg *{animation-play-state:paused!important;animation-delay:-.8s!important;animation-fill-mode:both!important}</style>'+svg.slice(end);
- return `<img class="gift-picture" src="data:image/svg+xml,${encodeURIComponent(svg)}" data-fallback="${esc(g.img)}" alt="">`;
+ return `<img class="gift-picture"${loading} src="data:image/svg+xml,${encodeURIComponent(svg)}" data-fallback="${esc(g.img)}" alt="">`;
 }
 document.addEventListener('error',e=>{
  const img=e.target;
@@ -282,7 +308,7 @@ document.addEventListener('error',e=>{
 },true);
 function stage(g,i){
  const classes=g.svg||g.img?'stage':`stage noart r-${esc(g.rarity)} ${rare(g.rarity)?"shine":""}`;
- return `<button type="button" class="${classes}" data-preview="${i}" aria-label="Открыть подарок: ${esc(g.name)}">${g.svg||g.img?'':sparks(g.rarity)}${art(g)}</button>`;
+ return `<button type="button" class="${classes}" data-preview="${i}" aria-label="Открыть подарок: ${esc(g.name)}">${g.svg||g.img?'':sparks(g.rarity)}${art(g,!matchMedia('(prefers-reduced-motion: reduce)').matches,true)}</button>`;
 }
 const previewDialog=document.getElementById('gift-preview');
 const previewPicture=previewDialog.querySelector('.picture');

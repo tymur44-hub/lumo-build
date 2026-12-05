@@ -35,6 +35,7 @@ class MainActivity : FragmentActivity() {
                 "menu" -> { ru.volshebnymir.lumo.core.Demo.openMenu = true; AppModel.push(Screen.Chat("c1")) }
                 "settings" -> AppModel.tab = ru.volshebnymir.lumo.core.Tab.Settings
                 "profile" -> AppModel.push(Screen.MyProfile)
+                "gifts" -> if (AppModel.demoId != null) AppModel.push(Screen.Gifts)
                 "edit" -> { AppModel.tab = ru.volshebnymir.lumo.core.Tab.Settings; AppModel.push(Screen.EditProfile) }
                 "privacy" -> { AppModel.tab = ru.volshebnymir.lumo.core.Tab.Settings; AppModel.push(Screen.Privacy) }
                 "person" -> AppModel.push(Screen.Person("u1"))

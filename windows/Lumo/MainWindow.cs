@@ -256,6 +256,11 @@ public sealed class MainWindow : Window
     {
         var dir = Path.Combine(Prefs.Dir, "shots");
         Directory.CreateDirectory(dir);
+        if (Environment.GetEnvironmentVariable("LUMO_DEMO_GIFTS") == "1")
+        {
+            shell?.ShowSettings("gifts");
+            return;
+        }
         try
         {
             await Task.Delay(2500);

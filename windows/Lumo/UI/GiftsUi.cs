@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml;
 using Lumo.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,7 +23,17 @@ public static class Gifts
     static string? SvgDocument(string value)
     {
         var prolog = svgProlog.Match(value);
-        return prolog.Success ? value[prolog.Length..] : null;
+        if (!prolog.Success) return null;
+        var svg = value[prolog.Length..];
+        try
+        {
+            using var reader = XmlReader.Create(new StringReader(svg), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit });
+            reader.MoveToContent();
+            if (reader.LocalName != "svg" || reader.NamespaceURI != "http://www.w3.org/2000/svg") return null;
+            while (reader.Read()) { }
+            return svg;
+        }
+        catch (XmlException) { return null; }
     }
 
     public static string? BundledSvg(string id)
@@ -34,6 +45,12 @@ public static class Gifts
 
     public static async Task LoadCatalog()
     {
+        if (Store.Demo)
+        {
+            if (BundledSvg("aurora_star") is string svg) art["demo_aurora"] = svg;
+            Catalog = new() { new Gift("demo_aurora", "Северная звезда", "legendary", 100, 100, 0) };
+            return;
+        }
         var a = await Api.Rpc("lm_gift_list") as JsonArray;
         Catalog = (a ?? new JsonArray()).OfType<JsonObject>().Select(j => new Gift(j.Str("id") ?? "", j.Str("name") ?? "", j.Str("rarity") ?? "", j.Int("price") ?? 0, j.Int("supply") ?? 0, j.Int("sold") ?? 0)).ToList();
         try

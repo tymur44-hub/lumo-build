@@ -3,16 +3,21 @@ package ru.volshebnymir.lumo.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.util.Base64
 import android.util.LruCache
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.Lock
@@ -78,6 +83,12 @@ object Gifts {
     }
 
     suspend fun load() {
+        if (AppModel.demoId != null) {
+            localGiftSvg(AppModel.ctx, "aurora_star")?.let { art["demo_aurora"] = it }
+            catalog.clear()
+            catalog.add(Gift("demo_aurora", "Северная звезда", "legendary", 100, 100, 0))
+            return
+        }
         val a = runCatching { Api.rpc("lm_gift_list") as? JSONArray }.getOrNull() ?: return
         val l = a.objects().map { Gift(it.optString("id"), it.optString("name"), it.optString("rarity"), it.optInt("price"), it.optInt("supply"), it.optInt("sold")) }
         catalog.clear(); catalog.addAll(l)
@@ -112,7 +123,7 @@ object Gifts {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                artLoadedAt = System.currentTimeMillis()
+                artLoadedAt = System.currentTimeMillis() - 55_000
                 android.util.Log.w("LumoGifts", "gift art request failed", e)
             }
         }
@@ -175,40 +186,70 @@ private object GiftArtworkCache {
 
 private data class GiftArtLoad(val bitmap: Bitmap?)
 
+private const val giftArtworkHost = "appassets.androidplatform.net"
+private const val giftArtworkHtml = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>html,body{width:100%;height:100%;margin:0;overflow:hidden}
+#gift{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#fallback{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(140deg,#35345f,#20243f);color:#fff;font:32px sans-serif}</style>
+<div id="fallback" aria-hidden="true">🎁</div>
+<img id="gift" alt="">
+<script>
+const gift=document.getElementById('gift');
+gift.onload=()=>document.getElementById('fallback').remove();
+gift.onerror=()=>{if(gift.src.endsWith('/gift.svg'))gift.src='/fallback.png';else gift.remove()};
+gift.src='/gift.svg';
+</script>"""
+
 /** Режим изображения сохраняет CSS и анимацию SVG, а скрипты внутри файла не выполняются. */
 @Composable
-private fun GiftSvg(svg: String, modifier: Modifier, animated: Boolean) {
-    val html = remember(svg, animated) {
+private fun GiftSvg(id: String, svg: String, modifier: Modifier, animated: Boolean) {
+    val image = remember(svg, animated) {
         val end = if (animated) -1 else svg.lastIndexOf("</svg>")
-        val image = if (end < 0) svg else svg.substring(0, end) +
+        val source = if (end < 0) svg else svg.substring(0, end) +
             "<style>svg,svg *{animation-play-state:paused!important;animation-delay:-.8s!important;animation-fill-mode:both!important}</style>" +
             svg.substring(end)
-        val data = Base64.encodeToString(image.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
-            <style>html,body{width:100%;height:100%;margin:0;overflow:hidden}img{width:100%;height:100%;object-fit:contain;display:block}</style>
-            <img alt="" src="data:image/svg+xml;base64,$data">"""
+        source.toByteArray(Charsets.UTF_8)
     }
+    val identity = remember(id, image) { Any() }
     AndroidView(factory = { c ->
         object : WebView(c) {
             override fun onTouchEvent(event: MotionEvent): Boolean = false
         }.apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             isClickable = false
-            settings.javaScriptEnabled = false
+            // Скрипт страницы переключает картинку на PNG, если SVG не декодируется.
+            settings.javaScriptEnabled = true
             settings.domStorageEnabled = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            settings.blockNetworkLoads = true
         }
     }, onRelease = { it.destroy() }, modifier = modifier, update = { web ->
-        if (web.tag != html) {
-            web.tag = html
-            web.loadDataWithBaseURL("https://lumo.appassets.local/", html, "text/html", "UTF-8", null)
+        if (web.tag != identity) {
+            web.tag = identity
+            val assets = web.context.assets
+            web.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
+                    if (request.url.scheme == "https" && request.url.host == giftArtworkHost) {
+                        when (request.url.path) {
+                            "/gift.html" -> return WebResourceResponse("text/html", "UTF-8", giftArtworkHtml.byteInputStream())
+                            "/gift.svg" -> return WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK",
+                                mapOf("Content-Security-Policy" to "default-src 'none'; style-src 'unsafe-inline'; img-src data:"),
+                                image.inputStream())
+                            "/fallback.png" -> runCatching { assets.open("gifts/$id.png") }.getOrNull()?.let {
+                                return WebResourceResponse("image/png", null, it)
+                            }
+                        }
+                    }
+                    return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), "".byteInputStream())
+                }
+            }
+            web.loadUrl("https://$giftArtworkHost/gift.html")
         }
     })
 }
@@ -244,7 +285,7 @@ fun GiftThumb(id: String, modifier: Modifier = Modifier) {
             modifier.clip(RoundedCornerShape(20.dp)),
             contentScale = ContentScale.Fit
         )
-        loaded != null && svg != null -> GiftSvg(svg, modifier, animated = false)
+        loaded != null && svg != null -> GiftSvg(id, svg, modifier, animated = false)
         else -> GiftArtworkPlaceholder(modifier)
     }
 }
@@ -256,7 +297,7 @@ fun GiftAnimated(id: String, modifier: Modifier = Modifier) {
     val localSvg = remember(id) { localGiftSvg(ctx, id) }
     val svg = Gifts.art[id] ?: localSvg
     if (svg == null) LaunchedEffect(id) { Gifts.ensureArt() }
-    if (svg != null) GiftSvg(svg, modifier.clip(RoundedCornerShape(26.dp)), animated = true)
+    if (svg != null) GiftSvg(id, svg, modifier.clip(RoundedCornerShape(26.dp)), animated = true)
     else GiftThumb(id, modifier)
 }
 
@@ -272,7 +313,7 @@ private fun RarityBadge(r: String) {
 private fun GiftCard(g: Gift, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = P
     Column(modifier.clip(RoundedCornerShape(24.dp)).background(p.panel).bouncy(onClick).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        GiftThumb(g.id, Modifier.fillMaxWidth().aspectRatio(1f))
+        GiftAnimated(g.id, Modifier.fillMaxWidth().aspectRatio(1f))
         Spacer(Modifier.height(8.dp))
         Text(g.name, color = p.text, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center)
         Spacer(Modifier.height(4.dp))
@@ -447,9 +488,8 @@ fun OwnedGrid(list: List<OwnedGift>, onTap: (OwnedGift) -> Unit) {
     }
 }
 
-@Composable
-private fun CatalogGrid(onlyRare: Boolean = false, onPick: (Gift) -> Unit) {
-    Gifts.catalog.toList().filter { !onlyRare || it.rarity != "common" }.chunked(2).forEach { row ->
+private fun LazyListScope.catalogRows(catalog: List<Gift>, onPick: (Gift) -> Unit) {
+    items(catalog.chunked(2), key = { "gift-" + it.first().id }) { row ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             row.forEach { g -> GiftCard(g, Modifier.weight(1f)) { onPick(g) } }
             if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -466,19 +506,22 @@ fun GiftsScreen() {
     LaunchedEffect(Unit) { Gifts.load(); Lumens.load() }
     pick?.let { GiftDetailDialog(it, null) { pick = null } }
     view?.let { OwnedGiftDialog(it) { view = null } }
-    Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState())) {
-        TopBar("Подарки")
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            LumenIcon(22.dp); Spacer(Modifier.width(8.dp))
-            Text("${Lumens.balance} ${lumenWord(Lumens.balance)}", color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    LazyColumn(Modifier.fillMaxSize().background(p.bg)) {
+        item {
+            TopBar("Подарки")
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                LumenIcon(22.dp); Spacer(Modifier.width(8.dp))
+                Text("${Lumens.balance} ${lumenWord(Lumens.balance)}", color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            Text("Редкие подарки с ограниченным тиражом. Купите себе или подарите другу из его профиля.", color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
         }
-        Text("Редкие подарки с ограниченным тиражом. Купите себе или подарите другу из его профиля.", color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
-        CatalogGrid { pick = it }
-        if (Gifts.mine.isNotEmpty()) {
+        catalogRows(Gifts.catalog.toList()) { pick = it }
+        val owned = Gifts.mine.toList()
+        if (owned.isNotEmpty()) item {
             Text("МОИ ПОДАРКИ", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
-            OwnedGrid(Gifts.mine.toList()) { view = it }
+            OwnedGrid(owned) { view = it }
         }
-        Spacer(Modifier.height(30.dp))
+        item { Spacer(Modifier.height(30.dp)) }
     }
 }
 
@@ -496,7 +539,8 @@ fun GiftShopDialog(to: String, onClose: () -> Unit) {
     val pr = AppModel.profiles[to]
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(p.bg)) {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                item { Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.statusBarsPadding().height(64.dp))
                 Box(contentAlignment = Alignment.Center) {
                     StarSparkles(Modifier.size(300.dp, 170.dp))
@@ -531,8 +575,9 @@ fun GiftShopDialog(to: String, onClose: () -> Unit) {
                     Pill("Все", !rare) { rare = false }
                     Pill("Коллекционные", rare) { rare = true }
                 }
-                CatalogGrid(rare) { pick = it }
-                Spacer(Modifier.navigationBarsPadding().height(30.dp))
+                } }
+                catalogRows(Gifts.catalog.filter { !rare || it.rarity != "common" }) { pick = it }
+                item { Spacer(Modifier.navigationBarsPadding().height(30.dp)) }
             }
             RoundIcon(androidx.compose.material.icons.Icons.Filled.Close, bg = p.panel, modifier = Modifier.statusBarsPadding().padding(10.dp)) { onClose() }
             // баланс — кнопка: открывает люмены
