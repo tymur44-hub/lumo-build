@@ -3,6 +3,10 @@ package ru.volshebnymir.lumo.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
 import android.util.LruCache
 import android.view.MotionEvent
 import android.view.View
@@ -10,6 +14,7 @@ import android.webkit.WebView
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebViewClient
+import android.widget.ImageView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,12 +89,12 @@ object Gifts {
 
     suspend fun load() {
         if (AppModel.demoId != null) {
-            localGiftSvg(AppModel.ctx, "aurora_star")?.let { art["demo_aurora"] = it }
-            localGiftSvg(AppModel.ctx, "vicesun")?.let { art["demo_vicesun"] = it }
+            localGiftSvg(AppModel.ctx, "aurora_star")?.let { art["aurora_star"] = it }
+            localGiftSvg(AppModel.ctx, "vicesun")?.let { art["vicesun"] = it }
             catalog.clear()
             catalog.addAll(listOf(
-                Gift("demo_aurora", "Северная звезда", "legendary", 100, 100, 0),
-                Gift("demo_vicesun", "Неоновый закат", "legendary", 100, 100, 4)
+                Gift("aurora_star", "Северная звезда", "legendary", 100, 100, 0),
+                Gift("vicesun", "Неоновый закат", "legendary", 100, 100, 4)
             ))
             return
         }
@@ -302,15 +307,44 @@ fun GiftThumb(id: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Оригинальный SVG-аниматор: без тяжёлого WebP-декодирования и с сохранением исходной геометрии подарка. */
 @Composable
 fun GiftAnimated(id: String, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val localSvg = remember(id) { localGiftSvg(ctx, id) }
-    val svg = Gifts.art[id] ?: localSvg
-    if (svg == null) LaunchedEffect(id) { Gifts.ensureArt() }
-    if (svg != null) GiftSvg(id, svg, modifier.clip(RoundedCornerShape(26.dp)), animated = true)
-    else GiftThumb(id, modifier)
+    val serverSvg = Gifts.art[id]
+    val useBundled = localSvg != null && (serverSvg == null || serverSvg == localSvg)
+    val svg = serverSvg ?: localSvg
+    val decoded by produceState<Pair<String, Drawable?>?>(null, id, useBundled) {
+        value = id to if (useBundled && Build.VERSION.SDK_INT >= 28) withContext(Dispatchers.IO) {
+            runCatching {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(ctx.assets, "gifts/$id.webp")) { decoder, info, _ ->
+                    val side = maxOf(info.size.width, info.size.height)
+                    if (side > 280) {
+                        decoder.setTargetSize((info.size.width * 280 / side).coerceAtLeast(1),
+                            (info.size.height * 280 / side).coerceAtLeast(1))
+                    }
+                }
+            }.getOrNull()
+        } else null
+    }
+    val bundled = decoded?.takeIf { it.first == id }?.second
+    when {
+        useBundled && bundled != null -> AndroidView(
+            factory = { context -> ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+            modifier = modifier.clip(RoundedCornerShape(26.dp)),
+            onRelease = { (it.drawable as? AnimatedImageDrawable)?.stop() },
+            update = { image ->
+                if (image.drawable !== bundled) {
+                    (image.drawable as? AnimatedImageDrawable)?.stop()
+                    image.setImageDrawable(bundled)
+                    (bundled as? AnimatedImageDrawable)?.apply { repeatCount = AnimatedImageDrawable.REPEAT_INFINITE; start() }
+                }
+            }
+        )
+        svg != null && (!useBundled || decoded?.first == id) ->
+            GiftSvg(id, svg, modifier.clip(RoundedCornerShape(26.dp)), animated = true)
+        else -> GiftThumb(id, modifier)
+    }
 }
 
 @Composable
