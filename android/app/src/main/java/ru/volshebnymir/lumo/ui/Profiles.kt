@@ -329,7 +329,31 @@ fun PersonScreen(userId: String) {
             Spacer(Modifier.height(14.dp))
             pr?.let { ChannelCard(it) }
             Card {
-                fmtPhone(phone)?.let { InfoLine(it, "Мобильный") { copy(ctx, it) }; Divider() }
+                fmtPhone(phone)?.let { formatted ->
+                    val digits = phone.orEmpty().filter { it in '0'..'9' }
+                    if (digits.length in 7..15) {
+                        val number = "+" + digits
+                        var phoneMenu by remember(number) { mutableStateOf(false) }
+                        Box(Modifier.fillMaxWidth()) {
+                            InfoLine(formatted, "Мобильный") { phoneMenu = true }
+                            androidx.compose.material3.DropdownMenu(expanded = phoneMenu, onDismissRequest = { phoneMenu = false }) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Позвонить по телефону") },
+                                    leadingIcon = { Icon(Icons.Filled.Phone, null) },
+                                    onClick = {
+                                        phoneMenu = false
+                                        runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", number, null))) }
+                                            .onFailure { AppModel.say("Телефонные звонки недоступны") }
+                                    })
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Копировать номер") },
+                                    leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
+                                    onClick = { phoneMenu = false; copy(ctx, number) })
+                            }
+                        }
+                        Divider()
+                    }
+                }
                 InfoLine("@" + (pr?.username ?: ""), "Юзернейм") { copy(ctx, "@" + (pr?.username ?: "")) }
                 if (!pr?.bio.isNullOrEmpty()) { Divider(); InfoLine(pr!!.bio, "О себе") }
                 ru.volshebnymir.lumo.core.Birthday.text(pr?.birthday, withAge = true)?.let { Divider(); InfoLine(it, "День рождения") }
@@ -962,19 +986,6 @@ fun AppearanceScreen() {
     val p = P
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         TopBar("Оформление")
-        if (Vice.available) Card {
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Vice.outBrush), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.WbTwilight, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Text(Vice.title, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    Text(Vice.description, color = p.muted, fontSize = 12.5.sp)
-                }
-                androidx.compose.material3.Switch(!Vice.off, { Vice.changeOff(!it) },
-                    colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Vice.pink))
-            }
-        }
         Card {
             Text("Тема", color = p.muted, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
             Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

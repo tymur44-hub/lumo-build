@@ -116,8 +116,6 @@ struct RootView: View {
     @AppStorage("lm_perms_done") private var permsDone = false
     @ObservedObject private var savedAccounts = Accounts.shared
     @ObservedObject private var rc = RemoteConfig.shared
-    @State private var viceIntro = Vice.on
-    @State private var shownEvent = Vice.on ? RemoteConfig.shared.eventTheme : nil
     @Environment(\.scenePhase) private var themePhase
 
     var body: some View {
@@ -137,8 +135,6 @@ struct RootView: View {
             PlaqueOverlay()
             if !permsDone { PermissionsView { withAnimation(Motion.snappy) { permsDone = true } }.transition(.opacity) }
             MiniNoteOverlay()
-            // временная тема: комикс-вступление при запуске
-            if viceIntro { ViceIntro { viceIntro = false }.zIndex(30) }
             if rc.needsUpdate { UpdateRequiredScreen().transition(.opacity).zIndex(10) }
             if let t = model.toast {
                 VStack {
@@ -154,10 +150,6 @@ struct RootView: View {
                 .transition(.opacity)
                 .allowsHitTesting(false)
             }
-        }
-        .onChange(of: rc.eventTheme) { id in
-            if id != shownEvent && Vice.on { shownEvent = id; viceIntro = true }
-            if id == nil { viceIntro = false }
         }
         .task(id: themePhase) {
             guard themePhase == .active else { return }

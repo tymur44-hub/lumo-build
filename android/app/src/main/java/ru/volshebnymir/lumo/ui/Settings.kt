@@ -192,12 +192,18 @@ fun SettingsScreen() {
         Card {
             SettingsRow(Icons.Filled.PersonAdd, Color(0xFFFF5B8A), "Пригласить друзей", "Вам и другу — по 25 люменов") { inviteDlg = true }
             Divider()
-            SettingsRow(Icons.Filled.SystemUpdate, Color(0xFF3D8BFF), "Обновить Lumo", "Проверить новую версию и скачать APK") {
+            val updater = ru.volshebnymir.lumo.core.AndroidUpdater
+            SettingsRow(Icons.Filled.SystemUpdate, Color(0xFF3D8BFF), "Обновить Lumo",
+                when (updater.state) {
+                    "downloading" -> "Загрузка: "+(updater.progress * 100).toInt()+"%"
+                    "installing" -> "Открыт установщик Android"
+                    else -> if (updater.available) "Доступна сборка "+updater.latestBuild else "Проверить новую версию"
+                }) {
                 scope.launch {
-                    runCatching { ru.volshebnymir.lumo.core.RemoteConfig.refresh(force = true) }
-                    val url = ru.volshebnymir.lumo.core.RemoteConfig.updateUrl ?: "https://github.com/tymur44-hub/lumo-build/releases"
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                        .onFailure { AppModel.say("Не удалось открыть страницу обновления") }
+                    if (updater.state == "downloading" || updater.state == "installing") return@launch
+                    updater.check(force = true)
+                    if (updater.available) updater.install(ctx)
+                    else AppModel.say(if (updater.state == "error") (updater.error ?: "Ошибка проверки") else "Установлена последняя версия Lumo")
                 }
             }
             SettingsRow(Icons.Filled.Info, Color(0xFF8E8EA8), "О Lumo") { AppModel.push(Screen.About) }

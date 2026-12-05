@@ -49,24 +49,6 @@ public sealed class LookWeb : Grid, IFillPage
         Background = T.ChatBg;
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        if (Vice.Available)
-        {
-            // временная тема: переключатель над страницей оформления
-            var row = new Grid { Margin = new Thickness(16, 12, 16, 4), Padding = new Thickness(14, 10, 10, 10), CornerRadius = new CornerRadius(14), Background = T.Panel2 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var ic = new Border { Width = 32, Height = 32, CornerRadius = new CornerRadius(9), Background = Vice.OutBrush, Child = T.Icon("\uE706", 16, T.White) };
-            row.Children.Add(ic);
-            var tx = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            tx.Children.Add(T.Txt(Vice.Title, 15, bold: true));
-            tx.Children.Add(T.Txt(Vice.Description, 12.5, T.Muted));
-            Grid.SetColumn(tx, 1); row.Children.Add(tx);
-            var sw = new ToggleSwitch { IsOn = !Vice.Off, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
-            sw.Toggled += (_, _) => Vice.SetOff(!sw.IsOn);
-            Grid.SetColumn(sw, 2); row.Children.Add(sw);
-            Children.Add(row);
-        }
         Grid.SetRow(web, 1);
         Children.Add(web);
         Loaded += async (_, _) => { if (!ready) await Init(); };

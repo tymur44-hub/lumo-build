@@ -29,7 +29,7 @@ object RemoteConfig {
     fun init(c: Context) {
         if (::ctx.isInitialized) return
         ctx = c.applicationContext
-        runCatching { cfg = JSONObject(prefs.getString("cfg", "{}") ?: "{}") }
+        runCatching { cfg = JSONObject(prefs.getString("cfg", "{}") ?: "{}").apply { optJSONObject("look")?.remove("event") } }
     }
 
     suspend fun refresh(force: Boolean = false) {
@@ -37,8 +37,14 @@ object RemoteConfig {
         if (!force && System.currentTimeMillis() - lastFetch < 60_000) return
         lastFetch = System.currentTimeMillis()
         val o = runCatching { Api.rpc("lm_get_config") as? JSONObject }.getOrNull() ?: return
-        prefs.edit().putString("cfg", o.toString()).apply()
-        withContext(Dispatchers.Main) { cfg = o }
+        o.optJSONObject("look")?.remove("event")
+        val encoded = o.toString()
+        withContext(Dispatchers.Main) {
+            if (cfg.toString() != encoded) {
+                prefs.edit().putString("cfg", encoded).apply()
+                cfg = o
+            }
+        }
         runCatching { syncGames() }
     }
 
@@ -70,20 +76,6 @@ object RemoteConfig {
             a.optString("url").ifBlank { null }, a.optString("button").ifBlank { null })
     }
 
-    /** id временной темы (look.event), пока её срок не вышел */
-    val eventTheme: String? get() {
-        val e = look.optJSONObject("event") ?: return null
-        val id = e.optString("id").ifBlank { return null }
-        e.optString("until").ifBlank { null }?.let { u -> val t = runCatching { java.time.Instant.parse(u) }.getOrNull() ?: return null; if (!t.isAfter(java.time.Instant.now())) return null }
-        e.optString("starts_at").ifBlank { null }?.let { u -> val t = runCatching { java.time.Instant.parse(u) }.getOrNull() ?: return null; if (t.isAfter(java.time.Instant.now())) return null }
-        return id
-    }
-    val eventDesign: JSONObject? get() = if (eventTheme == null) null else look.optJSONObject("event")?.optJSONObject("design")?.takeIf { it.optInt("version") == 1 }
-    val eventTitle get() = look.optJSONObject("event")?.optString("title").orEmpty().ifBlank { "Тема" }
-    val eventDescription get() = look.optJSONObject("event")?.optString("description").orEmpty().ifBlank { "Временное оформление Lumo" }
-    fun eventColor(key: String) = hex(eventDesign?.optJSONObject("colors")?.optString(key))
-    fun eventImage(key: String): String? = eventDesign?.optJSONObject("images")?.optString(key)?.takeIf { it.startsWith("https://") && android.net.Uri.parse(it).host != null }
-
     // оформление
     private fun hex(s: String?): Long? {
         val h = s?.removePrefix("#") ?: return null
@@ -91,8 +83,7 @@ object RemoteConfig {
     }
     fun palette(key: String, dark: Boolean): Long? {
         val mode = if (dark) "dark" else "light"
-        val active = if (!ru.volshebnymir.lumo.ui.Vice.off) hex(eventDesign?.optJSONObject("palette")?.optJSONObject(mode)?.optString(key)) else null
-        return active ?: hex(look.optJSONObject("palette")?.optJSONObject(mode)?.optString(key))
+        return hex(look.optJSONObject("palette")?.optJSONObject(mode)?.optString(key))
     }
     private fun arr(o: JSONObject, k: String): List<JSONObject> = o.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } } ?: emptyList()
 

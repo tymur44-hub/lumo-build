@@ -16,18 +16,33 @@ final class RemoteConfig: ObservableObject {
     private let d = UserDefaults.standard
 
     private init() {
-        if let data = d.data(forKey: "lm_rcfg"), let o = (try? JSONSerialization.jsonObject(with: data)) as? JSON { cfg = o }
+        if let data = d.data(forKey: "lm_rcfg"), let o = (try? JSONSerialization.jsonObject(with: data)) as? JSON { cfg = Self.withoutEvent(o) }
+    }
+
+    private static func withoutEvent(_ input: JSON) -> JSON {
+        var clean = input
+        if var look = clean["look"] as? JSON {
+            look.removeValue(forKey: "event")
+            clean["look"] = look
+        }
+        return clean
     }
 
     func refresh(force: Bool = false) async {
         if !force && Date().timeIntervalSince(lastFetch) < 60 { return }
         lastFetch = Date()
         guard let o = (try? await API.shared.rpc("lm_get_config")) as? JSON else { return }
-        if let data = try? JSONSerialization.data(withJSONObject: o) { d.set(data, forKey: "lm_rcfg") }
+        let clean = Self.withoutEvent(o)
         await MainActor.run {
-            self.cfg = o
-            Appearance.shared.objectWillChange.send()
-            ViceState.shared.objectWillChange.send()
+            // Unchanged configuration must not invalidate the entire chat tree.
+            let previous = NSDictionary(dictionary: self.cfg)
+            if !previous.isEqual(NSDictionary(dictionary: clean)) {
+                let oldLook = NSDictionary(dictionary: self.look)
+                let newLook = NSDictionary(dictionary: clean["look"] as? JSON ?? [:])
+                self.cfg = clean
+                if !oldLook.isEqual(newLook) { Appearance.shared.objectWillChange.send() }
+                if let data = try? JSONSerialization.data(withJSONObject: clean) { self.d.set(data, forKey: "lm_rcfg") }
+            }
         }
         await syncGames()
     }
@@ -57,28 +72,6 @@ final class RemoteConfig: ObservableObject {
                         url: (a["url"] as? String).flatMap { URL(string: $0) }, button: a["button"] as? String)
     }
 
-    // MARK: временная тема (событие) — look.event {id, title, until}
-    /// id активной временной темы, если её срок ещё не вышел
-    var eventTheme: String? {
-        guard let e = look["event"] as? JSON, let id = e["id"] as? String, !id.isEmpty else { return nil }
-        if let u = e["until"] as? String { guard let t = ISO8601DateFormatter().date(from: u), t > Date() else { return nil } }
-        if let u = e["starts_at"] as? String { guard let t = ISO8601DateFormatter().date(from: u), t <= Date() else { return nil } }
-        return id
-    }
-    var eventDesign: JSON? {
-        guard eventTheme != nil, let e = look["event"] as? JSON,
-              let design = e["design"] as? JSON, design["version"] as? Int == 1 else { return nil }
-        return design
-    }
-    var eventDescription: String { ((look["event"] as? JSON)?["description"] as? String) ?? "Временное оформление Lumo" }
-    func eventColor(_ key: String) -> UInt32? { RemoteConfig.hex((eventDesign?["colors"] as? JSON)?[key]) }
-    func eventImage(_ key: String) -> URL? {
-        guard let s = (eventDesign?["images"] as? JSON)?[key] as? String,
-              let u = URL(string: s), u.scheme == "https", u.host != nil else { return nil }
-        return u
-    }
-    var eventTitle: String { ((look["event"] as? JSON)?["title"] as? String) ?? "Тема" }
-
     // MARK: оформление
     static func hex(_ v: Any?) -> UInt32? {
         guard var s = v as? String else { return nil }
@@ -87,7 +80,6 @@ final class RemoteConfig: ObservableObject {
     }
     /// Серверная палитра: look.palette.{light,dark}, только цвета #RRGGBB.
     func palette(_ key: String, dark: Bool) -> UInt32? {
-        if !UserDefaults.standard.bool(forKey: Vice.offKey), let mode = (eventDesign?["palette"] as? JSON)?[dark ? "dark" : "light"] as? JSON, let c = RemoteConfig.hex(mode[key]) { return c }
         let mode = (look["palette"] as? JSON)?[dark ? "dark" : "light"] as? JSON
         return RemoteConfig.hex(mode?[key])
     }
