@@ -41,6 +41,23 @@ jobs:
           $bmp.Save("$env:GITHUB_WORKSPACE\screen.png")
           Get-Content "$env:LOCALAPPDATA\Lumo\log.txt" -ErrorAction SilentlyContinue
           Stop-Process -Id $p.Id -Force
+      - name: Проверить каталог и открытие подарка в WebView2
+        shell: pwsh
+        working-directory: windows/out
+        run: |
+          $env:LUMO_DEMO = "1"
+          $env:LUMO_DEMO_GIFTS = "1"
+          $p = Start-Process -FilePath .\Lumo.exe -PassThru
+          $shots = "$env:LOCALAPPDATA\Lumo\shots"
+          try {
+            for ($i = 0; $i -lt 40 -and -not (Test-Path "$shots\gifts-ok.txt") -and -not $p.HasExited; $i++) {
+              Start-Sleep -Seconds 1
+            }
+            Get-Content "$env:LOCALAPPDATA\Lumo\log.txt" -ErrorAction SilentlyContinue
+            if (-not (Test-Path "$shots\gifts-ok.txt")) { throw "Gift image verification did not complete" }
+          } finally {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          }
       - name: Установщик
         shell: pwsh
         run: |

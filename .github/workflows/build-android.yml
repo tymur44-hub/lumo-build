@@ -61,6 +61,23 @@ jobs:
           ls -lh android/app/build/outputs/apk/release/
           cp android/app/build/outputs/apk/release/app-release.apk Lumo.apk
 
+      - name: Подготовить проверку подарков
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          python3 -m pip install Pillow
+      - name: Проверить каталог и открытие подарка
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: bash .github/check-gift-display.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-gift-check
+          path: gift-check/
       - uses: actions/upload-artifact@v4
         with:
           name: Lumo-Android
