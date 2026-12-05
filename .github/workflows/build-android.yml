@@ -61,6 +61,11 @@ jobs:
           ls -lh android/app/build/outputs/apk/release/
           cp android/app/build/outputs/apk/release/app-release.apk Lumo.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumo-Android
+          path: Lumo.apk
+          if-no-files-found: error
       - name: Подготовить проверку подарков
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -72,14 +77,10 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          disable-animations: false
           script: bash .github/check-gift-display.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Android-gift-check
           path: gift-check/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Lumo-Android
-          path: Lumo.apk
-          if-no-files-found: error

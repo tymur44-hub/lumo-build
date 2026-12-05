@@ -20,6 +20,16 @@ find_text() {
     return 1
 }
 
+find_text 'Не сейчас'
+read -r skip_x skip_y < <(python - <<'PY'
+import re, xml.etree.ElementTree as ET
+root = ET.parse('gift-check/window.xml').getroot()
+skip = next(n for n in root.iter() if n.get('text') == 'Не сейчас')
+x1,y1,x2,y2 = map(int,re.findall(r'\d+',skip.get('bounds')))
+print((x1+x2)//2, (y1+y2)//2)
+PY
+)
+adb shell input tap "$skip_x" "$skip_y"
 find_text 'Неоновый закат'
 snapshot catalog
 sleep 1
