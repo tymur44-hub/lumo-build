@@ -1,6 +1,13 @@
 name: Verify Android Lumo gift display
 on:
   workflow_dispatch:
+    inputs:
+      run_id:
+        required: true
+        type: string
+      sha:
+        required: true
+        type: string
 permissions:
   actions: read
   contents: read
@@ -12,11 +19,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47496610130
+          run-id: ${{ inputs.run_id }}
           name: Lumo-Android
       - name: Verify the APK and prepare the emulator
+        env:
+          SHA: ${{ inputs.sha }}
         run: |
-          echo 'de628842f31a46c3e1383f09057d426d77bac4cf428307700656657c51de6a95  Lumo.apk' | sha256sum -c
+          printf '%s  Lumo.apk\n' "$SHA" | sha256sum -c
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           python3 -m pip install Pillow
