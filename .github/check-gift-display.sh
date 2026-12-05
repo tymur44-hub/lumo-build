@@ -20,7 +20,7 @@ find_text() {
     return 1
 }
 
-find_text 'Северная звезда'
+find_text 'Неоновый закат'
 snapshot catalog
 sleep 1
 snapshot catalog-next
@@ -28,7 +28,7 @@ python - <<'PY' > gift-check/tap
 import re, xml.etree.ElementTree as ET
 root = ET.parse('gift-check/window.xml').getroot()
 parents = {node: parent for parent in root.iter() for node in parent}
-node = next(n for n in root.iter() if n.get('text') == 'Северная звезда')
+node = next(n for n in root.iter() if 'Северная звезда' in n.get('text',''))
 card = node
 while card.get('clickable') != 'true':
     card = parents[card]
@@ -48,7 +48,7 @@ from PIL import Image, ImageChops
 _, _, x1, y1, x2 = map(int,open('gift-check/tap').read().split())
 w = x2-x1
 root = ET.parse('gift-check/window.xml').getroot()
-label = next(n for n in root.iter() if n.get('text') == 'Осталось 100 из 100')
+label = next(n for n in root.iter() if 'Осталось 100 из 100' in n.get('text',''))
 _, label_top, _, _ = map(int,re.findall(r'\d+',label.get('bounds')))
 canvas_width = Image.open('gift-check/preview.png').width
 
@@ -61,5 +61,6 @@ def check_motion(name, box):
     print(f'{name}: artwork visible, {changes} pixels changed')
 
 check_motion('catalog',(x1+w//4,y1+w//4,x2-w//4,y1+3*w//4))
+check_motion('catalog',(canvas_width-x2+w//4,y1+w//4,canvas_width-x1-w//4,y1+3*w//4))
 check_motion('preview',(canvas_width*3//8, label_top-canvas_width*5//8, canvas_width*5//8, label_top-canvas_width*3//8))
 PY

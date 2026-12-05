@@ -85,8 +85,12 @@ object Gifts {
     suspend fun load() {
         if (AppModel.demoId != null) {
             localGiftSvg(AppModel.ctx, "aurora_star")?.let { art["demo_aurora"] = it }
+            localGiftSvg(AppModel.ctx, "vicesun")?.let { art["demo_vicesun"] = it }
             catalog.clear()
-            catalog.add(Gift("demo_aurora", "Северная звезда", "legendary", 100, 100, 0))
+            catalog.addAll(listOf(
+                Gift("demo_aurora", "Северная звезда", "legendary", 100, 100, 0),
+                Gift("demo_vicesun", "Неоновый закат", "legendary", 100, 100, 4)
+            ))
             return
         }
         val a = runCatching { Api.rpc("lm_gift_list") as? JSONArray }.getOrNull() ?: return
@@ -196,9 +200,14 @@ private const val giftArtworkHtml = """<!doctype html><meta name="viewport" cont
 <img id="gift" alt="">
 <script>
 const gift=document.getElementById('gift');
+let tryingFallback=false;
 gift.onload=()=>document.getElementById('fallback').remove();
-gift.onerror=()=>{if(gift.src.endsWith('/gift.svg'))gift.src='/fallback.png';else gift.remove()};
-gift.src='/gift.svg';
+gift.onerror=()=>{
+    if(tryingFallback){gift.remove();return}
+    tryingFallback=true;
+    gift.src='/fallback.png'+location.search;
+};
+gift.src='/gift.svg'+location.search;
 </script>"""
 
 /** Режим изображения сохраняет CSS и анимацию SVG, а скрипты внутри файла не выполняются. */
@@ -211,7 +220,7 @@ private fun GiftSvg(id: String, svg: String, modifier: Modifier, animated: Boole
             svg.substring(end)
         source.toByteArray(Charsets.UTF_8)
     }
-    val identity = remember(id, image) { Any() }
+    val identity = remember(id, image) { java.util.UUID.randomUUID().toString() }
     AndroidView(factory = { c ->
         object : WebView(c) {
             override fun onTouchEvent(event: MotionEvent): Boolean = false
@@ -239,7 +248,10 @@ private fun GiftSvg(id: String, svg: String, modifier: Modifier, animated: Boole
                         when (request.url.path) {
                             "/gift.html" -> return WebResourceResponse("text/html", "UTF-8", giftArtworkHtml.byteInputStream())
                             "/gift.svg" -> return WebResourceResponse("image/svg+xml", "UTF-8", 200, "OK",
-                                mapOf("Content-Security-Policy" to "default-src 'none'; style-src 'unsafe-inline'; img-src data:"),
+                                mapOf(
+                                    "Cache-Control" to "no-store",
+                                    "Content-Security-Policy" to "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+                                ),
                                 image.inputStream())
                             "/fallback.png" -> runCatching { assets.open("gifts/$id.png") }.getOrNull()?.let {
                                 return WebResourceResponse("image/png", null, it)
@@ -249,7 +261,7 @@ private fun GiftSvg(id: String, svg: String, modifier: Modifier, animated: Boole
                     return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), "".byteInputStream())
                 }
             }
-            web.loadUrl("https://$giftArtworkHost/gift.html")
+            web.loadUrl("https://$giftArtworkHost/gift.html?v=$identity")
         }
     })
 }
