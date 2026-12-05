@@ -405,10 +405,30 @@ struct ChatInfoView: View {
     @ViewBuilder private func privateSections(_ c: ChatItem) -> some View {
         if !saved {
             SettingsGroup {
-                if let ph = peerPhone {
-                    infoRow("мобильный", PhoneStore.pretty(ph), accent: true) {
-                        UIPasteboard.general.string = "+" + ph
-                        model.say("Номер скопирован")
+                if let ph = peerPhone, let number = dialablePhone(ph) {
+                    Menu {
+                        Button {
+                            if let url = URL(string: "tel:" + number) {
+                                UIApplication.shared.open(url, options: [:]) { opened in
+                                    if !opened { Task { @MainActor in model.say("Звонки по телефону недоступны на этом устройстве") } }
+                                }
+                            }
+                        } label: { Label("Позвонить по телефону", systemImage: "phone") }
+                        Button {
+                            UIPasteboard.general.string = number
+                            model.say("Номер скопирован")
+                        } label: { Label("Копировать номер", systemImage: "doc.on.doc") }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("мобильный").font(.system(size: 14)).foregroundColor(Theme.text)
+                                Text(number.hasPrefix("+7") && number.count == 12 ? PhoneStore.pretty(String(number.dropFirst())) : number)
+                                    .font(.system(size: 17)).foregroundColor(Theme.a1)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 10).padding(.horizontal, 4)
+                        .contentShape(Rectangle())
                     }
                     Divider().overlay(Theme.line)
                 }
@@ -443,9 +463,21 @@ struct ChatInfoView: View {
         }
     }
 
+    private func dialablePhone(_ raw: String) -> String? {
+        let cleaned = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = CharacterSet(charactersIn: "+0123456789 ()-")
+        guard cleaned.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { return nil }
+        let digits = cleaned.filter { "0123456789".contains($0) }
+        guard (7...15).contains(digits.count) else { return nil }
+        return "+" + digits
+    }
+
     private func loadPeerPhone(_ id: String?) async {
+        peerPhone = nil
         guard let id = id, id != model.myId else { return }
-        peerPhone = (try? await API.shared.rpc("lm_phone_of", ["p_user": id])) as? String
+        let number = (try? await API.shared.rpc("lm_phone_of", ["p_user": id])) as? String
+        guard !Task.isCancelled, chat?.peerId == id else { return }
+        peerPhone = number
     }
 
     @ViewBuilder private func groupSections(_ c: ChatItem) -> some View {
@@ -1568,6 +1600,8 @@ struct SharedMediaSection: View {
     @State private var loaded = false
     @State private var image: IdentifiedURL?
     @State private var video: IdentifiedURL?
+    @State private var document: DocumentPreviewItem?
+    @State private var openingFile: Int?
 
     private var available: [Tab] {
         Tab.allCases.filter { t in
@@ -1623,6 +1657,7 @@ struct SharedMediaSection: View {
         }
         .fullScreenCover(item: $image) { ImageScreen(url: $0.url) }
         .fullScreenCover(item: $video) { VideoScreen(url: $0.url) }
+        .sheet(item: $document) { DocumentPreviewScreen(item: $0) }
     }
 
     private var cur: Tab { available.contains(tab) ? tab : (available.first ?? .media) }
@@ -1668,10 +1703,22 @@ struct SharedMediaSection: View {
         case .files:
             VStack(spacing: 0) {
                 ForEach(files, id: \.id) { m in
-                    Button { if let u = m.mediaURL.flatMap(URL.init(string:)) { UIApplication.shared.open(u) } } label: {
+                    Button {
+                        guard openingFile == nil else { return }
+                        openingFile = m.id
+                        Task {
+                            defer { openingFile = nil }
+                            if let item = await DocumentPreview.prepare(m) { document = item }
+                            else { model.say("Не удалось скачать файл") }
+                        }
+                    } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "doc.fill").font(.system(size: 20)).foregroundColor(.white)
-                                .frame(width: 44, height: 44).background(RoundedRectangle(cornerRadius: 12).fill(Theme.accent))
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12).fill(Theme.accent)
+                                if openingFile == m.id { ProgressView().tint(.white) }
+                                else { Image(systemName: "doc.fill").font(.system(size: 20)).foregroundColor(.white) }
+                            }
+                            .frame(width: 44, height: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.fileName).font(.system(size: 15.5, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
                                 Text((m.fileSize.map { Fmt.size($0) + " · " } ?? "") + Fmt.day(m.createdAt))
@@ -1739,7 +1786,7 @@ struct SharedMediaSection: View {
                 "select": "*", "chat_id": "eq." + chatId, "deleted": "eq.false",
                 "kind": "in.(" + kinds + ")", "order": "id.desc", "limit": "90",
             ])) ?? []
-            return rows.map { Message(json: $0) }.filter { $0.mediaURL != nil }
+            return rows.map { Message(json: $0) }.filter { $0.mediaURL != nil || ($0.kind == "file" && !$0.parts.isEmpty) }
         }
         async let m = q("image,video")
         async let f = q("file")

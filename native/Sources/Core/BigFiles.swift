@@ -55,8 +55,13 @@ final class BigFiles: ObservableObject {
             progress[m.id] = Double(i + 1) / Double(parts.count)
         }
         try? fh.close()
-        try? FileManager.default.moveItem(at: tmp, to: out)
-        return out
+        do {
+            try FileManager.default.moveItem(at: tmp, to: out)
+            return out
+        } catch {
+            try? FileManager.default.removeItem(at: tmp)
+            return nil
+        }
     }
 }
 
@@ -66,7 +71,8 @@ struct BigFileBubble: View {
     let mine: Bool
     let onVideo: (URL) -> Void
     @ObservedObject private var bf = BigFiles.shared
-    @State private var preview: IdentifiedURL?
+    @State private var preview: DocumentPreviewItem?
+    @State private var opening = false
     @State private var ready = false
 
     var body: some View {
@@ -100,16 +106,25 @@ struct BigFileBubble: View {
             }
         }
         .buttonStyle(.plain)
+        .disabled(opening)
         .onAppear { ready = bf.isReady(m) }
         .sheet(item: $preview) { it in
-            QuickLookView(url: it.url).ignoresSafeArea()
+            DocumentPreviewScreen(item: it)
         }
     }
 
     private func open() async {
-        guard let u = await bf.fetch(m) else { return }
+        guard !opening else { return }
+        opening = true
+        defer { opening = false }
+        guard let u = await bf.fetch(m), FileManager.default.fileExists(atPath: u.path) else {
+            AppModel.shared.say("Не удалось скачать файл")
+            return
+        }
         ready = true
-        if m.kind == "video" { onVideo(u) } else { preview = IdentifiedURL(url: u) }
+        if m.kind == "video" { onVideo(u) }
+        else if let item = await DocumentPreview.prepareLocal(u, filename: m.fileName) { preview = item }
+        else { AppModel.shared.say("Не удалось открыть файл") }
     }
 }
 
