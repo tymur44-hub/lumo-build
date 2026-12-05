@@ -422,7 +422,7 @@ struct ChatInfoView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("мобильный").font(.system(size: 14)).foregroundColor(Theme.text)
-                                Text(PhoneStore.pretty(String(number.dropFirst())))
+                                Text(number.hasPrefix("+7") && number.count == 12 ? PhoneStore.pretty(String(number.dropFirst())) : number)
                                     .font(.system(size: 17)).foregroundColor(Theme.a1)
                             }
                             Spacer()
