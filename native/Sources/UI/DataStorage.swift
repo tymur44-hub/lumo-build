@@ -59,6 +59,8 @@ struct FileBubbleView: View {
     let mine: Bool
     @State private var local: URL?
     @State private var loading = false
+    @State private var document: DocumentPreviewItem?
+    @State private var opening = false
     @EnvironmentObject private var model: AppModel
 
     private var remote: URL? { m.mediaURL.flatMap(URL.init(string:)) }
@@ -74,7 +76,7 @@ struct FileBubbleView: View {
                     Circle().fill(mine ? Color.white.opacity(0.2) : Theme.a1)
                     if let up = model.uploadProgress[m.id] {
                         Circle().trim(from: 0, to: max(0.02, up)).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).frame(width: 26, height: 26)
-                    } else if loading { ProgressView().tint(.white) }
+                    } else if loading || opening { ProgressView().tint(.white) }
                     else { Image(systemName: local != nil ? "doc.fill" : "arrow.down").font(.title3).foregroundColor(.white) }
                 }
                 .frame(width: 44, height: 44)
@@ -92,7 +94,8 @@ struct FileBubbleView: View {
             }
         }
         .buttonStyle(.plain)
-        .disabled(remote == nil)
+        .disabled(remote == nil || opening)
+        .sheet(item: $document) { DocumentPreviewScreen(item: $0) }
         .task {
             guard let u = remote else { return }
             if let l = FileStore.shared.local(u, .file) { local = l; return }
@@ -101,18 +104,15 @@ struct FileBubbleView: View {
     }
 
     private func open() async {
-        guard let u = remote else { return }
-        if local == nil {
-            loading = true
-            local = await FileStore.shared.fetch(u, .file)
-            loading = false
+        guard remote != nil, !opening else { return }
+        opening = true
+        defer { opening = false }
+        if let item = await DocumentPreview.prepare(m, cached: local) {
+            if let remote { local = FileStore.shared.local(remote, .file) }
+            document = item
+        } else {
+            model.say("Не удалось скачать файл")
         }
-        guard let l = local else { AppModel.shared.say("Не удалось скачать файл"); return }
-        // файл хранится под служебным именем — показываем с настоящим
-        let named = FileManager.default.temporaryDirectory.appendingPathComponent(m.fileName.isEmpty ? l.lastPathComponent : m.fileName)
-        try? FileManager.default.removeItem(at: named)
-        let show = (try? FileManager.default.linkItem(at: l, to: named)) != nil || (try? FileManager.default.copyItem(at: l, to: named)) != nil ? named : l
-        FilePreview.show(show)
     }
 }
 
