@@ -1,6 +1,20 @@
-name: Upload verified Lumo gift installers
+name: Upload tested Lumo gift installer
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        required: true
+        type: choice
+        options: [android, windows]
+      run_id:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+      sha:
+        required: true
+        type: string
 permissions:
   actions: read
   contents: write
@@ -11,21 +25,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47494016352
-          name: Lumo-Android
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 47494015370
-          name: Lumo-Windows
-      - name: Verify and upload the original installers to the draft releases
-        env:
+          run-id: ${{ inputs.run_id }}
+          name: ${{ inputs.platform == 'android' && 'Lumo-Android' || 'Lumo-Windows' }}
+      - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          SHA256: ${{ inputs.sha }}
+          INSTALLER: ${{ inputs.platform == 'android' && 'Lumo.apk' || 'Lumo-Setup.exe' }}
         run: |
-          sha256sum --strict --check <<'HASHES'
-          a110629fa139d23bde5170dd0c7b0849b020a3356c6dbf53c734d8a24662124f  Lumo.apk
-          1f681a252c49003b51741f9c876d5af1b535537039aa1a7a80e4aa4c343e25fd  Lumo-Setup.exe
-          HASHES
-          gh release upload android-181 Lumo.apk
-          gh release upload windows-native-67 Lumo-Setup.exe
+          printf '%s  %s\n' "$SHA256" "$INSTALLER" | sha256sum --strict --check
+          gh release upload "$TAG" "$INSTALLER"
