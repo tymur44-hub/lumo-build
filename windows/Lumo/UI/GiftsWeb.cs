@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using Lumo.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -17,6 +16,7 @@ public sealed class GiftsWeb : Grid, IFillPage
     readonly string? to;
     readonly Action openWallet;
     readonly Action? done;
+    (string Id, string Name, string Rarity)? preview;
     bool ready;
     bool purchasing;
     bool closeAfterCelebration;
@@ -27,6 +27,13 @@ public sealed class GiftsWeb : Grid, IFillPage
         Background = T.ChatBg;
         Children.Add(web);
         Loaded += async (_, _) => { if (!ready) await Init(); };
+    }
+
+    public static async Task ShowPreview(string id, string name, string rarity)
+    {
+        var sheet = new Sheet { Title = name, Width = 480 };
+        sheet.Content = new GiftsWeb(null, () => { }, () => sheet.Hide()) { Height = 410, preview = (id, name, rarity) };
+        await sheet.ShowAsync();
     }
 
     async Task Init()
@@ -40,6 +47,16 @@ public sealed class GiftsWeb : Grid, IFillPage
             cw.WebMessageReceived += async (_, e) => await OnMsg(e.TryGetWebMessageAsString());
             cw.NavigationCompleted += async (_, _) =>
             {
+                if (preview is { } gift)
+                {
+                    if (Gifts.Svg(gift.Id) == null)
+                    {
+                        try { await Gifts.LoadCatalog(); }
+                        catch (Exception e) { App.Log("gift preview: " + e.Message); }
+                    }
+                    await cw.ExecuteScriptAsync("window.lumo && lumo.preview(" + GiftJson(gift.Id, gift.Name, gift.Rarity).ToJsonString() + ")");
+                    return;
+                }
                 await Push();
                 if (Environment.GetEnvironmentVariable("LUMO_DEMO") == "1")
                 {
@@ -55,20 +72,8 @@ public sealed class GiftsWeb : Grid, IFillPage
     static JsonObject GiftJson(string id, string name, string rarity)
     {
         var j = new JsonObject { ["id"] = id, ["name"] = name, ["rarity"] = rarity, ["rarityName"] = Gifts.RarityName(rarity) };
-        // SVG отдаём прямо в WebView как data URI: не зависим от виртуального URL-хоста.
-        // Если RPC lm_gift_art недоступен (например, до авторизации), берём копию из Assets.
-        var svgFile = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".svg");
-        string? svg = Gifts.Svg(id);
-        if (string.IsNullOrWhiteSpace(svg) || !svg.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
-        {
-            try { if (File.Exists(svgFile)) svg = File.ReadAllText(svgFile); }
-            catch (Exception e) { App.Log("gift SVG fallback " + id + ": " + e.Message); }
-        }
-        if (!string.IsNullOrWhiteSpace(svg) && svg.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
-        {
-            // Оригинальный SVG сохраняем для анимации только в открытой карточке/праздничном появлении.
-            j["svg"] = SafeSvg(svg);
-        }
+        var svg = Gifts.Svg(id) ?? Gifts.BundledSvg(id);
+        if (svg != null) j["svg"] = svg;
 
         // Для каталога используем лёгкую статичную миниатюру. Новые подарки без PNG
         // остаются видимыми как статичный SVG, а не запускают десятки анимаций одновременно.
@@ -82,15 +87,6 @@ public sealed class GiftsWeb : Grid, IFillPage
         }
         catch (Exception e) { App.Log("gift artwork " + id + ": " + e.Message); }
         return j;
-    }
-
-    static string SafeSvg(string svg)
-    {
-        var safe = Regex.Replace(svg, @"(?is)<script\b[^>]*>.*?</script\s*>", "");
-        safe = Regex.Replace(safe, @"(?is)<foreignObject\b[^>]*>.*?</foreignObject\s*>", "");
-        safe = Regex.Replace(safe, @"\s+on[a-z]+\s*=\s*(""[^""]*""|'[^']*')", "", RegexOptions.IgnoreCase);
-        safe = Regex.Replace(safe, @"\s+(?:xlink:)?href\s*=\s*(""https?://[^""]*""|'https?://[^']*')", "", RegexOptions.IgnoreCase);
-        return safe;
     }
 
     /// <summary>Отправить странице свежие данные: каталог, мои подарки, баланс</summary>
@@ -143,6 +139,7 @@ public sealed class GiftsWeb : Grid, IFillPage
         switch (t)
         {
             case "wallet": openWallet(); break;
+            case "previewDone": if (preview != null) done?.Invoke(); break;
             case "celebrationDone":
                 if (closeAfterCelebration) { closeAfterCelebration = false; done?.Invoke(); }
                 break;
@@ -198,13 +195,18 @@ body{padding:6px 28px 40px;overflow-x:hidden}
 .card{position:relative;border-radius:22px;padding:14px 14px 16px;background:var(--panel);overflow:hidden;cursor:default;transition:transform .25s cubic-bezier(.2,.9,.3,1.3),box-shadow .25s;opacity:0;transform:translateY(16px) scale(.97);animation:in .5s cubic-bezier(.2,.9,.3,1.1) forwards}
 .card:hover{transform:translateY(-4px) scale(1.02);box-shadow:0 14px 40px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.07)}
 @keyframes in{to{opacity:1;transform:none}}
-.stage{position:relative;aspect-ratio:1;border-radius:18px;display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.stage{position:relative;width:100%;aspect-ratio:1;border:0;padding:0;background:transparent;cursor:pointer;border-radius:18px;display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.stage:focus-visible{outline:2px solid var(--a2);outline-offset:3px}
 .stage.noart::before{content:"";position:absolute;inset:-40%;background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.28),transparent 55%);animation:pulse 3.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:.55;transform:scale(.9)}50%{opacity:1;transform:scale(1.05)}}
-.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.stage .gift-svg{position:absolute;inset:0;width:100%;height:100%;display:block}.stage .gift-svg svg{width:100%;height:100%;display:block}
-.stage .gift-svg.static *{animation:none!important;transition:none!important}
-.stage img{object-fit:contain}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+body.preview-only>.top,body.preview-only>.tabs,body.preview-only>#list{display:none}
+.gift-preview{max-height:calc(100vh - 16px);max-width:calc(100vw - 16px);box-sizing:border-box;padding:16px;border:0;border-radius:22px;background:var(--panel);color:var(--text);text-align:center}
+.gift-preview::backdrop{background:rgba(5,6,15,.8)}
+.gift-preview .picture{width:min(380px,75vw,max(100px,calc(100vh - 112px)));aspect-ratio:1;display:grid;place-items:center;overflow:hidden;border-radius:18px;margin:auto}
+.gift-preview img{width:100%;height:100%;object-fit:contain}
+.gift-preview h2{margin:8px 0;font-size:17px}
+.gift-preview button{border:0;border-radius:10px;padding:8px 18px;background:var(--panel2);color:var(--text);cursor:pointer}
 @keyframes float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-9px) rotate(2deg)}}
 
 .shine::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);transform:skewX(-18deg);animation:shine 3.8s ease-in-out infinite}
@@ -235,7 +237,6 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:50}
 .gift-reveal canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .gift-reveal .object{position:absolute;left:50%;top:40%;width:min(250px,46vw,42vh);aspect-ratio:1;display:grid;place-items:center;will-change:transform,opacity;transform:translate(-50%,-50%) scale(.2);opacity:0}
 .gift-reveal .object img{width:100%;height:100%;object-fit:contain;border-radius:20px}
-.gift-reveal .object .gift-svg,.gift-reveal .object .gift-svg svg{width:100%;height:100%;display:block}
 .gift-reveal .label{position:absolute;top:calc(40% + min(125px,23vw,21vh) + 18px);left:12px;right:12px;text-align:center;opacity:0;font-size:14px;color:#ffffffbf}
 .gift-reveal .label h2{margin:8px 0;font-size:clamp(20px,4.6vw,32px);font-weight:900;color:#fff;line-height:1.15}
 .gift-reveal .label h2 span{display:inline-block;opacity:0;transform:translateY(12px);white-space:pre}
@@ -251,6 +252,10 @@ canvas#fx{position:fixed;inset:0;pointer-events:none;z-index:50}
 <div><div class="n" id="balN">…</div><div class="l">люменов</div></div><span class="ar">›</span></div></div>
 <div class="tabs" id="tabs"><span class="ind" id="ind"></span><button data-t="shop" class="on">Магазин</button><button data-t="mine">Мои подарки</button></div>
 <div id="list"><div class="load"><i></i><i></i><i></i></div></div>
+<dialog id="gift-preview" class="gift-preview" aria-labelledby="gift-preview-title">
+ <div class="picture"></div><h2 id="gift-preview-title"></h2>
+ <form method="dialog"><button autofocus>Закрыть</button></form>
+</dialog>
 <canvas id="fx"></canvas><div class="toast" id="toast"></div>
 <script>
 const gem='<svg class="gem" viewBox="0 0 24 24"><polygon points="12.00,0.48 21.98,6.24 21.98,17.76 12.00,23.52 2.02,17.76 2.02,6.24" fill="url(#lg)" stroke="rgba(255,255,255,.5)" stroke-width="1.08" stroke-linejoin="round"/><polygon points="12.00,5.04 13.27,10.73 18.96,12.00 13.27,13.27 12.00,18.96 10.73,13.27 5.04,12.00 10.73,10.73" fill="#fff"/></svg>';
@@ -260,15 +265,41 @@ const fmt=n=>Number(n).toLocaleString('ru-RU');
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const rare=r=>['legendary','mythic','ultra'].includes(r);
 function sparks(r){if(!rare(r))return'';let s='';for(let i=0;i<7;i++)s+=`<span class="spark" style="left:${8+Math.random()*84}%;top:${8+Math.random()*80}%;animation-delay:${(Math.random()*2.4).toFixed(2)}s"></span>`;return s}
+const placeholder='<svg viewBox="0 0 24 24" width="80" height="80"><path fill="#fff" d="M20 7h-2.2A3 3 0 0012 3.8 3 3 0 006.2 7H4a1 1 0 00-1 1v3a1 1 0 001 1h1v8a1 1 0 001 1h12a1 1 0 001-1v-8h1a1 1 0 001-1V8a1 1 0 00-1-1z"/></svg>';
 function art(g,animated=false){
- if(animated&&g.svg)return `<div class="gift-svg">${g.svg}</div>`;
- if(g.img)return `<img src="${g.img}" alt="">`;
- if(g.svg)return `<div class="gift-svg static">${g.svg}</div>`;
- return `<svg viewBox="0 0 24 24" width="80" height="80"><path fill="#fff" d="M20 7h-2.2A3 3 0 0012 3.8 3 3 0 006.2 7H4a1 1 0 00-1 1v3a1 1 0 001 1h1v8a1 1 0 001 1h12a1 1 0 001-1v-8h1a1 1 0 001-1V8a1 1 0 00-1-1z"/></svg>`;
+ if(g.img&&(!animated||!g.svg))return `<img class="gift-picture" src="${esc(g.img)}" alt="">`;
+ if(!g.svg)return placeholder;
+ let svg=g.svg;
+ const end=animated?-1:svg.lastIndexOf('</svg>');
+ if(end>=0)svg=svg.slice(0,end)+'<style>svg,svg *{animation-play-state:paused!important;animation-delay:-.8s!important;animation-fill-mode:both!important}</style>'+svg.slice(end);
+ return `<img class="gift-picture" src="data:image/svg+xml,${encodeURIComponent(svg)}" data-fallback="${esc(g.img)}" alt="">`;
 }
-function stage(g){
- return (g.svg||g.img)?`<div class="stage">${art(g,false)}</div>`:`<div class="stage noart r-${g.rarity} ${rare(g.rarity)?"shine":""}">${sparks(g.rarity)}${art(g,false)}</div>`;
+document.addEventListener('error',e=>{
+ const img=e.target;
+ if(!(img instanceof HTMLImageElement)||!img.classList.contains('gift-picture'))return;
+ if(img.dataset.fallback){img.src=img.dataset.fallback;delete img.dataset.fallback}
+ else img.outerHTML=placeholder;
+},true);
+function stage(g,i){
+ const classes=g.svg||g.img?'stage':`stage noart r-${esc(g.rarity)} ${rare(g.rarity)?"shine":""}`;
+ return `<button type="button" class="${classes}" data-preview="${i}" aria-label="Открыть подарок: ${esc(g.name)}">${g.svg||g.img?'':sparks(g.rarity)}${art(g)}</button>`;
 }
+const previewDialog=document.getElementById('gift-preview');
+const previewPicture=previewDialog.querySelector('.picture');
+function previewGift(g){
+ previewPicture.innerHTML=art(g,!matchMedia('(prefers-reduced-motion: reduce)').matches);
+ document.getElementById('gift-preview-title').textContent=g.name;
+ if(!previewDialog.open)previewDialog.showModal();
+}
+previewDialog.addEventListener('close',()=>{
+ if(previewDialog.open)return;
+ previewPicture.replaceChildren();
+ if(document.body.classList.contains('preview-only'))post({t:'previewDone'});
+});
+document.getElementById('list').addEventListener('click',e=>{
+ const button=e.target.closest('[data-preview]');
+ if(button)previewGift((tab==='shop'?D.catalog:D.mine)[Number(button.dataset.preview)]);
+});
 function indicator(){const b=document.querySelector('.tabs button.on');const ind=document.getElementById('ind');ind.style.left=b.offsetLeft+'px';ind.style.width=b.offsetWidth+'px'}
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));indicator();draw()});
 document.getElementById('bal').onclick=()=>post({t:'wallet'});
@@ -278,7 +309,7 @@ function draw(){
   if(!D.catalog.length){L.innerHTML='<div class="empty"><b>Магазин пуст</b>Скоро здесь появятся новые подарки</div>';return}
   L.innerHTML='<div class="grid">'+D.catalog.map((g,i)=>{const sold=g.supply>0&&g.left<=0,can=!sold&&D.balance>=g.price;
    const pct=g.supply>0?Math.max(3,Math.round(g.left/g.supply*100)):100;
-   return `<div class="card" style="animation-delay:${i*45}ms">${stage(g)}
+   return `<div class="card" style="animation-delay:${i*45}ms">${stage(g,i)}
    <div class="name">${esc(g.name)}</div><div class="meta"><span class="pill r-${g.rarity}">${esc(g.rarityName)}</span>${g.supply>0?`<span>осталось ${fmt(g.left)} из ${fmt(g.supply)}</span>`:''}</div>
    ${g.supply>0?`<div class="bar"><i style="width:${pct}%"></i></div>`:''}
    <button class="buy" data-id="${esc(g.id)}" ${can?'':'disabled'} title="${can?'':(sold?'':'Не хватает люменов')}">${sold?'Раскуплено':gem+fmt(g.price)}</button></div>`}).join('')+'</div>';
@@ -286,7 +317,7 @@ function draw(){
  }else{
   if(!D.mine.length){L.innerHTML=`<div class="empty"><div class="big">${art({})}</div><b>Пока нет подарков</b>Купите первый в магазине — он появится здесь и в вашем профиле</div>`;return}
   L.innerHTML='<div class="grid">'+D.mine.map((g,i)=>`<div class="card ${g.hidden?'hidden':''}" style="animation-delay:${i*45}ms"><span class="serial">№${fmt(g.serial)}${g.supply?' из '+fmt(g.supply):''}</span>${g.hidden?'<span class="hid">скрыт</span>':''}
-   ${stage(g)}
+   ${stage(g,i)}
    <div class="name">${esc(g.name)}</div><div class="meta">${g.from?'от '+esc(g.from):esc(g.rarityName)}</div>
    <div class="acts"><button data-a="hide" data-id="${g.owned}" data-h="${g.hidden?0:1}">${g.hidden?'Показать':'Скрыть'}</button>${g.sell?`<button class="sell" data-a="sell" data-id="${g.owned}">Продать · ${fmt(g.sell)}</button>`:''}</div></div>`).join('')+'</div>';
   L.querySelectorAll('.acts button').forEach(b=>b.onclick=()=>{b.disabled=true;post(b.dataset.a==='hide'?{t:'hide',id:+b.dataset.id,hidden:b.dataset.h==='1'}:{t:'sell',id:+b.dataset.id})});
@@ -305,7 +336,7 @@ function celebrateGift(g){
  overlay.setAttribute('role','dialog');overlay.setAttribute('aria-label','Подарок: '+g.name);
  overlay.innerHTML='<canvas></canvas><div class="object"></div><div class="label"><div class="heading"></div><h2></h2><div class="number"></div><div class="recipient"></div></div><div class="skip">Нажмите, чтобы закрыть</div>';
  const object=overlay.querySelector('.object'),label=overlay.querySelector('.label'),heading=overlay.querySelector('.heading'),name=overlay.querySelector('h2'),num=overlay.querySelector('.number'),recipient=overlay.querySelector('.recipient');
- if(g.svg)object.innerHTML=art(g,true);else if(g.img){const img=document.createElement('img');img.src=g.img;img.alt=g.name;object.appendChild(img)}else object.innerHTML=art({});
+ object.innerHTML=art(g,!reduced);
  heading.textContent=gifting?'Подарок отправлен':'Ваш подарок';
  for(const ch of Array.from(g.name||'Подарок')){const span=document.createElement('span');span.textContent=ch;name.appendChild(span)}
  const letters=Array.from(name.children);
@@ -348,7 +379,7 @@ function celebrateGift(g){
  else {raf=requestAnimationFrame(frame);timer=setTimeout(close,total*1000+100)}
 }
 
-window.lumo={render(d){const first=!D;D=d;
+window.lumo={preview(g){document.body.classList.add('preview-only');previewGift(g)},render(d){D=d;
  document.getElementById('balN').textContent=fmt(d.balance);
  document.getElementById('who').innerHTML=d.to?'Подарок для <b>'+esc(d.to)+'</b>':'Коллекционные подарки за люмены';
  document.getElementById('tabs').style.display=d.to?'none':'inline-flex';

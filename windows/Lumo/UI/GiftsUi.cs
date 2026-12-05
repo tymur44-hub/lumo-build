@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Lumo.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,19 +17,35 @@ public static class Gifts
     public static List<Gift> Catalog { get; private set; } = new();
     static readonly Dictionary<string, string> art = new();
     public static string? Svg(string id) => art.GetValueOrDefault(id);
+    static readonly Regex svgProlog = new(@"\A[\s\uFEFF]*(?:(?:<\?xml\s.*?\?>|<!--.*?-->)[\s\uFEFF]*)*(?=<svg[\s>/])", RegexOptions.Singleline);
+
+    static string? SvgDocument(string value)
+    {
+        var prolog = svgProlog.Match(value);
+        return prolog.Success ? value[prolog.Length..] : null;
+    }
+
+    public static string? BundledSvg(string id)
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".svg");
+        try { return File.Exists(file) ? SvgDocument(File.ReadAllText(file)) : null; }
+        catch (Exception e) { App.Log("gift SVG fallback " + id + ": " + e.Message); return null; }
+    }
 
     public static async Task LoadCatalog()
     {
         var a = await Api.Rpc("lm_gift_list") as JsonArray;
         Catalog = (a ?? new JsonArray()).OfType<JsonObject>().Select(j => new Gift(j.Str("id") ?? "", j.Str("name") ?? "", j.Str("rarity") ?? "", j.Int("price") ?? 0, j.Int("supply") ?? 0, j.Int("sold") ?? 0)).ToList();
-        art.Clear();
         try
         {
             if (await Api.Rpc("lm_gift_art") is JsonObject o)
+            {
+                art.Clear();
                 foreach (var kv in o)
                     if (kv.Value is JsonValue v && v.TryGetValue<string>(out var s) &&
-                        s.TrimStart().StartsWith("<svg", StringComparison.OrdinalIgnoreCase))
-                        art[kv.Key] = s;
+                        SvgDocument(s) is string svg)
+                        art[kv.Key] = svg;
+            }
             if (art.Count == 0) App.Log("gift art: сервер не вернул SVG");
         }
         catch (Exception e) { App.Log("gift art load: " + e.Message); }
@@ -55,23 +72,13 @@ public static class Gifts
         var img = new Image { Width = size, Height = size, Stretch = Stretch.Uniform };
         var png = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".png");
         if (File.Exists(png)) img.Source = new BitmapImage(new Uri(png));
-        else if (art.TryGetValue(id, out var svg))
+        else if ((Svg(id) ?? BundledSvg(id)) is string svg)
         {
             var src = new SvgImageSource { RasterizePixelWidth = size * 2, RasterizePixelHeight = size * 2 };
             _ = Load(src, svg);
             img.Source = src;
         }
-        else
-        {
-            var svgFile = Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".svg");
-            if (File.Exists(svgFile))
-            {
-                var src = new SvgImageSource { RasterizePixelWidth = size * 2, RasterizePixelHeight = size * 2 };
-                _ = Load(src, File.ReadAllText(svgFile));
-                img.Source = src;
-            }
-            else return new Border { Width = size, Height = size, Child = T.Icon("\\uF133", size * 0.5, T.White) };
-        }
+        else return new Border { Width = size, Height = size, Child = T.Icon("\\uF133", size * 0.5, T.White) };
         return img;
     }
     static async Task Load(SvgImageSource src, string svg)

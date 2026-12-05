@@ -1,15 +1,13 @@
 package ru.volshebnymir.lumo.ui
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
+import android.util.Base64
 import android.util.LruCache
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.WebView
-import android.webkit.WebViewClient
-import com.caverock.androidsvg.SVG
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +19,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,7 +33,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +45,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.core.animateFloat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,8 +92,9 @@ object Gifts {
         if (o == null) return 0
         var count = 0
         o.keys().forEach { k ->
-            val v = o.optString(k)
-            if (v.trimStart().startsWith("<svg", ignoreCase = true)) { art[k] = v; count++ }
+            val svg = giftSvgDocument(o.optString(k)) ?: return@forEach
+            art[k] = svg
+            count++
         }
         return count
     }
@@ -111,6 +109,8 @@ object Gifts {
                 artLoadedAt = System.currentTimeMillis()
                 if (loaded > 0) android.util.Log.d("LumoGifts", "gift art loaded: $loaded")
                 else android.util.Log.w("LumoGifts", "gift art returned no SVG")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 artLoadedAt = System.currentTimeMillis()
                 android.util.Log.w("LumoGifts", "gift art request failed", e)
@@ -144,15 +144,13 @@ object Gifts {
     }
 }
 
-/** SVG подарка очищаем от активного содержимого, сохраняя CSS-анимацию и локальные ссылки. */
-private fun safeGiftSvg(svg: String): String = svg
-    .replace(Regex("(?is)<script\\b[^>]*>.*?</script\\s*>"), "")
-    .replace(Regex("(?is)<foreignObject\\b[^>]*>.*?</foreignObject\\s*>"), "")
-    .replace(Regex("(?i)\\s+on[a-z]+\\s*=\\s*(['\\\"]).*?\\1"), "")
-    .replace(Regex("(?i)(href|xlink:href)\\s*=\\s*(['\\\"])https?://.*?\\2"), "")
+private val giftSvgProlog = Regex("""(?s)\A[\s\uFEFF]*(?:(?:<\?xml\s.*?\?>|<!--.*?-->)[\s\uFEFF]*)*(?=<svg[\s>/])""")
+private fun giftSvgDocument(raw: String): String? =
+    giftSvgProlog.find(raw)?.let { raw.substring(it.value.length) }
 
 private fun localGiftSvg(ctx: Context, id: String): String? =
     runCatching { ctx.assets.open("gifts/$id.svg").bufferedReader().use { it.readText() } }.getOrNull()
+        ?.let(::giftSvgDocument)
 
 /** Кэш декодированных миниатюр: ограничен по памяти и общий для всех карточек. */
 private object GiftArtworkCache {
@@ -160,9 +158,8 @@ private object GiftArtworkCache {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
 
-    fun load(context: Context, id: String, svg: String?): Bitmap? {
-        val pngKey = "png:$id"
-        bitmaps.get(pngKey)?.let { return it }
+    fun load(context: Context, id: String): Bitmap? {
+        bitmaps.get(id)?.let { return it }
         val png = runCatching {
             context.assets.open("gifts/$id.png").use { stream ->
                 BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply {
@@ -171,32 +168,31 @@ private object GiftArtworkCache {
                 })
             }
         }.getOrNull()
-        if (png != null) {
-            bitmaps.put(pngKey, png)
-            return png
-        }
-
-        if (svg.isNullOrBlank()) return null
-        val svgKey = "svg:$id:${svg.hashCode()}"
-        bitmaps.get(svgKey)?.let { return it }
-        val rendered = runCatching {
-            val picture = SVG.getFromString(safeGiftSvg(svg)).renderToPicture(512, 512)
-            Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).also { Canvas(it).drawPicture(picture) }
-        }.getOrNull()
-        if (rendered != null) bitmaps.put(svgKey, rendered)
-        return rendered
+        if (png != null) bitmaps.put(id, png)
+        return png
     }
 }
 
 private data class GiftArtLoad(val bitmap: Bitmap?)
 
-/** Резервный WebView включается только если SVG-рендерер не смог построить миниатюру. */
-@SuppressLint("SetJavaScriptEnabled")
+/** Режим изображения сохраняет CSS и анимацию SVG, а скрипты внутри файла не выполняются. */
 @Composable
-fun GiftSvg(svg: String, modifier: Modifier = Modifier, animated: Boolean = true) {
-    val motionCss = if (animated) "" else "svg,svg *{animation:none!important;transition:none!important}"
+private fun GiftSvg(svg: String, modifier: Modifier, animated: Boolean) {
+    val html = remember(svg, animated) {
+        val end = if (animated) -1 else svg.lastIndexOf("</svg>")
+        val image = if (end < 0) svg else svg.substring(0, end) +
+            "<style>svg,svg *{animation-play-state:paused!important;animation-delay:-.8s!important;animation-fill-mode:both!important}</style>" +
+            svg.substring(end)
+        val data = Base64.encodeToString(image.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+            <style>html,body{width:100%;height:100%;margin:0;overflow:hidden}img{width:100%;height:100%;object-fit:contain;display:block}</style>
+            <img alt="" src="data:image/svg+xml;base64,$data">"""
+    }
     AndroidView(factory = { c ->
-        WebView(c).apply {
+        object : WebView(c) {
+            override fun onTouchEvent(event: MotionEvent): Boolean = false
+        }.apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             setLayerType(View.LAYER_TYPE_HARDWARE, null)
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -207,16 +203,14 @@ fun GiftSvg(svg: String, modifier: Modifier = Modifier, animated: Boolean = true
             settings.domStorageEnabled = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            webViewClient = WebViewClient()
+            settings.blockNetworkLoads = true
         }
-    }, update = { web ->
-        if (web.tag != "$animated:$svg") {
-            web.tag = "$animated:$svg"
-            val html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'><style>html,body{width:100%;height:100%;margin:0;padding:0;background:transparent;overflow:hidden}body{display:flex;align-items:center;justify-content:center}svg{width:100%;height:100%;display:block;preserveAspectRatio:xMidYMid meet}$motionCss</style></head><body>" +
-                safeGiftSvg(svg) + "</body></html>"
+    }, onRelease = { it.destroy() }, modifier = modifier, update = { web ->
+        if (web.tag != html) {
+            web.tag = html
             web.loadDataWithBaseURL("https://lumo.appassets.local/", html, "text/html", "UTF-8", null)
         }
-    }, modifier = modifier)
+    })
 }
 
 @Composable
@@ -240,8 +234,8 @@ fun GiftThumb(id: String, modifier: Modifier = Modifier) {
     val localSvg = remember(id) { localGiftSvg(ctx, id) }
     val svg = Gifts.art[id] ?: localSvg
     if (Gifts.art[id] == null && localSvg == null) LaunchedEffect(id) { Gifts.ensureArt() }
-    val loaded by produceState<GiftArtLoad?>(initialValue = null, id, svg) {
-        value = GiftArtLoad(withContext(Dispatchers.IO) { GiftArtworkCache.load(ctx, id, svg) })
+    val loaded by produceState<GiftArtLoad?>(initialValue = null, id) {
+        value = GiftArtLoad(withContext(Dispatchers.IO) { GiftArtworkCache.load(ctx, id) })
     }
     when {
         loaded?.bitmap != null -> Image(

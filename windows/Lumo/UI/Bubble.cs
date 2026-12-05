@@ -130,7 +130,9 @@ public sealed class BubbleView : Grid
         if (Gifts.Svg(id) == null && !File.Exists(Path.Combine(AppContext.BaseDirectory, "Assets", "gifts", "gift_" + id + ".png")))
             ((Func<Task>)(async () => { try { await Gifts.LoadCatalog(); box.Child = Gifts.Art(id, 200); } catch { } }))();
         sp.Children.Add(box);
-        sp.Children.Add(T.Txt(m.Meta.Str("name") ?? "Подарок", 15, fg, bold: true));
+        var name = m.Meta.Str("name") ?? "Подарок";
+        sp.Children.Add(T.Txt(name, 15, fg, bold: true));
+        sp.Tapped += async (_, e) => { e.Handled = true; await GiftsWeb.ShowPreview(id, name, rarity); };
         var serial = m.Meta.Long("serial"); var supply = m.Meta.Long("supply");
         var line = Gifts.RarityName(rarity) + (serial is > 0 ? " · №" + serial + (supply is > 0 ? " из " + supply : "") : "");
         var tag = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 3, 8, 3), Background = Gifts.RarityBrush(rarity), HorizontalAlignment = HorizontalAlignment.Left, Child = T.Txt(line, 12, T.White, bold: true) };
