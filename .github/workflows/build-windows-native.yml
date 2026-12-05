@@ -41,28 +41,13 @@ jobs:
           $bmp.Save("$env:GITHUB_WORKSPACE\screen.png")
           Get-Content "$env:LOCALAPPDATA\Lumo\log.txt" -ErrorAction SilentlyContinue
           Stop-Process -Id $p.Id -Force
-      - name: Демо-снимки интерфейса
-        shell: pwsh
-        working-directory: windows/out
-        run: |
-          $env:LUMO_DEMO = "1"
-          $p = Start-Process -FilePath .\Lumo.exe -PassThru
-          for ($i = 0; $i -lt 60 -and -not (Test-Path "$env:LOCALAPPDATA\Lumo\shots\done.txt"); $i++) { Start-Sleep -Seconds 1 }
-          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-          Get-Content "$env:LOCALAPPDATA\Lumo\log.txt" -ErrorAction SilentlyContinue
-          Compress-Archive -Path "$env:LOCALAPPDATA\Lumo\shots\*" -DestinationPath "$env:GITHUB_WORKSPACE\shots.zip"
-      - name: Архив и установщик
+      - name: Установщик
         shell: pwsh
         run: |
-          Compress-Archive -Path windows/out/* -DestinationPath Lumo-Windows-x64.zip
           & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" /Qp "/DAppVer=1.0.${{ github.run_number }}" windows/installer.iss
           Get-ChildItem windows/dist
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: windows-native-${{ github.run_number }}
-          name: Lumo для Windows (нативное) ${{ github.run_number }}
-          files: |
-            Lumo-Windows-x64.zip
-            windows/dist/Lumo-Setup.exe
-            screen.png
-            shots.zip
+          name: Lumo-Windows
+          path: windows/dist/Lumo-Setup.exe
+          if-no-files-found: error

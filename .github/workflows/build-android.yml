@@ -61,10 +61,8 @@ jobs:
           ls -lh android/app/build/outputs/apk/release/
           cp android/app/build/outputs/apk/release/app-release.apk Lumo.apk
 
-      - name: Выложить в Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="android-${{ github.run_number }}"
-          gh release create "$TAG" Lumo.apk --title "Lumo для Android — сборка ${{ github.run_number }}" \
-            --notes "Lumo для Android, бета-версия 1.0." --latest=false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumo-Android
+          path: Lumo.apk
+          if-no-files-found: error
