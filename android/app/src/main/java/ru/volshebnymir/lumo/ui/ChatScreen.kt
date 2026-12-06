@@ -131,7 +131,25 @@ fun ChatScreen(chatId: String) {
     var text by rememberSaveable(chatId) { mutableStateOf(AppModel.draft(chatId) ?: "") }
     var reply by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
-    LaunchedEffect(text) { if (editing == null) AppModel.setDraft(chatId, text) }
+    LaunchedEffect(chatId) {
+        val owner = AppModel.myId ?: return@LaunchedEffect
+        if (AppModel.pendingDraft(chatId)) return@LaunchedEffect
+        val before = text
+        val raw = runCatching { E2E.syncDraft(chatId, owner) }.getOrNull() ?: return@LaunchedEffect
+        if (text == before && editing == null && reply == null && AppModel.myId == owner && !AppModel.pendingDraft(chatId)) {
+            val value = raw.substringAfter('\n', "")
+            AppModel.setDraft(chatId, value)
+            text = value
+            val id = raw.substringBefore('\n').toIntOrNull() ?: 0
+            if (id > 0) reply = AppModel.findMessage(id, chatId)
+        }
+    }
+    LaunchedEffect(chatId, text) {
+        if (editing == null && AppModel.draft(chatId).orEmpty() != text) {
+            AppModel.setDraft(chatId, text)
+            AppModel.queueDraft(chatId, text, reply?.id)
+        }
+    }
     var menuFor by remember { mutableStateOf<Message?>(null) }
     var showScheduled by remember { mutableStateOf(false) }
     var viewer by remember { mutableStateOf<Message?>(null) }

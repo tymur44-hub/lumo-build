@@ -262,6 +262,47 @@ public static class Dialogs
 
     // ---------- сведения о чате ----------
 
+    static async Task SharedItems(MainWindow w, string chatId, bool links)
+    {
+        var panel = new StackPanel { Width = 380, Spacing = 8 };
+        var search = new TextBox { PlaceholderText = links ? "Поиск по ссылкам" : "Поиск по имени файла" };
+        var results = new StackPanel { Spacing = 5 };
+        panel.Children.Add(search);
+        panel.Children.Add(new ScrollViewer { Content = results, MaxHeight = 420 });
+        var entries = new List<(string label, Uri url)>();
+        try
+        {
+            foreach (var msg in await Store.SharedItems(chatId, links))
+            {
+                if (links)
+                {
+                    foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+                        msg.Body ?? "", @"https?://[^\s<>""']+", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    {
+                        if (Uri.TryCreate(match.Value.TrimEnd('.', ',', '!', ';', ')'), UriKind.Absolute, out var url))
+                            entries.Add((url.AbsoluteUri, url));
+                    }
+                }
+                else if (Uri.TryCreate(msg.MediaUrl, UriKind.Absolute, out var file) && file.Scheme is "https" or "http")
+                    entries.Add((msg.FileName, file));
+            }
+        }
+        catch { Store.Say("Не удалось загрузить вложения"); return; }
+        void Render()
+        {
+            results.Children.Clear();
+            foreach (var entry in entries.Distinct().Where(e => e.label.Contains(search.Text, StringComparison.OrdinalIgnoreCase)))
+            {
+                var button = new HyperlinkButton { Content = entry.label, NavigateUri = entry.url, MaxWidth = 370 };
+                results.Children.Add(button);
+            }
+            if (results.Children.Count == 0) results.Children.Add(T.Txt("Ничего не найдено", 14, T.Muted));
+        }
+        search.TextChanged += (_, _) => Render();
+        Render();
+        await Show(Make(w, links ? "Ссылки" : "Файлы", panel));
+    }
+
     public static async Task ChatInfo(MainWindow w, ChatItem c)
     {
         var sp = new StackPanel { Spacing = 8, Width = 380, HorizontalAlignment = HorizontalAlignment.Center };
@@ -347,6 +388,8 @@ public static class Dialogs
             b.Click += async (_, _) => await fn();
             acts.Children.Add(b);
         }
+        Act("Файлы", "\uE8A5", async () => { sheet?.Hide(); await Task.Delay(200); await SharedItems(w, c.Id, false); });
+        Act("Ссылки", "\uE71B", async () => { sheet?.Hide(); await Task.Delay(200); await SharedItems(w, c.Id, true); });
         if (c.IsPrivate && c.PeerId != null && c.PeerId != Store.MyId)
         {
             var peer = c.PeerId;

@@ -382,6 +382,23 @@ object E2E {
     fun active(chatId: String): Boolean { ver; return chatKeys.containsKey(chatId) }
     fun isEnc(body: String?) = body != null && body.startsWith(PREFIX)
 
+    suspend fun syncDraft(chat: String, owner: String, value: String? = null, stamp: Long = 0): String? {
+        val secret = myPriv ?: return null
+        if (me != owner || status != Status.Ready) return null
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(fixed(secret.s, 32), "HmacSHA256"))
+        val key = SecretKeySpec(mac.doFinal(("lumo-draft-v1:" + chat.lowercase()).toByteArray()), "AES")
+        val args = org.json.JSONObject().put("p_chat", chat).put("p_owner", owner)
+        if (value != null) {
+            args.put("p_stamp", stamp)
+            args.put("p_payload", if (value.isEmpty()) "" else b64(seal(key, value.toByteArray())))
+        }
+        val row = Api.rpc("lm_sync_draft", args) as? org.json.JSONObject ?: return null
+        val data = row.getString("payload")
+        if (me != owner) return null
+        return if (data.isEmpty()) "" else open(key, unb64(data))?.toString(Charsets.UTF_8)
+    }
+
     fun encrypt(chatId: String, text: String): String? {
         val k = chatKeys[chatId] ?: return null
         return PREFIX + b64(seal(k, text.toByteArray()))

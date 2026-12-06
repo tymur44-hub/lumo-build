@@ -197,9 +197,17 @@ public sealed class ChatView : Grid
         Grid.SetRow(readOnlyBar, 4); Children.Add(readOnlyBar);
 
         input.PreviewKeyDown += OnKey;
-        input.TextChanged += (_, _) => { if (input.Text.Length > 0 && editing == null) Store.UserTyping(ChatId); Drafts[ChatId] = input.Text; SendMode(); };
+        input.TextChanged += (_, _) =>
+        {
+            SendMode();
+            if (editing != null || (Drafts.GetValueOrDefault(ChatId) ?? "") == input.Text) return;
+            if (input.Text.Length > 0) Store.UserTyping(ChatId);
+            Drafts[ChatId] = input.Text;
+            _ = UploadDraft(input.Text);
+        };
         input.Paste += OnPaste;
         input.Text = Drafts.GetValueOrDefault(ChatId) ?? "";
+        _ = RestoreDraft();
         SendMode();
 
         // просмотр фото и видео — поверх чата
@@ -219,6 +227,43 @@ public sealed class ChatView : Grid
     }
 
     public static readonly Dictionary<string, string> Drafts = new();
+    static readonly Dictionary<string, long> pendingDrafts = new();
+
+    async Task UploadDraft(string text)
+    {
+        if (Store.MyId is not string owner) return;
+        var key = owner + ":" + ChatId;
+        var stamp = Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), pendingDrafts.GetValueOrDefault(key) + 1);
+        pendingDrafts[key] = stamp;
+        var value = text.Length == 0 ? "" : (replyTo?.Id ?? 0).ToString() + "\n" + text;
+        try
+        {
+            if (text.Length > 0) await Task.Delay(650);
+            if (pendingDrafts.GetValueOrDefault(key) == stamp && Store.MyId == owner)
+                await E2E.SyncDraft(ChatId, owner, value, stamp);
+        }
+        catch (Exception ex) { App.Log("draft upload: " + ex.GetType().Name); }
+        finally { if (pendingDrafts.GetValueOrDefault(key) == stamp) pendingDrafts.Remove(key); }
+    }
+
+    async Task RestoreDraft()
+    {
+        if (Store.MyId is not string owner) return;
+        var key = owner + ":" + ChatId;
+        if (pendingDrafts.ContainsKey(key)) return;
+        var before = input.Text;
+        try
+        {
+            var raw = await E2E.SyncDraft(ChatId, owner);
+            if (raw == null || Store.MyId != owner || input.Text != before || editing != null ||
+                replyTo != null || pendingDrafts.ContainsKey(key)) return;
+            var pieces = raw.Split('\n', 2);
+            Drafts[ChatId] = pieces.Length == 2 ? pieces[1] : "";
+            input.Text = Drafts[ChatId];
+            if (int.TryParse(pieces[0], out var id) && id > 0 && Store.Find(id, ChatId) is Message msg) Reply(msg);
+        }
+        catch (Exception ex) { App.Log("draft read: " + ex.GetType().Name); }
+    }
 
     /// <summary>Где остановился в чате: вернулся в течение 2 минут — туда же, позже — в конец</summary>
     static readonly Dictionary<string, (double FromBottom, DateTime At)> spots = new();
@@ -437,7 +482,7 @@ public sealed class ChatView : Grid
             return;
         }
         var r = replyTo?.Id;
-        input.Text = ""; Drafts.Remove(ChatId);
+        input.Text = "";
         CancelReply();
         Store.UserTyping(ChatId, "stop");
         // длинный текст — частями по 4000 символов
@@ -571,7 +616,7 @@ public sealed class ChatView : Grid
         if (Store.Chat(ChatId)?.CanPost != true) return;
         var caption = await Dialogs.ConfirmFiles(win, paths, input.Text.Trim());
         if (caption == null) return;
-        if (caption.Length > 0) { input.Text = ""; Drafts.Remove(ChatId); }
+        if (caption.Length > 0) { input.Text = ""; }
         var r = replyTo?.Id; CancelReply();
         for (int i = 0; i < paths.Count; i++)
             await Store.SendFile(ChatId, paths[i], i == 0 && caption.Length > 0 ? caption : null, i == 0 ? r : null);

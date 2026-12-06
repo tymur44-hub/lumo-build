@@ -5,21 +5,24 @@ let wallFree = [0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 17]
 let wallPremium = [6, 7, 8, 9, 20, 21, 22, 23, 24, 25, 26, 27]
 var wallAll: [Int] { wallSections.flatMap(\.items) }
 struct WallSection: Identifiable { let title: String; let items: [Int]; var id: String { title } }
-/// Обои по разделам. Обои с сервера группируются по полю section (например, «Новогодние») и идут первыми —
-/// новый раздел можно добавить без обновления приложения.
 var wallSections: [WallSection] {
-    var out: [WallSection] = []
-    var order: [String] = []; var by: [String: [Int]] = [:]
-    for w in RemoteConfig.shared.walls {
-        let t = w.section ?? "Новые"
-        if by[t] == nil { order.append(t) }
-        by[t, default: []].append(w.id)
+    var out = [
+        WallSection(title: "Базовые", items: [0, 3, 5, 4, 1, 2]),
+        WallSection(title: "Глубокие цвета", items: [7, 9, 6, 8]),
+        WallSection(title: "Узоры", items: Array(10...17)),
+        WallSection(title: "Картины", items: Array(20...27)),
+        WallSection(title: "Живые", items: wallLive)
+    ]
+    var seen = Set<Int>()
+    for w in RemoteConfig.shared.walls where seen.insert(w.id).inserted {
+        let name = w.section?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = name.isEmpty ? "Коллекции" : name
+        if let i = out.firstIndex(where: { $0.title.lowercased() == title.lowercased() }) {
+            out[i] = WallSection(title: out[i].title, items: out[i].items + [w.id])
+        } else {
+            out.append(WallSection(title: title, items: [w.id]))
+        }
     }
-    for t in order { out.append(WallSection(title: t, items: by[t] ?? [])) }
-    out.append(WallSection(title: "Живые", items: wallLive))
-    out.append(WallSection(title: "Цвета", items: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
-    out.append(WallSection(title: "Узоры", items: Array(10...17)))
-    out.append(WallSection(title: "Картины", items: Array(20...27)))
     return out
 }
 /// 1000+n — обои с сервера

@@ -115,16 +115,38 @@ fun SharedMediaSection(chatId: String?) {
     var items by remember { mutableStateOf<List<Message>?>(null) }
     var viewer by remember { mutableStateOf<Message?>(null) }
     val kinds = listOf(listOf("image", "video"), listOf("file"), listOf("voice", "video_note"))
-    LaunchedEffect(chatId, tab) { items = null; items = AppModel.sharedMedia(chatId, kinds[tab]) }
+    var query by remember(chatId, tab) { mutableStateOf("") }
+    var links by remember(chatId, tab) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(chatId, tab) {
+        items = null
+        if (tab == 3) {
+            AppModel.prep(chatId)
+            val texts = AppModel.sharedMedia(chatId, listOf("text"))
+            val pattern = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
+            links = texts.flatMap { msg ->
+                pattern.findAll(msg.body.orEmpty()).map { it.value.trimEnd('.', ',', '!', ';', ')') }.toList()
+            }.distinct()
+            items = texts
+        } else items = AppModel.sharedMedia(chatId, kinds[tab])
+    }
     Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.panel).padding(10.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Медиа", "Файлы", "Аудио").forEachIndexed { i, t -> Pill(t, tab == i) { tab = i } }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Медиа", "Файлы", "Аудио", "Ссылки").forEachIndexed { i, t -> Pill(t, tab == i) { tab = i } }
         }
         Spacer(Modifier.height(10.dp))
-        val list = items
+        if (tab == 1 || tab == 3) PlainField(query, { query = it }, if (tab == 1) "Поиск по имени файла" else "Поиск по ссылкам")
+        val list = if (tab == 1) items?.filter { it.fileName.contains(query, true) } else items
         when {
             list == null -> Box(Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = p.a1, modifier = Modifier.size(26.dp)) }
-            list.isEmpty() -> Text("Здесь пока пусто", color = p.muted, modifier = Modifier.fillMaxWidth().padding(20.dp), textAlign = TextAlign.Center)
+            tab == 3 -> {
+                val matches = links.filter { it.contains(query, true) }
+                if (matches.isEmpty()) Text(if (query.isBlank()) "Пока нет ссылок" else "Ничего не найдено", color = p.muted)
+                matches.forEach { url ->
+                    Text(url, color = p.a1, maxLines = 2, modifier = Modifier.fillMaxWidth()
+                        .clickable { MediaUtil.open(ctx, url) }.padding(vertical = 12.dp))
+                }
+            }
+            list.isEmpty() -> Text(if (query.isBlank()) "Здесь пока пусто" else "Ничего не найдено", color = p.muted, modifier = Modifier.fillMaxWidth().padding(20.dp), textAlign = TextAlign.Center)
             tab == 0 -> {
                 list.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1014,16 +1036,19 @@ fun AppearanceScreen() {
             Text("Фон чатов", color = p.muted, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
             WALL_SECTIONS.forEach { (title, items) ->
             Text(title, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
-            items.chunked(5).forEach { row ->
+            val columns = if (items.size % 4 == 0) 4 else 3
+            items.chunked(columns).forEach { row ->
                 Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { i ->
-                        Box(Modifier.size(width = 56.dp, height = 78.dp).clip(RoundedCornerShape(12.dp)).background(p.chatBg)
-                            .border(3.dp, if (Extra.wall == i) p.text else Color.Transparent, RoundedCornerShape(12.dp))
+                        Box(Modifier.weight(1f).aspectRatio(0.78f).clip(RoundedCornerShape(12.dp)).background(p.chatBg)
+                            .border(3.dp, if (Extra.wall == i) p.a1 else p.line, RoundedCornerShape(12.dp))
                             .bouncy { if (wallIsPremium(i) && !AppModel.isPremium) AppModel.askPremium() else Extra.chooseWall(i) }) {
                             WallLayer(i, p)
+                            if (i == 0) Text("Без фона", color = p.muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center))
                             if (wallIsPremium(i)) Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC247), modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(13.dp))
                         }
                     }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
             }

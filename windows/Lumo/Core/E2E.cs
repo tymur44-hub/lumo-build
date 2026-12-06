@@ -307,6 +307,24 @@ public static class E2E
     public static bool Active(string chatId) => chatKeys.ContainsKey(chatId);
     public static bool IsEnc(string? body) => body != null && body.StartsWith(PREFIX);
 
+    public static async Task<string?> SyncDraft(string chat, string owner, string? value = null, long stamp = 0)
+    {
+        if (me != owner || myD == null || Status != State.Ready) return null;
+        var key = HMACSHA256.HashData(myD, Encoding.UTF8.GetBytes("lumo-draft-v1:" + chat.ToLowerInvariant()));
+        var args = new System.Text.Json.Nodes.JsonObject { ["p_owner"] = owner, ["p_chat"] = chat };
+        if (value != null)
+        {
+            args["p_stamp"] = stamp;
+            args["p_payload"] = value.Length == 0 ? "" : B64(Seal(key, Encoding.UTF8.GetBytes(value)));
+        }
+        var row = await Api.Rpc("lm_sync_draft", args);
+        var payload = row?["payload"]?.GetValue<string>();
+        if (me != owner || payload == null) return null;
+        if (payload.Length == 0) return "";
+        var plain = Open(key, Unb64(payload));
+        return plain == null ? null : Encoding.UTF8.GetString(plain);
+    }
+
     public static string? Encrypt(string chatId, string text) =>
         chatKeys.TryGetValue(chatId, out var k) ? PREFIX + B64(Seal(k, Encoding.UTF8.GetBytes(text))) : null;
 

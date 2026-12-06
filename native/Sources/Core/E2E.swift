@@ -348,6 +348,29 @@ final class E2E: ObservableObject {
 
     func active(_ chatId: String) -> Bool { chatKeys[chatId] != nil }
 
+    func syncDraft(_ chat: String, owner: String, value: String? = nil, stamp: Int64 = 0) async throws -> String? {
+        guard me == owner, let secret = priv, status == .ready else { return nil }
+        let context = Data(("lumo-draft-v1:" + chat.lowercased()).utf8)
+        let key = SymmetricKey(data: HMAC<SHA256>.authenticationCode(for: context, using: SymmetricKey(data: secret.rawRepresentation)))
+        var args: JSON = ["p_owner": owner, "p_chat": chat]
+        if let value {
+            args["p_stamp"] = stamp
+            if value.isEmpty {
+                args["p_payload"] = ""
+            } else {
+                let box = try AES.GCM.seal(Data(value.utf8), using: key)
+                guard let combined = box.combined else { return nil }
+                args["p_payload"] = combined.base64EncodedString()
+            }
+        }
+        guard let row = try await API.shared.rpc("lm_sync_draft", args) as? JSON,
+              me == owner, let data = row["payload"] as? String else { return nil }
+        if data.isEmpty { return "" }
+        guard let raw = Data(base64Encoded: data) else { return nil }
+        let plain = try AES.GCM.open(AES.GCM.SealedBox(combined: raw), using: key)
+        return String(data: plain, encoding: .utf8)
+    }
+
     func encrypt(_ chatId: String, _ text: String) -> String? {
         guard let k = chatKeys[chatId], let box = try? AES.GCM.seal(Data(text.utf8), using: k), let c = box.combined else { return nil }
         return E2E.prefix + c.base64EncodedString()

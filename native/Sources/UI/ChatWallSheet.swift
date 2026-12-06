@@ -48,13 +48,14 @@ struct ChatWallSheet: View {
                 ForEach(wallSections) { sec in
                     Text(sec.title.uppercased()).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 4).padding(.top, 4)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: sec.items.count % 4 == 0 ? 4 : 3), spacing: 10) {
                         ForEach(sec.items, id: \.self) { i in
-                            ChatWallpaper(index: i)
-                                .frame(height: 140).clipShape(RoundedRectangle(cornerRadius: 16))
+                            Color.clear.aspectRatio(0.78, contentMode: .fit)
+                                .overlay { ChatWallpaper(index: i, previewOnly: true) }.clipShape(RoundedRectangle(cornerRadius: 16))
                                 .overlay(alignment: .topTrailing) { if wallIsPremium(i) { Image(systemName: "star.fill").font(.system(size: 13)).foregroundColor(Color(hex: 0xffc247)).padding(8) } }
-                                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
-                                .onTapGesture { preset = i; image = nil; withAnimation(Motion.snappy) { preview = true } }
+                                .overlay(RoundedRectangle(cornerRadius: 16).stroke((model.chatWalls[chatId]?.preset ?? look.wall) == i && model.chatWalls[chatId]?.url == nil ? Theme.a1 : Theme.line, lineWidth: 2))
+                                .overlay { if i == 0 { Text("Без фона").font(.caption.bold()).foregroundColor(Theme.muted) } }
+                                .onTapGesture { if wallIsPremium(i) && !model.isPremium { model.askPremium(); return }; preset = i; image = nil; withAnimation(Motion.snappy) { preview = true } }
                         }
                     }
                 }
@@ -155,7 +156,7 @@ private struct WallPreview: View {
                         .blur(radius: blur ? 14 : 0).clipped()
                 }
             } else {
-                ChatWallpaper(index: preset)
+                ChatWallpaper(index: preset, previewOnly: true)
             }
             Color.black.opacity(dim / 100)
         }

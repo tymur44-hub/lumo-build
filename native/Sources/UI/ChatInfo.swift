@@ -1596,6 +1596,7 @@ struct SharedMediaSection: View {
     @State private var media: [Message] = []
     @State private var files: [Message] = []
     @State private var voices: [Message] = []
+    @State private var attachmentQuery = ""
     @State private var links: [(id: Int, url: URL, date: Date)] = []
     @State private var loaded = false
     @State private var image: IdentifiedURL?
@@ -1702,7 +1703,11 @@ struct SharedMediaSection: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
         case .files:
             VStack(spacing: 0) {
-                ForEach(files, id: \.id) { m in
+                SearchField(placeholder: "Поиск по имени файла", text: $attachmentQuery)
+                    .padding(.vertical, 8).onDisappear { attachmentQuery = "" }
+                let matches = files.filter { attachmentQuery.isEmpty || $0.fileName.localizedCaseInsensitiveContains(attachmentQuery) }
+                if matches.isEmpty { Text("Ничего не найдено").foregroundColor(Theme.muted).padding() }
+                ForEach(matches, id: \.id) { m in
                     Button {
                         guard openingFile == nil else { return }
                         openingFile = m.id
@@ -1759,7 +1764,11 @@ struct SharedMediaSection: View {
             .padding(.vertical, 4)
         case .links:
             VStack(spacing: 0) {
-                ForEach(links, id: \.id) { l in
+                SearchField(placeholder: "Поиск по ссылкам", text: $attachmentQuery)
+                    .padding(.vertical, 8).onDisappear { attachmentQuery = "" }
+                let matches = links.filter { attachmentQuery.isEmpty || $0.url.absoluteString.localizedCaseInsensitiveContains(attachmentQuery) }
+                if matches.isEmpty { Text("Ничего не найдено").foregroundColor(Theme.muted).padding() }
+                ForEach(matches, id: \.id) { l in
                     Button { UIApplication.shared.open(l.url) } label: {
                         HStack(spacing: 12) {
                             Text(String((l.url.host ?? "?").replacingOccurrences(of: "www.", with: "").prefix(1)).uppercased())

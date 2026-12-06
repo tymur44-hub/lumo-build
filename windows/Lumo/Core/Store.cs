@@ -354,6 +354,15 @@ public static class Store
 
     // ---------- сообщения ----------
 
+    public static async Task<List<Message>> SharedItems(string chatId, bool links)
+    {
+        if (links) await Prep(chatId);
+        var rows = await Api.Select("lm_messages", Api.Q(("select", "*"), ("chat_id", "eq." + chatId),
+            ("kind", links ? "eq.text" : "eq.file"), ("deleted", "eq.false"),
+            ("order", "id.desc"), ("limit", links ? "300" : "60")));
+        return rows.Select(Message.From).Where(m => !hidden.Contains(m.Id)).Select(Dec).ToList();
+    }
+
     static Message Dec(Message m) => !E2E.IsEnc(m.Body) ? m : m with { Body = E2E.Decrypt(m.ChatId, m.Body), Enc = true };
 
     public static async Task Prep(string chatId)

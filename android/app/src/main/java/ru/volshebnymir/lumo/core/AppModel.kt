@@ -88,6 +88,23 @@ object AppModel {
         }
     }
     fun draft(chatId: String): String? { return drafts[chatId]?.takeIf { it.isNotBlank() } }
+    private val draftUploads = mutableMapOf<String, kotlinx.coroutines.Job>()
+    fun pendingDraft(chat: String) = draftUploads.containsKey("$myId:$chat")
+
+    fun queueDraft(chat: String, text: String, reply: Int?) {
+        val owner = myId ?: return
+        val id = "$owner:$chat"
+        val stamp = System.currentTimeMillis()
+        draftUploads[id]?.cancel()
+        val value = if (text.isEmpty()) "" else (reply ?: 0).toString() + "\n" + text
+        draftUploads[id] = scope.launch {
+            kotlinx.coroutines.yield()
+            if (value.isNotEmpty()) kotlinx.coroutines.delay(650)
+            runCatching { E2E.syncDraft(chat, owner, value, stamp) }
+            if (kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.isActive == true) draftUploads.remove(id)
+        }
+    }
+
     fun setDraft(chatId: String, text: String) {
         runCatching { draftsLoad() }
         val v = text.takeIf { it.isNotBlank() }?.take(4000)
@@ -1643,7 +1660,7 @@ object AppModel {
 
     suspend fun sharedMedia(chatId: String, kinds: List<String>): List<Message> =
         (runCatching { Api.select("lm_messages", mapOf("select" to "*", "chat_id" to "eq.$chatId", "deleted" to "eq.false",
-            "kind" to "in.(" + kinds.joinToString(",") + ")", "order" to "id.desc", "limit" to "60")) }.getOrNull() ?: emptyList()).map { dec(Message.from(it)) }
+            "kind" to "in.(" + kinds.joinToString(",") + ")", "order" to "id.desc", "limit" to if ("text" in kinds) "300" else "60")) }.getOrNull() ?: emptyList()).map { dec(Message.from(it)) }
 }
 
 

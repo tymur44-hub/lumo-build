@@ -21,10 +21,19 @@ val WALL_FREE = listOf(0, 1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 16, 17)
 val WALL_PREMIUM = listOf(6, 7, 8, 9, 20, 21, 22, 23, 24, 25, 26, 27)
 /** 1000+n — обои с сервера */
 val WALL_ALL: List<Int> get() = WALL_SECTIONS.flatMap { it.second }
-/** Обои по разделам; обои с сервера группируются по полю section и идут первыми */
 val WALL_SECTIONS: List<Pair<String, List<Int>>> get() {
-    val remote = ru.volshebnymir.lumo.core.RemoteConfig.walls.groupBy { it.section ?: "Новые" }.map { (k, v) -> k to v.map { it.id } }
-    return remote + listOf("Цвета" to (0..9).toList(), "Узоры" to (10..17).toList(), "Картины" to (20..27).toList())
+    val groups = linkedMapOf(
+        "Базовые" to mutableListOf(0, 3, 5, 4, 1, 2),
+        "Глубокие цвета" to mutableListOf(7, 9, 6, 8),
+        "Узоры" to (10..17).toMutableList(),
+        "Картины" to (20..27).toMutableList()
+    )
+    ru.volshebnymir.lumo.core.RemoteConfig.walls.distinctBy { it.id }.forEach { wall ->
+        val name = wall.section.orEmpty().trim().ifBlank { "Коллекции" }
+        val title = groups.keys.firstOrNull { it.equals(name, ignoreCase = true) } ?: name
+        groups.getOrPut(title) { mutableListOf() }.add(wall.id)
+    }
+    return groups.toList()
 }
 fun wallIsPremium(i: Int) = if (i >= 1000) (ru.volshebnymir.lumo.core.RemoteConfig.wall(i)?.premium ?: false) else (i in 6..9 || i >= 20)
 

@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatWallpaper: View {
     let index: Int
     var custom: ChatWall? = nil
+    var previewOnly = false
 
     private static let premWalls: [(UInt32, UInt32)] = [(0x1b2a49, 0x3b1f4a), (0x0f3d3e, 0x1b6b4a), (0x4a1f2e, 0x7a3b1f), (0x1f2a4a, 0x2e6ba8)]
 
@@ -21,7 +22,7 @@ struct ChatWallpaper: View {
                 }
                 Color.black.opacity(Double(c.dim) / 100)
             }
-            switch custom?.url != nil ? -1 : ((wallIsPremium(idx) && custom == nil && !AppModel.shared.isPremium) ? 0 : idx) {
+            switch custom?.url != nil ? -1 : ((!previewOnly && wallIsPremium(idx) && custom == nil && !AppModel.shared.isPremium) ? 0 : idx) {
             case 10...17, 20...27:
                 WallArtView(index: idx)
             case 30...35:
@@ -150,10 +151,10 @@ struct AppearanceView: View {
 
                 ForEach(wallSections) { sec in
                     SectionTitle(text: sec.title)
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: sec.items.count % 4 == 0 ? 4 : 3), spacing: 10) {
                         ForEach(sec.items, id: \.self) { i in
-                            ChatWallpaper(index: i)
-                                .frame(height: 110)
+                            Color.clear.aspectRatio(0.78, contentMode: .fit)
+                                .overlay { ChatWallpaper(index: i, previewOnly: true) }
                                 .clipShape(RoundedRectangle(cornerRadius: 16))
                                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(look.wall == i ? Theme.a1 : Theme.line, lineWidth: look.wall == i ? 3 : 1))
                                 .overlay { if i == 0 { Text("Без фона").font(.caption.weight(.bold)).foregroundColor(Theme.muted) } }

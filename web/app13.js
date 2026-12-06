@@ -477,7 +477,29 @@ async function safetyDlg(peer){ await prefetch([peer]); const code=await safety(
 function open(){ if(st.status==='restore') restoreDlg(); else if(st.status==='ready'){ try{ localStorage.removeItem('lm_e2e_skip_'+me); }catch{} backupDlg(); } else toast('Шифрование ещё запускается\u2026'); }
 const label=()=>st.status==='ready'?(st.backedUp?'Копия ключей сохранена':'Задайте пароль копии'):st.status==='restore'?'Нужен пароль копии':'Личные чаты';
 async function callKey(peer){ try{ await ready(); const c=(S.chats||[]).find(x=>x.type==='private'&&x.peer_id===peer); if(!c) return null; await prepChat(c.chat_id); return keys.has(c.chat_id)?c.chat_id:null; }catch{ return null; } }
-return {is,ready,decChats,dec,decAll,prepChat,enc,active,drop,safetyDlg,safety,createBackup,restore,reset,open,label,st,callKey,encStr:enc,decStr};
+async function syncDraft(chat,owner,value,stamp){
+  await ready();
+  if(me!==owner||!mine?.d||st.status!=='ready') return null;
+  const hmac=await crypto.subtle.importKey('raw',mine.d,{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const bits=await crypto.subtle.sign('HMAC',hmac,te.encode('lumo-draft-v1:'+chat.toLowerCase()));
+  const key=await crypto.subtle.importKey('raw',bits,'AES-GCM',false,['encrypt','decrypt']);
+  const args={p_owner:owner,p_chat:chat};
+  if(value!==undefined){
+    args.p_stamp=stamp;
+    args.p_payload='';
+    if(value){
+      const iv=crypto.getRandomValues(new Uint8Array(12));
+      const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,te.encode(value));
+      args.p_payload=b64(new Uint8Array([...iv,...new Uint8Array(cipher)]));
+    }
+  }
+  const {data,error}=await sb.rpc('lm_sync_draft',args);
+  if(error||!data||me!==owner) return null;
+  if(!data.payload) return '';
+  const raw=ub64(data.payload);
+  return td.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},key,raw.slice(12)));
+}
+return {syncDraft,is,ready,decChats,dec,decAll,prepChat,enc,active,drop,safetyDlg,safety,createBackup,restore,reset,open,label,st,callKey,encStr:enc,decStr};
 })();
 async function sendRow(cid,row){
 const go=async()=>{ let wire=row; if(row.kind==='text'&&row.body){ await E2E.prepChat(cid); const e=await E2E.enc(cid,row.body); if(e) wire={...row,body:e}; }
@@ -839,10 +861,16 @@ else if(pg==='look'){
 <div class="setgrp"><div style="padding:10px 4px"><div class="swatches">${PREM_ACCENTS.map((a,i)=>`<div class="sw pr ${a[0]===accCur[0]?'on':''}" data-pacc="${i}" style="background:linear-gradient(135deg,${a[0]},${a[1]})"></div>`).join('')}</div></div></div>
 <div class="sethdr">Размер текста <span class="cnt" id="sFsN">${fs}</span></div>
 <div class="setgrp"><div class="fsrow"><span style="font-size:13px">A</span><input type="range" id="sFs" min="13" max="20" step="1" value="${fs}"><span style="font-size:20px">A</span></div></div>
-<div class="sethdr">Фон чата</div>
-<div class="walls">${WALLS.map((w,i)=>`<button class="wl ${i===wl?'on':''}" data-wall="${i}" style="background:${w==='none'?'var(--panel2)':w+',var(--panel2)'}">${i===0?'<span>Без фона</span>':''}</button>`).join('')}</div>
+<style>
+.walls.lumo-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.walls.lumo-picker.paid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.walls.lumo-picker .wl{width:100%;height:auto;aspect-ratio:.78;border-radius:14px;position:relative}
+.walls.lumo-picker .wl.on{outline:2px solid var(--a1,#7c5cff);outline-offset:1px}
+</style>
+<div class="sethdr">Базовые</div>
+<div class="walls lumo-picker">${[0,3,5,4,1,2].map(i=>{const w=WALLS[i];return `<button class="wl ${i===wl?'on':''}" data-wall="${i}" style="background:${w==='none'?'var(--panel2)':w+',var(--panel2)'}">${i===0?'<span>Без фона</span>':''}</button>`}).join('')}</div>
 <div class="sethdr">Эксклюзивные фоны (Premium)</div>
-<div class="walls">${PREM_WALLS.map((w,i)=>`<button class="wl ${wl===('p'+i)?'on':''}" data-pwall="${i}" style="background:${w},var(--panel2)"></button>`).join('')}</div>`;
+<div class="walls lumo-picker paid">${PREM_WALLS.map((w,i)=>`<button class="wl ${wl===('p'+i)?'on':''}" data-pwall="${i}" style="background:${w},var(--panel2)"></button>`).join('')}</div>`;
 }
 else if(pg==='chats'){
   h=`<div class="sethdr">Отправка</div>
@@ -1051,7 +1079,7 @@ if(S.cur && S.cur!==id) saveDraft();
 if(S.sel) selEnd(); S.cur=id; S.reply=null; S.edit=null; S.unreadBelow=0; closeEmoji(); closeInSearch();
 if(innerWidth<=800&&!(history.state&&history.state.lumoChat)){ try{ history.pushState({lumoChat:1},''); }catch{} }
 $('#app').classList.add('inchat'); $('#empty').classList.add('hidden'); $('#chat').classList.remove('hidden'); { const ch=$('#chat'); ch.classList.remove('cin'); void ch.offsetWidth; ch.classList.add('cin'); }
-applyBub(id); renderList(); renderHead(); renderCtx(); loadDraft(); updateComposer(); subscribeTyping(id); if(S.chatMap.get(id)?.type==='private') loadBlocks();
+applyBub(id); renderList(); renderHead(); renderCtx(); loadDraft(); restoreDraft(id); updateComposer(); subscribeTyping(id); if(S.chatMap.get(id)?.type==='private') loadBlocks();
 if(!$('#info').classList.contains('hidden')) renderInfo();
 $('#mw').innerHTML='';
 await loadMembers(id);
@@ -1252,8 +1280,37 @@ if(!lastTok) return;
 fetch(SUPABASE_URL+'/rest/v1/rpc/lm_presence',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json',apikey:SUPABASE_KEY,Authorization:'Bearer '+lastTok},body:'{"p_active":false}'});
 }catch{} }
 /* ================= COMPOSER ================= */
-const drafts=new Map();
-function saveDraft(){ if(!S.cur) return; const v=$('#txt').value; if(v.trim()) drafts.set(S.cur,v); else drafts.delete(S.cur); lmDraftsSave(); }
+const drafts=new Map(), draftJobs=new Map();
+function queueDraft(chat,value){
+  const owner=S.me?.id;
+  if(!owner||!chat) return;
+  const key=owner+':'+chat;
+  const stamp=Math.max(Date.now(),(draftJobs.get(key)||0)+1);
+  draftJobs.set(key,stamp);
+  const payload=value?`${S.reply?.id||0}\n${value}`:'';
+  setTimeout(async()=>{
+    if(draftJobs.get(key)!==stamp) return;
+    try{await E2E.syncDraft(chat,owner,payload,stamp)}
+    catch{}
+    finally{if(draftJobs.get(key)===stamp) draftJobs.delete(key)}
+  },value?250:0);
+}
+async function restoreDraft(chat){
+  const owner=S.me?.id, key=owner+':'+chat, before=$('#txt').value;
+  if(!owner||draftJobs.has(key)) return;
+  try{
+    const raw=await E2E.syncDraft(chat,owner);
+    if(raw===null||S.cur!==chat||owner!==S.me?.id||S.edit||S.reply||draftJobs.has(key)||$('#txt').value!==before) return;
+    const pos=raw.indexOf('\n'), value=pos<0?'':raw.slice(pos+1);
+    if(value) drafts.set(chat,value); else drafts.delete(chat);
+    lmDraftsSave();
+    $('#txt').value=value;
+    if(pos>0) S.reply=findMsg(Number(raw.slice(0,pos)))||null;
+    autoGrow(); renderCtx(); updateComposer(); renderList();
+  }catch{}
+}
+function saveDraft(){ if(!S.cur||S.edit) return; const v=$('#txt').value;
+if((drafts.get(S.cur)||'')!==v) queueDraft(S.cur,v); if(v.trim()) drafts.set(S.cur,v); else drafts.delete(S.cur); lmDraftsSave(); }
 function loadDraft(){ $('#txt').value=drafts.get(S.cur)||''; autoGrow(); }
 function autoGrow(){ const t=$('#txt'); t.style.height='auto'; t.style.height=Math.min(t.scrollHeight,180)+'px'; }
 function canPost(){ const c=cur(); return c && (c.type!=='channel' || ['owner','admin'].includes(c.role)); }
@@ -1295,7 +1352,7 @@ const c=cur();
 if(S.edit){ const m=S.edit; S.edit=null; $('#txt').value=''; renderCtx(); autoGrow();
 if(t!==m.body){ let wire=t; if(m.kind==='text'){ await E2E.prepChat(m.chat_id); wire=(await E2E.enc(m.chat_id,t))||t; } const {error}=await sb.from('lm_messages').update({body:wire,edited_at:new Date().toISOString()}).eq('id',m.id); if(error) toast(error.message); }
 return; }
-$('#txt').value=''; autoGrow(); drafts.delete(S.cur); lmDraftsSave(); if(innerWidth<=800) $('#txt').focus();
+$('#txt').value=''; autoGrow(); queueDraft(S.cur,''); drafts.delete(S.cur); lmDraftsSave(); if(innerWidth<=800) $('#txt').focus();
 const reply=S.reply; S.reply=null; renderCtx();
 if(!meta&&window.lfUrgent) meta=window.lfUrgent();
 await insertMsg({kind:'text',body:t,reply_to:reply?.id||null,...(meta?{meta}:{})});
@@ -3234,7 +3291,9 @@ const mem=(S.members.get(c.chat_id)||[]).slice().sort((a,b)=>({owner:0,admin:1,m
 h+=`<div class="iblock"><div class="sec" style="display:flex;align-items:center">${mem.length} ${c.type==='channel'?plural(mem.length,'подписчик','подписчика','подписчиков'):plural(mem.length,'участник','участника','участников')}<span style="flex:1"></span>${admin?`<button class="ib" id="infAdmins" title="Администраторы">${ic('shield')}</button><button class="ib" id="infAdd" title="Добавить">${ic('userplus')}</button>`:''}</div>`;
 h+=mem.map(m=>{ const pp=S.profiles.get(m.user_id)||{}; return `<div class="row" data-mem="${m.user_id}">${avatar({name:pp.name,avatar:pp.avatar_url,color:pp.color},'s',S.online.has(m.user_id))}<div class="mid"><div class="t1"><span class="nm">${esc(pp.name||'')}${m.user_id===S.me.id?' (вы)':''}</span>${m.role!=='member'?`<span class="role">${m.role==='owner'?'владелец':'админ'}</span>`:''}</div><div class="t2"><span class="pv">${esc(lastSeen(pp))}</span></div></div></div>`; }).join('')+'</div>';
 }
-h+=`<div class="iblock"><div class="sec">Медиа</div><div class="mgrid" id="infMedia"><div style="grid-column:1/-1;aspect-ratio:auto;background:none;color:var(--muted);text-align:center;padding:10px;cursor:default">Загрузка\u2026</div></div></div>`;
+h+=`<div class="iblock"><div class="sec" id="sharedTabs" style="display:flex;gap:12px">
+<button data-kind="0">Медиа</button><button data-kind="1">Файлы</button><button data-kind="2">Ссылки</button>
+</div><div id="sharedList" hidden></div><div class="mgrid" id="infMedia"><div style="grid-column:1/-1;aspect-ratio:auto;background:none;color:var(--muted);text-align:center;padding:10px;cursor:default">Загрузка\u2026</div></div></div>`;
 { const A=chatActs(c); if(A.length) h+=`<div class="iblock iacts2">${A.map((a,i)=>`<button class="iab ${a[3]||''}" data-ia="${i}">${ic(a[0])}<span>${a[1]}</span></button>`).join('')}</div>`; el.__acts=A; }
 el.innerHTML=h;
 if(window.tgDecor&&isDM&&!saved&&p){ window.tgDecor(el.querySelector('.ihead'),p,false); const mbx=el.querySelector('#infMedia'); if(mbx&&window.tgPosts){ const pd=document.createElement('div'); pd.className='iblock'; pd.innerHTML='<div class="sec">Публикации</div><div class="tgpb"></div>'; mbx.closest('.iblock').before(pd); window.tgPosts(pd.querySelector('.tgpb'),c.peer_id); } }
@@ -3256,10 +3315,59 @@ $('#infType')&&($('#infType').onclick=()=>chatTypeDialog(c));
 $('#infAdmins')&&($('#infAdmins').onclick=()=>showAdmins(c));
 $('#infEd')&&($('#infEd').onclick=editChat); $('#infAdd')&&($('#infAdd').onclick=addMembers);
 el.querySelectorAll('[data-mem]').forEach(r=>bindMemberRow(c,admin,r));
+setupAttachments(el,c);
+const grid=el.querySelector('#infMedia');
 const {data}=await sb.from('lm_messages').select('id,kind,media_url').eq('chat_id',c.chat_id).in('kind',['image','video']).eq('deleted',false).order('id',{ascending:false}).limit(60);
-const g=$('#infMedia'); if(!g) return;
+const g=grid; if(!g?.isConnected) return;
 g.innerHTML=(data||[]).length?data.map(m=>m.kind==='image'?`<div style="background-image:url('${esc(m.media_url)}')" data-v="${esc(m.media_url)}"></div>`:`<div data-v="${esc(m.media_url)}" data-vid="1" style="background:#000">${ic('play')}</div>`).join(''):'<div style="grid-column:1/-1;aspect-ratio:auto;background:none;color:var(--muted);text-align:center;padding:10px;cursor:default">Пока нет фото и видео</div>';
 g.onclick=e=>{ const d=e.target.closest('[data-v]'); if(d) lightbox(d.dataset.v,!!d.dataset.vid); };
+}
+function setupAttachments(el,c){
+  const tabs=el.querySelector('#sharedTabs'), shared=el.querySelector('#sharedList'), grid=el.querySelector('#infMedia');
+  let generation=0;
+  if(tabs) tabs.onclick=async event=>{
+    const button=event.target.closest('button[data-kind]');
+    if(!button) return;
+    const request=++generation, kind=Number(button.dataset.kind);
+    for(const tab of tabs.children) tab.style.color=tab===button?'var(--a1)':'';
+    grid.style.display=kind?'none':'';
+    shared.hidden=!kind;
+    if(!kind) return;
+    shared.textContent='Загрузка…';
+    try{
+      const links=kind===2;
+      const {data:rows,error}=await sb.from('lm_messages').select('*').eq('chat_id',c.chat_id)
+        .eq('kind',links?'text':'file').eq('deleted',false).order('id',{ascending:false}).limit(links?300:60);
+      if(error) throw error;
+      if(links) await E2E.decAll(rows);
+      if(request!==generation||!shared.isConnected) return;
+      const entries=[];
+      for(const msg of rows){
+        const urls=links?(msg.body||'').match(/https?:\/\/[^\s<>"']+/gi)||[]:[msg.media_url];
+        for(const raw of urls){
+          if(!/^https?:\/\//i.test(raw)) continue;
+          const url=links?raw.replace(/[.,!;)]+$/,''):raw;
+          entries.push({url,label:links?url:String(msg.meta?.name||'Файл')});
+        }
+      }
+      const filter=document.createElement('input'), list=document.createElement('div');
+      filter.placeholder=links?'Поиск по ссылкам':'Поиск по имени файла';
+      filter.style.cssText='width:100%;padding:10px;background:var(--panel2);border:0;border-radius:10px;color:inherit';
+      shared.replaceChildren(filter,list);
+      filter.oninput=()=>{
+        list.replaceChildren();
+        for(const item of entries){
+          if(!item.label.toLowerCase().includes(filter.value.toLowerCase())) continue;
+          const a=document.createElement('a');
+          a.href=item.url; a.target='_blank'; a.rel='noopener noreferrer'; a.textContent=item.label;
+          a.style.cssText='display:block;padding:10px 2px;overflow-wrap:anywhere;color:var(--a1)';
+          list.append(a);
+        }
+        if(!list.childElementCount) list.textContent='Ничего не найдено';
+      };
+      filter.oninput();
+    }catch{ if(request===generation) shared.textContent='Не удалось загрузить вложения'; }
+  };
 }
 function bindMemberRow(c,admin,r){
 r.onclick=e=>{ const uid=r.dataset.mem; if(uid===S.me.id) return openSettings(); const m=(S.members.get(c.chat_id)||[]).find(x=>x.user_id===uid);

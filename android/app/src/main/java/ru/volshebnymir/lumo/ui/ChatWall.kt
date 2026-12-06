@@ -1,6 +1,7 @@
 package ru.volshebnymir.lumo.ui
 
 import ru.volshebnymir.lumo.core.isPremium
+import ru.volshebnymir.lumo.core.askPremium
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -117,15 +118,16 @@ fun ChatWallDialog(chatId: String, peerName: String?, isPrivate: Boolean, onClos
                         Text("Обои чата", color = p.text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(start = 8.dp))
                     }
                     Spacer(Modifier.height(12.dp))
-                    LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyVerticalGrid(GridCells.Fixed(12), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         WALL_SECTIONS.forEach { (title, list) ->
                         item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                             Text(title.uppercase(), color = p.muted, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
                         }
-                        items(list) { i ->
-                            Box(Modifier.height(140.dp).clip(RoundedCornerShape(16.dp)).background(p.chatBg).border(1.dp, p.line, RoundedCornerShape(16.dp))
-                                .bouncy { preset = i; uri = null; preview = true }) {
+                        items(list, span = { androidx.compose.foundation.lazy.grid.GridItemSpan(if (list.size % 4 == 0) 3 else 4) }) { i ->
+                            Box(Modifier.aspectRatio(0.78f).clip(RoundedCornerShape(16.dp)).background(p.chatBg).border(2.dp, if (AppModel.chatWalls[chatId]?.url == null && (AppModel.chatWalls[chatId]?.preset ?: Extra.wall) == i) p.a1 else p.line, RoundedCornerShape(16.dp))
+                                .bouncy { if (wallIsPremium(i) && !AppModel.isPremium) AppModel.askPremium() else { preset = i; uri = null; preview = true } }) {
                                 WallLayer(i, p)
+                                if (i == 0) Text("Без фона", color = p.muted, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center))
                                 if (wallIsPremium(i)) Icon(Icons.Filled.Star, null, tint = Color(0xFFFFC247), modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(16.dp))
                             }
                         }

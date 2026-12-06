@@ -1830,6 +1830,25 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: черновики — недописанный текст по чатам, хранится на устройстве
+    private var draftUploads: [String: Task<Void, Never>] = [:]
+    func queueDraft(_ chat: String, text: String, reply: Int?) {
+        guard let owner = myId else { return }
+        let id = owner + ":" + chat
+        draftUploads[id]?.cancel()
+        let stamp = Int64(Date().timeIntervalSince1970 * 1000)
+        let value = text.isEmpty ? "" : "\(reply ?? 0)\n" + text
+        draftUploads[id] = Task {
+            if !value.isEmpty { try? await Task.sleep(nanoseconds: 650_000_000) }
+            guard !Task.isCancelled, self.myId == owner else { return }
+            _ = try? await E2E.shared.syncDraft(chat, owner: owner, value: value, stamp: stamp)
+            if !Task.isCancelled { self.draftUploads[id] = nil }
+        }
+    }
+
+    func pendingDraft(_ chat: String) -> Bool {
+        draftUploads[(myId ?? "") + ":" + chat] != nil
+    }
+
     private var drafts: [String: String] = [:]
     @Published private(set) var draftsRev = 0
     private var draftsOwner: String?

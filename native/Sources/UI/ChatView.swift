@@ -24,6 +24,21 @@ struct ChatView: View {
     @Environment(\.isPresented) private var pushed
 
     @State private var text = ""
+    @MainActor private func restoreCloudDraft() async {
+        guard let owner = model.myId, !model.pendingDraft(chatId) else { return }
+        let before = model.draft(chatId) ?? ""
+        guard let raw = try? await E2E.shared.syncDraft(chatId, owner: owner),
+              !Task.isCancelled, model.myId == owner, editing == nil, reply == nil,
+              text == before, !model.pendingDraft(chatId) else { return }
+        let parts = raw.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let value = parts.count == 2 ? String(parts[1]) : ""
+        model.setDraft(chatId, value)
+        text = value
+        if let first = parts.first, let id = Int(first), id > 0 {
+            reply = model.findMessage(id, in: chatId)
+        }
+    }
+
     @State private var reply: Message?
     @State private var editing: Message?
     @State private var loadingOlder = false
@@ -228,7 +243,12 @@ struct ChatView: View {
             if model.demo == "select" { selecting = true; selected = [3, 5] }
             if model.demo == "menu" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { menuMsg = (model.messages[chatId] ?? []).first { $0.id == 4 } } }
         }
-        .onChange(of: text) { if editing == nil { model.setDraft(chatId, $0, publish: $0.isEmpty) } }
+        .task(id: chatId) { await restoreCloudDraft() }
+        .onChange(of: text) { value in
+            guard editing == nil, (model.draft(chatId) ?? "") != value else { return }
+            model.setDraft(chatId, value, publish: value.isEmpty)
+            model.queueDraft(chatId, text: value, reply: reply?.id)
+        }
         .onDisappear {
             ChatScrollMemory.save(chatId, atBottom ? nil : scrollInfo.anchorId)
             if editing == nil { model.setDraft(chatId, text) }
