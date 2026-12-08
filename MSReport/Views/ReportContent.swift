@@ -590,7 +590,7 @@ private struct ItemsCard: View {
         SectionCard("Топ позиций", icon: "list.number", palette: palette) {
             VStack(spacing: 12) {
                 ForEach(Array(visible.enumerated()), id: \.element.id) { i, item in
-                    ItemRow(rank: i + 1, item: item, maxShare: report.items.first?.share ?? 1, palette: palette)
+                    ItemRow(rank: i + 1, item: item, maxShare: report.items.first?.share ?? 1, palette: palette, showQuantity: report.quantityDataComplete == true || report.isDemo)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
@@ -621,6 +621,7 @@ private struct ItemRow: View {
     let item: ItemStat
     let maxShare: Double
     let palette: Palette
+    let showQuantity: Bool
 
     private var badgeColor: Color {
         switch item.abc {
@@ -654,7 +655,7 @@ private struct ItemRow: View {
 
     private var caption: String {
         var parts = [Fmt.pct(item.share)]
-        if report.quantityDataComplete == true || report.isDemo {
+        if showQuantity {
             parts.insert("\(Fmt.num(item.quantity)) шт", at: 0)
         }
         if let m = item.margin { parts.append("маржа \(Fmt.pct(m))") }
