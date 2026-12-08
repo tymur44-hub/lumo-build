@@ -114,7 +114,7 @@ enum ReportBuilder {
         let end = lines.map(\.date).max() ?? start
         let spanDays = (cal.dateComponents([.day], from: cal.startOfDay(for: start), to: cal.startOfDay(for: end)).day ?? 0) + 1
 
-        // Чеки: по номеру; если его нет — по точному времени продажи; иначе каждая строка — отдельная продажа
+        // Чеки: по номеру, дате и точке при полном заполнении; иначе считаем строки продаж.
         var checkLines: [String: [SaleLine]] = [:]
         for (n, l) in sales.enumerated() {
             let key: String
@@ -222,7 +222,7 @@ enum ReportBuilder {
                 insights.append(Insight(
                     icon: "clock.badge.exclamationmark",
                     title: "Пустые часы: \(hourRanges(weak.map(\.hour)))",
-                    detail: "В эти часы выручка в среднем \(Fmt.rub(avgWeak)) в час против \(Fmt.rub(med)) в обычный час. Запустите «счастливые часы» или комбо «кофе + десерт», либо сократите смену на это время.",
+                    detail: "В эти часы выручка в среднем \(Fmt.rub(avgWeak)) в час против \(Fmt.rub(med)) в обычный час. Проверьте спрос, часы работы и загрузку персонала. Эффект акций оцените отдельно.",
                     amount: loss, level: .high))
             }
         }
@@ -237,7 +237,7 @@ enum ReportBuilder {
                 insights.append(Insight(
                     icon: "calendar.badge.exclamationmark",
                     title: "Слабые дни: \(weak.map(\.name).joined(separator: ", "))",
-                    detail: "В эти дни выручка на \(Fmt.pct(gap)) ниже средней. Подойдёт акция дня, бонусы по карте лояльности или предзаказ для офисов рядом.",
+                    detail: "В эти дни выручка на \(Fmt.pct(gap)) ниже средней. Проверьте спрос, график работы и ассортимент в эти дни; протестируйте целевое предложение.",
                     amount: loss, level: .medium))
             }
         }
@@ -292,7 +292,7 @@ enum ReportBuilder {
                     insights.append(Insight(
                         icon: "chart.line.downtrend.xyaxis",
                         title: "Выручка снижается на \(Fmt.pct(1 - r2 / r1))",
-                        detail: "В среднем \(Fmt.rub(r1)) в день в начале периода и \(Fmt.rub(r2)) в конце. Посмотрите, что изменилось: меню, цены, персонал, конкуренты рядом.",
+                        detail: "В среднем \(Fmt.rub(r1)) в день в начале периода и \(Fmt.rub(r2)) в конце. Сопоставьте ассортимент, цены, наличие товара и каналы продаж; сами по себе данные не доказывают причину.",
                         amount: (r1 - r2) * Double(secondDays.count), level: .high))
                 }
 
@@ -336,7 +336,7 @@ enum ReportBuilder {
                 insights.append(Insight(
                     icon: "cart.badge.plus",
                     title: "\(Fmt.pct(share)) чеков — из одной позиции",
-                    detail: "Предлагайте к напитку десерт, сироп или выпечку. Если согласится хотя бы каждый седьмой гость, это около \(Fmt.rub(loss)) за период файла.",
+                    detail: "Проверьте предложение совместимых дополнительных товаров. Если согласится хотя бы каждый седьмой гость, это около \(Fmt.rub(loss)) за период файла.",
                     amount: loss, level: .medium))
             }
         }
@@ -350,7 +350,7 @@ enum ReportBuilder {
                 icon: "tag",
                 title: "Скидки — \(Fmt.pct(share)) выручки",
                 detail: share > 0.05
-                    ? "Это много для кофейни: ориентир — до 3%. Проверьте, кто и за что даёт скидки, и ограничьте ручные скидки на кассе."
+                    ? "Сравните долю скидок с собственным планом и маржинальностью. Проверьте, кто и за что даёт скидки, и ограничьте ручные скидки на кассе."
                     : "Уровень скидок в норме. Следите, чтобы он не рос.",
                 amount: loss > 0 ? loss : nil, level: share > 0.05 ? .high : .low))
         }
@@ -361,7 +361,7 @@ enum ReportBuilder {
             insights.append(Insight(
                 icon: "arrow.uturn.backward",
                 title: "Возвраты: \(refunds.count) на \(Fmt.rub(refundTotal))",
-                detail: "Каждый возврат — потерянный продукт и время бариста. Посмотрите, по каким позициям и в какие смены их больше всего.",
+                detail: "Возвраты снижают выручку. Проверьте причины возвратов, состояние товара и возможность повторной продажи.",
                 amount: refundTotal, level: share > 0.01 ? .high : .medium))
         }
 
@@ -374,7 +374,7 @@ enum ReportBuilder {
                 insights.append(Insight(
                     icon: "percent",
                     title: "Низкая маржа: \(low.prefix(3).map(\.name).joined(separator: ", "))",
-                    detail: "Ориентир для кофейни — от 60%. Сейчас: \(list). Пересмотрите цену или техкарту.",
+                    detail: "Условный порог анализа — 60%, не универсальная норма. Сейчас: \(list). Проверьте цену, себестоимость и целевую маржу.",
                     amount: loss, level: .medium))
             }
         }
@@ -387,7 +387,7 @@ enum ReportBuilder {
                 insights.append(Insight(
                     icon: "square.stack.3d.down.right",
                     title: "\(c.count) позиций дают всего \(Fmt.pct(share)) выручки",
-                    detail: "Они занимают место в меню и на витрине и увеличивают закупки и списания. Уберите часть из них — гостю будет проще выбрать.",
+                    detail: "Проверьте оборачиваемость, остатки и маржинальность этих позиций перед изменением ассортимента.",
                     amount: nil, level: .low))
             }
         }
@@ -396,8 +396,8 @@ enum ReportBuilder {
         if insights.isEmpty {
             insights.append(Insight(
                 icon: "checkmark.seal",
-                title: "Явных потерь не нашли",
-                detail: "Загрузите выгрузку за период от двух недель, со временем продажи и номером чека, — тогда анализ будет точнее.",
+                title: "Недостаточно оснований для дополнительных выводов",
+                detail: "Это не означает отсутствие потерь. Добавьте номера сделок, себестоимость, скидки и время продаж для более точного анализа.",
                 amount: nil, level: .low))
         }
 
