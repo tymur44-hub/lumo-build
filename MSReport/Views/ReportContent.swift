@@ -11,8 +11,8 @@ struct ReportContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header.appear(0, enabled: animated)
-            FoundCard(report: report, palette: palette).appear(1, enabled: animated)
-            kpis.appear(2, enabled: animated)
+            kpis.appear(1, enabled: animated)
+            executiveSummary.appear(2, enabled: animated)
 
             if let parsed = report.parsedRows, let total = report.sourceRows {
                 HStack(alignment: .top, spacing: 10) {
@@ -114,6 +114,41 @@ struct ReportContent: View {
         .foregroundStyle(palette.text)
     }
 
+    private var executiveSummary: some View {
+        SectionCard("Главные выводы", icon: "doc.text.magnifyingglass", palette: palette) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("За \(report.periodTitle) выручка по файлу составила \(Fmt.rub(report.revenue)).")
+                    .font(.subheadline)
+                if monthlyTotals.count > 1, let best = monthlyTotals.max(by: { $0.revenue < $1.revenue }) {
+                    let month = best.date.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "ru_RU")))
+                    Text("Максимальная выручка за доступные даты: \(month) — \(Fmt.rub(best.revenue)). Неполные месяцы могут быть несопоставимы.")
+                        .font(.subheadline)
+                }
+                if let item = report.items.first {
+                    Text("Лидер по положительным продажам: \(item.name) — \(Fmt.rub(item.revenue)), \(Fmt.pct(item.share)) продаж до возвратов.")
+                        .font(.subheadline)
+                }
+                if let leader = report.managers?.first {
+                    Text("Лидер среди менеджеров: \(leader.name) — \(Fmt.rub(leader.revenue)) положительных продаж.")
+                        .font(.subheadline)
+                }
+                if let leader = report.regions?.first {
+                    Text("Лидер среди регионов: \(leader.name) — \(Fmt.rub(leader.revenue)) положительных продаж.")
+                        .font(.subheadline)
+                }
+                if let profit = report.grossProfit {
+                    Text("Валовая прибыль: \(Fmt.rub(profit)). Чистая прибыль требует данных об операционных расходах и налогах.")
+                        .font(.subheadline)
+                } else {
+                    Text("Прибыль не рассчитана: недостаточно данных о себестоимости или возвратах.")
+                        .font(.subheadline).foregroundStyle(palette.secondary)
+                }
+                Text("Следующие действия: проверьте наиболее существенные находки ниже. Оценки возможностей не являются гарантированным доходом.")
+                    .font(.footnote).foregroundStyle(palette.secondary)
+            }
+        }
+    }
+
     private var monthlyTotals: [DayPoint] {
         let calendar = Calendar.current
         var totals: [Date: Double] = [:]
@@ -166,14 +201,20 @@ struct ReportContent: View {
         Grid(horizontalSpacing: 10, verticalSpacing: 10) {
             GridRow {
                 KPI(title: "Выручка", value: report.revenue, format: Fmt.rub, icon: "banknote", palette: palette)
-                KPI(title: report.checksEstimated ? "Продаж" : "Чеков", value: Double(report.checks), format: Fmt.int, icon: "person.2", palette: palette)
+                KPI(title: report.checksEstimated ? "Строк продаж" : "Чеков", value: Double(report.checks), format: Fmt.int, icon: "person.2", palette: palette)
             }
             GridRow {
-                KPI(title: report.checksEstimated ? "Средняя продажа" : "Средний чек", value: report.avgCheck, format: Fmt.rub, icon: "receipt", palette: palette)
+                KPI(title: report.checksEstimated ? "Средняя сумма строки" : "Средний чек", value: report.avgCheck, format: Fmt.rub, icon: "receipt", palette: palette)
                 if let gp = report.grossProfit {
                     KPI(title: "Валовая прибыль", value: gp, format: Fmt.rub, icon: "chart.line.uptrend.xyaxis", palette: palette)
-                } else {
+                } else if report.quantityDataComplete == true || report.isDemo {
                     KPI(title: "Продано единиц (по данным)", value: report.itemsSold, format: Fmt.num, icon: "shippingbox", palette: palette)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Image(systemName: "info.circle").foregroundStyle(Theme.gold)
+                        Text("Нет данных").font(.headline)
+                        Text("Количество и прибыль").font(.caption).foregroundStyle(palette.secondary)
+                    }.card(palette, radius: 18, padding: 14)
                 }
             }
         }
@@ -612,7 +653,10 @@ private struct ItemRow: View {
     }
 
     private var caption: String {
-        var parts = ["\(Fmt.num(item.quantity)) шт", Fmt.pct(item.share)]
+        var parts = [Fmt.pct(item.share)]
+        if report.quantityDataComplete == true || report.isDemo {
+            parts.insert("\(Fmt.num(item.quantity)) шт", at: 0)
+        }
         if let m = item.margin { parts.append("маржа \(Fmt.pct(m))") }
         return parts.joined(separator: " · ")
     }
