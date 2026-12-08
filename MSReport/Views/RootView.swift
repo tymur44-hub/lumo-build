@@ -59,15 +59,22 @@ struct MainView: View {
         ZStack {
             AmbientBackground()
 
-            ZStack {
-                DashboardView(tab: $tab).tabContent(active: tab == .home)
-                ReportsListView().tabContent(active: tab == .reports)
-                TipsView().tabContent(active: tab == .tips)
-                ProfileView(tab: $tab).tabContent(active: tab == .profile)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                ZStack {
+                    DashboardView(tab: $tab).tabContent(active: tab == .home)
+                    ReportsListView().tabContent(active: tab == .reports)
+                    TipsView().tabContent(active: tab == .tips)
+                    ProfileView(tab: $tab).tabContent(active: tab == .profile)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+
                 TabBar(tab: $tab) { flow.startImport() }
+                    .padding(.top, 6)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 4)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if flow.phase != .idle {
                 AnalyzingView(phase: flow.phase)
@@ -117,24 +124,51 @@ private struct TabBar: View {
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 0) {
+        glassPanel
+    }
+
+    private var controls: some View {
+        HStack(spacing: 3) {
             item(.home)
             item(.reports)
             uploadButton
             item(.tips)
             item(.profile)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 8)
-        .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Theme.card.opacity(0.55)))
-                .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Theme.stroke))
-                .shadow(color: .black.opacity(0.5), radius: 20, y: 8)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+    }
+
+    @ViewBuilder private var glassPanel: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            controls
+                .glassEffect(.regular, in: Capsule())
+        } else {
+            legacyGlass
         }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 4)
+        #else
+        legacyGlass
+        #endif
+    }
+
+    private var legacyGlass: some View {
+        controls
+            .background {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay {
+                        Capsule().fill(LinearGradient(
+                            colors: [.white.opacity(0.10), .clear, Theme.gold.opacity(0.035)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing))
+                    }
+                    .overlay {
+                        Capsule().strokeBorder(LinearGradient(
+                            colors: [.white.opacity(0.32), .white.opacity(0.06)],
+                            startPoint: .top, endPoint: .bottom), lineWidth: 0.8)
+                    }
+            }
+            .shadow(color: .black.opacity(0.22), radius: 8, y: 3)
     }
 
     private func item(_ t: AppTab) -> some View {
@@ -149,14 +183,17 @@ private struct TabBar: View {
                     .font(.system(size: 19, weight: .semibold))
                     .symbolEffect(.bounce, value: active)
                 Text(t.title).font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
             }
-            .foregroundStyle(active ? Theme.gold : Color.white.opacity(0.5))
+            .foregroundStyle(active ? Theme.goldLight : Color.white.opacity(0.75))
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .padding(.vertical, 2)
             .background {
                 if active {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(Theme.gold.opacity(0.12))
+                        .fill(Theme.gold.opacity(0.14))
+                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.14), lineWidth: 0.6))
                         .matchedGeometryEffect(id: "tab", in: ns)
                 }
             }
@@ -169,12 +206,13 @@ private struct TabBar: View {
             Image(systemName: "plus")
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(.black)
-                .frame(width: 54, height: 54)
+                .frame(width: 46, height: 46)
                 .background(Theme.goldGradient, in: Circle())
-                .shadow(color: Theme.gold.opacity(0.5), radius: 12, y: 4)
+                .overlay(Circle().strokeBorder(.white.opacity(0.35), lineWidth: 0.8))
+                .shadow(color: Theme.gold.opacity(0.2), radius: 5, y: 2)
         }
         .buttonStyle(PressableStyle(scale: 0.9))
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 3)
         .accessibilityLabel("Загрузить выгрузку")
     }
 }
