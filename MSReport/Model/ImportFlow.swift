@@ -25,6 +25,7 @@ final class ImportFlow {
     var error: String?
 
     func startImport() {
+        guard phase == .idle, !showPicker, pending == nil, presented == nil else { return }
         Haptics.tap()
         showPicker = true
     }
@@ -44,21 +45,31 @@ final class ImportFlow {
         }
     }
 
-    func handlePicked(_ result: Result<URL, Error>) {
+    func handlePicked(_ result: Result<URL, Error>, into store: ReportStore) {
+        guard phase == .idle else { return }
         switch result {
         case .failure(let e):
             error = e.localizedDescription
         case .success(let url):
             phase = .reading
-            let started = Date()
             Task.detached(priority: .userInitiated) {
                 do {
                     let table = try FileLoader.load(url: url)
-                    let mapping = ColumnDetector.detect(headers: table.headers)
-                    await ImportFlow.waitAtLeast(1.4, since: started)
-                    await MainActor.run {
-                        self.phase = .idle
-                        self.pending = PendingImport(fileName: url.lastPathComponent, table: table, mapping: mapping)
+                    if let mapping = ColumnDetector.automaticMapping(for: table) {
+                        await MainActor.run { self.phase = .analyzing }
+                        let report = try ReportBuilder.makeReport(table: table, mapping: mapping, fileName: url.lastPathComponent)
+                        await MainActor.run {
+                            store.add(report)
+                            self.phase = .idle
+                            self.presented = report
+                            Haptics.success()
+                        }
+                    } else {
+                        let mapping = ColumnDetector.detect(headers: table.headers)
+                        await MainActor.run {
+                            self.phase = .idle
+                            self.pending = PendingImport(fileName: url.lastPathComponent, table: table, mapping: mapping)
+                        }
                     }
                 } catch {
                     await MainActor.run {
