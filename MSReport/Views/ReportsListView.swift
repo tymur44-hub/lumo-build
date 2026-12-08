@@ -97,7 +97,7 @@ struct ReportsListView: View {
     private var summary: some View {
         HStack(spacing: 10) {
             stat("Отчётов", Fmt.int(Double(store.reports.count)), icon: "doc.on.doc")
-            stat("Найдено всего", Fmt.compact(store.totalFoundAllTime) + " ₽", icon: "rublesign.circle")
+            stat("Последняя выручка", store.latest.map { Fmt.compact($0.revenue) + " ₽" } ?? "—", icon: "rublesign.circle")
         }
     }
 
@@ -165,10 +165,10 @@ private struct ReportCardRow: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(Fmt.rub(report.foundPerMonth))
+                    Text(Fmt.rub(report.revenue))
                         .font(.system(.headline, design: .rounded))
                         .foregroundStyle(Theme.gold)
-                    Text("в месяц").font(.caption2).foregroundStyle(.secondary)
+                    Text("за период").font(.caption2).foregroundStyle(.secondary)
                 }
             }
             Sparkline(values: report.daily.map(\.revenue), animated: false)
