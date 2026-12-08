@@ -1,4 +1,6 @@
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 enum AppTab: Hashable, CaseIterable {
     case home, reports, tips, profile
@@ -52,6 +54,7 @@ struct MainView: View {
     @Environment(ReportStore.self) private var store
     @Environment(ImportFlow.self) private var flow
     @State private var tab: AppTab = .home
+    @State private var pickedDocument: URL?
 
     var body: some View {
         @Bindable var flow = flow
@@ -83,8 +86,14 @@ struct MainView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: flow.phase)
-        .fileImporter(isPresented: $flow.showPicker, allowedContentTypes: FileLoader.allowedTypes) { result in
-            flow.handlePicked(result)
+        .sheet(isPresented: $flow.showPicker, onDismiss: finishDocumentSelection) {
+            NativeReportPicker { url in
+                // Keep the copied URL until the picker is completely dismissed.
+                pickedDocument = url
+                flow.showPicker = false
+            }
+            .ignoresSafeArea()
+            .interactiveDismissDisabled()
         }
         .sheet(item: $flow.pending) { p in
             MappingView(pending: p) { confirmed in
@@ -101,6 +110,58 @@ struct MainView: View {
             Button("Понятно", role: .cancel) {}
         } message: {
             Text(flow.error ?? "")
+        }
+    }
+    
+    private func finishDocumentSelection() {
+        guard let url = pickedDocument else { return }
+        pickedDocument = nil
+        flow.handlePicked(.success(url))
+    }
+
+}
+
+
+// UIKit document picker, in import/copy mode rather than open-in-place mode.
+private struct NativeReportPicker: UIViewControllerRepresentable {
+    let onSelection: (URL?) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSelection: onSelection)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .spreadsheet, .commaSeparatedText, .tabSeparatedText, .plainText, .xml, .html], asCopy: true)
+        picker.allowsMultipleSelection = false
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {
+        context.coordinator.onSelection = onSelection
+    }
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        var onSelection: (URL?) -> Void
+        private var finished = false
+
+        init(onSelection: @escaping (URL?) -> Void) {
+            self.onSelection = onSelection
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            finish(urls.first)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            finish(nil)
+        }
+
+        private func finish(_ url: URL?) {
+            guard !finished else { return }
+            finished = true
+            onSelection(url)
         }
     }
 }
