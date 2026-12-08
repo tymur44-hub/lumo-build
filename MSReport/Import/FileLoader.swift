@@ -113,6 +113,22 @@ enum ColumnDetector {
         return result
     }
 
+    /// Only proceed automatically when required roles are unambiguous and
+    /// nearly all rows can be interpreted. Otherwise let the user review.
+    static func automaticMapping(for table: RawTable) -> [ColumnRole: Int]? {
+        let mapping = detect(headers: table.headers)
+        guard mapping[.date] != nil, mapping[.amount] != nil || mapping[.price] != nil else { return nil }
+        let grouped = Dictionary(grouping: table.headers.indices.compactMap { i in
+            role(for: table.headers[i]).map { ($0, i) }
+        }, by: { $0.0 })
+        // Don't silently choose between different meanings, such as gross and net totals.
+        guard grouped.values.allSatisfy({ $0.count == 1 }) else { return nil }
+        let parsed = ReportBuilder.parse(table: table, mapping: mapping)
+        // Unreadable records should never disappear without review.
+        guard !table.rows.isEmpty, parsed.count == table.rows.count else { return nil }
+        return mapping
+    }
+
     static func role(for header: String) -> ColumnRole? {
         let h = header.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !h.isEmpty, h.count < 60 else { return nil }
