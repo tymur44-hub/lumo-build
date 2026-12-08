@@ -10,7 +10,7 @@ struct ReportView: View {
         ScrollView {
             VStack(spacing: 16) {
                 ReportContent(report: report, palette: .app)
-                FullReviewCard().appear(14)
+
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
