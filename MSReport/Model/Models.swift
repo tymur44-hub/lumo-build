@@ -2,7 +2,7 @@ import Foundation
 
 /// Что лежит в столбце выгрузки.
 enum ColumnRole: String, CaseIterable, Identifiable, Hashable {
-    case date, time, amount, price, quantity, item, category, store, check, discount, cost
+    case date, time, amount, price, quantity, item, category, store, check, discount, cost, manager, region
 
     var id: String { rawValue }
 
@@ -19,6 +19,8 @@ enum ColumnRole: String, CaseIterable, Identifiable, Hashable {
         case .check: return "Номер чека"
         case .discount: return "Скидка"
         case .cost: return "Себестоимость"
+        case .manager: return "Менеджер"
+        case .region: return "Регион"
         }
     }
 
@@ -48,6 +50,9 @@ struct SaleLine {
     var amount: Double
     var discount: Double
     var cost: Double?
+    var manager: String? = nil
+    var region: String? = nil
+    var discountKnown: Bool? = nil
 }
 
 enum InsightLevel: String, Codable {
@@ -128,6 +133,12 @@ struct SalesReport: Codable, Identifiable {
     var categories: [GroupStat]
     var stores: [GroupStat]
     var insights: [Insight]
+    // Optional for backwards-compatible decoding of older saved reports.
+    var managers: [GroupStat]? = nil
+    var regions: [GroupStat]? = nil
+    var sourceRows: Int? = nil
+    var parsedRows: Int? = nil
+    var discountDataComplete: Bool? = nil
 }
 
 extension SalesReport {
