@@ -15,6 +15,9 @@ enum ReportBuilder {
             throw BuildError(message: "Не нашлось ни одной строки с датой и суммой. Проверьте, что столбцы выбраны верно.")
         }
         var report = build(lines: lines, fileName: fileName)
+        report.quantityDataComplete = mapping[.quantity].map { i in
+            table.rows.allSatisfy { row in i >= 0 && i < row.count && ValueParser.number(row[i])?.isFinite == true }
+        } ?? false
         report.sourceRows = table.rows.count
         report.parsedRows = lines.count
         report.discountDataComplete = mapping[.discount] != nil && lines.allSatisfy { $0.discountKnown == true }
