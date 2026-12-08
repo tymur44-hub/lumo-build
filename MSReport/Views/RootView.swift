@@ -7,7 +7,7 @@ enum AppTab: Hashable, CaseIterable {
         switch self {
         case .home: return "Главная"
         case .reports: return "Отчёты"
-        case .tips: return "Советы"
+        case .tips: return "Бизнес"
         case .profile: return "Кабинет"
         }
     }
@@ -16,7 +16,7 @@ enum AppTab: Hashable, CaseIterable {
         switch self {
         case .home: return "house"
         case .reports: return "chart.bar.doc.horizontal"
-        case .tips: return "lightbulb"
+        case .tips: return "chart.line.uptrend.xyaxis"
         case .profile: return "person.crop.circle"
         }
     }
@@ -25,7 +25,7 @@ enum AppTab: Hashable, CaseIterable {
         switch self {
         case .home: return "house.fill"
         case .reports: return "chart.bar.doc.horizontal.fill"
-        case .tips: return "lightbulb.fill"
+        case .tips: return "chart.line.uptrend.xyaxis"
         case .profile: return "person.crop.circle.fill"
         }
     }
