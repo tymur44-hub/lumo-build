@@ -200,6 +200,9 @@ private struct TipCard: View {
 
 
 import SceneKit
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 import Speech
 import AVFoundation
 import UIKit
@@ -280,7 +283,7 @@ struct TipsView: View {
                 }.padding(18)
             }.scrollIndicators(.hidden).toolbar(.hidden, for: .navigationBar)
         }
-        .task { if demo == nil { demo = DemoData.report() } }
+        .task { if demo == nil && !store.reports.contains(where: { !$0.isDemo }) { demo = DemoData.report() } }
         .sheet(item: $selected) { tool in
             BusinessSheet(title: tool.rawValue) {
                 switch tool {
@@ -413,7 +416,7 @@ private struct CafeSimulator: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Label("СЦЕНАРИЙ • 30 ДНЕЙ", systemImage: "flask").font(.caption.bold()).foregroundStyle(Theme.gold)
+                Label("СЦЕНАРИЙ • \(Int(days)) ДНЕЙ", systemImage: "flask").font(.caption.bold()).foregroundStyle(Theme.gold)
                 Text("Что, если…").font(.largeTitle.bold())
                 Text("Меняйте показатели и сразу смотрите финансовый результат. Все цифры — предположения, не прогноз.").font(.subheadline).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 12) {
@@ -785,6 +788,17 @@ private struct VoiceAnalystView: View {
     @StateObject private var speech = BusinessSpeech()
     @State private var answer = ""
     @State private var aloud = true
+    @State private var responseTask: Task<Void, Never>?
+    @State private var thinking = false
+    @State private var usedAI = false
+    private var aiAvailable: Bool {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            return SystemLanguageModel.default.isAvailable && SystemLanguageModel.default.supportsLocale(Locale(identifier: "ru_RU"))
+        }
+        #endif
+        return false
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -794,6 +808,7 @@ private struct VoiceAnalystView: View {
                         .symbolEffect(.pulse, options: .repeating, isActive: speech.recording)
                     Text("M.S Аналитик").font(.title.bold())
                     Text(report?.isDemo == true ? "Демо-отчёт" : "Локальный анализ ваших данных").font(.caption).foregroundStyle(.secondary)
+                    Label(aiAvailable ? "Apple Intelligence • на устройстве" : "Локальный аналитический режим", systemImage: aiAvailable ? "sparkles" : "cpu").font(.caption2).foregroundStyle(Theme.gold)
                     Button {
                         if speech.recording { speech.stop() } else { speech.start() }
                     } label: { Label(speech.recording ? "Остановить запись" : "Задать вопрос голосом", systemImage: speech.recording ? "stop.fill" : "mic.fill") }.buttonStyle(GoldButtonStyle())
@@ -802,11 +817,12 @@ private struct VoiceAnalystView: View {
                 TextField("Напишите или продиктуйте вопрос", text: $speech.text, axis: .vertical)
                     .lineLimit(2...5).padding(14).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 14))
                 Toggle("Озвучивать ответ", isOn: $aloud).tint(Theme.gold)
-                Button("Получить ответ") { ask(speech.text) }.buttonStyle(GoldButtonStyle())
+                Button(thinking ? "Анализирую…" : "Получить ответ") { ask(speech.text) }.buttonStyle(GoldButtonStyle())
                     .disabled(speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 if !answer.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Label("Анализ отчёта", systemImage: "sparkle").foregroundStyle(Theme.gold).font(.headline)
+                        Label(usedAI ? "Ответ ИИ" : "Анализ отчёта", systemImage: "sparkle").foregroundStyle(Theme.gold).font(.headline)
+                        if thinking { ProgressView("Уточняю ответ…").tint(Theme.gold) }
                         Text(answer).font(.subheadline).textSelection(.enabled)
                         Button { speech.speak(answer) } label: { Label("Озвучить ещё раз", systemImage: "speaker.wave.2") }.font(.subheadline)
                     }.card()
@@ -817,13 +833,51 @@ private struct VoiceAnalystView: View {
                         HStack { Text(question).font(.subheadline); Spacer(); Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.gold) }.card(radius: 14)
                     }.buttonStyle(.plain)
                 }
-                Text("Ответы формируются локальным алгоритмом по отчёту, а не внешней языковой моделью. Микрофон используется только по вашему запросу.").font(.caption).foregroundStyle(.secondary)
+                Text("На совместимых устройствах используется встроенная модель Apple Intelligence. Иначе отвечает локальный алгоритм отчётов. ИИ может ошибаться: проверяйте цифры в отчёте. Микрофон включается по вашему запросу.").font(.caption).foregroundStyle(.secondary)
             }.padding(18)
-        }.onDisappear { speech.close() }
+        }.onDisappear { responseTask?.cancel(); speech.close() }
     }
     private func ask(_ question: String) {
-        speech.stop()
-        answer = BusinessAnswers.answer(question, report: report, previous: previous)
-        if aloud { speech.speak(answer) }
+        responseTask?.cancel()
+        speech.close()
+        usedAI = false
+        thinking = false
+        let fallback = BusinessAnswers.answer(question, report: report, previous: previous)
+        answer = fallback
+        guard aiAvailable, let r = report else {
+            if aloud { speech.speak(answer) }
+            return
+        }
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, *) {
+            thinking = true
+            let facts = [
+                "Период: \(r.periodTitle). Демо: \(r.isDemo).",
+                BusinessAnswers.answer("выручка", report: r, previous: previous),
+                BusinessAnswers.answer("прибыль", report: r, previous: previous),
+                BusinessAnswers.answer("индекс здоровья", report: r, previous: previous),
+                BusinessAnswers.answer("пиковые часы", report: r, previous: previous),
+                BusinessAnswers.answer("товары", report: r, previous: previous),
+                "Находки: " + r.insights.prefix(5).map { "\($0.title): \($0.detail)" }.joined(separator: "; ")
+            ].joined(separator: "\n")
+            responseTask = Task { @MainActor in
+                do {
+                    let session = LanguageModelSession(instructions: "Ты аналитик продаж. Отвечай кратко по-русски, только на основе переданных фактов. Не выдумывай цифры и причины. Не путай валовую и чистую прибыль. При нехватке данных честно сообщи об этом. Демо не выдавай за реальные продажи.")
+                    let result = try await session.respond(to: "Факты отчёта:\n\(facts)\nВопрос: \(question)")
+                    guard !Task.isCancelled else { return }
+                    if !result.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        answer = result.content
+                        usedAI = true
+                    }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    answer = fallback
+                }
+                guard !Task.isCancelled else { return }
+                thinking = false
+                if aloud { speech.speak(answer) }
+            }
+        }
+        #endif
     }
 }
