@@ -14,12 +14,57 @@ struct ReportContent: View {
             FoundCard(report: report, palette: palette).appear(1, enabled: animated)
             kpis.appear(2, enabled: animated)
 
+            if let parsed = report.parsedRows, let total = report.sourceRows {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: parsed == total ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
+                        .foregroundStyle(parsed == total ? Theme.success : Theme.gold)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Обработано \(parsed) из \(total) строк").font(.subheadline.bold())
+                        if report.checksEstimated {
+                            Text("Номера чеков отсутствуют или неполны: количество и средняя продажа рассчитаны по строкам.")
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                        if report.grossProfit == nil {
+                            Text("Недостаточно данных для достоверной валовой прибыли.")
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                        if report.discountDataComplete != true {
+                            Text("Нет полной информации о скидках.")
+                                .font(.caption).foregroundStyle(palette.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }.card(palette, radius: 16)
+            }
+
             insightsSection.appear(3, enabled: animated)
 
             if animated {
                 DynamicsCard(report: report, palette: palette).appear(4)
             } else {
                 printCharts
+            }
+
+            let months = monthlyTotals
+            if months.count > 1 {
+                SectionCard("Выручка по месяцам", icon: "calendar", palette: palette) {
+                    VStack(spacing: 12) {
+                        ForEach(months, id: \.date) { month in
+                            GroupBar(title: month.date.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "ru_RU"))),
+                                     value: Fmt.rub(month.revenue),
+                                     caption: "Выручка за доступные даты",
+                                     fraction: max(0, month.revenue) / max(1, months.map(\.revenue).max() ?? 1),
+                                     palette: palette, delay: 0)
+                        }
+                    }
+                }
+            }
+
+            if let managers = report.managers, !managers.isEmpty {
+                dimensionCard("Продажи по менеджерам", icon: "person.2", groups: managers)
+            }
+            if let regions = report.regions, !regions.isEmpty {
+                dimensionCard("Продажи по регионам", icon: "map", groups: regions)
             }
 
             if report.stores.count > 1 {
@@ -60,13 +105,36 @@ struct ReportContent: View {
                 .appear(7, enabled: animated)
             }
 
-            Text("Суммы находок — оценка того, сколько можно вернуть, если подтянуть слабые места. «В месяц» — пересчёт на 30 дней.")
+            Text("Суммы находок — условные сценарии, могут пересекаться и не являются подтверждёнными потерями или гарантированным доходом. «В месяц» — пересчёт на 30 дней.")
                 .font(.caption)
                 .foregroundStyle(palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)
         }
         .foregroundStyle(palette.text)
+    }
+
+    private var monthlyTotals: [DayPoint] {
+        let calendar = Calendar.current
+        var totals: [Date: Double] = [:]
+        for point in report.daily {
+            guard let month = calendar.dateInterval(of: .month, for: point.date)?.start else { continue }
+            totals[month, default: 0] += point.revenue
+        }
+        return totals.keys.sorted().map { DayPoint(date: $0, revenue: totals[$0] ?? 0) }
+    }
+
+    private func dimensionCard(_ title: String, icon: String, groups: [GroupStat]) -> some View {
+        SectionCard(title, icon: icon, palette: palette) {
+            VStack(spacing: 12) {
+                ForEach(groups) { group in
+                    GroupBar(title: group.name, value: Fmt.rub(group.revenue),
+                             caption: "\(Fmt.pct(group.share)) положительных продаж, без возвратов",
+                             fraction: max(0, group.revenue) / max(1, groups.first?.revenue ?? 1),
+                             palette: palette, delay: 0)
+                }
+            }
+        }
     }
 
     // MARK: Шапка
@@ -105,7 +173,7 @@ struct ReportContent: View {
                 if let gp = report.grossProfit {
                     KPI(title: "Валовая прибыль", value: gp, format: Fmt.rub, icon: "chart.line.uptrend.xyaxis", palette: palette)
                 } else {
-                    KPI(title: "Скидки", value: report.discountTotal, format: Fmt.rub, icon: "tag", palette: palette)
+                    KPI(title: "Продано единиц (по данным)", value: report.itemsSold, format: Fmt.num, icon: "shippingbox", palette: palette)
                 }
             }
         }
@@ -164,7 +232,7 @@ private struct FoundCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Можно вернуть в месяц")
+                    Text("Оценка возможностей в месяц")
                         .font(.subheadline)
                         .foregroundStyle(palette.secondary)
                     CountingText(value: report.foundPerMonth, animated: palette.animated)
