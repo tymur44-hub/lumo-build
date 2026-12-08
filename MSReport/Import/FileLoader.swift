@@ -123,6 +123,11 @@ enum ColumnDetector {
         }, by: { $0.0 })
         // Don't silently choose between different meanings, such as gross and net totals.
         guard grouped.values.allSatisfy({ $0.count == 1 }) else { return nil }
+        if mapping[.amount] == nil && mapping[.quantity] == nil { return nil }
+        let numericRoles: [ColumnRole] = mapping[.amount] != nil ? [.amount] : [.price, .quantity]
+        for role in numericRoles {
+            guard let index = mapping[role], table.rows.allSatisfy({ index < $0.count && ValueParser.number($0[index])?.isFinite == true }) else { return nil }
+        }
         let parsed = ReportBuilder.parse(table: table, mapping: mapping)
         // Unreadable records should never disappear without review.
         guard !table.rows.isEmpty, parsed.count == table.rows.count else { return nil }
@@ -139,13 +144,13 @@ enum ColumnDetector {
         if has("себестоим", "cost") { return .cost }
         if has("скидк", "discount") && !has("со скид", "с учетом", "с учётом", "без скид") { return .discount }
         if has("точк", "магазин", "филиал", "заведен", "подразделен", "предприят", "кофейн", "store", "location") { return .store }
-        if (has("чек") && !has("средн", "кол")) || has("номер заказа", "№ заказа", "receipt", "order id") { return .check }
+        if (has("чек") && !has("средн", "кол")) || has("номер заказа", "№ заказа", "номер сделки", "id сделки", "receipt", "order id", "transaction id", "invoice id") { return .check }
         if has("дата", "date") || (has("день") && !has("недел")) { return .date }
         if has("время", "час", "time", "hour") { return .time }
         if has("категор", "групп", "раздел", "category", "group") { return .category }
         if has("цена", "price") { return .price }
-        if has("кол-во", "колич", "qty", "quantity") || h == "кол" || h == "шт" { return .quantity }
-        if has("сумм", "выручк", "итог", "оплач", "стоимост", "amount", "total", "revenue") { return .amount }
+        if has("кол-во", "колич", "qty", "quantity", "units sold") || h == "кол" || h == "шт" { return .quantity }
+        if has("сумм", "выручк", "итог", "оплач", "стоимост", "amount", "total", "revenue", "sales value") { return .amount }
         if has("наимен", "товар", "блюд", "позици", "номенкл", "продукт", "назван", "item", "product", "name") { return .item }
         return nil
     }
