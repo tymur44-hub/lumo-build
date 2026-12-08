@@ -235,8 +235,8 @@ private enum BusinessTool: String, Identifiable {
 struct TipsView: View {
     @Environment(ReportStore.self) private var store
     @State private var selected: BusinessTool?
-    @State private var demo: SalesReport?
-    private var report: SalesReport? { store.reports.first { !$0.isDemo } ?? demo }
+    @Environment(ImportFlow.self) private var flow
+    private var report: SalesReport? { store.reports.first { !$0.isDemo } }
     private var previous: SalesReport? {
         guard let r = report, !r.isDemo else { return nil }
         return store.reports.filter { !$0.isDemo && $0.id != r.id && $0.periodEnd < r.periodStart && Set($0.stores.map(\.name)) == Set(r.stores.map(\.name)) }.max { $0.periodEnd < $1.periodEnd }
@@ -265,6 +265,15 @@ struct TipsView: View {
                             }.card()
                         }.buttonStyle(PressableStyle())
                     }
+                    if report == nil {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Нет загруженных данных", systemImage: "doc.badge.plus")
+                                .font(.headline)
+                            Text("Загрузите файл продаж. Индекс здоровья и аналитик используют только ваши отчёты.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Button("Загрузить файл") { flow.startImport() }.buttonStyle(GoldButtonStyle())
+                        }.card()
+                    }
                     ForEach([BusinessTool.simulator, .model, .voice, .plans, .tips]) { tool in
                         Button { Haptics.soft(); selected = tool } label: {
                             HStack(spacing: 14) {
@@ -283,7 +292,6 @@ struct TipsView: View {
                 }.padding(18)
             }.scrollIndicators(.hidden).toolbar(.hidden, for: .navigationBar)
         }
-        .task { if demo == nil && !store.reports.contains(where: { !$0.isDemo }) { demo = DemoData.report() } }
         .sheet(item: $selected) { tool in
             BusinessSheet(title: tool.rawValue) {
                 switch tool {
