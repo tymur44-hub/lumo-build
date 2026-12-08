@@ -116,7 +116,7 @@ struct MainView: View {
     private func finishDocumentSelection() {
         guard let url = pickedDocument else { return }
         pickedDocument = nil
-        flow.handlePicked(.success(url))
+        flow.handlePicked(.success(url), into: store)
     }
 
 }
