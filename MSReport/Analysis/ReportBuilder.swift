@@ -14,7 +14,14 @@ enum ReportBuilder {
         guard !lines.isEmpty else {
             throw BuildError(message: "Не нашлось ни одной строки с датой и суммой. Проверьте, что столбцы выбраны верно.")
         }
-        return build(lines: lines, fileName: fileName)
+        var report = build(lines: lines, fileName: fileName)
+        report.sourceRows = table.rows.count
+        report.parsedRows = lines.count
+        report.discountDataComplete = mapping[.discount] != nil && lines.allSatisfy { $0.discountKnown == true }
+        if lines.count < table.rows.count {
+            report.insights.insert(Insight(icon: "exclamationmark.triangle", title: "Проверьте пропущенные строки", detail: "Обработано \(lines.count) из \(table.rows.count) строк. Строки без даты или суммы и строки итогов не вошли в расчёт.", amount: nil, level: .medium), at: 0)
+        }
+        return report
     }
 
     // MARK: - Разбор строк
@@ -32,7 +39,7 @@ enum ReportBuilder {
 
         for row in table.rows {
             func cell(_ role: ColumnRole) -> String? {
-                guard let i = mapping[role], i < row.count else { return nil }
+                guard let i = mapping[role], i >= 0, i < row.count else { return nil }
                 let s = row[i].trimmingCharacters(in: .whitespacesAndNewlines)
                 return s.isEmpty ? nil : s
             }
@@ -57,12 +64,14 @@ enum ReportBuilder {
             }
             if qty < 0 && amount > 0 { amount = -amount }
 
-            var discount = abs(cell(.discount).flatMap(ValueParser.number) ?? 0)
+            guard amount.isFinite, qty.isFinite else { continue }
+            let rawDiscount = cell(.discount).flatMap(ValueParser.number).flatMap { $0.isFinite ? $0 : nil }
+            var discount = abs(rawDiscount ?? 0)
             if discountIsPercent && discount > 0 && discount < 100 {
                 discount = abs(amount) / (1 - discount / 100) - abs(amount)
             }
 
-            var cost = cell(.cost).flatMap(ValueParser.number).map { abs($0) }
+            var cost = cell(.cost).flatMap(ValueParser.number).flatMap { $0.isFinite ? abs($0) : nil }
             if costPerUnit, let c = cost { cost = c * abs(qty) }
 
             result.append(SaleLine(
@@ -74,7 +83,10 @@ enum ReportBuilder {
                 quantity: qty,
                 amount: amount,
                 discount: discount,
-                cost: cost
+                cost: cost,
+                manager: cell(.manager),
+                region: cell(.region),
+                discountKnown: rawDiscount != nil
             ))
         }
         return result
@@ -94,9 +106,9 @@ enum ReportBuilder {
         let itemsSold = sales.reduce(0) { $0 + $1.quantity }
 
         let hasTime = lines.contains { ValueParser.secondsSinceMidnight($0.date) > 0 }
-        let hasCheck = sales.contains { $0.check != nil }
+        let hasCheck = !sales.isEmpty && sales.allSatisfy { $0.check != nil }
         let hasItems = sales.contains { $0.item != nil }
-        let hasCost = sales.contains { $0.cost != nil }
+        let hasCost = !sales.isEmpty && refunds.isEmpty && sales.allSatisfy { $0.cost != nil }
 
         let start = lines.map(\.date).min() ?? Date()
         let end = lines.map(\.date).max() ?? start
@@ -106,17 +118,15 @@ enum ReportBuilder {
         var checkLines: [String: [SaleLine]] = [:]
         for (n, l) in sales.enumerated() {
             let key: String
-            if let c = l.check {
-                key = (l.store ?? "") + "|" + c
-            } else if hasTime {
-                key = (l.store ?? "") + "|" + String(l.date.timeIntervalSince1970)
+            if hasCheck, let c = l.check {
+                key = (l.store ?? "") + "|" + String(cal.startOfDay(for: l.date).timeIntervalSince1970) + "|" + c
             } else {
                 key = "row\(n)"
             }
             checkLines[key, default: []].append(l)
         }
-        let checks = max(checkLines.count, 1)
-        let avgCheck = salesRevenue / Double(checks)
+        let checks = checkLines.count
+        let avgCheck = checks > 0 ? salesRevenue / Double(checks) : 0
 
         // По дням
         var dayRevenue: [Date: Double] = [:]
@@ -162,7 +172,7 @@ enum ReportBuilder {
                 let share = salesRevenue > 0 ? a.r / salesRevenue : 0
                 let abc = cumulative < 0.8 ? "A" : (cumulative < 0.95 ? "B" : "C")
                 cumulative += share
-                let margin: Double? = (a.hasCost && a.r > 0) ? (a.r - a.c) / a.r : nil
+                let margin: Double? = (hasCost && a.hasCost && a.r > 0) ? (a.r - a.c) / a.r : nil
                 items.append(ItemStat(name: name, quantity: a.q, revenue: a.r, share: share, abc: abc, margin: margin))
             }
         }
@@ -221,7 +231,7 @@ enum ReportBuilder {
         if openDays >= 14 && weekdays.count >= 5 {
             let mean = weekdays.reduce(0) { $0 + $1.avgRevenue } / Double(weekdays.count)
             let weak = weekdays.filter { $0.avgRevenue < mean * 0.8 }
-            if !weak.isEmpty {
+            if mean > 0 && !weak.isEmpty {
                 let loss = weak.reduce(0) { $0 + max(0, mean * 0.9 - $1.avgRevenue) * Double(wdCount[$1.index]) }
                 let gap = 1 - (weak.reduce(0) { $0 + $1.avgRevenue } / Double(weak.count)) / mean
                 insights.append(Insight(
@@ -278,7 +288,7 @@ enum ReportBuilder {
                         }
                     }
                 }
-                if !checkTrendAdded && r2 < r1 * 0.9 {
+                if !checkTrendAdded && r1 > 0 && r2 < r1 * 0.9 {
                     insights.append(Insight(
                         icon: "chart.line.downtrend.xyaxis",
                         title: "Выручка снижается на \(Fmt.pct(1 - r2 / r1))",
@@ -410,7 +420,9 @@ enum ReportBuilder {
             items: items,
             categories: categories,
             stores: stores,
-            insights: insights
+            insights: insights,
+            managers: groups { $0.manager },
+            regions: groups { $0.region }
         )
     }
 
