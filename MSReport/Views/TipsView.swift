@@ -336,8 +336,12 @@ private struct HealthSnapshot {
         if r.revenue > 0 {
             let discount = max(0, r.discountTotal) / r.revenue
             let refund = abs(r.refundTotal) / r.revenue
-            rows.append(.init(title: "Скидки", detail: Fmt.pct(discount) + " выручки • ориентир до 3%", score: clamp(100 - max(0, discount - 0.03) * 1000), weight: 20))
-            rows.append(.init(title: "Возвраты", detail: Fmt.pct(refund) + " выручки • ориентир до 1%", score: clamp(100 - max(0, refund - 0.01) * 1500), weight: 20))
+            if r.isDemo || r.discountDataComplete == true {
+                rows.append(.init(title: "Скидки", detail: Fmt.pct(discount) + " выручки • условный ориентир до 3%", score: clamp(100 - max(0, discount - 0.03) * 1000), weight: 20))
+            }
+            if r.isDemo || r.refundTotal > 0 {
+                rows.append(.init(title: "Возвраты", detail: Fmt.pct(refund) + " выручки • условный ориентир до 1%", score: clamp(100 - max(0, refund - 0.01) * 1500), weight: 20))
+            }
             if let profit = r.grossProfit {
                 let margin = profit / r.revenue
                 rows.append(.init(title: "Валовая маржа", detail: Fmt.pct(margin) + " • ориентир 60%", score: clamp(margin / 0.6 * 100), weight: 35))
@@ -669,7 +673,7 @@ private enum BusinessAnswers {
         let prefix = r.isDemo ? "По демонстрационным данным. " : "По отчёту за \(r.periodTitle). "
         let tip = r.insights.first.map { " Рекомендация: \($0.title). \($0.detail)" } ?? ""
         if q.contains("прибыл") || q.contains("марж") || q.contains("расход") {
-            guard let profit = r.grossProfit else { return prefix + "В отчёте нет себестоимости. Я не могу определить прибыль или причины её изменения. Добавьте себестоимость и операционные расходы." }
+            guard let profit = r.grossProfit else { return prefix + "Недостаточно данных для достоверного расчёта валовой прибыли. Нужна полная себестоимость и корректный учёт возвратов; для чистой прибыли также нужны операционные расходы и налоги." }
             var result = prefix + "Валовая прибыль \(Fmt.rub(profit)), валовая маржа \(Fmt.pct(profit/max(1,r.revenue))). Чистая прибыль неизвестна: нет аренды, зарплат и налогов."
             if let p = previous, let pp = p.grossProfit {
                 let delta = profit / Double(max(1,r.dayCount)) - pp / Double(max(1,p.dayCount))
@@ -689,11 +693,22 @@ private enum BusinessAnswers {
             let h = HealthSnapshot(r, previous: previous)
             return prefix + "Индекс продаж: \(h.score.map { String($0) } ?? "нет оценки") из 100. \(h.title). " + h.factors.map { "\($0.title): \($0.detail)." }.joined(separator: " ")
         }
+        if q.contains("менеджер") || q.contains("продавец") {
+            guard let leader = r.managers?.first else { return prefix + "В отчёте нет данных о менеджерах." }
+            return prefix + "Лидер по положительным продажам — \(leader.name), \(Fmt.rub(leader.revenue)). Без учёта возвратов."
+        }
+        if q.contains("регион") || q.contains("город") {
+            guard let leader = r.regions?.first else { return prefix + "В отчёте нет данных о регионах." }
+            return prefix + "Лидер по положительным продажам — \(leader.name), \(Fmt.rub(leader.revenue)). Без учёта возвратов."
+        }
         if q.contains("товар") || q.contains("позици") || q.contains("меню") {
             if let item = r.items.max(by: { $0.revenue < $1.revenue }) { return prefix + "Лидер по выручке — \(item.name), \(Fmt.rub(item.revenue)). Доля \(Fmt.pct(item.share))." + tip }
         }
         if q.contains("чек") || q.contains("выруч") || q.contains("продаж") || q.contains("скид") || q.contains("возврат") || q.contains("паден") || q.contains("совет") || q.contains("рекомендац") {
-            var result = prefix + "Выручка \(Fmt.rub(r.revenue)), средний чек \(Fmt.rub(r.avgCheck)), чеков \(r.checks). Скидки \(Fmt.rub(r.discountTotal)), возвраты \(Fmt.rub(abs(r.refundTotal)))."
+            let countLabel = r.checksEstimated ? "строк положительных продаж" : "чеков"
+            let averageLabel = r.checksEstimated ? "средняя сумма строки" : "средний чек"
+            let discounts = (r.isDemo || r.discountDataComplete == true) ? Fmt.rub(r.discountTotal) : "данных недостаточно"
+            var result = prefix + "Выручка \(Fmt.rub(r.revenue)), \(averageLabel) \(Fmt.rub(r.avgCheck)), \(countLabel) \(r.checks). Скидки: \(discounts). Возвраты, отражённые в файле: \(Fmt.rub(abs(r.refundTotal)))."
             if let p = previous, p.revenue > 0 {
                 let change = (r.revenue / Double(max(1,r.dayCount))) / (p.revenue / Double(max(1,p.dayCount))) - 1
                 result += " Изменение выручки в день к предыдущему периоду: \(Fmt.pct(change))."
@@ -858,6 +873,8 @@ private struct VoiceAnalystView: View {
                 BusinessAnswers.answer("индекс здоровья", report: r, previous: previous),
                 BusinessAnswers.answer("пиковые часы", report: r, previous: previous),
                 BusinessAnswers.answer("товары", report: r, previous: previous),
+                BusinessAnswers.answer("менеджеры", report: r, previous: previous),
+                BusinessAnswers.answer("регионы", report: r, previous: previous),
                 "Находки: " + r.insights.prefix(5).map { "\($0.title): \($0.detail)" }.joined(separator: "; ")
             ].joined(separator: "\n")
             responseTask = Task { @MainActor in
