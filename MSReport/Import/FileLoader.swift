@@ -118,6 +118,8 @@ enum ColumnDetector {
         guard !h.isEmpty, h.count < 60 else { return nil }
         func has(_ words: String...) -> Bool { words.contains { h.contains($0) } }
 
+        if has("менеджер", "продавец", "кассир", "manager", "salesperson") { return .manager }
+        if has("регион", "region") || h == "город" || h == "city" { return .region }
         if has("себестоим", "cost") { return .cost }
         if has("скидк", "discount") && !has("со скид", "с учетом", "с учётом", "без скид") { return .discount }
         if has("точк", "магазин", "филиал", "заведен", "подразделен", "предприят", "кофейн", "store", "location") { return .store }
