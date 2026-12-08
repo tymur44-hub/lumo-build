@@ -3,18 +3,32 @@ import UniformTypeIdentifiers
 
 /// Открывает файл выгрузки и превращает его в таблицу.
 enum FileLoader {
-    static var allowedTypes: [UTType] {
-        var types: [UTType] = [.commaSeparatedText, .tabSeparatedText, .spreadsheet, .plainText, .html, .xml]
-        if let xlsx = UTType(filenameExtension: "xlsx") { types.insert(xlsx, at: 0) }
-        if let xls = UTType(filenameExtension: "xls") { types.append(xls) }
-        return types
-    }
+    // File providers sometimes report Excel or CSV as generic data.
+    // Let the user select any document; validate the real contents after selection.
+    static var allowedTypes: [UTType] { [.item] }
+
+    private static let textExtensions: Set<String> = ["csv", "tsv", "txt", "xls", "xml", "html", "htm", "xlsm", "xlsx", ""]
 
     static func load(url: URL) throws -> RawTable {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
 
-        let data = try Data(contentsOf: url)
+        let values = try url.resourceValues(forKeys: [.isDirectoryKey])
+        guard values.isDirectory != true else {
+            throw ImportError.message("Выберите файл таблицы, а не папку.")
+        }
+        // Coordinate reads so Files and cloud providers can supply the document.
+        var coordinationError: NSError?
+        var readResult: Result<Data, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readableURL in
+            readResult = Result { try Data(contentsOf: readableURL) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let readResult else {
+            throw ImportError.message("Файл недоступен. Скачайте его в приложение «Файлы» и попробуйте снова.")
+        }
+        let data = try readResult.get()
+        let ext = url.pathExtension.lowercased()
         let grid: [[String]]
 
         if data.starts(with: [0x50, 0x4B]) {
@@ -22,6 +36,9 @@ enum FileLoader {
         } else if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0]) {
             throw ImportError.message("Это старый формат Excel (.xls). Откройте файл в Excel или Numbers и сохраните как .xlsx или .csv.")
         } else {
+            guard textExtensions.contains(ext), !data.starts(with: [0x25, 0x50, 0x44, 0x46]) else {
+                throw ImportError.message("Этот формат пока не поддерживается. Для анализа сохраните таблицу в Excel (.xlsx) или CSV (.csv).")
+            }
             guard let text = TextDecoder.decode(data) else {
                 throw ImportError.message("Не удалось прочитать текст файла.")
             }
@@ -31,12 +48,15 @@ enum FileLoader {
             } else if head.contains("<table") || head.contains("<html") {
                 grid = HTMLTableReader.read(text)
             } else {
+                guard !text.unicodeScalars.contains(where: { $0.value == 0 }) else {
+                    throw ImportError.message("Не удалось распознать таблицу. Сохраните файл в формате .xlsx или .csv.")
+                }
                 grid = CSVReader.read(text: text)
             }
         }
 
         let table = ColumnDetector.locateHeader(grid)
-        guard !table.rows.isEmpty else {
+        guard table.headers.count >= 2, !table.rows.isEmpty else {
             throw ImportError.message("В файле не нашлось строк с данными.")
         }
         return table
