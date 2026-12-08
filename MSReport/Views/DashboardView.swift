@@ -99,10 +99,10 @@ struct DashboardView: View {
                         .foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Можно вернуть в месяц")
+                    Text("Выручка за период")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                    CountingText(value: r.foundPerMonth)
+                    CountingText(value: r.revenue)
                         .font(.system(size: 44, weight: .heavy, design: .rounded))
                         .foregroundStyle(Theme.goldGradient)
                         .lineLimit(1)
@@ -234,10 +234,10 @@ struct DashboardView: View {
             GrowthIllustration()
                 .padding(.top, 10)
             VStack(spacing: 8) {
-                Text("Найдём деньги, которые теряет ваша кофейня")
+                Text("Ваш бизнес в цифрах")
                     .font(.system(size: 24, weight: .bold, design: .rounded))
                     .multilineTextAlignment(.center)
-                Text("Загрузите выгрузку продаж из кассы — Excel или CSV. Нужны хотя бы дата и сумма.")
+                Text("Загрузите Excel или CSV. Приложение само распознает столбцы и подготовит подробный отчёт.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -281,8 +281,8 @@ struct DashboardView: View {
                     Haptics.soft()
                     withAnimation(Theme.snappy) { tab = .reports }
                 }
-                action("Полный разбор", "План на неделю", icon: "paperplane") {
-                    if let url = URL(string: "https://t.me/ms_sales_report_bot") { UIApplication.shared.open(url) }
+                action("Бизнес-аналитик", "По вашим данным", icon: "chart.line.uptrend.xyaxis") {
+                    withAnimation(Theme.snappy) { tab = .tips }
                 }
             }
         }
