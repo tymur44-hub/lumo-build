@@ -36,7 +36,7 @@ enum Fmt {
 }
 let url = URL(fileURLWithPath: CommandLine.arguments[1])
 let table = try FileLoader.load(url: url)
-let mapping = ColumnDetector.detect(headers: table.headers)
+guard let mapping = ColumnDetector.automaticMapping(for: table) else { fatalError("Valid table must auto-import") }
 let r = try ReportBuilder.makeReport(table: table, mapping: mapping, fileName: "synthetic.xlsx")
 precondition(r.sourceRows == 3 && r.parsedRows == 3)
 precondition(r.revenue == 900 && r.itemsSold == 9)
@@ -50,6 +50,14 @@ precondition(decoded.managers?.count == 2)
 let incomplete = RawTable(headers: ["Дата","Сумма","Себестоимость"], rows: [["46024","100","50"],["46025","200",""]])
 let r2 = try ReportBuilder.makeReport(table: incomplete, mapping: ColumnDetector.detect(headers: incomplete.headers), fileName: "incomplete.csv")
 precondition(r2.revenue == 300 && r2.grossProfit == nil)
+let ambiguous = RawTable(headers: ["Дата","Сумма","Итог"], rows: [["46024","100","90"]])
+precondition(ColumnDetector.automaticMapping(for: ambiguous) == nil)
+let malformed = RawTable(headers: ["Дата","Сумма"], rows: [["46024","100"],["ошибка","200"]])
+precondition(ColumnDetector.automaticMapping(for: malformed) == nil)
+let reordered = RawTable(headers: ["Регион","Товар","Total","Date"], rows: [["X","A","120","2026-01-02"]])
+precondition(ColumnDetector.automaticMapping(for: reordered) != nil)
+let noQty = try ReportBuilder.makeReport(table: reordered, mapping: ColumnDetector.detect(headers: reordered.headers), fileName: "no-qty.csv")
+precondition(noQty.quantityDataComplete == false)
 print("Analytics smoke tests passed")
 SWIFT
 swiftc MSReport/Model/Models.swift MSReport/Analysis/ReportBuilder.swift \
