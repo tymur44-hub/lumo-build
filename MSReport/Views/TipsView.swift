@@ -488,7 +488,7 @@ private struct ZoneInput {
 private struct CafeModelView: View {
     let report: SalesReport?
     @State private var zone: CafeZone = .bar
-    @State private var isDemo = true
+    @State private var isDemo = false
     @State private var inputs: [CafeZone: ZoneInput] = [:]
     @State private var scene = CafeScene.make()
     var body: some View {
@@ -830,7 +830,7 @@ private struct VoiceAnalystView: View {
                         .font(.system(size: 80, weight: .light)).foregroundStyle(Theme.gold)
                         .symbolEffect(.pulse, options: .repeating, isActive: speech.recording)
                     Text("M.S Аналитик").font(.title.bold())
-                    Text(report?.isDemo == true ? "Демо-отчёт" : "Локальный анализ ваших данных").font(.caption).foregroundStyle(.secondary)
+                    Text(report == nil ? "Сначала загрузите отчёт" : "Локальный анализ ваших данных").font(.caption).foregroundStyle(.secondary)
                     Label(aiAvailable ? "Apple Intelligence • на устройстве" : "Локальный аналитический режим", systemImage: aiAvailable ? "sparkles" : "cpu").font(.caption2).foregroundStyle(Theme.gold)
                     Button {
                         if speech.recording { speech.stop() } else { speech.start() }
