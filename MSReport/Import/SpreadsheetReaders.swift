@@ -8,7 +8,7 @@ private func localName(_ name: String) -> String {
 // MARK: - XLSX
 
 enum XLSXReader {
-    /// Возвращает лист с наибольшим числом строк.
+    /// Prefer sheets with valid transaction dates and amounts, not long summary sheets.
     static func read(data: Data) throws -> [[String]] {
         let zip = try ZipArchive(data: data)
         let shared = zip.extract("xl/sharedStrings.xml").map(SharedStringsParser.parse) ?? []
@@ -19,10 +19,19 @@ enum XLSXReader {
             throw ImportError.message("В файле не нашлось листов с данными.")
         }
         var best: [[String]] = []
+        var bestValid = -1
+        var bestRoles = -1
         for path in sheets {
             guard let xml = zip.extract(path) else { continue }
             let rows = SheetParser.parse(xml, shared: shared)
-            if rows.count > best.count { best = rows }
+            let table = ColumnDetector.locateHeader(rows)
+            let mapping = ColumnDetector.detect(headers: table.headers)
+            let valid = ReportBuilder.parse(table: table, mapping: mapping).count
+            if valid > bestValid || (valid == bestValid && mapping.count > bestRoles) {
+                best = rows
+                bestValid = valid
+                bestRoles = mapping.count
+            }
         }
         return best
     }
