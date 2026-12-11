@@ -85,6 +85,7 @@ struct StudioModelEditor: View {
                     model.pieces[i].x = min(model.width/2-0.3,max(-model.width/2+0.3,x))
                     model.pieces[i].z = min(model.depth/2-0.3,max(-model.depth/2+0.3,z))
                 }).frame(height: 340).clipShape(RoundedRectangle(cornerRadius: 24))
+                    .studioEntrance(0, style: .focus)
                     .overlay(alignment: .topTrailing) {
                         Button { topView.toggle() } label: {
                             Label(topView ? "3D" : "План", systemImage: topView ? "cube" : "square.grid.3x3")
@@ -123,9 +124,9 @@ struct StudioModelEditor: View {
                     TextField("Название проекта", text: $model.name).textFieldStyle(.roundedBorder)
                     sizeSlider("Ширина", value: $model.width)
                     sizeSlider("Глубина", value: $model.depth)
-                }.card().disabled(!editable)
+                }.card().studioEntrance(2, style: .rise).disabled(!editable)
                 if let i = selectedIndex {
-                    inspector(i).disabled(!editable)
+                    inspector(i).studioEntrance(1, style: .slide).disabled(!editable)
                 }
                 if !model.pieces.isEmpty {
                     Text("Объекты проекта").font(.headline)
