@@ -195,6 +195,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "M.S Отчёт";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID защищает вход в ваш рабочий кабинет M.S.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Микрофон нужен для голосовых вопросов аналитику.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Распознавание речи преобразует ваш голосовой вопрос в текст.";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -229,6 +230,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "M.S Отчёт";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID защищает вход в ваш рабочий кабинет M.S.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Микрофон нужен для голосовых вопросов аналитику.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Распознавание речи преобразует ваш голосовой вопрос в текст.";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
