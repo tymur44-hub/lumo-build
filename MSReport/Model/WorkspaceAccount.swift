@@ -112,7 +112,7 @@ final class WorkspaceAccount {
             let context=LAContext()
             var e:NSError?
             guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:&e) else { error="Face ID недоступен. Войдите по паролю.";return }
-            do { guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,localizedReason:"Войти в рабочее пространство M.S") else { return } } catch { error="Вход отменён. Можно войти по паролю.";return }
+            do { guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,localizedReason:"Войти в рабочее пространство M.S") else { return } } catch { self.error ="Вход отменён. Можно войти по паролю.";return }
         }
         do {
             let r=try await request(["action":"refresh","refreshToken":old.refreshToken])
