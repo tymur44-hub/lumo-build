@@ -8,15 +8,20 @@ private struct StudioEntrance: ViewModifier {
     let style: StudioEntranceStyle
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var visible = false
-    private var shown: Bool { visible || !enabled || reduced }
+    @AppStorage private var motion: Bool
+    init(enabled: Bool, index: Int, style: StudioEntranceStyle) {
+        self.enabled = enabled; self.index = index; self.style = style
+        _motion = AppStorage(wrappedValue: true, MS2Local.key("motion"))
+    }
+    private var shown: Bool { visible || !enabled || reduced || !motion }
 
     func body(content: Content) -> some View {
         content
             .opacity(shown ? 1 : 0)
             .offset(x: shown ? 0 : style.x, y: shown ? 0 : style.y)
             .scaleEffect(shown ? 1 : style.scale, anchor: .center)
-            .task(id: enabled && !reduced) {
-                guard enabled, !reduced, !visible else { return }
+            .task(id: enabled && !reduced && motion) {
+                guard enabled, !reduced, motion, !visible else { return }
                 let delay = UInt64(min(7, max(0, index))) * 48_000_000
                 do { try await Task.sleep(nanoseconds: delay + 16_000_000) } catch { return }
                 guard !Task.isCancelled else { return }
