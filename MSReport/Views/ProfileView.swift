@@ -14,6 +14,8 @@ struct ProfileView: View {
     @State private var voiceSettings = false
     @State private var biometric = false
     @State private var saveError = ""
+    @State private var preferencesV2 = false
+    @State private var dataV2 = false
     private let account = WorkspaceAccount.shared
 
     private var profile: UserProfile { profileStore.profile }
@@ -24,7 +26,8 @@ struct ProfileView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    header.appear(0)
+                    MS2Heading(brand: "M.S • WORKSPACE 2.0", title: "Личный кабинет", subtitle: "Ваш аккаунт и организация")
+                    header.studioEntrance(0, style: .focus)
                     stats.appear(1)
                     goal.appear(2)
 
@@ -35,9 +38,10 @@ struct ProfileView: View {
                         divider
                         row("Мои точки", icon: "storefront", value: profile.points == 0 ? "Онлайн" : String(profile.points)) { editing = true }
                     }.studioEntrance(2, style: .slide)
-                    settingsGroup("Подписка") {
-                        row("Мой тариф", icon: "creditcard.fill", value: access.title) { showPlans = true }
-                    }
+                    Button { showPlans = true } label: {
+                        MembershipCardV2(plan: access.plan, title: access.title, subtitle: access.plan != nil ? (access.expiresAt.map { "До " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "Проверка доступа") : (access.ready ? "Осталось \(access.remaining) дней" : "Проверяем доступ"))
+                    }.buttonStyle(PressableStyle()).studioEntrance(2, style: .focus)
+                    Button("Управлять подпиской") { showPlans = true }.buttonStyle(GhostButtonStyle())
                     settingsGroup("Отчёты") {
                         row("Новый отчёт", icon: "plus.viewfinder") { flow.startImport() }
                         divider
@@ -60,6 +64,8 @@ struct ProfileView: View {
                         row("Изменить профиль", icon: "pencil") { editing = true }
                         divider
                         row("Голос Intelligence", icon: "waveform") { voiceSettings = true }
+                        divider
+                        row("Персонализация", icon: "slider.horizontal.3") { preferencesV2 = true }
                         divider
                         HStack(spacing: 12) {
                             icon("faceid")
@@ -84,7 +90,9 @@ struct ProfileView: View {
                     }
                     .appear(5)
 
-                    settingsGroup("Данные") {
+                    settingsGroup("Данные и безопасность") {
+                        row("Хранение отчётов и проектов", icon: "externaldrive") { dataV2 = true }
+                        divider
                         row("Удалить все отчёты", icon: "trash", destructive: true) { confirmDeleteAll = true }
                         divider
                         row("Выйти из аккаунта", icon: "rectangle.portrait.and.arrow.right", destructive: true) { confirmReset = true }
@@ -112,6 +120,8 @@ struct ProfileView: View {
                 }.preferredColorScheme(.dark)
             }
             .onAppear { biometric = account.faceIDEnabled }
+            .sheet(isPresented: $preferencesV2) { MS2Sheet(title: "Персонализация") { WorkspacePreferencesV2() } }
+            .sheet(isPresented: $dataV2) { MS2Sheet(title: "Данные") { WorkspaceDataV2(count: store.reports.count) } }
             .sheet(isPresented: $voiceSettings) {
                 NavigationStack { ScrollView { WorkspaceVoiceSettings().padding(24) }.background(Theme.background).navigationTitle("Голос Intelligence").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { voiceSettings = false } } } }.preferredColorScheme(.dark)
             }
