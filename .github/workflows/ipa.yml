@@ -29,6 +29,11 @@ jobs:
           node --experimental-strip-types IntelligenceServer/test-edge-v2.mjs
           node --experimental-strip-types IntelligenceServer/test-edge-v3.mjs
 
+      - name: Проверить доступность оплаты (без перевода)
+        continue-on-error: true
+        run: |
+          curl --fail --silent --show-error --max-time 15 'https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-billing?health=1' | python3 -c 'import json,sys; p=json.load(sys.stdin); assert p.get("formVersion")==2; print("Billing checkout enabled:", p.get("checkoutAvailable") is True); assert p.get("checkoutAvailable") is True'
+
       - name: Проверить подпись ЮMoney
         run: node --experimental-strip-types BillingServer/test.mjs
 
