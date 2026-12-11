@@ -26,7 +26,8 @@ struct BusinessHubPanels: View {
             }
             Text("Инструменты управления").font(.title3.bold())
             LazyVGrid(columns: [GridItem(.flexible()),GridItem(.flexible())], spacing: 10) {
-                ForEach(tiles, id: \.0) { tile in
+                ForEach(tiles.indices, id: \.self) { index in
+                    let tile = tiles[index]
                     Button { section = tile.0; Haptics.soft() } label: {
                         VStack(alignment: .leading, spacing: 9) {
                             HStack {
