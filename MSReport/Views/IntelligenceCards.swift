@@ -41,11 +41,12 @@ struct IntelligenceCards: View {
                         Text(palette.animated ? "Нажмите на карточку для подробностей" : "Результаты анализа").font(.caption).foregroundStyle(palette.secondary)
                     }
                     Spacer(minLength: 0)
-                }
+                }.studioEntrance(0, style: .focus, enabled: palette.animated)
             }
             if compact {
-                ForEach(Array(presentation.cards.prefix(3))) { card in
+                ForEach(Array(presentation.cards.prefix(3).enumerated()), id: \.element.id) { index, card in
                     IntelligenceResultCard(card: card, palette: palette)
+                        .studioEntrance(index, style: .rise, enabled: palette.animated)
                 }
             } else {
                 ForEach(Array(groups.enumerated()), id: \.offset) { entry in
@@ -56,7 +57,8 @@ struct IntelligenceCards: View {
                             Spacer()
                             Text("\(entry.element.2.count)").font(.caption).foregroundStyle(palette.secondary)
                         }.padding(.horizontal, 4)
-                        ForEach(entry.element.2) { card in
+                        .studioEntrance(entry.offset, style: .calm, enabled: palette.animated)
+                        ForEach(Array(entry.element.2.enumerated()), id: \.element.id) { index, card in
                             if palette.animated {
                                 Button {
                                     Haptics.soft()
@@ -64,6 +66,7 @@ struct IntelligenceCards: View {
                                 } label: {
                                     IntelligenceResultCard(card: card, palette: palette, interactive: true)
                                 }.buttonStyle(PressableStyle(scale: 0.985))
+                                .studioEntrance(index + entry.offset, style: card.kind == "risk" ? .focus : card.kind == "action" ? .slide : .rise, enabled: palette.animated)
                             } else {
                                 IntelligenceResultCard(card: card, palette: palette)
                                 if let explanation = card.explanation {
@@ -90,6 +93,8 @@ struct IntelligenceResultCard: View {
     let card: IntelligenceCard
     let palette: Palette
     var interactive = false
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @State private var iconTrigger = 0
 
     private var tint: Color {
         switch card.kind {
@@ -108,10 +113,12 @@ struct IntelligenceResultCard: View {
                     .foregroundStyle(tint)
                     .frame(width: 42, height: 42)
                     .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
+                    .symbolEffect(.bounce, value: iconTrigger)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(card.title).font(.subheadline.weight(.semibold))
                     if let value = card.value, !value.isEmpty {
                         Text(value).font(.system(.title2, design: .rounded).weight(.bold))
+                            .contentTransition(.numericText())
                             .foregroundStyle(tint)
                             .minimumScaleFactor(0.6)
                     }
@@ -128,14 +135,16 @@ struct IntelligenceResultCard: View {
                 Text("Подробнее").font(.caption.weight(.semibold)).foregroundStyle(Theme.gold)
             }
             if let fraction = card.fraction, fraction.isFinite, (0...1).contains(fraction) {
-                ProgressView(value: fraction)
-                    .tint(tint)
-                    .accessibilityLabel("Доля")
-                    .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(1))))
+                StudioShareBar(fraction: fraction, tint: tint, enabled: palette.animated)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card(palette, radius: 20, padding: 16)
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(tint.opacity(0.20), lineWidth: 0.8))
+        .task {
+            guard palette.animated, !reducedMotion, iconTrigger == 0 else { return }
+            do { try await Task.sleep(nanoseconds: 160_000_000) } catch { return }
+            iconTrigger += 1
+        }
     }
 }
