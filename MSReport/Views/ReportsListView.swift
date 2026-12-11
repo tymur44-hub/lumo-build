@@ -97,7 +97,7 @@ struct ReportsListView: View {
     private var summary: some View {
         HStack(spacing: 10) {
             stat("Отчётов", Fmt.int(Double(store.reports.count)), icon: "doc.on.doc")
-            if let result = store.latest?.intelligenceReview?.presentation, result.isValid {
+            if let result = store.latest?.intelligenceReview?.presentation, result.isValid, result.version == 3 {
                 stat("Intelligence", "Готово", icon: "sparkles")
             } else {
                 stat("Последняя выручка", store.latest.map { Fmt.compact($0.revenue) + " ₽" } ?? "—", icon: "rublesign.circle")
@@ -168,7 +168,7 @@ private struct ReportCardRow: View {
                     Text(report.fileName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
-                if let result = report.intelligenceReview?.presentation, result.isValid {
+                if let result = report.intelligenceReview?.presentation, result.isValid, result.version == 3 {
                     Image(systemName: "sparkles").foregroundStyle(Theme.gold).font(.title2)
                 } else {
                 VStack(alignment: .trailing, spacing: 2) {
@@ -179,7 +179,7 @@ private struct ReportCardRow: View {
                 }
                 }
             }
-            if let result = report.intelligenceReview?.presentation, result.isValid {
+            if let result = report.intelligenceReview?.presentation, result.isValid, result.version == 3 {
                 Label("\(result.cards.filter { $0.kind == "finding" || $0.kind == "risk" }.count) находок и рисков", systemImage: "sparkles")
                     .font(.caption).foregroundStyle(Theme.gold)
             } else {
