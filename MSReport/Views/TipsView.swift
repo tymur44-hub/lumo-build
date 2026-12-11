@@ -943,6 +943,17 @@ struct VoiceAnalystView: View {
             if aloud { speech.speak(answer) }
             return
         }
+        let calendar = Calendar.current
+        var months: [Date: Double] = [:]
+        for point in r.daily {
+            if let date = calendar.dateInterval(of: .month, for: point.date)?.start {
+                months[date, default: 0] += point.revenue
+            }
+        }
+        let monthFacts = months.keys.sorted().suffix(24).map { date in
+            "\(date.formatted(.dateTime.year().month().locale(Locale(identifier: "ru_RU")))): \(Fmt.rub(months[date] ?? 0))"
+        }.joined(separator: "; ")
+        let productFacts = r.items.prefix(15).map { "\($0.name): \(Fmt.rub($0.revenue))" }.joined(separator: "; ")
         let facts = [
             "Период: \(r.periodTitle). Демо: \(r.isDemo).",
             BusinessAnswers.answer("выручка", report: r, previous: previous),
@@ -952,6 +963,9 @@ struct VoiceAnalystView: View {
             BusinessAnswers.answer("товары", report: r, previous: previous),
             BusinessAnswers.answer("менеджеры", report: r, previous: previous),
             BusinessAnswers.answer("регионы", report: r, previous: previous),
+            "Количество товаров: " + (r.quantityDataComplete == true ? Fmt.num(r.itemsSold) : "данных недостаточно"),
+            "Месячная выручка по доступным датам (до 24 месяцев): " + monthFacts,
+            "До 15 ведущих товаров, положительные продажи до возвратов: " + productFacts,
             "Находки: " + r.insights.prefix(5).map { "\($0.title): \($0.detail)" }.joined(separator: "; ")
         ].joined(separator: "\n")
         if !serverEndpoint.isEmpty {
