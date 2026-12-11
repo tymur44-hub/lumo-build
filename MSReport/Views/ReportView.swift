@@ -4,12 +4,22 @@ struct ReportView: View {
     let report: SalesReport
     var showsClose: Bool = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(ReportStore.self) private var store
     @State private var pdfURL: URL?
+    @State private var refreshed: SalesReport?
+    @State private var refreshing = false
+    private var displayed: SalesReport { refreshed ?? report }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                ReportContent(report: report, palette: .app)
+                if refreshing {
+                    HStack {
+                        ProgressView().tint(Theme.gold)
+                        Text("Обновляем подробный анализ Intelligence").font(.subheadline)
+                    }.card(radius: 18)
+                }
+                ReportContent(report: displayed, palette: .app)
 
             }
             .padding(.horizontal, 16)
@@ -53,9 +63,18 @@ struct ReportView: View {
             }
         }
         .task {
-            if pdfURL == nil {
-                try? await Task.sleep(nanoseconds: 400_000_000)
-                let url = PDFExporter.export(report)
+            if !displayed.isDemo, IntelligenceClient.allowed,
+               displayed.intelligenceReview?.presentation?.version != 3 {
+                refreshing = true
+                let updated = await IntelligenceClient.enrichOnImport(displayed)
+                refreshing = false
+                if !Task.isCancelled, updated.intelligenceReview?.presentation?.version == 3 {
+                    refreshed = updated
+                    store.replace(updated)
+                }
+            }
+            if pdfURL == nil, !Task.isCancelled {
+                let url = PDFExporter.export(displayed)
                 withAnimation(Theme.snappy) { pdfURL = url }
             }
         }
