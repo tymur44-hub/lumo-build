@@ -42,6 +42,11 @@ final class StudioAccess {
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
     }
+    struct CheckoutForm: Decodable {
+        let receiver: String
+        let label: String
+        let sum: String
+    }
     private struct Reply: Decodable {
         let plan: String?
         let trialUntil: Double
@@ -51,6 +56,7 @@ final class StudioAccess {
         let paidOrder: String?
         let checkoutURL: String?
         let order: String?
+        let checkoutForm: CheckoutForm?
     }
 
     private func credential() -> String? {
@@ -115,14 +121,16 @@ final class StudioAccess {
         refreshing = true
         defer { refreshing = false }
         do { accept(try await request(["action":"status"])) }
-        catch { tick(); error = "Не удалось проверить доступ. Подключитесь к интернету и повторите."; checkoutAvailable = false }
+        catch { tick(); self.error = "Не удалось проверить доступ. Подключитесь к интернету и повторите."; checkoutAvailable = false }
     }
 
-    @MainActor func checkout(_ desired: StudioPlan) async throws -> (URL, String) {
+    @MainActor func checkout(_ desired: StudioPlan) async throws -> (CheckoutForm, String) {
         let reply = try await request(["action":"checkout", "plan":desired.rawValue])
         accept(reply)
-        guard let raw = reply.checkoutURL, let url = URL(string: raw), url.scheme == "https",
-              url.host == Self.endpoint.host, let order = reply.order else { throw URLError(.badServerResponse) }
-        return (url, order)
+        guard let form = reply.checkoutForm, let order = reply.order,
+              UUID(uuidString: order) != nil, form.label == "ms_" + order,
+              form.receiver.range(of: "^[0-9]{11,20}$", options: .regularExpression) != nil,
+              form.sum == "\(desired.price).00" else { throw URLError(.badServerResponse) }
+        return (form, order)
     }
 }
