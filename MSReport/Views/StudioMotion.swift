@@ -25,7 +25,7 @@ private struct StudioEntrance: ViewModifier {
     }
 }
 
-enum StudioEntranceStyle {
+enum StudioEntranceStyle: Equatable {
     case rise, slide, focus, calm
     var x: CGFloat { self == .slide ? -12 : 0 }
     var y: CGFloat { self == .rise ? 14 : self == .focus ? 6 : 0 }
@@ -83,23 +83,6 @@ enum StudioChartDomain {
     }
 }
 
-/// One-shot animation of each bar, staggered across an animatable scalar.
-/// The actual final chart and its scale remain independent of animation.
-struct StudioBarGrowth: AnimatableModifier {
-    var progress: Double
-    var horizontal: Bool
-    var animatableData: Double {
-        get { progress }
-        set { progress = newValue }
-    }
-    func body(content: Content) -> some View {
-        content
-            .mask(alignment: horizontal ? .leading : .bottom) {
-                Rectangle().scaleEffect(x: horizontal ? CGFloat(progress) : 1, y: horizontal ? 1 : CGFloat(progress), anchor: horizontal ? .leading : .bottom)
-            }
-    }
-}
-
 /// Each navigation tab has its own restrained finite motion signature.
 struct StudioTabIcon: View {
     let tab: AppTab
@@ -118,21 +101,21 @@ struct StudioTabIcon: View {
             icon
                 .keyframeAnimator(initialValue: Pose(), trigger: trigger) { image, pose in
                     image
-                        .scaleEffect(pose.scale)
+                        .scaleEffect(CGFloat(pose.scale))
                         .rotationEffect(.degrees(pose.rotation))
-                        .offset(y: pose.lift)
+                        .offset(y: CGFloat(pose.lift))
                 } keyframes: { _ in
                     KeyframeTrack(\.scale) {
                         CubicKeyframe(tab == .profile ? 0.83 : 1.17, duration: 0.13)
-                        SpringKeyframe(1, duration: 0.39, spring: .snappy)
+                        SpringKeyframe(1, duration: 0.39, spring: .init(response: 0.33, dampingRatio: 0.78))
                     }
                     KeyframeTrack(\.rotation) {
                         CubicKeyframe(tab == .tips ? -12 : tab == .profile ? 9 : 0, duration: 0.16)
-                        SpringKeyframe(0, duration: 0.36, spring: .snappy)
+                        SpringKeyframe(0, duration: 0.36, spring: .init(response: 0.33, dampingRatio: 0.78))
                     }
                     KeyframeTrack(\.lift) {
                         CubicKeyframe(tab == .home ? -5 : tab == .reports ? -3 : 0, duration: 0.15)
-                        SpringKeyframe(0, duration: 0.37, spring: .snappy)
+                        SpringKeyframe(0, duration: 0.37, spring: .init(response: 0.33, dampingRatio: 0.78))
                     }
                 }
         }
