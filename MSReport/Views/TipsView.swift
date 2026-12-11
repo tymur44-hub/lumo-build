@@ -811,6 +811,11 @@ struct VoiceAnalystView: View {
     var onOpenReport: (() -> Void)?
     var onUpload: (() -> Void)?
     @State private var autoSubmitVoice = false
+    @AppStorage(IntelligenceClient.endpointKey) private var serverEndpoint = ""
+    @State private var showServerSettings = false
+    @State private var serverNotice = ""
+    @State private var usedOwnModel = false
+    @State private var history: [IntelligenceClient.Turn] = []
 
     init(report: SalesReport?, previous: SalesReport?, onOpenReport: (() -> Void)? = nil, onUpload: (() -> Void)? = nil) {
         self.report = report
@@ -841,7 +846,7 @@ struct VoiceAnalystView: View {
                         .symbolEffect(.pulse, options: .repeating, isActive: speech.recording)
                     Text(speech.recording ? "Слушаю…" : thinking ? "Анализирую…" : "Чем помочь?").font(.title2.bold())
                     Text(report == nil ? "Сначала загрузите отчёт" : "Локальный анализ ваших данных").font(.caption).foregroundStyle(.secondary)
-                    Label(aiAvailable ? "Apple Intelligence • на устройстве" : "Локальный аналитический режим", systemImage: aiAvailable ? "sparkles" : "cpu").font(.caption2).foregroundStyle(Theme.gold)
+                    Label(!serverEndpoint.isEmpty ? "M.S Core • собственный сервер" : aiAvailable ? "Apple Intelligence • на устройстве" : "Локальный аналитический режим", systemImage: !serverEndpoint.isEmpty || aiAvailable ? "sparkles" : "cpu").font(.caption2).foregroundStyle(Theme.gold)
                     Button {
                         if speech.recording { speech.stop() } else {
                             responseTask?.cancel()
@@ -864,7 +869,7 @@ struct VoiceAnalystView: View {
                 }.padding(.horizontal, 12).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 22))
                 if !answer.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Label(usedAI ? "Ответ ИИ" : "Анализ отчёта", systemImage: "sparkle").foregroundStyle(Theme.gold).font(.headline)
+                        Label(usedOwnModel ? "M.S Core" : usedAI ? "Ответ ИИ" : "Анализ отчёта", systemImage: "sparkle").foregroundStyle(Theme.gold).font(.headline)
                         if thinking { ProgressView("Уточняю ответ…").tint(Theme.gold) }
                         Text(answer).font(.subheadline).textSelection(.enabled)
                         Button { speech.speak(answer) } label: { Label("Озвучить ещё раз", systemImage: "speaker.wave.2") }.font(.subheadline)
@@ -885,9 +890,31 @@ struct VoiceAnalystView: View {
                         HStack { Text(question).font(.subheadline); Spacer(); Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.gold) }.card(radius: 14)
                     }.buttonStyle(.plain)
                 }
+                if !serverNotice.isEmpty {
+                    Text(serverNotice).font(.footnote).foregroundStyle(Theme.gold)
+                }
+                Button {
+                    showServerSettings = true
+                } label: {
+                    Label("Настроить собственный ИИ", systemImage: "server.rack")
+                        .font(.subheadline)
+                }.buttonStyle(GhostButtonStyle())
                 Toggle("Озвучивать ответ", isOn: $aloud).tint(Theme.gold).font(.subheadline)
-                Text("На совместимых устройствах используется встроенная модель Apple Intelligence. Иначе отвечает локальный алгоритм отчётов. ИИ может ошибаться: проверяйте цифры в отчёте. Микрофон включается по вашему запросу.").font(.caption).foregroundStyle(.secondary)
+                Text("Без настроенного сервера анализ работает локально. При подключении M.S Core на выбранный сервер отправляются вопрос, ограниченная история и рассчитанные показатели отчёта. Исходные файлы не отправляются. Проверяйте ответы ИИ.").font(.caption).foregroundStyle(.secondary)
             }.padding(18)
+        }
+        .sheet(isPresented: $showServerSettings) {
+            IntelligenceSettingsView()
+        }
+        .onChange(of: serverEndpoint) { _, _ in
+            responseTask?.cancel()
+            history = []
+            thinking = false
+            serverNotice = ""
+            answer = ""
+            usedAI = false
+            usedOwnModel = false
+            speech.close()
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: speech.recording) { wasRecording, isRecording in
@@ -907,27 +934,55 @@ struct VoiceAnalystView: View {
         responseTask?.cancel()
         speech.close()
         usedAI = false
+        usedOwnModel = false
+        serverNotice = ""
         thinking = false
         let fallback = BusinessAnswers.answer(question, report: report, previous: previous)
         answer = fallback
-        guard aiAvailable, let r = report else {
+        guard let r = report, !r.isDemo else {
+            if aloud { speech.speak(answer) }
+            return
+        }
+        let facts = [
+            "Период: \(r.periodTitle). Демо: \(r.isDemo).",
+            BusinessAnswers.answer("выручка", report: r, previous: previous),
+            BusinessAnswers.answer("прибыль", report: r, previous: previous),
+            BusinessAnswers.answer("индекс здоровья", report: r, previous: previous),
+            BusinessAnswers.answer("пиковые часы", report: r, previous: previous),
+            BusinessAnswers.answer("товары", report: r, previous: previous),
+            BusinessAnswers.answer("менеджеры", report: r, previous: previous),
+            BusinessAnswers.answer("регионы", report: r, previous: previous),
+            "Находки: " + r.insights.prefix(5).map { "\($0.title): \($0.detail)" }.joined(separator: "; ")
+        ].joined(separator: "\n")
+        if !serverEndpoint.isEmpty {
+            thinking = true
+            let endpoint = serverEndpoint
+            let prior = history
+            responseTask = Task { @MainActor in
+                do {
+                    let result = try await IntelligenceClient.ask(endpoint: endpoint, question: question, facts: facts, history: prior)
+                    guard !Task.isCancelled else { return }
+                    answer = result.answer
+                    usedOwnModel = true
+                    history = Array((prior + [.init(role: "user", content: question), .init(role: "assistant", content: result.answer)]).suffix(4))
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    answer = fallback
+                    serverNotice = "Собственная модель недоступна. Показан локальный расчёт. Проверьте подключение в настройках."
+                }
+                guard !Task.isCancelled else { return }
+                thinking = false
+                if aloud { speech.speak(answer) }
+            }
+            return
+        }
+        guard aiAvailable else {
             if aloud { speech.speak(answer) }
             return
         }
         #if canImport(FoundationModels)
         if #available(iOS 26.0, *) {
             thinking = true
-            let facts = [
-                "Период: \(r.periodTitle). Демо: \(r.isDemo).",
-                BusinessAnswers.answer("выручка", report: r, previous: previous),
-                BusinessAnswers.answer("прибыль", report: r, previous: previous),
-                BusinessAnswers.answer("индекс здоровья", report: r, previous: previous),
-                BusinessAnswers.answer("пиковые часы", report: r, previous: previous),
-                BusinessAnswers.answer("товары", report: r, previous: previous),
-                BusinessAnswers.answer("менеджеры", report: r, previous: previous),
-                BusinessAnswers.answer("регионы", report: r, previous: previous),
-                "Находки: " + r.insights.prefix(5).map { "\($0.title): \($0.detail)" }.joined(separator: "; ")
-            ].joined(separator: "\n")
             responseTask = Task { @MainActor in
                 do {
                     let session = LanguageModelSession(instructions: "Ты аналитик продаж. Отвечай кратко по-русски, только на основе переданных фактов. Не выдумывай цифры и причины. Не путай валовую и чистую прибыль. При нехватке данных честно сообщи об этом. Демо не выдавай за реальные продажи.")
@@ -947,5 +1002,54 @@ struct VoiceAnalystView: View {
             }
         }
         #endif
+    }
+}
+
+
+private struct IntelligenceSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(IntelligenceClient.endpointKey) private var endpoint = ""
+    @State private var address = ""
+    @State private var accessKey = ""
+    @State private var consent = false
+    @State private var error = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Собственный сервер M.S Core") {
+                    TextField("https://ваш-сервер", text: $address)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    SecureField("Ключ доступа сервера", text: $accessKey)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Toggle("Разрешаю передачу вопроса, истории и рассчитанных показателей на этот сервер", isOn: $consent)
+                    Button("Подключить") {
+                        guard let url = IntelligenceClient.endpoint(address),
+                              accessKey.count >= 32, accessKey.utf8.allSatisfy({ (33...126).contains($0) }),
+                              IntelligenceClient.saveToken(accessKey) else {
+                            error = "Введите действительный HTTPS-адрес и ключ доступа длиной от 32 символов."
+                            return
+                        }
+                        endpoint = url.absoluteString
+                        dismiss()
+                    }.disabled(!consent)
+                    if !error.isEmpty { Text(error).foregroundStyle(.red).font(.footnote) }
+                }
+                Section {
+                    Button("Отключить сервер", role: .destructive) {
+                        endpoint = ""
+                        IntelligenceClient.clearToken()
+                        dismiss()
+                    }
+                } footer: {
+                    Text("Подключайте только свой доверенный HTTPS-сервер. Ключ хранится в Keychain. Исходные документы остаются на iPhone. Без сервера доступна локальная аналитика.")
+                }
+            }
+            .navigationTitle("M.S Intelligence")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .onAppear { address = endpoint; accessKey = IntelligenceClient.token() ?? "" }
+        }
+        .preferredColorScheme(.dark)
     }
 }
