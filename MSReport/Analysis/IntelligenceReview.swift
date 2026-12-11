@@ -120,6 +120,9 @@ struct IntelligenceCard: Codable, Identifiable {
     let detail: String
     let value: String?
     let fraction: Double?
+    var section: String? = nil
+    var explanation: String? = nil
+    var nextStep: String? = nil
     var id: String { kind + ":" + title }
 
     var icon: String {
@@ -140,13 +143,16 @@ struct IntelligencePresentation: Codable {
     let cards: [IntelligenceCard]
 
     var isValid: Bool {
-        version == 2 && mode == "rules" && !cards.isEmpty && cards.count <= 30 &&
+        [2, 3].contains(version) && mode == "rules" && !cards.isEmpty && cards.count <= 30 &&
         Set(cards.map(\.id)).count == cards.count &&
         cards.allSatisfy {
             ["summary", "finding", "risk", "action", "missing", "metric"].contains($0.kind) &&
             !$0.title.isEmpty && $0.title.count <= 160 &&
             !$0.detail.isEmpty && $0.detail.count <= 2500 &&
             ($0.value?.count ?? 0) <= 120 &&
+            ($0.explanation?.count ?? 0) <= 2500 &&
+            ($0.nextStep?.count ?? 0) <= 1000 &&
+            ($0.section.map { ["overview", "months", "days", "hours", "weekdays", "managers", "regions", "items", "categories", "stores", "profit", "quality", "refunds", "discounts"].contains($0) } ?? true) &&
             ($0.fraction.map { $0.isFinite && $0 >= 0 && $0 <= 1 } ?? true)
         }
     }
