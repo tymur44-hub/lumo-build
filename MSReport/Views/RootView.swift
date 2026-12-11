@@ -55,6 +55,15 @@ struct MainView: View {
     @Environment(ImportFlow.self) private var flow
     @State private var tab: AppTab = .home
     @State private var pickedDocument: URL?
+    @State private var showIntelligence = false
+    @State private var openLatestAfterAssistant = false
+    @State private var uploadAfterAssistant = false
+
+    private var latestReal: SalesReport? { store.reports.first { !$0.isDemo } }
+    private var previousReal: SalesReport? {
+        guard let r = latestReal else { return nil }
+        return store.reports.filter { !$0.isDemo && $0.id != r.id && $0.periodEnd < r.periodStart && Set($0.stores.map(\.name)) == Set(r.stores.map(\.name)) }.max { $0.periodEnd < $1.periodEnd }
+    }
 
     var body: some View {
         @Bindable var flow = flow
@@ -71,6 +80,28 @@ struct MainView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
+
+                HStack(spacing: 14) {
+                    Button {
+                        flow.startImport()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "plus").foregroundStyle(Theme.gold)
+                            Text("Загрузить файл").font(.subheadline.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+                        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.stroke, lineWidth: 0.7))
+                    }
+                    .buttonStyle(PressableStyle())
+                    IntelligenceOrb {
+                        Haptics.soft()
+                        showIntelligence = true
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
 
                 TabBar(tab: $tab) { flow.startImport() }
                     .padding(.top, 6)
@@ -100,6 +131,31 @@ struct MainView: View {
                 flow.build(confirmed, into: store)
             }
         }
+        .sheet(isPresented: $showIntelligence, onDismiss: finishAssistant) {
+            NavigationStack {
+                VoiceAnalystView(report: latestReal, previous: previousReal,
+                    onOpenReport: {
+                        openLatestAfterAssistant = true
+                        showIntelligence = false
+                    },
+                    onUpload: {
+                        uploadAfterAssistant = true
+                        showIntelligence = false
+                    })
+                .background(Theme.background)
+                .navigationTitle("M.S Intelligence")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Готово") { showIntelligence = false }.foregroundStyle(Theme.gold)
+                    }
+                }
+            }
+            .preferredColorScheme(.dark)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(30)
+        }
         .fullScreenCover(item: $flow.presented) { report in
             NavigationStack {
                 ReportView(report: report, showsClose: true)
@@ -113,6 +169,16 @@ struct MainView: View {
         }
     }
     
+    private func finishAssistant() {
+        if uploadAfterAssistant {
+            uploadAfterAssistant = false
+            flow.startImport()
+        } else if openLatestAfterAssistant {
+            openLatestAfterAssistant = false
+            if let report = latestReal { flow.presented = report }
+        }
+    }
+
     private func finishDocumentSelection() {
         guard let url = pickedDocument else { return }
         pickedDocument = nil
@@ -177,6 +243,44 @@ private extension View {
     }
 }
 
+
+private struct IntelligenceOrb: View {
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var glowing = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(Theme.gold.opacity(glowing ? 0.30 : 0.12))
+                    .blur(radius: 9)
+                    .scaleEffect(glowing ? 1.16 : 1)
+                Circle()
+                    .fill(LinearGradient(colors: [Color(red: 1, green: 0.94, blue: 0.76), Theme.gold, Theme.goldDeep, Theme.goldLight],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                Circle()
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.12)],
+                                                 startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                Circle().trim(from: 0.54, to: 0.90)
+                    .stroke(.white.opacity(0.50), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .padding(4)
+                Image(systemName: "waveform")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Color.black.opacity(0.85))
+            }
+            .frame(width: 56, height: 56)
+        }
+        .buttonStyle(PressableStyle(scale: 0.93))
+        .accessibilityLabel("M.S Intelligence")
+        .accessibilityHint("Открыть голосового помощника")
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { glowing = true }
+        }
+    }
+}
+
 // MARK: - Нижняя панель
 
 private struct TabBar: View {
@@ -192,7 +296,6 @@ private struct TabBar: View {
         HStack(spacing: 3) {
             item(.home)
             item(.reports)
-            uploadButton
             item(.tips)
             item(.profile)
         }
