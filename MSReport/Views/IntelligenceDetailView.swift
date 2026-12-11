@@ -262,7 +262,8 @@ struct IntelligenceDetailView: View {
                         Text("Валовая прибыль: \(Fmt.rub(item.revenue * margin)) · маржа \(Fmt.pct(margin))").font(.caption)
                     }
                 }.card(radius: 16, padding: 12)
-                }.buttonStyle(.plain)
+                }.buttonStyle(PressableStyle(scale: 0.98))
+                .studioEntrance(1, style: .slide)
             }
             }
         }
@@ -299,12 +300,27 @@ struct IntelligenceDetailView: View {
 
     private func overviewMetrics(_ r: SalesReport) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            metric("Выручка", Fmt.rub(r.revenue))
-            metric(r.checksEstimated ? "Строки продаж" : "Чеки", String(r.checks))
-            metric(r.checksEstimated ? "Средняя сумма строки" : "Средний чек", Fmt.rub(r.avgCheck))
-            metric("Валовая прибыль", r.grossProfit.map { Fmt.rub($0) } ?? "Нет данных")
-            if r.quantityDataComplete == true { metric("Количество", Fmt.num(r.itemsSold)) }
+            animatedMetric("Выручка", value: r.revenue, format: { Fmt.rub($0) })
+            animatedMetric(r.checksEstimated ? "Строки продаж" : "Чеки", value: Double(r.checks), format: { Fmt.int($0) })
+            animatedMetric(r.checksEstimated ? "Средняя сумма строки" : "Средний чек", value: r.avgCheck, format: { Fmt.rub($0) })
+            if let profit = r.grossProfit {
+                animatedMetric("Валовая прибыль", value: profit, format: { Fmt.rub($0) })
+            } else { metric("Валовая прибыль", "Нет данных") }
+            if r.quantityDataComplete == true {
+                animatedMetric("Количество", value: r.itemsSold, format: { Fmt.num($0) })
+            }
         }.card(radius: 18)
+    }
+
+    private func animatedMetric(_ title: String, value: Double, format: @escaping (Double) -> String) -> some View {
+        HStack {
+            Text(title).font(.subheadline).foregroundStyle(.secondary)
+            Spacer()
+            CountingText(value: value, animated: !reducedMotion, format: format)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+                .accessibilityLabel(format(value))
+        }
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
