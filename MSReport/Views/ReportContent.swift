@@ -13,6 +13,9 @@ struct ReportContent: View {
             header.appear(0, enabled: animated)
             kpis.appear(1, enabled: animated)
             executiveSummary.appear(2, enabled: animated)
+            if !report.isDemo {
+                intelligenceSection
+            }
 
             if let parsed = report.parsedRows, let total = report.sourceRows {
                 HStack(alignment: .top, spacing: 10) {
@@ -112,6 +115,39 @@ struct ReportContent: View {
                 .padding(.horizontal, 4)
         }
         .foregroundStyle(palette.text)
+    }
+
+    private var intelligenceSection: some View {
+        let review = report.intelligenceReview ?? IntelligenceReviewBuilder.make(report)
+        return SectionCard("Заключение M.S Intelligence", icon: "sparkles", palette: palette) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Дополнительная аналитика по фактическим данным файла")
+                    .font(.caption.weight(.medium)).foregroundStyle(palette.secondary)
+                ForEach(review.findings) { finding in
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(finding.title).font(.subheadline.bold())
+                        Text(finding.evidence).font(.subheadline)
+                        Text("Что проверить: " + finding.action).font(.footnote).foregroundStyle(palette.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let conclusion = review.serverConclusion {
+                    Divider()
+                    Text(review.serverModel == "ms-lite-rules-v1" ? "M.S Lite · серверное заключение" : "M.S Core · заключение модели")
+                        .font(.subheadline.bold())
+                    Text(conclusion).font(.subheadline)
+                    Text("Интерпретация, не новые исходные данные. Проверяйте выводы по отчёту.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                } else if review.serverUnavailable == true {
+                    Text("Сервер недоступен. Дополнительные расчёты выполнены на устройстве.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }
+                Divider()
+                Text("Чего не хватает для точного анализа").font(.subheadline.bold())
+                ForEach(review.limitations, id: \.self) { item in
+                    Text("• " + item).font(.footnote).foregroundStyle(palette.secondary)
+                }
+            }
+        }
     }
 
     private var executiveSummary: some View {
