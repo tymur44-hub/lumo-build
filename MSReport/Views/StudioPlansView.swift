@@ -6,7 +6,8 @@ struct StudioPlansView: View {
     private let access = StudioAccess.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
-    @AppStorage("ms.billing.pendingOrder") private var pendingOrder = ""
+    @AppStorage private var pendingOrder: String
+    init() { _pendingOrder = AppStorage(wrappedValue: "", "ms.billing.pendingOrder." + (WorkspaceAccount.shared.userID ?? "locked")) }
     @State private var buying = false
     @State private var checkout: Checkout?
     @State private var success: StudioPlan?
