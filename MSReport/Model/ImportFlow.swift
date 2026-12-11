@@ -25,6 +25,8 @@ final class ImportFlow {
     var error: String?
 
     func startImport() {
+        StudioAccess.shared.tick()
+        guard StudioAccess.shared.canImport else { error = "Для нового анализа нужен действующий тариф или пробный период. Проверьте подключение и откройте тарифы."; return }
         guard phase == .idle, !showPicker, pending == nil, presented == nil else { return }
         Haptics.tap()
         showPicker = true
@@ -46,6 +48,8 @@ final class ImportFlow {
     }
 
     func handlePicked(_ result: Result<URL, Error>, into store: ReportStore) {
+        StudioAccess.shared.tick()
+        guard StudioAccess.shared.canImport else { error = "Проверьте доступ к тарифу."; return }
         guard phase == .idle else { return }
         switch result {
         case .failure(let e):
@@ -85,6 +89,8 @@ final class ImportFlow {
 
     func build(_ pending: PendingImport, into store: ReportStore) {
         self.pending = nil
+        StudioAccess.shared.tick()
+        guard StudioAccess.shared.canImport else { error = "Проверьте доступ к тарифу."; return }
         phase = .analyzing
         let started = Date()
         Task.detached(priority: .userInitiated) {
