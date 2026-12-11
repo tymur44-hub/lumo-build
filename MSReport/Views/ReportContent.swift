@@ -11,7 +11,7 @@ struct ReportContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header.appear(0, enabled: animated)
-            if !report.isDemo, let result = report.intelligenceReview?.presentation, result.isValid {
+            if !report.isDemo, let result = report.intelligenceReview?.presentation, result.isValid, result.version == 3 {
                 IntelligenceCards(presentation: result, palette: palette, report: report)
             } else {
             kpis.appear(1, enabled: animated)
