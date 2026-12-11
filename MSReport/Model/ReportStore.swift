@@ -19,6 +19,12 @@ final class ReportStore {
         save()
     }
 
+    func replace(_ report: SalesReport) {
+        guard let index = reports.firstIndex(where: { $0.id == report.id }) else { return }
+        reports[index] = report
+        save()
+    }
+
     func delete(_ id: UUID) {
         reports.removeAll { $0.id == id }
         save()
