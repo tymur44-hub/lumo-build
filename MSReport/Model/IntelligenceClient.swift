@@ -1,71 +1,33 @@
 import Foundation
-import Security
 
+/// A stateless service: no secret embedded in the app, no saved server configuration.
 enum IntelligenceClient {
-    static let endpointKey = "ms.intelligence.endpoint"
-    static let autoReviewKey = "ms.intelligence.autoReview"
-    static let liteEndpoint = "https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-intelligence"
-    static func isLite(_ raw: String) -> Bool { endpoint(raw)?.absoluteString == liteEndpoint }
-    private static let service = "MSReport.Intelligence"
-    struct Turn: Codable {
-        let role: String
-        let content: String
+    static let privacyKey = "ms.intelligence.cloudPermission.v2"
+    static var allowed: Bool { UserDefaults.standard.string(forKey: privacyKey) == "allowed" }
+    private static let serviceURL = URL(string: "https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-intelligence-v2")!
+
+    private struct Leader: Encodable {
+        let name: String
+        let revenue: Double
     }
     private struct Payload: Encodable {
-        let question: String
-        let facts: String
-        let history: [Turn]
+        let mode: String
+        let question: String?
+        let revenue: Double
+        let days: Int
+        let refunds: Double
+        let grossProfit: Double?
+        let checks: Int
+        let estimated: Bool
+        let average: Double
+        let quantity: Double?
+        let sourceRows: Int?
+        let parsedRows: Int?
+        let leader: Leader?
+        let findings: [IntelligenceFinding]
+        let limitations: [String]
+        let topics: [String: String]
     }
-    struct Answer: Decodable {
-        let answer: String
-        let model: String
-    }
-    enum Failure: LocalizedError {
-        case configuration, authentication, unavailable, invalidResponse
-        var errorDescription: String? {
-            switch self {
-            case .configuration: return "Проверьте HTTPS-адрес сервера и ключ доступа."
-            case .authentication: return "Сервер отклонил ключ доступа."
-            case .unavailable: return "Собственная модель сейчас недоступна."
-            case .invalidResponse: return "Не удалось получить ответ от модели."
-            }
-        }
-    }
-    static func endpoint(_ raw: String) -> URL? {
-        guard var c = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
-              c.scheme?.lowercased() == "https", c.host != nil, c.user == nil, c.password == nil,
-              c.query == nil, c.fragment == nil
-        else { return nil }
-        if c.host?.lowercased() == "hkpggfhqxxqegdhrwiue.supabase.co", c.path == "/functions/v1/ms-intelligence", c.port == nil { return c.url }
-        guard c.path.isEmpty || c.path == "/" || c.path == "/v1/ask" else { return nil }
-        c.path = "/v1/ask"
-        return c.url
-    }
-    private static var keyQuery: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service, kSecAttrAccount as String: "gateway"]
-    }
-    static func token() -> String? {
-        var query = keyQuery
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-    static func saveToken(_ token: String) -> Bool {
-        let data = Data(token.utf8)
-        let query = keyQuery
-        let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if update == errSecSuccess { return true }
-        guard update == errSecItemNotFound else { return false }
-        var insert = query
-        insert[kSecValueData as String] = data
-        insert[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        return SecItemAdd(insert as CFDictionary, nil) == errSecSuccess
-    }
-    static func clearToken() { SecItemDelete(keyQuery as CFDictionary) }
 
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -75,66 +37,71 @@ enum IntelligenceClient {
             completionHandler(nil)
         }
     }
-    static func ask(endpoint raw: String, question: String, facts: String, history: [Turn], timeout: TimeInterval = 110) async throws -> Answer {
-        guard let url = endpoint(raw), let token = token(), token.count >= 32 else { throw Failure.configuration }
-        var request = URLRequest(url: url, timeoutInterval: timeout)
+
+    private enum Failure: Error { case unavailable, invalidResponse, permission }
+
+    static func analyze(_ report: SalesReport, question: String? = nil, previous: SalesReport? = nil) async throws -> IntelligencePresentation {
+        guard allowed, !report.isDemo else { throw Failure.permission }
+        let review = report.intelligenceReview ?? IntelligenceReviewBuilder.make(report)
+        let leader = report.items.first.map { Leader(name: String($0.name.prefix(120)), revenue: $0.revenue) }
+        var months: [Date: Double] = [:]
+        for point in report.daily {
+            if let date = Calendar.current.dateInterval(of: .month, for: point.date)?.start {
+                months[date, default: 0] += point.revenue
+            }
+        }
+        let monthly = months.keys.sorted().suffix(12).map { date in
+            "\(date.formatted(.dateTime.year().month().locale(Locale(identifier: "ru_RU")))): \(Fmt.rub(months[date] ?? 0))"
+        }.joined(separator: "; ")
+        var topics: [String: String] = [:]
+        // Send only relevant extra summaries. Raw source files and conversation history remain on device.
+        if question != nil {
+            topics = [
+                "health": BusinessAnswers.answer("индекс здоровья", report: report, previous: previous),
+                "hours": BusinessAnswers.answer("пиковые часы", report: report, previous: previous),
+                "managers": BusinessAnswers.answer("менеджеры", report: report, previous: previous),
+                "regions": BusinessAnswers.answer("регионы", report: report, previous: previous),
+                "months": monthly.isEmpty ? "Нет данных по месяцам." : "Выручка за доступные даты: " + monthly,
+                "discounts": report.discountDataComplete == true ? "Скидки по файлу: \(Fmt.rub(report.discountTotal))." : "Нет полных данных о скидках."
+            ].mapValues { String($0.prefix(500)) }
+        }
+        let payload = Payload(mode: question == nil ? "report" : "question",
+                              question: question.map { String($0.prefix(1000)) },
+                              revenue: report.revenue, days: report.dayCount, refunds: report.refundTotal,
+                              grossProfit: report.grossProfit, checks: report.checks, estimated: report.checksEstimated,
+                              average: report.avgCheck, quantity: report.quantityDataComplete == true ? report.itemsSold : nil,
+                              sourceRows: report.sourceRows, parsedRows: report.parsedRows, leader: leader,
+                              findings: review.findings.prefix(8).map { IntelligenceFinding(title: String($0.title.prefix(120)), evidence: String($0.evidence.prefix(400)), action: String($0.action.prefix(300))) },
+                              limitations: review.limitations.prefix(6).map { String($0.prefix(250)) }, topics: topics)
+        var request = URLRequest(url: serviceURL, timeoutInterval: 12)
         request.httpMethod = "POST"
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Payload(question: String(question.prefix(2000)), facts: isLite(raw) ? facts : String(facts.prefix(10000)),
-            history: (isLite(raw) ? [] : Array(history.suffix(4))).map { Turn(role: $0.role, content: String($0.content.prefix(1000))) }))
+        let data = try JSONEncoder().encode(payload)
+        guard data.count <= 24000 else { throw Failure.invalidResponse }
+        request.httpBody = data
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = timeout
-        config.timeoutIntervalForResource = timeout + 2
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 14
         config.httpShouldSetCookies = false
         let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw Failure.invalidResponse }
-        if status == 401 || status == 403 { throw Failure.authentication }
-        guard status == 200 else { throw Failure.unavailable }
-        guard data.count < 64000 else { throw Failure.invalidResponse }
-        let result = try JSONDecoder().decode(Answer.self, from: data)
-        guard !result.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.invalidResponse }
+        let (body, response) = try await session.data(for: request)
+        guard allowed, !Task.isCancelled else { throw Failure.permission }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, body.count <= 128000 else { throw Failure.unavailable }
+        let result = try JSONDecoder().decode(IntelligencePresentation.self, from: body)
+        guard result.isValid else { throw Failure.invalidResponse }
         return result
     }
-}
 
-
-extension IntelligenceClient {
-    /// Local review is always available. Only send aggregates on explicit opt-in.
     static func enrichOnImport(_ report: SalesReport) async -> SalesReport {
-        guard !report.isDemo,
-              UserDefaults.standard.bool(forKey: autoReviewKey),
-              let address = UserDefaults.standard.string(forKey: endpointKey),
-              !address.isEmpty else { return report }
+        guard allowed, !report.isDemo else { return report }
         var result = report
         var review = report.intelligenceReview ?? IntelligenceReviewBuilder.make(report)
-        let revenue = "Выручка за \(report.periodTitle): \(Fmt.rub(report.revenue))."
-        let profit = report.grossProfit.map { "Валовая прибыль: \(Fmt.rub($0)). Чистая прибыль неизвестна." } ?? "Валовая прибыль не рассчитана: недостаточно данных."
-        let products = review.findings.first { $0.title == "Зависимость от ассортимента" }?.evidence ?? "Нет достаточных сведений для анализа концентрации ассортимента."
-        let lite = isLite(address)
-        let facts: String
-        if lite {
-            let input = ["revenue": revenue, "profit": profit, "products": products,
-                         "insights": review.facts].mapValues { String($0.prefix(4000)) }
-            guard let data = try? JSONEncoder().encode(input),
-                  let encoded = String(data: data, encoding: .utf8) else { return report }
-            facts = encoded
-        } else {
-            facts = revenue + "\n" + profit + "\n" + review.facts
-        }
         do {
-            let response = try await ask(endpoint: address,
-                question: "Общий отчёт: сформулируй главные выводы, риски и конкретные действия по представленным фактам. Не выдумывай данные.",
-                facts: facts, history: [], timeout: 15)
-            // Do not save an answer if the user disabled or changed the connection.
-            guard UserDefaults.standard.bool(forKey: autoReviewKey),
-                  UserDefaults.standard.string(forKey: endpointKey) == address else { return report }
-            review.serverConclusion = String(response.answer.prefix(6000))
-            review.serverModel = response.model
+            review.presentation = try await analyze(report)
+            review.serverUnavailable = nil
         } catch {
-            review.serverUnavailable = true
+            if allowed { review.serverUnavailable = true }
         }
         result.intelligenceReview = review
         return result
