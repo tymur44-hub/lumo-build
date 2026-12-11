@@ -57,7 +57,8 @@ final class ImportFlow {
                     let table = try FileLoader.load(url: url)
                     if let mapping = ColumnDetector.automaticMapping(for: table) {
                         await MainActor.run { self.phase = .analyzing }
-                        let report = try ReportBuilder.makeReport(table: table, mapping: mapping, fileName: url.lastPathComponent)
+                        let base = try ReportBuilder.makeReport(table: table, mapping: mapping, fileName: url.lastPathComponent)
+                        let report = await IntelligenceClient.enrichOnImport(base)
                         await MainActor.run {
                             store.add(report)
                             self.phase = .idle
@@ -88,7 +89,8 @@ final class ImportFlow {
         let started = Date()
         Task.detached(priority: .userInitiated) {
             do {
-                let report = try ReportBuilder.makeReport(table: pending.table, mapping: pending.mapping, fileName: pending.fileName)
+                let base = try ReportBuilder.makeReport(table: pending.table, mapping: pending.mapping, fileName: pending.fileName)
+                let report = await IntelligenceClient.enrichOnImport(base)
                 await ImportFlow.waitAtLeast(2.6, since: started)
                 await MainActor.run {
                     store.add(report)
