@@ -810,12 +810,16 @@ struct VoiceAnalystView: View {
     let previous: SalesReport?
     var onOpenReport: (() -> Void)?
     var onUpload: (() -> Void)?
+    @AppStorage(IntelligenceClient.privacyKey) private var permission = "unset"
     @State private var autoSubmitVoice = false
-    @AppStorage(IntelligenceClient.endpointKey) private var serverEndpoint = ""
-    @State private var showServerSettings = false
-    @State private var serverNotice = ""
-    @State private var usedOwnModel = false
-    @State private var history: [IntelligenceClient.Turn] = []
+    @StateObject private var speech = BusinessSpeech()
+    @State private var result: IntelligencePresentation?
+    @State private var fallback = ""
+    @State private var notice = ""
+    @State private var aloud = true
+    @State private var thinking = false
+    @State private var responseTask: Task<Void, Never>?
+    @State private var showPrivacy = false
 
     init(report: SalesReport?, previous: SalesReport?, onOpenReport: (() -> Void)? = nil, onUpload: (() -> Void)? = nil) {
         self.report = report
@@ -823,30 +827,16 @@ struct VoiceAnalystView: View {
         self.onOpenReport = onOpenReport
         self.onUpload = onUpload
     }
-    @StateObject private var speech = BusinessSpeech()
-    @State private var answer = ""
-    @State private var aloud = true
-    @State private var responseTask: Task<Void, Never>?
-    @State private var thinking = false
-    @State private var usedAI = false
-    private var aiAvailable: Bool {
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) {
-            return SystemLanguageModel.default.isAvailable && SystemLanguageModel.default.supportsLocale(Locale(identifier: "ru_RU"))
-        }
-        #endif
-        return false
-    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(spacing: 12) {
                     Image(systemName: speech.recording ? "waveform.circle.fill" : "waveform.circle")
                         .font(.system(size: 62, weight: .light)).foregroundStyle(Theme.gold)
-                        .symbolEffect(.pulse, options: .repeating, isActive: speech.recording)
+                        .symbolEffect(.pulse, options: .repeating, isActive: speech.recording || thinking)
                     Text(speech.recording ? "Слушаю…" : thinking ? "Анализирую…" : "Чем помочь?").font(.title2.bold())
-                    Text(report == nil ? "Сначала загрузите отчёт" : "Локальный анализ ваших данных").font(.caption).foregroundStyle(.secondary)
-                    Label(IntelligenceClient.isLite(serverEndpoint) ? "M.S Lite • Supabase" : !serverEndpoint.isEmpty ? "M.S Core • собственный сервер" : aiAvailable ? "Apple Intelligence • на устройстве" : "Локальный аналитический режим", systemImage: !serverEndpoint.isEmpty || aiAvailable ? "sparkles" : "cpu").font(.caption2).foregroundStyle(Theme.gold)
+                    Text(report == nil ? "Сначала загрузите отчёт" : "Ваш персональный аналитик").font(.caption).foregroundStyle(.secondary)
                     Button {
                         if speech.recording { speech.stop() } else {
                             responseTask?.cancel()
@@ -854,7 +844,10 @@ struct VoiceAnalystView: View {
                             autoSubmitVoice = true
                             speech.start()
                         }
-                    } label: { Label(speech.recording ? "Завершить и отправить" : "Спросить голосом", systemImage: speech.recording ? "stop.fill" : "mic.fill") }.buttonStyle(GoldButtonStyle())
+                    } label: {
+                        Label(speech.recording ? "Завершить и отправить" : "Спросить голосом",
+                              systemImage: speech.recording ? "stop.fill" : "mic.fill")
+                    }.buttonStyle(GoldButtonStyle())
                 }.card()
                 if !speech.error.isEmpty { Text(speech.error).font(.footnote).foregroundStyle(Theme.danger) }
                 HStack(spacing: 8) {
@@ -867,53 +860,68 @@ struct VoiceAnalystView: View {
                     .disabled(speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel("Отправить вопрос")
                 }.padding(.horizontal, 12).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 22))
-                if !answer.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label(usedOwnModel ? (IntelligenceClient.isLite(serverEndpoint) ? "M.S Lite • аналитический режим" : "M.S Core") : usedAI ? "Ответ ИИ" : "Анализ отчёта", systemImage: "sparkle").foregroundStyle(Theme.gold).font(.headline)
-                        if thinking { ProgressView("Уточняю ответ…").tint(Theme.gold) }
-                        Text(answer).font(.subheadline).textSelection(.enabled)
-                        Button { speech.speak(answer) } label: { Label("Озвучить ещё раз", systemImage: "speaker.wave.2") }.font(.subheadline)
+
+                if thinking {
+                    HStack(spacing: 12) {
+                        ProgressView().tint(Theme.gold)
+                        Text("Intelligence готовит выводы").font(.subheadline)
+                    }.frame(maxWidth: .infinity, alignment: .leading).card(radius: 18)
+                } else if let result {
+                    IntelligenceCards(presentation: result)
+                    Button { speech.speak(result.spoken) } label: {
+                        Label("Озвучить ещё раз", systemImage: "speaker.wave.2")
+                    }.buttonStyle(GhostButtonStyle())
+                } else if !fallback.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Анализ на устройстве", systemImage: "doc.text.magnifyingglass")
+                            .font(.headline).foregroundStyle(Theme.gold)
+                        if !notice.isEmpty {
+                            Text(notice).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(fallback).font(.subheadline).textSelection(.enabled)
+                        Button { speech.speak(fallback) } label: {
+                            Label("Озвучить ещё раз", systemImage: "speaker.wave.2").font(.subheadline)
+                        }
                     }.card()
                 }
                 if report != nil, let onOpenReport {
-                    Button(action: onOpenReport) {
-                        Label("Открыть последний отчёт", systemImage: "doc.text")
-                    }.buttonStyle(GhostButtonStyle())
+                    Button(action: onOpenReport) { Label("Открыть последний отчёт", systemImage: "doc.text") }.buttonStyle(GhostButtonStyle())
                 } else if report == nil, let onUpload {
-                    Button(action: onUpload) {
-                        Label("Загрузить первый файл", systemImage: "doc.badge.plus")
-                    }.buttonStyle(GoldButtonStyle())
+                    Button(action: onUpload) { Label("Загрузить первый файл", systemImage: "doc.badge.plus") }.buttonStyle(GoldButtonStyle())
                 }
                 Text("Попробуйте спросить").font(.headline)
-                ForEach(["Почему упала прибыль?", "Какой у меня средний чек?", "Когда самый большой поток продаж?", "Какой индекс здоровья бизнеса?"], id: \.self) { question in
+                ForEach(["Главные находки и риски", "Почему упала прибыль?", "Какой у меня средний чек?", "Когда самый большой поток продаж?", "Какие товары самые популярные?"], id: \.self) { question in
                     Button { speech.text = question; ask(question) } label: {
                         HStack { Text(question).font(.subheadline); Spacer(); Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.gold) }.card(radius: 14)
                     }.buttonStyle(.plain)
                 }
-                if !serverNotice.isEmpty {
-                    Text(serverNotice).font(.footnote).foregroundStyle(Theme.gold)
-                }
-                Button {
-                    showServerSettings = true
-                } label: {
-                    Label("Настроить собственный ИИ", systemImage: "server.rack")
-                        .font(.subheadline)
-                }.buttonStyle(GhostButtonStyle())
                 Toggle("Озвучивать ответ", isOn: $aloud).tint(Theme.gold).font(.subheadline)
-                Text("Без настроенного сервера анализ работает локально. При подключении M.S Core на выбранный сервер отправляются вопрос, ограниченная история и рассчитанные показатели отчёта. Исходные файлы не отправляются. Проверяйте ответы ИИ.").font(.caption).foregroundStyle(.secondary)
+                Button {
+                    if permission == "allowed" {
+                        permission = "denied"
+                    } else {
+                        showPrivacy = true
+                    }
+                } label: {
+                    Label(permission == "allowed" ? "Отключить расширенный анализ" : "Включить расширенный анализ",
+                          systemImage: "hand.raised").font(.footnote)
+                }.buttonStyle(.plain).foregroundStyle(.secondary)
+                Text("Исходные файлы остаются на iPhone. Расширенный анализ использует рассчитанные показатели, названия товаров и заданные вопросы с вашего разрешения.")
+                    .font(.caption).foregroundStyle(.secondary)
             }.padding(18)
         }
-        .sheet(isPresented: $showServerSettings) {
-            IntelligenceSettingsView()
+        .alert("Включить M.S Intelligence?", isPresented: $showPrivacy) {
+            Button("Включить") { permission = "allowed" }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Для расширенного анализа будут отправляться рассчитанные показатели, названия товаров и заданные вопросы. Исходные файлы не отправляются.")
         }
-        .onChange(of: serverEndpoint) { _, _ in
+        .onChange(of: permission) { _, _ in
             responseTask?.cancel()
-            history = []
             thinking = false
-            serverNotice = ""
-            answer = ""
-            usedAI = false
-            usedOwnModel = false
+            result = nil
+            fallback = ""
+            notice = ""
             speech.close()
         }
         .scrollDismissesKeyboard(.interactively)
@@ -929,165 +937,38 @@ struct VoiceAnalystView: View {
             speech.close()
         }
     }
-    private func ask(_ question: String) {
+
+    private func ask(_ raw: String) {
+        let question = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty else { return }
         autoSubmitVoice = false
         responseTask?.cancel()
         speech.close()
-        usedAI = false
-        usedOwnModel = false
-        serverNotice = ""
+        result = nil
+        fallback = ""
+        notice = ""
         thinking = false
-        let fallback = BusinessAnswers.answer(question, report: report, previous: previous)
-        answer = fallback
-        guard let r = report, !r.isDemo else {
-            if aloud { speech.speak(answer) }
+        let local = BusinessAnswers.answer(question, report: report, previous: previous)
+        guard let r = report, !r.isDemo, IntelligenceClient.allowed else {
+            fallback = local
+            if aloud { speech.speak(local) }
             return
         }
-        let calendar = Calendar.current
-        var months: [Date: Double] = [:]
-        for point in r.daily {
-            if let date = calendar.dateInterval(of: .month, for: point.date)?.start {
-                months[date, default: 0] += point.revenue
-            }
-        }
-        let monthFacts = months.keys.sorted().suffix(24).map { date in
-            "\(date.formatted(.dateTime.year().month().locale(Locale(identifier: "ru_RU")))): \(Fmt.rub(months[date] ?? 0))"
-        }.joined(separator: "; ")
-        let productFacts = r.items.prefix(15).map { "\($0.name): \(Fmt.rub($0.revenue))" }.joined(separator: "; ")
-        let facts = [
-            "Период: \(r.periodTitle). Демо: \(r.isDemo).",
-            BusinessAnswers.answer("выручка", report: r, previous: previous),
-            BusinessAnswers.answer("прибыль", report: r, previous: previous),
-            BusinessAnswers.answer("индекс здоровья", report: r, previous: previous),
-            BusinessAnswers.answer("пиковые часы", report: r, previous: previous),
-            BusinessAnswers.answer("товары", report: r, previous: previous),
-            BusinessAnswers.answer("менеджеры", report: r, previous: previous),
-            BusinessAnswers.answer("регионы", report: r, previous: previous),
-            "Количество товаров: " + (r.quantityDataComplete == true ? Fmt.num(r.itemsSold) : "данных недостаточно"),
-            "Месячная выручка по доступным датам (до 24 месяцев): " + monthFacts,
-            "До 15 ведущих товаров, положительные продажи до возвратов: " + productFacts,
-            "Находки: " + r.insights.prefix(5).map { "\($0.title): \($0.detail)" }.joined(separator: "; ")
-        ].joined(separator: "\n")
-        if !serverEndpoint.isEmpty {
-            thinking = true
-            let endpoint = serverEndpoint
-            let prior = history
-            let isLite = IntelligenceClient.isLite(endpoint)
-            let liteFacts: [String: String] = [
-                "period": r.periodTitle,
-                "revenue": BusinessAnswers.answer("выручка", report: r, previous: previous),
-                "profit": BusinessAnswers.answer("прибыль", report: r, previous: previous),
-                "health": BusinessAnswers.answer("индекс здоровья", report: r, previous: previous),
-                "hours": BusinessAnswers.answer("пиковые часы", report: r, previous: previous),
-                "managers": BusinessAnswers.answer("менеджеры", report: r, previous: previous),
-                "regions": BusinessAnswers.answer("регионы", report: r, previous: previous),
-                "months": monthFacts.isEmpty ? "Нет данных по месяцам." : "Выручка по доступным датам: " + monthFacts,
-                "products": productFacts.isEmpty ? "Нет данных по товарам." : "Ведущие товары, положительные продажи до возвратов: " + productFacts,
-                "quantity": r.quantityDataComplete == true ? "Продано единиц: \(Fmt.num(r.itemsSold))." : "Нет полных данных о количестве.",
-                "insights": r.insights.isEmpty ? "Нет рекомендаций по этому отчёту." : r.insights.prefix(4).map { "\($0.title): \($0.detail)" }.joined(separator: "\n")
-            ].mapValues { String($0.prefix(700)) }
-            let liteJSON = (try? JSONEncoder().encode(liteFacts)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-            responseTask = Task { @MainActor in
-                do {
-                    let result = try await IntelligenceClient.ask(endpoint: endpoint, question: question, facts: isLite ? liteJSON : facts, history: prior)
-                    guard !Task.isCancelled else { return }
-                    answer = result.answer
-                    usedOwnModel = true
-                    history = isLite ? [] : Array((prior + [.init(role: "user", content: question), .init(role: "assistant", content: result.answer)]).suffix(4))
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    answer = fallback
-                    serverNotice = "Собственная модель недоступна. Показан локальный расчёт. Проверьте подключение в настройках."
-                }
+        thinking = true
+        responseTask = Task { @MainActor in
+            do {
+                let output = try await IntelligenceClient.analyze(r, question: question, previous: previous)
                 guard !Task.isCancelled else { return }
+                result = output
                 thinking = false
-                if aloud { speech.speak(answer) }
-            }
-            return
-        }
-        guard aiAvailable else {
-            if aloud { speech.speak(answer) }
-            return
-        }
-        #if canImport(FoundationModels)
-        if #available(iOS 26.0, *) {
-            thinking = true
-            responseTask = Task { @MainActor in
-                do {
-                    let session = LanguageModelSession(instructions: "Ты аналитик продаж. Отвечай кратко по-русски, только на основе переданных фактов. Не выдумывай цифры и причины. Не путай валовую и чистую прибыль. При нехватке данных честно сообщи об этом. Демо не выдавай за реальные продажи.")
-                    let result = try await session.respond(to: "Факты отчёта:\n\(facts)\nВопрос: \(question)")
-                    guard !Task.isCancelled else { return }
-                    if !result.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        answer = result.content
-                        usedAI = true
-                    }
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    answer = fallback
-                }
+                if aloud { speech.speak(output.spoken) }
+            } catch {
                 guard !Task.isCancelled else { return }
+                fallback = local
+                notice = "Intelligence временно недоступен."
                 thinking = false
-                if aloud { speech.speak(answer) }
+                if aloud { speech.speak(local) }
             }
         }
-        #endif
-    }
-}
-
-
-private struct IntelligenceSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @AppStorage(IntelligenceClient.endpointKey) private var endpoint = ""
-    @State private var address = ""
-    @State private var accessKey = ""
-    @AppStorage(IntelligenceClient.autoReviewKey) private var autoReview = false
-    @State private var automatic = false
-    @State private var consent = false
-    @State private var error = ""
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Сервер M.S Intelligence") {
-                    Button("Использовать бесплатный M.S Lite") { address = IntelligenceClient.liteEndpoint }
-                    Text("Lite отвечает по показателям отчёта, но не является генеративной моделью.").font(.caption).foregroundStyle(.secondary)
-                    TextField("HTTPS-адрес сервера", text: $address)
-                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField("Ключ доступа сервера", text: $accessKey)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    Toggle("Разрешаю передачу вопроса, истории и рассчитанных показателей на этот сервер", isOn: $consent)
-                    Toggle("Автоматически дополнять каждый новый отчёт на сервере", isOn: $automatic)
-                    Text("При включении рассчитанные показатели новых отчётов будут автоматически отправляться на выбранный сервер. Исходный документ не отправляется.").font(.caption).foregroundStyle(.secondary)
-                    Button("Подключить") {
-                        guard let url = IntelligenceClient.endpoint(address),
-                              accessKey.count >= 32, accessKey.utf8.allSatisfy({ (33...126).contains($0) }),
-                              IntelligenceClient.saveToken(accessKey) else {
-                            error = "Введите действительный HTTPS-адрес и ключ доступа длиной от 32 символов."
-                            return
-                        }
-                        autoReview = false
-                        endpoint = url.absoluteString
-                        autoReview = automatic
-                        dismiss()
-                    }.disabled(!consent)
-                    if !error.isEmpty { Text(error).foregroundStyle(.red).font(.footnote) }
-                }
-                Section {
-                    Button("Отключить сервер", role: .destructive) {
-                        autoReview = false
-                        endpoint = ""
-                        IntelligenceClient.clearToken()
-                        dismiss()
-                    }
-                } footer: {
-                    Text("Подключайте только свой доверенный HTTPS-сервер. Ключ хранится в Keychain. Исходные документы остаются на iPhone. Без сервера доступна локальная аналитика.")
-                }
-            }
-            .navigationTitle("M.S Intelligence")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
-            .onAppear { address = endpoint.isEmpty ? IntelligenceClient.liteEndpoint : endpoint; accessKey = IntelligenceClient.token() ?? ""; automatic = autoReview }
-        }
-        .preferredColorScheme(.dark)
     }
 }
