@@ -9,6 +9,10 @@ struct UserProfile: Codable, Equatable {
     /// Цель по выручке в месяц, ₽. 0 — не задана.
     var monthlyGoal: Double = 0
     var createdAt: Date = Date()
+    var country: String? = "Россия"
+    var role: String? = "Владелец бизнеса"
+    var industry: String? = "Другое"
+    var goals: [String]? = []
 
     var initials: String {
         let source = name.isEmpty ? shopName : name
@@ -26,6 +30,7 @@ struct UserProfile: Codable, Equatable {
 /// Личный кабинет: хранится на телефоне.
 @Observable
 final class ProfileStore {
+    private let scoped: Bool
     var profile: UserProfile {
         didSet { save() }
     }
@@ -38,15 +43,17 @@ final class ProfileStore {
         didSet { UserDefaults.standard.set(haptics, forKey: "haptics") }
     }
 
-    init() {
+    init(accountProfile: UserProfile? = nil) {
+        scoped = accountProfile != nil
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: "profile"),
+        if let accountProfile { profile = accountProfile }
+        else if let data = defaults.data(forKey: "profile"),
            let p = try? JSONDecoder().decode(UserProfile.self, from: data) {
             profile = p
         } else {
             profile = UserProfile()
         }
-        onboarded = defaults.bool(forKey: "onboarded")
+        onboarded = scoped || defaults.bool(forKey: "onboarded")
         haptics = defaults.object(forKey: "haptics") as? Bool ?? true
     }
 
@@ -56,6 +63,7 @@ final class ProfileStore {
     }
 
     private func save() {
+        guard !scoped else { return }
         if let data = try? JSONEncoder().encode(profile) {
             UserDefaults.standard.set(data, forKey: "profile")
         }
