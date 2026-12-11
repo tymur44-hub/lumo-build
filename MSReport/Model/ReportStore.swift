@@ -6,12 +6,33 @@ import Observation
 final class ReportStore {
     private(set) var reports: [SalesReport] = []
 
-    private let fileURL: URL = FileManager.default
-        .urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("reports.json")
+    private let fileURL: URL
 
-    init() {
+    init(accountID: String? = nil) {
+        let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        if let accountID, let uuid = UUID(uuidString: accountID) {
+            fileURL = root.appendingPathComponent("reports-" + uuid.uuidString.lowercased() + ".json")
+        } else {
+            fileURL = root.appendingPathComponent("reports.json")
+        }
         load()
+    }
+
+    /// Keep a backup of the legacy file and offer it to one verified account only.
+    static func adoptLegacy(accountID: String) {
+        guard UUID(uuidString: accountID) != nil else { return }
+        let defaults = UserDefaults.standard
+        if let owner = defaults.string(forKey: "ms.workspace.legacyOwner"), owner != accountID { return }
+        let previous = ReportStore()
+        let current = ReportStore(accountID: accountID)
+        let existing = Set(current.reports.map(\.id))
+        current.reports.append(contentsOf: previous.reports.filter { !existing.contains($0.id) })
+        current.save()
+        defaults.set(accountID, forKey: "ms.workspace.legacyOwner")
+        if let old = defaults.data(forKey: "ms.studio.layout.v1"),
+           defaults.data(forKey: "ms.studio.layout."+accountID) == nil {
+            defaults.set(old, forKey: "ms.studio.layout."+accountID)
+        }
     }
 
     func add(_ report: SalesReport) {
