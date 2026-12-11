@@ -36,6 +36,7 @@ Deno.serve(async(req)=>{
   const url=new URL(req.url);
   try{
     if(req.method==="GET"){
+      if(url.searchParams.get("health")==="1")return json(200,{service:"ms-billing",checkoutAvailable:enabled(),formVersion:2});
       if(url.searchParams.get("complete")==="1")return html("<h1>Проверяем оплату</h1><p>Вернитесь в M.S Отчёт. Тариф активируется после подтверждения перевода.</p>");
       const order=url.searchParams.get("order")||"";
       if(!enabled()||!uuid.test(order))return html("<h2>Оплата пока недоступна</h2>",503);
@@ -86,7 +87,7 @@ Deno.serve(async(req)=>{
     if(p.action==="checkout"&&enabled()&&plans.has(p.plan)){
       const order=await rpc("order",{p_hash:hash,p_plan:p.plan});
       if(typeof order!=="string"||!uuid.test(order))return json(409,{error:"order"});
-      return json(200,{...await rpc("status",{p_hash:hash}),checkoutAvailable:true,order,checkoutURL:base+"?order="+order});
+      return json(200,{...await rpc("status",{p_hash:hash}),checkoutAvailable:true,order,checkoutURL:base+"?order="+order,checkoutForm:{receiver:env("MS_YOOMONEY_RECEIVER"),label:"ms_"+order,sum:({Start:"1500.00",Business:"2500.00",Pro:"3500.00"} as Record<string,string>)[p.plan]}});
     }
     return json(503,{error:"unavailable"});
   }catch{return json(503,{error:"unavailable"});}
