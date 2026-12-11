@@ -58,6 +58,8 @@ struct AnalyticsV2: View {
                         MS2Metric(title: "Отчётов", value: String(store.reports.count), icon: "doc.on.doc")
                         MS2Metric(title: "Избранное", value: String(store.reports.filter { meta($0).favorite }.count), icon: "star")
                     }
+                    Button { flow.startImport(merge: true) } label: { Label("M.S Fusion · объединить файлы", systemImage: "square.stack.3d.up") }.buttonStyle(GhostButtonStyle())
+                    Text("Fusion: одинаковые столбцы, непересекающиеся периоды.").font(.caption2).foregroundStyle(.secondary)
                     Button { compare = true } label: { Label("Сравнить отчёты", systemImage: "chart.bar.xaxis") }.buttonStyle(GoldButtonStyle()).disabled(store.reports.filter { !$0.isDemo }.count < 2)
                     HStack {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
