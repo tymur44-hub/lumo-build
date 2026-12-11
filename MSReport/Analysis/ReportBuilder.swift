@@ -24,6 +24,7 @@ enum ReportBuilder {
         if lines.count < table.rows.count {
             report.insights.insert(Insight(icon: "exclamationmark.triangle", title: "Проверьте пропущенные строки", detail: "Обработано \(lines.count) из \(table.rows.count) строк. Строки без даты или суммы и строки итогов не вошли в расчёт.", amount: nil, level: .medium), at: 0)
         }
+        report.intelligenceReview = IntelligenceReviewBuilder.make(report)
         return report
     }
 
