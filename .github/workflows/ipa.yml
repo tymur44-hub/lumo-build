@@ -29,6 +29,9 @@ jobs:
           node --experimental-strip-types IntelligenceServer/test-edge-v2.mjs
           node --experimental-strip-types IntelligenceServer/test-edge-v3.mjs
 
+      - name: Проверить подпись ЮMoney
+        run: node --experimental-strip-types BillingServer/test.mjs
+
       - name: Проверить серверный API M.S Core
         run: python3 -m unittest discover -s IntelligenceServer -v
 
