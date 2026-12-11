@@ -6,7 +6,15 @@ const env=(k:string)=>Deno.env.get(k)||"";
 const hex=(bytes:ArrayBuffer)=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const plans=new Set(["Start","Business","Pro"]);
-function enabled(){return env("MS_YOOMONEY_ENABLED")==="true"&&/^\d{11,20}$/.test(env("MS_YOOMONEY_RECEIVER"))&&env("MS_YOOMONEY_WEBHOOK_SECRET").length>=8;}
+const receiver=()=>env("MS_YOOMONEY_RECEIVER").trim();
+function readiness(){
+  return {
+    enabledFlag:env("MS_YOOMONEY_ENABLED").trim().toLowerCase()==="true",
+    receiverValid:/^\d{11,20}$/.test(receiver()),
+    webhookConfigured:env("MS_YOOMONEY_WEBHOOK_SECRET").length>=8
+  };
+}
+function enabled(){return Object.values(readiness()).every(Boolean);}
 async function rpc(name:string,args:object){
   const key=env("SUPABASE_SERVICE_ROLE_KEY");
   if(!key)throw Error("config");
@@ -36,14 +44,14 @@ Deno.serve(async(req)=>{
   const url=new URL(req.url);
   try{
     if(req.method==="GET"){
-      if(url.searchParams.get("health")==="1")return json(200,{service:"ms-billing",checkoutAvailable:enabled(),formVersion:2});
+      if(url.searchParams.get("health")==="1")return json(200,{service:"ms-billing",checkoutAvailable:enabled(),formVersion:2,checks:readiness()});
       if(url.searchParams.get("complete")==="1")return html("<h1>Проверяем оплату</h1><p>Вернитесь в M.S Отчёт. Тариф активируется после подтверждения перевода.</p>");
       const order=url.searchParams.get("order")||"";
       if(!enabled()||!uuid.test(order))return html("<h2>Оплата пока недоступна</h2>",503);
       const data=await rpc("checkout",{p_order:order});
       if(!data||!plans.has(data.plan)||![150000,250000,350000].includes(data.amount))return html("<h2>Заказ недоступен</h2><p>Вернитесь в приложение и создайте новый заказ.</p>",404);
       const amount=(data.amount/100).toFixed(2);
-      const form=(type:string,title:string)=>"<form method='POST' action='https://yoomoney.ru/quickpay/confirm'><input type='hidden' name='receiver' value='"+env("MS_YOOMONEY_RECEIVER")+"'><input type='hidden' name='quickpay-form' value='button'><input type='hidden' name='sum' value='"+amount+"'><input type='hidden' name='label' value='ms_"+order+"'><input type='hidden' name='paymentType' value='"+type+"'><input type='hidden' name='successURL' value='"+base+"?complete=1'><button>"+title+"</button></form>";
+      const form=(type:string,title:string)=>"<form method='POST' action='https://yoomoney.ru/quickpay/confirm'><input type='hidden' name='receiver' value='"+receiver()+"'><input type='hidden' name='quickpay-form' value='button'><input type='hidden' name='sum' value='"+amount+"'><input type='hidden' name='label' value='ms_"+order+"'><input type='hidden' name='paymentType' value='"+type+"'><input type='hidden' name='successURL' value='"+base+"?complete=1'><button>"+title+"</button></form>";
       return html("<h1>M.S "+data.plan+"</h1><h2>"+amount+" ₽ за месяц</h2><p>Разовый платёж. Автосписания не подключены.</p>"+form("AC","Оплатить картой")+form("PC","Оплатить ЮMoney")+"<p><small>Платёжные данные вводятся только на странице ЮMoney. После оплаты вернитесь в приложение.</small></p>");
     }
     if(req.method!=="POST")return json(405,{error:"method"});
@@ -87,7 +95,7 @@ Deno.serve(async(req)=>{
     if(p.action==="checkout"&&enabled()&&plans.has(p.plan)){
       const order=await rpc("order",{p_hash:hash,p_plan:p.plan});
       if(typeof order!=="string"||!uuid.test(order))return json(409,{error:"order"});
-      return json(200,{...await rpc("status",{p_hash:hash}),checkoutAvailable:true,order,checkoutURL:base+"?order="+order,checkoutForm:{receiver:env("MS_YOOMONEY_RECEIVER"),label:"ms_"+order,sum:({Start:"1500.00",Business:"2500.00",Pro:"3500.00"} as Record<string,string>)[p.plan]}});
+      return json(200,{...await rpc("status",{p_hash:hash}),checkoutAvailable:true,order,checkoutURL:base+"?order="+order,checkoutForm:{receiver:receiver(),label:"ms_"+order,sum:({Start:"1500.00",Business:"2500.00",Pro:"3500.00"} as Record<string,string>)[p.plan]}});
     }
     return json(503,{error:"unavailable"});
   }catch{return json(503,{error:"unavailable"});}
