@@ -867,7 +867,7 @@ struct VoiceAnalystView: View {
                         Text("Intelligence готовит выводы").font(.subheadline)
                     }.frame(maxWidth: .infinity, alignment: .leading).card(radius: 18)
                 } else if let result {
-                    IntelligenceCards(presentation: result)
+                    IntelligenceCards(presentation: result, report: report)
                     Button { speech.speak(result.spoken) } label: {
                         Label("Озвучить ещё раз", systemImage: "speaker.wave.2")
                     }.buttonStyle(GhostButtonStyle())
