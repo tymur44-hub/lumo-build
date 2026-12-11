@@ -6,6 +6,8 @@ struct ProfileView: View {
     @Environment(ReportStore.self) private var store
     @Environment(ImportFlow.self) private var flow
     @State private var editing = false
+    @State private var showPlans = false
+    private let access = StudioAccess.shared
     @State private var confirmDeleteAll = false
     @State private var confirmReset = false
 
@@ -21,6 +23,9 @@ struct ProfileView: View {
                     stats.appear(1)
                     goal.appear(2)
 
+                    settingsGroup("Подписка") {
+                        row("Мой тариф", icon: "creditcard.fill", value: access.title) { showPlans = true }
+                    }
                     settingsGroup("Отчёты") {
                         row("Новый отчёт", icon: "plus.viewfinder") { flow.startImport() }
                         divider
@@ -76,6 +81,12 @@ struct ProfileView: View {
             }
             .scrollIndicators(.hidden)
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showPlans) {
+                NavigationStack {
+                    StudioPlansView().navigationTitle("Тарифы").navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { showPlans = false } } }
+                }.preferredColorScheme(.dark)
+            }
             .sheet(isPresented: $editing) {
                 EditProfileView(profile: profile) { updated in
                     withAnimation(Theme.spring) { profileStore.profile = updated }
