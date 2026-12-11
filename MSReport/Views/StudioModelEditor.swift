@@ -51,7 +51,11 @@ private struct StudioLayout: Codable, Equatable {
 struct StudioModelEditor: View {
     let report: SalesReport?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("ms.studio.layout.v1") private var saved = Data()
+    @AppStorage private var saved: Data
+    init(report: SalesReport?) {
+        self.report = report
+        _saved = AppStorage(wrappedValue: Data(), "ms.studio.layout." + (WorkspaceAccount.shared.userID ?? "locked"))
+    }
     @State private var model = StudioLayout()
     @State private var selected: UUID?
     @State private var undoStack: [StudioLayout] = []
