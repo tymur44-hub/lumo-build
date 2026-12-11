@@ -22,7 +22,7 @@ struct StudioPlansView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Label("M.S • MEMBERSHIP", systemImage: "sparkles").font(.caption.bold()).tracking(1.7).foregroundStyle(Theme.gold)
-                Text("Ваш тариф").font(.largeTitle.bold())
+                Text("Ваш тариф").font(.largeTitle.bold()).studioEntrance(0, style: .focus)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Image(systemName: access.plan == nil ? "clock" : "checkmark.seal.fill").foregroundStyle(Theme.gold).font(.title2)
@@ -33,12 +33,12 @@ struct StudioPlansView: View {
                         Text("Активен до \(date.formatted(date: .abbreviated, time: .omitted))").font(.subheadline)
                     } else if access.ready {
                         Text(access.remaining > 0 ? "Осталось \(access.remaining) из 14 дней" : "Пробный период завершён. История отчётов сохранена.").font(.subheadline)
-                        ProgressView(value: Double(access.remaining), total: 14).tint(Theme.gold)
+                        StudioShareBar(fraction: Double(access.remaining) / 14)
                     } else {
                         Text("Проверяем доступ…").font(.caption).foregroundStyle(.secondary)
                     }
                     Text("Пробный тариф: базовые отчёты и 3D-проект до 6 объектов. Голосовой помощник и симулятор доступны с Business.").font(.caption).foregroundStyle(.secondary)
-                }.card(radius: 24)
+                }.card(radius: 24).studioEntrance(1, style: .rise)
                 if let error = access.error {
                     Text(error).font(.footnote).foregroundStyle(Theme.danger)
                     Button("Повторить проверку") { Task { await access.refresh(); checkPayment() } }.buttonStyle(GhostButtonStyle())
@@ -50,7 +50,7 @@ struct StudioPlansView: View {
                         Button("Проверить оплату") { Task { await access.refresh(); checkPayment() } }.buttonStyle(GhostButtonStyle())
                     }.card(radius: 18)
                 }
-                ForEach(StudioPlan.allCases) { plan in
+                ForEach(Array(StudioPlan.allCases.enumerated()), id: \.element.id) { index, plan in
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text(plan.rawValue).font(.title2.bold())
@@ -78,6 +78,7 @@ struct StudioPlansView: View {
                             Text("Смена тарифа доступна после окончания действующего периода.").font(.caption).foregroundStyle(.secondary)
                         }
                     }.card(radius: 24)
+                    .studioEntrance(index + 2, style: .rise)
                 }
                 if !access.checkoutAvailable {
                     Label("Оплата пока недоступна", systemImage: "lock").font(.headline).foregroundStyle(Theme.gold)
@@ -109,9 +110,9 @@ struct StudioPlansView: View {
                 Spacer()
                 Image(systemName: "checkmark.seal.fill").font(.system(size: 85, weight: .light)).foregroundStyle(Theme.goldGradient)
                     .symbolEffect(.bounce, value: showGuide)
-                Text("Тариф \(plan.rawValue) включён!").font(.largeTitle.bold()).multilineTextAlignment(.center)
+                Text("Тариф \(plan.rawValue) включён!").font(.largeTitle.bold()).multilineTextAlignment(.center).studioEntrance(1, style: .focus)
                 Text("Оплата подтверждена. Теперь вам доступны:").foregroundStyle(.secondary).multilineTextAlignment(.center)
-                ForEach(plan.features, id: \.self) { item in Label(item, systemImage: "checkmark.circle.fill").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Theme.gold) }
+                ForEach(Array(plan.features.enumerated()), id: \.offset) { index, item in Label(item, systemImage: "checkmark.circle.fill").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Theme.gold).studioEntrance(index + 2, style: .slide) }
                 Spacer()
                 Button("Начать пользоваться") { success = nil }.buttonStyle(GoldButtonStyle())
             }.padding(28).background(Theme.background)
