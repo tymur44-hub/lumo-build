@@ -271,15 +271,23 @@ private struct NativeReportPicker: UIViewControllerRepresentable {
 
 private extension View {
     func tabContent(active: Bool) -> some View {
-        self
-            .opacity(active ? 1 : 0)
-            .scaleEffect(active ? 1 : 0.985)
-            .allowsHitTesting(active)
-            .accessibilityHidden(!active)
-            .animation(.easeOut(duration: 0.22), value: active)
+        modifier(StudioTabContent(active: active))
     }
 }
 
+
+private struct StudioTabContent: ViewModifier {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    func body(content: Content) -> some View {
+        content.opacity(active ? 1 : 0)
+            .scaleEffect(active || reducedMotion ? 1 : 0.99)
+            .offset(y: active || reducedMotion ? 0 : 7)
+            .allowsHitTesting(active)
+            .accessibilityHidden(!active)
+            .animation(reducedMotion ? nil : .easeInOut(duration: 0.28), value: active)
+    }
+}
 
 private struct IntelligenceOrb: View {
     let action: () -> Void
@@ -324,6 +332,8 @@ private struct TabBar: View {
     @Binding var tab: AppTab
     let onUpload: () -> Void
     @Namespace private var ns
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @State private var iconTriggers: [AppTab: Int] = [:]
 
     var body: some View {
         glassPanel
@@ -375,14 +385,13 @@ private struct TabBar: View {
     private func item(_ t: AppTab) -> some View {
         let active = tab == t
         return Button {
-            guard tab != t else { return }
             Haptics.soft()
-            withAnimation(Theme.snappy) { tab = t }
+            if !reducedMotion { iconTriggers[t, default: 0] += 1 }
+            guard tab != t else { return }
+            withAnimation(reducedMotion ? nil : Theme.snappy) { tab = t }
         } label: {
             VStack(spacing: 4) {
-                Image(systemName: active ? t.activeIcon : t.icon)
-                    .font(.system(size: 19, weight: .semibold))
-                    .symbolEffect(.bounce, value: active)
+                StudioTabIcon(tab: t, active: active, trigger: iconTriggers[t, default: 0])
                 Text(t.title).font(.system(size: 10, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.75)
             }
@@ -399,7 +408,8 @@ private struct TabBar: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(scale: 0.95))
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private var uploadButton: some View {
@@ -431,6 +441,7 @@ struct AnalyzingView: View {
 
     @State private var done = 0
     @State private var spin = false
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
         ZStack {
@@ -443,11 +454,10 @@ struct AnalyzingView: View {
                             .trim(from: 0, to: 0.28)
                             .stroke(Theme.goldGradient, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                             .rotationEffect(.degrees(spin ? 360 : 0))
-                            .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: spin)
+                            .animation(reducedMotion ? nil : .linear(duration: 1).repeatForever(autoreverses: false), value: spin)
                         Image(systemName: phase == .reading ? "doc.text" : "chart.bar.xaxis")
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(Theme.gold)
-                            .symbolEffect(.pulse)
                     }
                     .frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 2) {
@@ -490,12 +500,13 @@ struct AnalyzingView: View {
             .shadow(color: Theme.gold.opacity(0.15), radius: 30)
             .padding(24)
         }
-        .onAppear { spin = true }
+        .onAppear { spin = !reducedMotion }
         .task(id: phase) {
             done = 0
             for i in 1...steps.count {
-                try? await Task.sleep(nanoseconds: 550_000_000)
-                withAnimation(Theme.snappy) { done = i }
+                do { try await Task.sleep(nanoseconds: 550_000_000) } catch { return }
+                guard !Task.isCancelled else { return }
+                withAnimation(reducedMotion ? nil : Theme.snappy) { done = i }
                 Haptics.soft()
             }
         }
