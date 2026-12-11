@@ -131,8 +131,8 @@ struct StudioPlansView: View {
 
     private func checkPayment() {
         guard !pendingOrder.isEmpty, pendingOrder == access.paidOrder, let plan = access.plan else { return }
+        if checkout != nil { checkout = nil; return }
         pendingOrder = ""
-        checkout = nil
         success = plan
     }
 }
