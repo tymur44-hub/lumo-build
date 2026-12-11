@@ -846,7 +846,7 @@ struct VoiceAnalystView: View {
                         .symbolEffect(.pulse, options: .repeating, isActive: speech.recording)
                     Text(speech.recording ? "Слушаю…" : thinking ? "Анализирую…" : "Чем помочь?").font(.title2.bold())
                     Text(report == nil ? "Сначала загрузите отчёт" : "Локальный анализ ваших данных").font(.caption).foregroundStyle(.secondary)
-                    Label(!serverEndpoint.isEmpty ? "M.S Core • собственный сервер" : aiAvailable ? "Apple Intelligence • на устройстве" : "Локальный аналитический режим", systemImage: !serverEndpoint.isEmpty || aiAvailable ? "sparkles" : "cpu").font(.caption2).foregroundStyle(Theme.gold)
+                    Label(IntelligenceClient.isLite(serverEndpoint) ? "M.S Lite • Supabase" : !serverEndpoint.isEmpty ? "M.S Core • собственный сервер" : aiAvailable ? "Apple Intelligence • на устройстве" : "Локальный аналитический режим", systemImage: !serverEndpoint.isEmpty || aiAvailable ? "sparkles" : "cpu").font(.caption2).foregroundStyle(Theme.gold)
                     Button {
                         if speech.recording { speech.stop() } else {
                             responseTask?.cancel()
@@ -869,7 +869,7 @@ struct VoiceAnalystView: View {
                 }.padding(.horizontal, 12).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 22))
                 if !answer.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Label(usedOwnModel ? "M.S Core" : usedAI ? "Ответ ИИ" : "Анализ отчёта", systemImage: "sparkle").foregroundStyle(Theme.gold).font(.headline)
+                        Label(usedOwnModel ? (IntelligenceClient.isLite(serverEndpoint) ? "M.S Lite • аналитический режим" : "M.S Core") : usedAI ? "Ответ ИИ" : "Анализ отчёта", systemImage: "sparkle").foregroundStyle(Theme.gold).font(.headline)
                         if thinking { ProgressView("Уточняю ответ…").tint(Theme.gold) }
                         Text(answer).font(.subheadline).textSelection(.enabled)
                         Button { speech.speak(answer) } label: { Label("Озвучить ещё раз", systemImage: "speaker.wave.2") }.font(.subheadline)
@@ -972,13 +972,28 @@ struct VoiceAnalystView: View {
             thinking = true
             let endpoint = serverEndpoint
             let prior = history
+            let isLite = IntelligenceClient.isLite(endpoint)
+            let liteFacts: [String: String] = [
+                "period": r.periodTitle,
+                "revenue": BusinessAnswers.answer("выручка", report: r, previous: previous),
+                "profit": BusinessAnswers.answer("прибыль", report: r, previous: previous),
+                "health": BusinessAnswers.answer("индекс здоровья", report: r, previous: previous),
+                "hours": BusinessAnswers.answer("пиковые часы", report: r, previous: previous),
+                "managers": BusinessAnswers.answer("менеджеры", report: r, previous: previous),
+                "regions": BusinessAnswers.answer("регионы", report: r, previous: previous),
+                "months": monthFacts.isEmpty ? "Нет данных по месяцам." : "Выручка по доступным датам: " + monthFacts,
+                "products": productFacts.isEmpty ? "Нет данных по товарам." : "Ведущие товары, положительные продажи до возвратов: " + productFacts,
+                "quantity": r.quantityDataComplete == true ? "Продано единиц: \(Fmt.num(r.itemsSold))." : "Нет полных данных о количестве.",
+                "insights": r.insights.isEmpty ? "Нет рекомендаций по этому отчёту." : r.insights.prefix(4).map { "\($0.title): \($0.detail)" }.joined(separator: "\n")
+            ].mapValues { String($0.prefix(700)) }
+            let liteJSON = (try? JSONEncoder().encode(liteFacts)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             responseTask = Task { @MainActor in
                 do {
-                    let result = try await IntelligenceClient.ask(endpoint: endpoint, question: question, facts: facts, history: prior)
+                    let result = try await IntelligenceClient.ask(endpoint: endpoint, question: question, facts: isLite ? liteJSON : facts, history: prior)
                     guard !Task.isCancelled else { return }
                     answer = result.answer
                     usedOwnModel = true
-                    history = Array((prior + [.init(role: "user", content: question), .init(role: "assistant", content: result.answer)]).suffix(4))
+                    history = isLite ? [] : Array((prior + [.init(role: "user", content: question), .init(role: "assistant", content: result.answer)]).suffix(4))
                 } catch {
                     guard !Task.isCancelled else { return }
                     answer = fallback
@@ -1031,8 +1046,10 @@ private struct IntelligenceSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Собственный сервер M.S Core") {
-                    TextField("https://ваш-сервер", text: $address)
+                Section("Сервер M.S Intelligence") {
+                    Button("Использовать бесплатный M.S Lite") { address = IntelligenceClient.liteEndpoint }
+                    Text("Lite отвечает по показателям отчёта, но не является генеративной моделью.").font(.caption).foregroundStyle(.secondary)
+                    TextField("HTTPS-адрес сервера", text: $address)
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     SecureField("Ключ доступа сервера", text: $accessKey)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -1062,7 +1079,7 @@ private struct IntelligenceSettingsView: View {
             .navigationTitle("M.S Intelligence")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
-            .onAppear { address = endpoint; accessKey = IntelligenceClient.token() ?? "" }
+            .onAppear { address = endpoint.isEmpty ? IntelligenceClient.liteEndpoint : endpoint; accessKey = IntelligenceClient.token() ?? "" }
         }
         .preferredColorScheme(.dark)
     }
