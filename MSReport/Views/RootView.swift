@@ -56,6 +56,8 @@ struct MainView: View {
     @State private var tab: AppTab = .home
     @State private var pickedDocument: URL?
     @State private var showIntelligence = false
+    @AppStorage(IntelligenceClient.privacyKey) private var intelligencePermission = "unset"
+    @State private var showIntelligencePermission = false
     @State private var openLatestAfterAssistant = false
     @State private var uploadAfterAssistant = false
 
@@ -117,6 +119,15 @@ struct MainView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: flow.phase)
+        .onAppear {
+            if intelligencePermission == "unset" { showIntelligencePermission = true }
+        }
+        .alert("Включить M.S Intelligence?", isPresented: $showIntelligencePermission) {
+            Button("Включить") { intelligencePermission = "allowed" }
+            Button("Только на устройстве", role: .cancel) { intelligencePermission = "denied" }
+        } message: {
+            Text("Для расширенного анализа на обработку отправляются рассчитанные показатели, названия товаров и заданные вопросы. Исходные файлы остаются на iPhone. Разрешение можно изменить в Intelligence.")
+        }
         .sheet(isPresented: $flow.showPicker, onDismiss: finishDocumentSelection) {
             NativeReportPicker { url in
                 // Keep the copied URL until the picker is completely dismissed.
@@ -389,7 +400,7 @@ struct AnalyzingView: View {
     private var steps: [String] {
         phase == .reading
             ? ["Открываем файл", "Ищем строку заголовков", "Определяем столбцы"]
-            : ["Считаем выручку и чеки", "Разбираем часы и дни недели", "Сравниваем точки и позиции", "Ищем, где теряются деньги"]
+            : ["Считаем выручку и чеки", "Разбираем часы и дни недели", "Сравниваем точки и позиции", "Формируем аналитические выводы"]
     }
 
     @State private var done = 0
@@ -416,7 +427,7 @@ struct AnalyzingView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(phase == .reading ? "Читаем файл" : "Анализируем продажи")
                             .font(.system(.headline, design: .rounded))
-                        Text("Всё считается на телефоне")
+                        Text("M.S Intelligence готовит отчёт")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
