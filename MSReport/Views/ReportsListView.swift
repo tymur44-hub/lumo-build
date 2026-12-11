@@ -97,7 +97,11 @@ struct ReportsListView: View {
     private var summary: some View {
         HStack(spacing: 10) {
             stat("Отчётов", Fmt.int(Double(store.reports.count)), icon: "doc.on.doc")
-            stat("Последняя выручка", store.latest.map { Fmt.compact($0.revenue) + " ₽" } ?? "—", icon: "rublesign.circle")
+            if let result = store.latest?.intelligenceReview?.presentation, result.isValid {
+                stat("Intelligence", "Готово", icon: "sparkles")
+            } else {
+                stat("Последняя выручка", store.latest.map { Fmt.compact($0.revenue) + " ₽" } ?? "—", icon: "rublesign.circle")
+            }
         }
     }
 
@@ -164,13 +168,21 @@ private struct ReportCardRow: View {
                     Text(report.fileName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer()
+                if let result = report.intelligenceReview?.presentation, result.isValid {
+                    Image(systemName: "sparkles").foregroundStyle(Theme.gold).font(.title2)
+                } else {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(Fmt.rub(report.revenue))
                         .font(.system(.headline, design: .rounded))
                         .foregroundStyle(Theme.gold)
                     Text("за период").font(.caption2).foregroundStyle(.secondary)
                 }
+                }
             }
+            if let result = report.intelligenceReview?.presentation, result.isValid {
+                Label("\(result.cards.filter { $0.kind == "finding" || $0.kind == "risk" }.count) находок и рисков", systemImage: "sparkles")
+                    .font(.caption).foregroundStyle(Theme.gold)
+            } else {
             Sparkline(values: report.daily.map(\.revenue), animated: false)
                 .frame(height: 38)
             HStack(spacing: 14) {
@@ -181,6 +193,7 @@ private struct ReportCardRow: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .labelStyle(.titleAndIcon)
+            }
         }
         .card(radius: 20, padding: 14)
     }
