@@ -5,6 +5,8 @@ struct IntelligenceCards: View {
     var palette: Palette = .app
     var compact = false
     var report: SalesReport? = nil
+    @State private var selectedCard: IntelligenceCard?
+    var report: SalesReport? = nil
     @State private var selected: IntelligenceCard?
 
     private var groups: [(String, String, [IntelligenceCard])] {
@@ -38,7 +40,7 @@ struct IntelligenceCards: View {
             }
             if compact {
                 ForEach(Array(presentation.cards.prefix(3))) { card in
-                    IntelligenceResultCard(card: card, palette: palette)
+                    cardRow(card)
                 }
             } else {
                 ForEach(Array(groups.enumerated()), id: \.offset) { entry in
@@ -58,7 +60,7 @@ struct IntelligenceCards: View {
                                     IntelligenceResultCard(card: card, palette: palette, interactive: true)
                                 }.buttonStyle(PressableStyle(scale: 0.985))
                             } else {
-                                IntelligenceResultCard(card: card, palette: palette)
+                                cardRow(card)
                                 if let explanation = card.explanation {
                                     Text(explanation).font(.caption).foregroundStyle(palette.secondary)
                                 }
