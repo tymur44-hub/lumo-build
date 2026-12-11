@@ -41,7 +41,7 @@ struct MainView: View {
     @Environment(ReportStore.self) private var store
     @Environment(ImportFlow.self) private var flow
     @State private var tab: AppTab = .home
-    @State private var pickedDocument: URL?
+    @State private var pickedDocuments: [URL] = []
     @State private var showIntelligence = false
     @State private var showPlans = false
     @Environment(\.scenePhase) private var scenePhase
@@ -130,9 +130,9 @@ struct MainView: View {
         }
 
         .sheet(isPresented: $flow.showPicker, onDismiss: finishDocumentSelection) {
-            NativeReportPicker { url in
-                // Keep the copied URL until the picker is completely dismissed.
-                pickedDocument = url
+            NativeReportPicker(multiple: flow.mergeSelection) { urls in
+                // Keep copied documents until the picker is completely dismissed.
+                pickedDocuments = urls
                 flow.showPicker = false
             }
             .ignoresSafeArea()
@@ -196,9 +196,12 @@ struct MainView: View {
     }
 
     private func finishDocumentSelection() {
-        guard let url = pickedDocument else { return }
-        pickedDocument = nil
-        flow.handlePicked(.success(url), into: store)
+        let urls = pickedDocuments
+        pickedDocuments = []
+        let merge = flow.mergeSelection
+        flow.mergeSelection = false
+        guard let first = urls.first else { return }
+        if merge { flow.handleMerged(urls, into: store) } else { flow.handlePicked(.success(first), into: store) }
     }
 
 }
@@ -206,7 +209,8 @@ struct MainView: View {
 
 // UIKit document picker, in import/copy mode rather than open-in-place mode.
 private struct NativeReportPicker: UIViewControllerRepresentable {
-    let onSelection: (URL?) -> Void
+    let multiple: Bool
+    let onSelection: ([URL]) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onSelection: onSelection)
@@ -214,7 +218,7 @@ private struct NativeReportPicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .spreadsheet, .commaSeparatedText, .tabSeparatedText, .plainText, .xml, .html], asCopy: true)
-        picker.allowsMultipleSelection = false
+        picker.allowsMultipleSelection = multiple
         picker.shouldShowFileExtensions = true
         picker.delegate = context.coordinator
         return picker
@@ -225,25 +229,25 @@ private struct NativeReportPicker: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        var onSelection: (URL?) -> Void
+        var onSelection: ([URL]) -> Void
         private var finished = false
 
-        init(onSelection: @escaping (URL?) -> Void) {
+        init(onSelection: @escaping ([URL]) -> Void) {
             self.onSelection = onSelection
         }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            finish(urls.first)
+            finish(urls)
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            finish(nil)
+            finish([])
         }
 
-        private func finish(_ url: URL?) {
+        private func finish(_ urls: [URL]) {
             guard !finished else { return }
             finished = true
-            onSelection(url)
+            onSelection(urls)
         }
     }
 }
@@ -411,83 +415,45 @@ private struct TabBar: View {
 
 struct AnalyzingView: View {
     let phase: ImportFlow.Phase
-
-    private var steps: [String] {
-        phase == .reading
-            ? ["Открываем файл", "Ищем строку заголовков", "Определяем столбцы"]
-            : ["Считаем выручку и чеки", "Разбираем часы и дни недели", "Сравниваем точки и позиции", "Формируем аналитические выводы"]
-    }
-
-    @State private var done = 0
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var spin = false
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-
+    private let steps = ["Чтение файлов","Распознавание и проверка данных","Расчёт бизнес-показателей","Подготовка выводов Intelligence","Сохранение отчёта"]
+    private var active: Int {
+        switch phase {
+        case .idle: return 5
+        case .reading: return 0
+        case .validating: return 1
+        case .analyzing: return 2
+        case .enriching: return 3
+        case .saving: return 4
+        }
+    }
     var body: some View {
         ZStack {
-            Color.black.opacity(0.72).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 14) {
-                    ZStack {
-                        Circle().stroke(Theme.stroke, lineWidth: 4)
-                        Circle()
-                            .trim(from: 0, to: 0.28)
-                            .stroke(Theme.goldGradient, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                            .rotationEffect(.degrees(spin ? 360 : 0))
-                            .animation(reducedMotion ? nil : .linear(duration: 1).repeatForever(autoreverses: false), value: spin)
-                        Image(systemName: phase == .reading ? "doc.text" : "chart.bar.xaxis")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(Theme.gold)
-                    }
-                    .frame(width: 48, height: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(phase == .reading ? "Читаем файл" : "Анализируем продажи")
-                            .font(.system(.headline, design: .rounded))
-                        Text("M.S Intelligence готовит отчёт")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+            Color.black.opacity(0.82).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 16) {
+                Text("M.S • ANALYSIS ENGINE").font(.caption2.bold()).tracking(2).foregroundStyle(Theme.gold)
+                ZStack {
+                    Circle().stroke(Theme.gold.opacity(0.14), lineWidth: 1).frame(width: 132, height: 132)
+                    Circle().trim(from: 0, to: 0.3).stroke(Theme.goldGradient, style: StrokeStyle(lineWidth: 3, lineCap: .round)).frame(width: 112, height: 112)
+                        .rotationEffect(.degrees(spin ? 360 : 0)).animation(reduced ? nil : .linear(duration: 1.8).repeatForever(autoreverses: false), value: spin)
+                    Circle().fill(Theme.goldGradient).frame(width: 74,height: 74)
+                    Text("M.S").font(.title2.bold()).foregroundStyle(.black)
+                }.frame(maxWidth: .infinity).padding(.vertical, 8)
+                Text(active < steps.count ? steps[active] : "Отчёт готов").font(.title2.bold()).contentTransition(.opacity)
+                Text("Этап \(min(active+1,steps.count)) из \(steps.count) · фактическое состояние обработки").font(.caption).foregroundStyle(.secondary)
+                StudioShareBar(fraction: Double(active) / Double(steps.count))
+                ForEach(steps.indices, id: \.self) { i in
+                    HStack(spacing: 10) {
+                        if i < active { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success) }
+                        else if i == active { ProgressView().tint(Theme.gold) }
+                        else { Image(systemName: "circle").foregroundStyle(.secondary) }
+                        Text(steps[i]).font(.subheadline).foregroundStyle(i <= active ? Color.primary : Color.secondary)
+                    }.padding(.vertical, 3)
                 }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(steps.indices, id: \.self) { i in
-                        HStack(spacing: 10) {
-                            ZStack {
-                                if i < done {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(Theme.success)
-                                        .transition(.scale.combined(with: .opacity))
-                                } else if i == done {
-                                    ProgressView().controlSize(.mini).tint(Theme.gold)
-                                } else {
-                                    Circle().stroke(Theme.stroke, lineWidth: 1.5).frame(width: 14, height: 14)
-                                }
-                            }
-                            .frame(width: 18)
-                            Text("> " + steps[i])
-                                .font(.system(.footnote, design: .monospaced))
-                                .foregroundStyle(i <= done ? Color.white : Color.white.opacity(0.35))
-                        }
-                    }
-                }
-                .padding(14)
-                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .padding(22)
-            .frame(maxWidth: 340)
-            .background(Theme.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Theme.gold.opacity(0.25)))
-            .shadow(color: Theme.gold.opacity(0.15), radius: 30)
-            .padding(24)
-        }
-        .onAppear { spin = !reducedMotion }
-        .task(id: phase) {
-            done = 0
-            for i in 1...steps.count {
-                do { try await Task.sleep(nanoseconds: 550_000_000) } catch { return }
-                guard !Task.isCancelled else { return }
-                withAnimation(reducedMotion ? nil : Theme.snappy) { done = i }
-                Haptics.soft()
-            }
-        }
+                Text("Продолжительность зависит от размера таблиц.").font(.caption2).foregroundStyle(.secondary)
+            }.padding(24).frame(maxWidth: 350).background(Theme.card, in: RoundedRectangle(cornerRadius: 28))
+                .overlay(RoundedRectangle(cornerRadius: 28).stroke(Theme.gold.opacity(0.3))).padding(18)
+        }.onAppear { spin = !reduced }.animation(reduced ? nil : .easeInOut(duration: 0.2), value: active)
     }
 }
