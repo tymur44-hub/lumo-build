@@ -549,8 +549,9 @@ struct RevenueChart: View {
     let report: SalesReport
     let palette: Palette
     @State private var progress: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
-    private var p: Double { palette.animated ? progress : 1 }
+    private var p: Double { palette.animated && !reducedMotion ? progress : 1 }
 
     var body: some View {
         chart
@@ -564,10 +565,11 @@ struct RevenueChart: View {
                     }
                 }
             }
-            .onAppear {
-                guard palette.animated else { return }
+            .task(id: kind) {
+                guard palette.animated, !reducedMotion else { progress = 1; return }
                 progress = 0
-                withAnimation(.spring(response: 0.9, dampingFraction: 0.8).delay(0.1)) { progress = 1 }
+                do { try await Task.sleep(nanoseconds: 90_000_000) } catch { return }
+                withAnimation(.easeOut(duration: 0.7)) { progress = 1 }
             }
     }
 
@@ -575,25 +577,25 @@ struct RevenueChart: View {
     private var chart: some View {
         switch kind {
         case .days:
-            let maxV = report.daily.map(\.revenue).max() ?? 1
+            let domain = StudioChartDomain.range(report.daily.map(\.revenue))
             Chart(report.daily) { d in
                 BarMark(x: .value("День", d.date, unit: .day), y: .value("Выручка", d.revenue * p))
                     .foregroundStyle(Theme.goldGradient)
                     .cornerRadius(3)
             }
-            .chartYScale(domain: 0...(maxV * 1.08))
+            .chartYScale(domain: domain)
         case .hours:
             let med = ReportBuilder.median(report.hourly.map(\.avgRevenue))
-            let maxV = report.hourly.map(\.avgRevenue).max() ?? 1
+            let domain = StudioChartDomain.range(report.hourly.map(\.avgRevenue))
             Chart(report.hourly) { h in
                 BarMark(x: .value("Час", "\(h.hour)"), y: .value("Выручка", h.avgRevenue * p))
                     .foregroundStyle(h.avgRevenue < med * 0.5 ? AnyShapeStyle(Theme.danger) : AnyShapeStyle(Theme.goldGradient))
                     .cornerRadius(4)
             }
-            .chartYScale(domain: 0...(maxV * 1.08))
+            .chartYScale(domain: domain)
         case .weekdays:
             let mean = report.weekdays.reduce(0) { $0 + $1.avgRevenue } / Double(max(report.weekdays.count, 1))
-            let maxV = report.weekdays.map(\.avgRevenue).max() ?? 1
+            let domain = StudioChartDomain.range(report.weekdays.map(\.avgRevenue))
             Chart(report.weekdays) { w in
                 BarMark(x: .value("День", w.name), y: .value("Выручка", w.avgRevenue * p))
                     .foregroundStyle(w.avgRevenue < mean * 0.8 ? AnyShapeStyle(Theme.danger) : AnyShapeStyle(Theme.goldGradient))
@@ -602,7 +604,7 @@ struct RevenueChart: View {
                     .foregroundStyle(palette.secondary.opacity(0.6))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
             }
-            .chartYScale(domain: 0...(maxV * 1.08))
+            .chartYScale(domain: domain)
         }
     }
 }
