@@ -56,6 +56,9 @@ struct MainView: View {
     @State private var tab: AppTab = .home
     @State private var pickedDocument: URL?
     @State private var showIntelligence = false
+    @State private var showPlans = false
+    @Environment(\.scenePhase) private var scenePhase
+    private let access = StudioAccess.shared
     @AppStorage(IntelligenceClient.privacyKey) private var intelligencePermission = "unset"
     @State private var showIntelligencePermission = false
     @State private var openLatestAfterAssistant = false
@@ -85,11 +88,11 @@ struct MainView: View {
 
                 HStack(spacing: 14) {
                     Button {
-                        flow.startImport()
+                        if access.canImport { flow.startImport() } else { showPlans = true }
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: "plus").foregroundStyle(Theme.gold)
-                            Text("Загрузить файл").font(.subheadline.weight(.semibold))
+                            Text(access.canImport ? "Загрузить файл" : "Доступ и тарифы").font(.subheadline.weight(.semibold))
                         }
                         .frame(maxWidth: .infinity, minHeight: 52)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
@@ -98,14 +101,14 @@ struct MainView: View {
                     .buttonStyle(PressableStyle())
                     IntelligenceOrb {
                         Haptics.soft()
-                        showIntelligence = true
+                        if access.extended { showIntelligence = true } else { showPlans = true }
                     }
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 6)
 
-                TabBar(tab: $tab) { flow.startImport() }
+                TabBar(tab: $tab) { if access.canImport { flow.startImport() } else { showPlans = true } }
                     .padding(.top, 6)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 4)
@@ -119,6 +122,25 @@ struct MainView: View {
             }
         }
         .animation(.easeInOut(duration: 0.35), value: flow.phase)
+        .task {
+            await access.refresh()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                if Task.isCancelled { break }
+                if scenePhase == .active { await access.refresh() }
+            }
+        }
+        .onChange(of: scenePhase) { _, value in
+            if value == .active { access.tick(); Task { await access.refresh() } }
+        }
+        .sheet(isPresented: $showPlans) {
+            NavigationStack {
+                StudioPlansView()
+                    .navigationTitle("Тарифы")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { showPlans = false } } }
+            }.preferredColorScheme(.dark)
+        }
         .onAppear {
             if intelligencePermission == "unset" { showIntelligencePermission = true }
         }
@@ -144,6 +166,8 @@ struct MainView: View {
         }
         .sheet(isPresented: $showIntelligence, onDismiss: finishAssistant) {
             NavigationStack {
+                Group {
+                if access.extended {
                 VoiceAnalystView(report: latestReal, previous: previousReal,
                     onOpenReport: {
                         openLatestAfterAssistant = true
@@ -154,6 +178,8 @@ struct MainView: View {
                         showIntelligence = false
                     })
                 .background(Theme.background)
+                } else { StudioPlansView() }
+                }
                 .navigationTitle("M.S Intelligence")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
