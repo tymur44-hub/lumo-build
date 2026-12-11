@@ -1040,6 +1040,8 @@ private struct IntelligenceSettingsView: View {
     @AppStorage(IntelligenceClient.endpointKey) private var endpoint = ""
     @State private var address = ""
     @State private var accessKey = ""
+    @AppStorage(IntelligenceClient.autoReviewKey) private var autoReview = false
+    @State private var automatic = false
     @State private var consent = false
     @State private var error = ""
 
@@ -1054,6 +1056,8 @@ private struct IntelligenceSettingsView: View {
                     SecureField("Ключ доступа сервера", text: $accessKey)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     Toggle("Разрешаю передачу вопроса, истории и рассчитанных показателей на этот сервер", isOn: $consent)
+                    Toggle("Автоматически дополнять каждый новый отчёт на сервере", isOn: $automatic)
+                    Text("При включении рассчитанные показатели новых отчётов будут автоматически отправляться на выбранный сервер. Исходный документ не отправляется.").font(.caption).foregroundStyle(.secondary)
                     Button("Подключить") {
                         guard let url = IntelligenceClient.endpoint(address),
                               accessKey.count >= 32, accessKey.utf8.allSatisfy({ (33...126).contains($0) }),
@@ -1061,13 +1065,16 @@ private struct IntelligenceSettingsView: View {
                             error = "Введите действительный HTTPS-адрес и ключ доступа длиной от 32 символов."
                             return
                         }
+                        autoReview = false
                         endpoint = url.absoluteString
+                        autoReview = automatic
                         dismiss()
                     }.disabled(!consent)
                     if !error.isEmpty { Text(error).foregroundStyle(.red).font(.footnote) }
                 }
                 Section {
                     Button("Отключить сервер", role: .destructive) {
+                        autoReview = false
                         endpoint = ""
                         IntelligenceClient.clearToken()
                         dismiss()
@@ -1079,7 +1086,7 @@ private struct IntelligenceSettingsView: View {
             .navigationTitle("M.S Intelligence")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
-            .onAppear { address = endpoint.isEmpty ? IntelligenceClient.liteEndpoint : endpoint; accessKey = IntelligenceClient.token() ?? "" }
+            .onAppear { address = endpoint.isEmpty ? IntelligenceClient.liteEndpoint : endpoint; accessKey = IntelligenceClient.token() ?? ""; automatic = autoReview }
         }
         .preferredColorScheme(.dark)
     }
