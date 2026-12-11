@@ -247,7 +247,7 @@ struct TipsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text("M.S • BUSINESS STUDIO").font(.caption2.weight(.bold)).tracking(2).foregroundStyle(Theme.gold)
+                    Text("M.S • BUSINESS HUB").font(.caption2.weight(.bold)).tracking(2).foregroundStyle(Theme.gold)
                     Text("Ваш бизнес").font(.system(size: 34, weight: .bold, design: .rounded)).studioEntrance(0, style: .focus)
                     Text("Управляйте цифрами, проверяйте идеи и находите точки роста.").foregroundStyle(.secondary)
                     if let r = report {
@@ -275,6 +275,8 @@ struct TipsView: View {
                             Button("Загрузить файл") { flow.startImport() }.buttonStyle(GoldButtonStyle())
                         }.card()
                     }
+                    BusinessHubPanels(report: report)
+                    Text("Студия и инструменты").font(.title3.bold())
                     ForEach(Array([BusinessTool.simulator, .model, .voice, .plans, .tips].enumerated()), id: \.element.id) { index, tool in
                         Button { Haptics.soft(); selected = ((tool == .simulator || tool == .voice) && !access.extended) ? .plans : tool } label: {
                             HStack(spacing: 14) {
@@ -299,7 +301,7 @@ struct TipsView: View {
                 switch tool {
                 case .health: if let r = report { BusinessHealthView(report: r, previous: previous) }
                 case .simulator: if access.extended { CafeSimulator(report: report) } else { StudioPlansView() }
-                case .model: StudioModelEditor(report: report)
+                case .model: StudioProjectsView(report: report)
                 case .voice: if access.extended { VoiceAnalystView(report: report, previous: previous) } else { StudioPlansView() }
                 case .plans: StudioPlansView()
                 case .tips: LegacyTipsView()
@@ -326,14 +328,14 @@ private struct BusinessSheet<Content: View>: View {
     }
 }
 
-private struct HealthFactor: Identifiable {
+struct HealthFactor: Identifiable {
     let title: String
     let detail: String
     let score: Double
     let weight: Double
     var id: String { title }
 }
-private struct HealthSnapshot {
+struct HealthSnapshot {
     let factors: [HealthFactor]
     let score: Int?
     var title: String {
@@ -366,7 +368,7 @@ private struct HealthSnapshot {
         score = weight >= 40 ? Int((rows.reduce(0) { $0 + $1.score * $1.weight } / weight).rounded()) : nil
     }
 }
-private struct HealthRing: View {
+struct HealthRing: View {
     let score: Int?
     var tint: Color { (score ?? 0) >= 80 ? Theme.success : (score ?? 0) >= 60 ? Theme.gold : Theme.danger }
     var body: some View {
@@ -382,7 +384,7 @@ private struct HealthRing: View {
         }.padding(6).accessibilityLabel("Индекс здоровья: " + (score.map { String($0) } ?? "нет данных"))
     }
 }
-private struct BusinessHealthView: View {
+struct BusinessHealthView: View {
     let report: SalesReport
     let previous: SalesReport?
     var body: some View {
