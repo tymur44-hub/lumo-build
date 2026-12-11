@@ -674,7 +674,7 @@ private struct BusinessPlansView: View {
     }
 }
 
-private enum BusinessAnswers {
+enum BusinessAnswers {
     static func answer(_ question: String, report: SalesReport?, previous: SalesReport?) -> String {
         guard let r = report else { return "Загрузите отчёт, чтобы я мог проанализировать показатели." }
         let q = question.lowercased()
