@@ -140,6 +140,7 @@ struct SalesReport: Codable, Identifiable {
     var parsedRows: Int? = nil
     var discountDataComplete: Bool? = nil
     var quantityDataComplete: Bool? = nil
+    var intelligenceReview: IntelligenceReview? = nil
 }
 
 extension SalesReport {
