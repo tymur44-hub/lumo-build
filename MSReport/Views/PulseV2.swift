@@ -4,7 +4,9 @@ import Charts
 /// All v2 local preferences and planning records are isolated by signed-in account.
 enum MS2Local {
     static func key(_ name: String) -> String {
-        "ms.v2." + (WorkspaceAccount.shared.userID ?? "locked") + "." + name
+        let value = UserDefaults.standard.string(forKey: "ms.v2.activeAccount") ?? ""
+        let id = UUID(uuidString: value)?.uuidString.lowercased() ?? "locked"
+        return "ms.v2." + id + "." + name
     }
     static func decode<T: Decodable>(_ type: T.Type, _ data: Data, fallback: T) -> T {
         (try? JSONDecoder().decode(type, from: data)) ?? fallback
@@ -15,6 +17,7 @@ enum MS2Local {
     static func previous(_ r: SalesReport, in reports: [SalesReport]) -> SalesReport? {
         // Never compare overlapping periods, different known stores or demo data.
         let names = Set(r.stores.map(\.name))
+        guard !names.isEmpty else { return nil }
         return reports.filter {
             !$0.isDemo && $0.id != r.id && $0.periodEnd < r.periodStart &&
             Set($0.stores.map(\.name)) == names
@@ -335,7 +338,8 @@ struct PulseView: View {
 struct MS2Sheet<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
-    @ViewBuilder let content: () -> Content
+    let content: () -> Content
+    init(title: String, @ViewBuilder content: @escaping () -> Content) { self.title = title; self.content = content }
     var body: some View {
         NavigationStack {
             content().background(Theme.background).navigationTitle(title).navigationBarTitleDisplayMode(.inline)
