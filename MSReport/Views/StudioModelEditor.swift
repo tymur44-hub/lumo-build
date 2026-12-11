@@ -59,6 +59,7 @@ struct StudioModelEditor: View {
     @State private var resetConfirm = false
     @State private var initialized = false
     @State private var topView = false
+    @State private var moveMode = false
     @State private var notice = ""
     private let access = StudioAccess.shared
 
@@ -76,17 +77,31 @@ struct StudioModelEditor: View {
                     Spacer()
                     Button { resetConfirm = true } label: { Image(systemName: "arrow.counterclockwise").font(.title3).foregroundStyle(Theme.gold) }.disabled(!editable)
                 }
-                StudioSceneHost(model: model, selected: selected, topView: topView, reduceMotion: reduceMotion) { id in
+                StudioSceneHost(model: model, selected: selected, topView: topView, moveMode: moveMode && editable, reduceMotion: reduceMotion, onSelect: { id in
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { selected = id }
                     Haptics.soft()
-                }.frame(height: 340).clipShape(RoundedRectangle(cornerRadius: 24))
+                }, onMoveStart: { snapshot() }, onMove: { id, x, z in
+                    guard editable, let i = model.pieces.firstIndex(where: { $0.id == id }) else { return }
+                    model.pieces[i].x = min(model.width/2-0.3,max(-model.width/2+0.3,x))
+                    model.pieces[i].z = min(model.depth/2-0.3,max(-model.depth/2+0.3,z))
+                }).frame(height: 340).clipShape(RoundedRectangle(cornerRadius: 24))
                     .overlay(alignment: .topTrailing) {
                         Button { topView.toggle() } label: {
                             Label(topView ? "3D" : "План", systemImage: topView ? "cube" : "square.grid.3x3")
                                 .font(.caption.bold()).padding(10).background(.ultraThinMaterial, in: Capsule())
                         }.padding(12)
                     }
-                Text("Касание — выбрать объект. Свайп — вращать камеру, щипок — масштаб. Положение объекта меняется кнопками и ползунками ниже.").font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Button { moveMode = false } label: {
+                        Label("Камера", systemImage: "camera.rotate").font(.caption.bold()).frame(maxWidth: .infinity).padding(10)
+                            .background(!moveMode ? Theme.gold.opacity(0.20) : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 12))
+                    }.buttonStyle(.plain)
+                    Button { moveMode = true } label: {
+                        Label("Переместить", systemImage: "arrow.up.and.down.and.arrow.left.and.right").font(.caption.bold()).frame(maxWidth: .infinity).padding(10)
+                            .background(moveMode ? Theme.gold.opacity(0.20) : Theme.cardRaised, in: RoundedRectangle(cornerRadius: 12))
+                    }.buttonStyle(.plain).disabled(!editable)
+                }
+                Text(moveMode ? "Коснитесь объекта, затем перетащите его по полу. Точные настройки — ниже." : "Касание — выбрать объект. Свайп — вращать камеру, щипок — масштаб.").font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Button { library = true } label: { Label("Добавить", systemImage: "plus.circle.fill") }.buttonStyle(GoldButtonStyle()).disabled(!editable || model.pieces.count >= access.modelLimit)
                     Button { if let previous = undoStack.popLast() { model = previous; selected = nil } } label: {
@@ -110,7 +125,7 @@ struct StudioModelEditor: View {
                     sizeSlider("Глубина", value: $model.depth)
                 }.card().disabled(!editable)
                 if let i = selectedIndex {
-                    inspector(i).disabled(!editable || model.pieces.count > access.modelLimit)
+                    inspector(i).disabled(!editable)
                 }
                 if !model.pieces.isEmpty {
                     Text("Объекты проекта").font(.headline)
@@ -250,8 +265,11 @@ private struct StudioSceneHost: UIViewRepresentable {
     let model: StudioLayout
     let selected: UUID?
     let topView: Bool
+    let moveMode: Bool
     let reduceMotion: Bool
     let onSelect: (UUID?) -> Void
+    let onMoveStart: () -> Void
+    let onMove: (UUID,Double,Double) -> Void
     static let colors: [UIColor] = [.init(red:0.65,green:0.45,blue:0.28,alpha:1),.systemTeal,.systemOrange,.systemGray,.white,.systemGreen]
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context:Context) -> SCNView {
@@ -264,12 +282,18 @@ private struct StudioSceneHost: UIViewRepresentable {
         view.scene = scene; view.pointOfView = camera; view.allowsCameraControl = true; view.antialiasingMode = .multisampling4X; view.preferredFramesPerSecond = 60
         let tap = UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tap(_:)))
         view.addGestureRecognizer(tap)
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        pan.isEnabled = false
+        view.addGestureRecognizer(pan)
+        context.coordinator.moveGesture = pan
         return view
     }
     func updateUIView(_ view:SCNView,context:Context) {
-        let c = context.coordinator; c.onSelect = onSelect
+        let c = context.coordinator; c.onSelect = onSelect; c.onMove = onMove; c.onMoveStart = onMoveStart; c.selected = selected
+        view.allowsCameraControl = !moveMode
+        c.moveGesture?.isEnabled = moveMode
         guard let scene = view.scene, let camera = scene.rootNode.childNode(withName:"camera",recursively:false) else { return }
-        SCNTransaction.begin(); SCNTransaction.animationDuration = reduceMotion ? 0 : 0.15
+        SCNTransaction.begin(); SCNTransaction.animationDuration = reduceMotion || moveMode ? 0 : 0.15
         if c.width != model.width || c.depth != model.depth {
             scene.rootNode.childNode(withName:"floor",recursively:false)?.removeFromParentNode()
             let floor = SCNNode(geometry:SCNBox(width:CGFloat(model.width),height:0.15,length:CGFloat(model.depth),chamferRadius:0.05))
@@ -331,6 +355,32 @@ private struct StudioSceneHost: UIViewRepresentable {
         var width = 0.0, depth = 0.0
         var cameraMode:Bool?
         var onSelect:((UUID?)->Void)?
+        var onMoveStart: (() -> Void)?
+        var onMove: ((UUID,Double,Double) -> Void)?
+        var selected: UUID?
+        weak var moveGesture: UIPanGestureRecognizer?
+        private var moving: UUID?
+        private var offset = SIMD2<Float>(0,0)
+        private func planePoint(_ view: SCNView, _ point: CGPoint) -> SIMD2<Float>? {
+            let a = view.unprojectPoint(SCNVector3(Float(point.x),Float(point.y),0))
+            let b = view.unprojectPoint(SCNVector3(Float(point.x),Float(point.y),1))
+            let dy = b.y-a.y
+            guard abs(dy) > 0.00001 else { return nil }
+            let t = -a.y/dy
+            let x = a.x+(b.x-a.x)*t, z = a.z+(b.z-a.z)*t
+            guard x.isFinite, z.isFinite else { return nil }
+            return SIMD2<Float>(x,z)
+        }
+        @objc func pan(_ gesture: UIPanGestureRecognizer) {
+            guard let view = gesture.view as? SCNView else { return }
+            if gesture.state == .ended || gesture.state == .cancelled || gesture.state == .failed { moving = nil; return }
+            guard let p = planePoint(view,gesture.location(in:view)) else { return }
+            if gesture.state == .began {
+                guard let id = selected, let node = nodes[id] else { return }
+                moving = id; offset = SIMD2<Float>(node.position.x,node.position.z)-p; onMoveStart?()
+            }
+            if let id = moving { onMove?(id,Double(p.x+offset.x),Double(p.y+offset.y)) }
+        }
         @objc func tap(_ gesture:UITapGestureRecognizer) {
             guard let view = gesture.view as? SCNView else { return }
             for hit in view.hitTest(gesture.location(in:view),options:nil) {
