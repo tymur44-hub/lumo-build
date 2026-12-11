@@ -248,7 +248,7 @@ struct TipsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("M.S • BUSINESS STUDIO").font(.caption2.weight(.bold)).tracking(2).foregroundStyle(Theme.gold)
-                    Text("Ваш бизнес").font(.system(size: 34, weight: .bold, design: .rounded))
+                    Text("Ваш бизнес").font(.system(size: 34, weight: .bold, design: .rounded)).studioEntrance(0, style: .focus)
                     Text("Управляйте цифрами, проверяйте идеи и находите точки роста.").foregroundStyle(.secondary)
                     if let r = report {
                         let h = HealthSnapshot(r, previous: previous)
@@ -275,7 +275,7 @@ struct TipsView: View {
                             Button("Загрузить файл") { flow.startImport() }.buttonStyle(GoldButtonStyle())
                         }.card()
                     }
-                    ForEach([BusinessTool.simulator, .model, .voice, .plans, .tips]) { tool in
+                    ForEach(Array([BusinessTool.simulator, .model, .voice, .plans, .tips].enumerated()), id: \.element.id) { index, tool in
                         Button { Haptics.soft(); selected = ((tool == .simulator || tool == .voice) && !access.extended) ? .plans : tool } label: {
                             HStack(spacing: 14) {
                                 Image(systemName: tool.icon).font(.system(size: 24, weight: .semibold))
@@ -289,6 +289,7 @@ struct TipsView: View {
                                 Image(systemName: ((tool == .simulator || tool == .voice) && !access.extended) ? "lock.fill" : "chevron.right").font(.caption.weight(.bold)).foregroundStyle(Theme.gold)
                             }.card(radius: 20)
                         }.buttonStyle(PressableStyle(scale: 0.98))
+                        .studioEntrance(index + 1, style: .slide)
                     }
                 }.padding(18)
             }.scrollIndicators(.hidden).toolbar(.hidden, for: .navigationBar)
@@ -610,6 +611,7 @@ struct VoiceAnalystView: View {
     var onOpenReport: (() -> Void)?
     var onUpload: (() -> Void)?
     @AppStorage(IntelligenceClient.privacyKey) private var permission = "unset"
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @State private var autoSubmitVoice = false
     @StateObject private var speech = BusinessSpeech()
     @State private var result: IntelligencePresentation?
@@ -633,8 +635,8 @@ struct VoiceAnalystView: View {
                 VStack(spacing: 12) {
                     Image(systemName: speech.recording ? "waveform.circle.fill" : "waveform.circle")
                         .font(.system(size: 62, weight: .light)).foregroundStyle(Theme.gold)
-                        .symbolEffect(.pulse, options: .repeating, isActive: speech.recording || thinking)
-                    Text(speech.recording ? "Слушаю…" : thinking ? "Анализирую…" : "Чем помочь?").font(.title2.bold())
+                        .symbolEffect(.pulse, options: .repeating, isActive: !reducedMotion && (speech.recording || thinking))
+                    Text(speech.recording ? "Слушаю…" : thinking ? "Анализирую…" : "Чем помочь?").font(.title2.bold()).contentTransition(.opacity).animation(reducedMotion ? nil : .easeInOut(duration: 0.24), value: speech.recording).animation(reducedMotion ? nil : .easeInOut(duration: 0.24), value: thinking)
                     Text(report == nil ? "Сначала загрузите отчёт" : "Ваш персональный аналитик").font(.caption).foregroundStyle(.secondary)
                     Button {
                         if speech.recording { speech.stop() } else {
@@ -647,7 +649,7 @@ struct VoiceAnalystView: View {
                         Label(speech.recording ? "Завершить и отправить" : "Спросить голосом",
                               systemImage: speech.recording ? "stop.fill" : "mic.fill")
                     }.buttonStyle(GoldButtonStyle())
-                }.card()
+                }.card().studioEntrance(0, style: .focus)
                 if !speech.error.isEmpty { Text(speech.error).font(.footnote).foregroundStyle(Theme.danger) }
                 HStack(spacing: 8) {
                     TextField("Задайте вопрос", text: $speech.text, axis: .vertical)
@@ -658,7 +660,7 @@ struct VoiceAnalystView: View {
                     }
                     .disabled(speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityLabel("Отправить вопрос")
-                }.padding(.horizontal, 12).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 22))
+                }.padding(.horizontal, 12).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 22)).studioEntrance(1, style: .rise)
 
                 if thinking {
                     HStack(spacing: 12) {
