@@ -1,5 +1,6 @@
 import SwiftUI
-import SafariServices
+import WebKit
+import UIKit
 
 struct StudioPlansView: View {
     private let access = StudioAccess.shared
@@ -12,8 +13,9 @@ struct StudioPlansView: View {
     @State private var notice = ""
     @State private var showGuide = false
     private struct Checkout: Identifiable {
-        let url: URL
-        var id: String { url.absoluteString }
+        let form: StudioAccess.CheckoutForm
+        let order: String
+        var id: String { order }
     }
 
     var body: some View {
@@ -100,7 +102,7 @@ struct StudioPlansView: View {
         }
         .onChange(of: access.paidOrder) { _, _ in checkPayment() }
         .sheet(item: $checkout, onDismiss: { Task { await access.refresh(); checkPayment() } }) { item in
-            PaymentBrowser(url: item.url).ignoresSafeArea()
+            PaymentScreen(form: item.form) { checkout = nil }
         }
         .sheet(item: $success) { plan in
             VStack(spacing: 22) {
@@ -123,9 +125,9 @@ struct StudioPlansView: View {
         buying = true; notice = ""
         defer { buying = false }
         do {
-            let (url, order) = try await access.checkout(plan)
+            let (form, order) = try await access.checkout(plan)
             pendingOrder = order
-            checkout = Checkout(url: url)
+            checkout = Checkout(form: form, order: order)
         } catch { notice = "Не удалось открыть платёжную форму. Повторите попытку." }
     }
 
@@ -137,12 +139,97 @@ struct StudioPlansView: View {
     }
 }
 
-private struct PaymentBrowser: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        let controller = SFSafariViewController(url: url)
-        controller.preferredControlTintColor = .systemOrange
-        return controller
+/// Send the official payment form directly to YooMoney. No bank-card input is handled by M.S.
+private struct PaymentScreen: View {
+    let form: StudioAccess.CheckoutForm
+    let close: () -> Void
+    @State private var method: String?
+    @State private var failed = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let method {
+                    PaymentBrowser(form: form, method: method, finish: close, fail: { failed = true })
+                        .overlay(alignment: .bottom) {
+                            if failed {
+                                Text("Не удалось открыть страницу оплаты. Закройте её и проверьте статус заказа перед повторной попыткой.")
+                                    .font(.footnote).padding().background(.ultraThinMaterial)
+                            }
+                        }
+                } else {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Label("Безопасная оплата", systemImage: "lock.shield").font(.caption.bold()).foregroundStyle(Theme.gold)
+                        Text("Оплата тарифа").font(.largeTitle.bold())
+                        Text(form.sum.replacingOccurrences(of: ".00", with: "") + " ₽").font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(Theme.gold)
+                        Text("Разовый платёж за один месяц. Далее откроется официальная страница ЮMoney для подтверждения перевода.").font(.subheadline).foregroundStyle(.secondary)
+                        Button { method = "AC" } label: { Label("Банковская карта", systemImage: "creditcard.fill") }.buttonStyle(GoldButtonStyle())
+                        Button { method = "PC" } label: { Label("Кошелёк ЮMoney", systemImage: "wallet.bifold") }.buttonStyle(GhostButtonStyle())
+                        Text("Данные карты вводятся только на странице платёжного сервиса. Тариф активируется после получения подтверждения от ЮMoney.").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                    }.padding(24)
+                }
+            }
+            .background(Theme.background)
+            .navigationTitle("ЮMoney")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть", action: close).foregroundStyle(Theme.gold) } }
+        }.preferredColorScheme(.dark)
     }
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+private struct PaymentBrowser: UIViewRepresentable {
+    let form: StudioAccess.CheckoutForm
+    let method: String
+    let finish: () -> Void
+    let fail: () -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(finish: finish, fail: fail) }
+    func makeUIView(context: Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
+        // No scripts, message handlers or access to payment fields.
+        var request = URLRequest(url: URL(string: "https://yoomoney.ru/quickpay/confirm")!)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        let fields = ["receiver": form.receiver, "quickpay-form": "button", "paymentType": method, "sum": form.sum, "label": form.label,
+                      "successURL": StudioAccess.endpoint.absoluteString + "?complete=1"]
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        request.httpBody = fields.sorted { $0.key < $1.key }.map {
+            ($0.key.addingPercentEncoding(withAllowedCharacters: allowed) ?? "") + "=" + ($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+        }.joined(separator: "&").data(using: .utf8)
+        view.load(request)
+        return view
+    }
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.finish = finish
+        context.coordinator.fail = fail
+    }
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        var finish: () -> Void
+        var fail: () -> Void
+        init(finish: @escaping () -> Void, fail: @escaping () -> Void) { self.finish = finish; self.fail = fail }
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url else { decisionHandler(.cancel); return }
+            if url.scheme == "https", url.host == StudioAccess.endpoint.host, url.path == StudioAccess.endpoint.path,
+               URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(where: { $0.name == "complete" && $0.value == "1" }) == true {
+                decisionHandler(.cancel)
+                finish() // Redirect alone never grants access; the plan is checked against the server.
+                return
+            }
+            guard url.scheme == "https" || url.absoluteString == "about:blank" else { decisionHandler(.cancel); return }
+            decisionHandler(.allow)
+        }
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            if navigationAction.targetFrame == nil, navigationAction.request.url?.scheme == "https" { webView.load(navigationAction.request) }
+            return nil
+        }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { fail() }
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { fail() }
+        }
+    }
 }
