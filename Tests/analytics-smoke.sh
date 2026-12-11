@@ -47,6 +47,11 @@ precondition(r.regions?.first?.name == "X" && r.regions?.first?.revenue == 500)
 precondition(r.items.first?.revenue == 600)
 let decoded = try JSONDecoder().decode(SalesReport.self, from: JSONEncoder().encode(r))
 precondition(decoded.managers?.count == 2)
+precondition(decoded.intelligenceReview?.findings.contains(where: { $0.title == "Качество исходных данных" }) == true)
+precondition(decoded.intelligenceReview?.findings.contains(where: { $0.title == "Зависимость от ассортимента" }) == true)
+precondition(decoded.intelligenceReview?.limitations.contains(where: { $0.contains("Валовая прибыль не рассчитана") }) == true)
+precondition(decoded.intelligenceReview?.serverConclusion == nil)
+precondition(decoded.intelligenceReview?.findings.contains(where: { $0.title == "Динамика последних двух недель" }) == false)
 let incomplete = RawTable(headers: ["Дата","Сумма","Себестоимость"], rows: [["46024","100","50"],["46025","200",""]])
 let r2 = try ReportBuilder.makeReport(table: incomplete, mapping: ColumnDetector.detect(headers: incomplete.headers), fileName: "incomplete.csv")
 precondition(r2.revenue == 300 && r2.grossProfit == nil)
@@ -60,7 +65,7 @@ let noQty = try ReportBuilder.makeReport(table: reordered, mapping: ColumnDetect
 precondition(noQty.quantityDataComplete == false)
 print("Analytics smoke tests passed")
 SWIFT
-swiftc MSReport/Model/Models.swift MSReport/Analysis/ReportBuilder.swift \
+swiftc MSReport/Model/Models.swift MSReport/Analysis/ReportBuilder.swift MSReport/Analysis/IntelligenceReview.swift \
     MSReport/Import/ValueParser.swift MSReport/Import/SpreadsheetReaders.swift \
     MSReport/Import/ZipArchive.swift MSReport/Import/FileLoader.swift "$tmp/main.swift" -o "$tmp/analytics"
 "$tmp/analytics" "$tmp/sample.xlsx"
