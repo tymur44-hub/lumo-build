@@ -262,7 +262,7 @@ struct PulseView: View {
         let amount = selected?.revenue ?? (range == 0 ? r.revenue : slice.reduce(0) { $0 + $1.revenue })
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Выручка").font(.headline)
+                Text(selected == nil ? "Выручка" : "Продажи точки").font(.headline)
                 Spacer()
                 if !r.stores.isEmpty {
                     Menu {
@@ -284,7 +284,7 @@ struct PulseView: View {
                 }.pickerStyle(.segmented)
                 Text(range == 0 ? r.periodTitle : "Данные за последние \(count) дней файла; не календарный текущий период.").font(.caption2).foregroundStyle(.secondary)
             } else {
-                Text("Для отдельной точки доступен итог за весь файл. Дневной разбивки по точкам нет.").font(.caption).foregroundStyle(.secondary)
+                Text("Для отдельной точки доступен оборот из группировки файла. Возвраты не распределены, дневной разбивки по точкам нет.").font(.caption).foregroundStyle(.secondary)
             }
         }.card(radius: 24)
     }
