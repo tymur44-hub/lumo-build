@@ -20,20 +20,19 @@ struct DashboardView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 16) {
                     header.appear(0)
 
                     if let latest = store.latest {
                         latestCard(latest).appear(1)
                         kpis(latest).appear(2)
-                        if let goal = goalCard(latest) { goal.appear(3) }
-                        topInsights(latest).appear(4)
+                        summaryCard(latest).appear(3)
+                        if let goal = goalCard(latest) { goal.appear(4) }
                     } else {
                         emptyHero.appear(1)
                     }
 
-                    quickActions.appear(5)
-                    tipOfDay.appear(6)
+
                 }
                 .padding(.horizontal, 18)
                 .padding(.top, 8)
@@ -58,12 +57,12 @@ struct DashboardView: View {
                 Text(greeting + (profileStore.profile.name.isEmpty ? "" : ","))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Text(profileStore.profile.name.isEmpty ? "M.S Отчёт" : profileStore.profile.name)
+                Text(profileStore.profile.shopName.isEmpty ? "Ваш бизнес" : profileStore.profile.shopName)
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 if !profileStore.profile.shopName.isEmpty {
-                    Label(profileStore.profile.shopName, systemImage: "cup.and.saucer.fill")
+                    Label("M.S Intelligence", systemImage: "sparkles")
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Theme.gold)
                 }
@@ -136,16 +135,45 @@ struct DashboardView: View {
     }
 
     private func kpis(_ r: SalesReport) -> some View {
-        let prev = store.previous
+        let prev = store.reports.filter { !$0.isDemo && $0.id != r.id && $0.periodEnd < r.periodStart && Set($0.stores.map(\.name)) == Set(r.stores.map(\.name)) }.max { $0.periodEnd < $1.periodEnd }
         return HStack(spacing: 10) {
-            kpi("Выручка", value: Fmt.compact(r.revenue) + " ₽", current: r.revenue / Double(max(r.dayCount, 1)),
-                previous: prev.map { $0.revenue / Double(max($0.dayCount, 1)) }, icon: "banknote")
-            kpi(r.checksEstimated ? "Ср. продажа" : "Ср. чек", value: Fmt.rub(r.avgCheck), current: r.avgCheck,
-                previous: prev?.avgCheck, icon: "receipt")
-            kpi(r.checksEstimated ? "Продаж" : "Чеков", value: Fmt.int(Double(r.checks)),
-                current: Double(r.checks) / Double(max(r.dayCount, 1)),
-                previous: prev.map { Double($0.checks) / Double(max($0.dayCount, 1)) }, icon: "person.2")
+            if r.quantityDataComplete == true {
+                kpi("Продано единиц", value: Fmt.num(r.itemsSold), current: r.itemsSold / Double(max(1, r.dayCount)),
+                    previous: prev.flatMap { $0.quantityDataComplete == true ? $0.itemsSold / Double(max(1, $0.dayCount)) : nil }, icon: "shippingbox")
+            } else {
+                kpi(r.checksEstimated ? "Строки продаж" : "Чеки", value: Fmt.int(Double(r.checks)), current: Double(r.checks) / Double(max(1, r.dayCount)),
+                    previous: nil, icon: "receipt")
+            }
+            kpi(r.checksEstimated ? "Средняя сумма" : "Средний чек", value: Fmt.rub(r.avgCheck), current: r.avgCheck,
+                previous: prev.flatMap { $0.checksEstimated == r.checksEstimated ? $0.avgCheck : nil }, icon: "banknote")
         }
+    }
+
+    private func summaryCard(_ r: SalesReport) -> some View {
+        Button {
+            Haptics.soft()
+            path.append(r.id)
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Главное по отчёту", systemImage: "sparkles")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.gold)
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+                }
+                if let item = r.items.first {
+                    Text("Лидер продаж — \(item.name): \(Fmt.rub(item.revenue)).")
+                        .font(.subheadline)
+                }
+                if let insight = r.insights.first {
+                    Text(insight.title).font(.subheadline).foregroundStyle(.secondary)
+                }
+                Text("На основе загруженного файла").font(.caption2).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(radius: 22, padding: 16)
+        }.buttonStyle(PressableStyle())
     }
 
     private func kpi(_ title: String, value: String, current: Double, previous: Double?, icon: String) -> some View {
@@ -182,11 +210,11 @@ struct DashboardView: View {
                 }
                 .frame(width: 70, height: 70)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Цель на месяц").font(.caption).foregroundStyle(.secondary)
+                    Text("Цель на месяц · оценка темпа").font(.caption).foregroundStyle(.secondary)
                     Text(Fmt.rub(goal)).font(.system(.headline, design: .rounded))
                     Text(progress >= 1
                          ? "Темп выше цели — отлично"
-                         : "Не хватает \(Fmt.rub(goal - monthRevenue)). Находки закрывают \(Fmt.pct(min(r.foundPerMonth / max(goal - monthRevenue, 1), 1)))")
+                         : "До цели при текущем темпе: \(Fmt.rub(goal - monthRevenue))")
                         .font(.caption)
                         .foregroundStyle(progress >= 1 ? Theme.success : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
