@@ -15,6 +15,7 @@ struct AnalyticsV2: View {
     @State private var remove: SalesReport?
     @State private var compare = false
     @State private var slides: SalesReport?
+    @State private var constructor: SalesReport?
     private struct Meta: Codable {
         var title = ""
         var folder = ""
@@ -100,6 +101,7 @@ struct AnalyticsV2: View {
                                     Menu {
                                         Button("Переименовать / папка") { newName = meta(r).title; newFolder = meta(r).folder; rename = r }
                                         Button(meta(r).archived ? "Вернуть из архива" : "В архив") { edit(r) { $0.archived.toggle() } }
+                                        Button("Конструктор отчёта") { constructor = r }
                                         Button("Режим презентации") { slides = r }
                                         Button("Удалить", role: .destructive) { remove = r }
                                     } label: { Image(systemName: "ellipsis.circle").foregroundStyle(Theme.gold).font(.title3) }
@@ -136,6 +138,7 @@ struct AnalyticsV2: View {
                 }
             }
         }
+        .sheet(item: $constructor) { r in MS2Sheet(title: "Конструктор") { MS2ReportConstructor(report: r) } }
         .fullScreenCover(item: $slides) { r in MS2Presentation(report: r) }
         .confirmationDialog("Удалить отчёт?", isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }), titleVisibility: .visible) {
             Button("Удалить", role: .destructive) { if let r = remove { store.delete(r.id); var all = values; all.removeValue(forKey: r.id.uuidString); metadata = MS2Local.encode(all) }; remove = nil }
