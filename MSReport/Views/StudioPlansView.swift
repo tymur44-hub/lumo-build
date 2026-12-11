@@ -13,6 +13,8 @@ struct StudioPlansView: View {
     @State private var success: StudioPlan?
     @State private var notice = ""
     @State private var showGuide = false
+    @State private var selectedPlan = StudioPlan.business
+    @State private var comparePlans = false
     private struct Checkout: Identifiable {
         let form: StudioAccess.CheckoutForm
         let order: String
@@ -23,7 +25,8 @@ struct StudioPlansView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Label("M.S • MEMBERSHIP", systemImage: "sparkles").font(.caption.bold()).tracking(1.7).foregroundStyle(Theme.gold)
-                Text("Ваш тариф").font(.largeTitle.bold()).studioEntrance(0, style: .focus)
+                MS2Heading(brand: "M.S MEMBERSHIP", title: "Раскройте потенциал бизнеса", subtitle: "Выберите доступные возможности для вашей организации.")
+                MembershipCardV2(plan: access.plan, title: access.title, subtitle: "Ваш текущий доступ").studioEntrance(0, style: .focus)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Image(systemName: access.plan == nil ? "clock" : "checkmark.seal.fill").foregroundStyle(Theme.gold).font(.title2)
@@ -51,7 +54,11 @@ struct StudioPlansView: View {
                         Button("Проверить оплату") { Task { await access.refresh(); checkPayment() } }.buttonStyle(GhostButtonStyle())
                     }.card(radius: 18)
                 }
-                ForEach(Array(StudioPlan.allCases.enumerated()), id: \.element.id) { index, plan in
+                Picker("Тариф", selection: $selectedPlan) {
+                    ForEach(StudioPlan.allCases) { plan in Text(plan.rawValue).tag(plan) }
+                }.pickerStyle(.segmented)
+                MembershipCardV2(plan: selectedPlan, title: selectedPlan.rawValue, subtitle: "\(selectedPlan.price) ₽ · один месяц")
+                ForEach(Array([selectedPlan].enumerated()), id: \.element.id) { index, plan in
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text(plan.rawValue).font(.title2.bold())
@@ -81,6 +88,12 @@ struct StudioPlansView: View {
                     }.card(radius: 24)
                     .studioEntrance(index + 2, style: .rise)
                 }
+                Button("Сравнить все тарифы") { comparePlans = true }.buttonStyle(GhostButtonStyle())
+                VStack(alignment: .leading, spacing: 9) {
+                    Label("Центр использования", systemImage: "gauge.with.dots.needle.67percent").font(.headline).foregroundStyle(Theme.gold)
+                    Text("Доступный лимит 3D-объектов: \(access.modelLimit)").font(.subheadline)
+                    Text(access.extended ? "Голосовой помощник и симулятор доступны" : "Голосовой помощник и симулятор — с Business").font(.caption).foregroundStyle(.secondary)
+                }.card(radius: 18)
                 if !access.checkoutAvailable {
                     Label("Оплата пока недоступна", systemImage: "lock").font(.headline).foregroundStyle(Theme.gold)
                     Text("Платёжный сервис ещё не настроен. Деньги не списываются, платный доступ не включается до подтверждения.").font(.caption).foregroundStyle(.secondary)
@@ -103,6 +116,7 @@ struct StudioPlansView: View {
             if value == .active { Task { await access.refresh(); checkPayment() } }
         }
         .onChange(of: access.paidOrder) { _, _ in checkPayment() }
+        .sheet(isPresented: $comparePlans) { MS2Sheet(title: "Сравнение тарифов") { MembershipComparisonV2() } }
         .sheet(item: $checkout, onDismiss: { Task { await access.refresh(); checkPayment() } }) { item in
             PaymentScreen(form: item.form) { checkout = nil }
         }
@@ -111,6 +125,7 @@ struct StudioPlansView: View {
                 Spacer()
                 Image(systemName: "checkmark.seal.fill").font(.system(size: 85, weight: .light)).foregroundStyle(Theme.goldGradient)
                     .symbolEffect(.bounce, value: showGuide)
+                MembershipCardV2(plan: plan, title: plan.rawValue, subtitle: "Подписка активирована")
                 Text("Тариф \(plan.rawValue) включён!").font(.largeTitle.bold()).multilineTextAlignment(.center).studioEntrance(1, style: .focus)
                 Text("Оплата подтверждена. Теперь вам доступны:").foregroundStyle(.secondary).multilineTextAlignment(.center)
                 ForEach(Array(plan.features.enumerated()), id: \.offset) { index, item in Label(item, systemImage: "checkmark.circle.fill").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).foregroundStyle(Theme.gold).studioEntrance(index + 2, style: .slide) }
