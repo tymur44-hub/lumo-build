@@ -171,8 +171,7 @@ private struct WorkspaceSetup:View {
                 Button{
                     if page<3{move(1)}else{
                         Task{
-                            let id=account.userID
-                            if await account.setup(draft,claim:claim),claim,let id{ReportStore.adoptLegacy(accountID:id)}
+                            _ = await account.setup(draft,claim:claim)
                         }
                     }
                 }label:{HStack{if account.busy{ProgressView().tint(.black)};Text(page==3 ? "Создать рабочее пространство":"Продолжить");Image(systemName:"arrow.right")}}.buttonStyle(GoldButtonStyle()).disabled(account.busy || !valid)
