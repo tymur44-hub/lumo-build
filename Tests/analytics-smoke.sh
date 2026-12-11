@@ -63,6 +63,15 @@ let reordered = RawTable(headers: ["Регион","Товар","Total","Date"], 
 precondition(ColumnDetector.automaticMapping(for: reordered) != nil)
 let noQty = try ReportBuilder.makeReport(table: reordered, mapping: ColumnDetector.detect(headers: reordered.headers), fileName: "no-qty.csv")
 precondition(noQty.quantityDataComplete == false)
+let validCard = IntelligenceCard(kind: "finding", title: "Товар", detail: "Проверка", value: "30%", fraction: 0.3)
+let valid = IntelligencePresentation(version: 2, mode: "rules", cards: [validCard])
+precondition(valid.isValid)
+precondition(!IntelligencePresentation(version: 2, mode: "rules", cards: [validCard, validCard]).isValid)
+precondition(!IntelligencePresentation(version: 2, mode: "rules", cards: [IntelligenceCard(kind: "risk", title: "Риск", detail: "Тест", value: nil, fraction: 1.5)]).isValid)
+var decorated = r
+decorated.intelligenceReview?.presentation = valid
+let roundTrip = try JSONDecoder().decode(SalesReport.self, from: JSONEncoder().encode(decorated))
+precondition(roundTrip.intelligenceReview?.presentation?.isValid == true)
 print("Analytics smoke tests passed")
 SWIFT
 swiftc MSReport/Model/Models.swift MSReport/Analysis/ReportBuilder.swift MSReport/Analysis/IntelligenceReview.swift \
