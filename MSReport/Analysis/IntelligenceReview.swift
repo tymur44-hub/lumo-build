@@ -13,6 +13,7 @@ struct IntelligenceReview: Codable {
     var serverConclusion: String? = nil
     var serverModel: String? = nil
     var serverUnavailable: Bool? = nil
+    var presentation: IntelligencePresentation? = nil
 
     var facts: String {
         (findings.map { "\($0.title): \($0.evidence) Действие: \($0.action)" } +
@@ -108,5 +109,49 @@ enum IntelligenceReviewBuilder {
         if r.hourly.isEmpty { limitations.append("Нет почасовых данных: нельзя определить часы максимального спроса.") }
         limitations.append("Чистая прибыль, причины изменения спроса и будущая выручка без дополнительных сведений не подтверждаются.")
         return IntelligenceReview(findings: findings, limitations: limitations)
+    }
+}
+
+
+/// Typed result returned by Intelligence. Values are display strings, not source data mutations.
+struct IntelligenceCard: Codable, Identifiable {
+    let kind: String
+    let title: String
+    let detail: String
+    let value: String?
+    let fraction: Double?
+    var id: String { kind + ":" + title }
+
+    var icon: String {
+        switch kind {
+        case "summary": return "sparkles"
+        case "risk": return "exclamationmark.triangle.fill"
+        case "action": return "arrow.up.right.circle.fill"
+        case "missing": return "doc.badge.ellipsis"
+        case "metric": return "chart.bar.xaxis"
+        default: return "lightbulb.fill"
+        }
+    }
+}
+
+struct IntelligencePresentation: Codable {
+    let version: Int
+    let mode: String
+    let cards: [IntelligenceCard]
+
+    var isValid: Bool {
+        version == 2 && mode == "rules" && !cards.isEmpty && cards.count <= 30 &&
+        Set(cards.map(\.id)).count == cards.count &&
+        cards.allSatisfy {
+            ["summary", "finding", "risk", "action", "missing", "metric"].contains($0.kind) &&
+            !$0.title.isEmpty && $0.title.count <= 160 &&
+            !$0.detail.isEmpty && $0.detail.count <= 2500 &&
+            ($0.value?.count ?? 0) <= 120 &&
+            ($0.fraction.map { $0.isFinite && $0 >= 0 && $0 <= 1 } ?? true)
+        }
+    }
+
+    var spoken: String {
+        cards.map { [$0.title, $0.value, $0.detail].compactMap { $0 }.joined(separator: ". ") }.joined(separator: "\n")
     }
 }
