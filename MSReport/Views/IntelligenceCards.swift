@@ -4,11 +4,13 @@ struct IntelligenceCards: View {
     let presentation: IntelligencePresentation
     var palette: Palette = .app
     var compact = false
+    var report: SalesReport? = nil
+    @State private var selected: IntelligenceCard?
 
     private var groups: [(String, String, [IntelligenceCard])] {
         let categories: [(String, String, [String])] = [
             ("Главное", "sparkles", ["summary", "metric"]),
-            ("Находки", "lightbulb.fill", ["finding"]),
+            ("Находки и подробная аналитика", "lightbulb.fill", ["finding"]),
             ("Риски", "exclamationmark.triangle.fill", ["risk"]),
             ("Что сделать", "arrow.up.right.circle.fill", ["action"]),
             ("Что уточнить", "doc.badge.ellipsis", ["missing"])
@@ -29,7 +31,7 @@ struct IntelligenceCards: View {
                         .background(Theme.gold.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
                     VStack(alignment: .leading, spacing: 3) {
                         Text("M.S Intelligence").font(.title2.bold())
-                        Text("Анализ завершён · аналитический режим").font(.caption).foregroundStyle(palette.secondary)
+                        Text(palette.animated ? "Нажмите на карточку для подробностей" : "Результаты анализа").font(.caption).foregroundStyle(palette.secondary)
                     }
                     Spacer(minLength: 0)
                 }
@@ -48,7 +50,19 @@ struct IntelligenceCards: View {
                             Text("\(entry.element.2.count)").font(.caption).foregroundStyle(palette.secondary)
                         }.padding(.horizontal, 4)
                         ForEach(entry.element.2) { card in
-                            IntelligenceResultCard(card: card, palette: palette)
+                            if palette.animated {
+                                Button {
+                                    Haptics.soft()
+                                    selected = card
+                                } label: {
+                                    IntelligenceResultCard(card: card, palette: palette, interactive: true)
+                                }.buttonStyle(PressableStyle(scale: 0.985))
+                            } else {
+                                IntelligenceResultCard(card: card, palette: palette)
+                                if let explanation = card.explanation {
+                                    Text(explanation).font(.caption).foregroundStyle(palette.secondary)
+                                }
+                            }
                         }
                     }
                 }
@@ -57,12 +71,18 @@ struct IntelligenceCards: View {
             }
         }
         .foregroundStyle(palette.text)
+        .sheet(item: $selected) { card in
+            IntelligenceDetailView(card: card, report: report)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
     }
 }
 
 struct IntelligenceResultCard: View {
     let card: IntelligenceCard
     let palette: Palette
+    var interactive = false
 
     private var tint: Color {
         switch card.kind {
@@ -93,6 +113,12 @@ struct IntelligenceResultCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
+                if interactive {
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.secondary)
+                }
+            }
+            if interactive {
+                Text("Подробнее").font(.caption.weight(.semibold)).foregroundStyle(Theme.gold)
             }
             if let fraction = card.fraction, fraction.isFinite, (0...1).contains(fraction) {
                 ProgressView(value: fraction)
