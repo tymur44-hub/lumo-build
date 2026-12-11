@@ -6,7 +6,10 @@ struct IntelligenceDetailView: View {
     let card: IntelligenceCard
     let report: SalesReport?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @State private var chartProgress = 0.0
     @State private var sortByProfit = false
+    private var growth: Double { reducedMotion ? 1 : chartProgress }
     @State private var search = ""
     @State private var selectedGroup: GroupStat?
     @State private var selectedItem: ItemStat?
@@ -82,15 +85,16 @@ struct IntelligenceDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     IntelligenceResultCard(card: card, palette: .app)
+                        .studioEntrance(0, style: .focus)
                     if let report {
                         Text(report.periodTitle).font(.caption).foregroundStyle(.secondary)
                         if !group.isEmpty {
-                            groupSection
+                            groupSection.studioEntrance(1, style: .slide)
                         } else if section == "items", !report.items.isEmpty {
-                            itemSection(report)
+                            itemSection(report).studioEntrance(1, style: .slide)
                         } else if !points.isEmpty {
-                            if section == "overview" { overviewMetrics(report) }
-                            trendSection
+                            if section == "overview" { overviewMetrics(report).studioEntrance(1, style: .rise) }
+                            trendSection.studioEntrance(2, style: .focus)
                         } else if section == "profit" {
                             overviewMetrics(report)
                             if report.grossProfit == nil {
@@ -122,6 +126,12 @@ struct IntelligenceDetailView: View {
                 .padding(18)
             }
             .background(Theme.background)
+            .task {
+                guard !reducedMotion else { chartProgress = 1; return }
+                chartProgress = 0
+                do { try await Task.sleep(nanoseconds: 120_000_000) } catch { return }
+                withAnimation(.easeOut(duration: 0.8)) { chartProgress = 1 }
+            }
             .navigationTitle("Подробный анализ")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() }.foregroundStyle(Theme.gold) } }
@@ -187,12 +197,14 @@ struct IntelligenceDetailView: View {
             }
             let top = Array(orderedGroups.prefix(10))
             Chart(top) { row in
-                BarMark(x: .value("Сумма", sortByProfit && groupProfitAvailable ? row.grossProfit ?? 0 : row.revenue),
+                BarMark(x: .value("Сумма", (sortByProfit && groupProfitAvailable ? row.grossProfit ?? 0 : row.revenue) * growth),
                         y: .value("Группа", row.name))
                     .foregroundStyle(Theme.gold)
             }
+            .chartXScale(domain: StudioChartDomain.range(top.map { sortByProfit && groupProfitAvailable ? ($0.grossProfit ?? 0) : $0.revenue }))
             .chartYAxis { AxisMarks(position: .leading) }
             .frame(height: CGFloat(max(140, top.count * 36)))
+            .animation(reducedMotion ? nil : .easeInOut(duration: 0.4), value: sortByProfit)
             Text("На графике до 10 групп; ниже — все группы. Продажи положительные, до возвратов. \(groupProfitAvailable ? "Валовая прибыль не учитывает операционные расходы." : "Валовая прибыль по группам не подтверждена; для старых отчётов может потребоваться повторный импорт.")")
                 .font(.caption).foregroundStyle(.secondary)
             TextField("Поиск по названию", text: $search).textFieldStyle(.roundedBorder)
@@ -206,7 +218,7 @@ struct IntelligenceDetailView: View {
                         Text(Fmt.rub(sortByProfit && groupProfitAvailable ? (row.grossProfit ?? 0) : row.revenue)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                     }
-                    ProgressView(value: max(0, min(1, row.share))).tint(Theme.gold)
+                    StudioShareBar(fraction: row.share)
                     Text("Доля продаж: \(Fmt.pct(row.share)) · в день с данными: \(Fmt.rub(row.perDay))")
                         .font(.caption).foregroundStyle(.secondary)
                     Text("\(report?.checksEstimated == true ? "Строки" : "Чеки группы"): \(row.checks) · средняя сумма: \(Fmt.rub(row.avgCheck))")
@@ -216,7 +228,8 @@ struct IntelligenceDetailView: View {
                             .font(.caption.weight(.medium))
                     }
                 }.card(radius: 16, padding: 12)
-                }.buttonStyle(.plain)
+                }.buttonStyle(PressableStyle(scale: 0.98))
+                .studioEntrance(1, style: .slide)
             }
             }
         }
@@ -226,8 +239,9 @@ struct IntelligenceDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Ассортимент · \(report.items.count)").font(.headline)
             Chart(Array(report.items.prefix(10))) { item in
-                BarMark(x: .value("Продажи", item.revenue), y: .value("Товар", item.name)).foregroundStyle(Theme.gold)
-            }.chartYAxis { AxisMarks(position: .leading) }
+                BarMark(x: .value("Продажи", item.revenue * growth), y: .value("Товар", item.name)).foregroundStyle(Theme.goldGradient).cornerRadius(3)
+            }.chartXScale(domain: StudioChartDomain.range(report.items.prefix(10).map(\.revenue)))
+            .chartYAxis { AxisMarks(position: .leading) }
                 .frame(height: CGFloat(max(140, min(10, report.items.count) * 36)))
             Text("График: до 10 лидеров. Ниже — все товары, положительные продажи до возвратов.").font(.caption).foregroundStyle(.secondary)
             TextField("Поиск товара", text: $search).textFieldStyle(.roundedBorder)
@@ -241,7 +255,7 @@ struct IntelligenceDetailView: View {
                         Text(Fmt.rub(item.revenue)).foregroundStyle(Theme.gold).font(.subheadline.weight(.semibold))
                         Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                     }
-                    ProgressView(value: max(0, min(1, item.share))).tint(Theme.gold)
+                    StudioShareBar(fraction: item.share)
                     Text("Доля: \(Fmt.pct(item.share)) · ABC: \(item.abc)" + (report.quantityDataComplete == true ? " · ед.: \(Fmt.num(item.quantity))" : ""))
                         .font(.caption).foregroundStyle(.secondary)
                     if let margin = item.margin {
@@ -259,9 +273,10 @@ struct IntelligenceDetailView: View {
             Text("Динамика · \(points.count) интервалов").font(.headline)
             let shown = Array(points.suffix(31))
             Chart(shown) { p in
-                BarMark(x: .value("Период", p.label), y: .value("Сумма", p.amount))
-                    .foregroundStyle(Theme.gold)
+                BarMark(x: .value("Период", p.label), y: .value("Сумма", p.amount * growth))
+                    .foregroundStyle(Theme.goldGradient).cornerRadius(4)
             }
+            .chartYScale(domain: StudioChartDomain.range(shown.map(\.amount)))
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
             .frame(height: 200)
             Text("Последние \(shown.count) интервалов на графике. Ниже — все доступные интервалы. Даты без записей не заполняются нулями; неполные периоды могут быть несопоставимы.")
@@ -276,6 +291,7 @@ struct IntelligenceDetailView: View {
                     Spacer()
                     Text(Fmt.rub(p.amount)).font(.subheadline.weight(.semibold))
                 }.card(radius: 12, padding: 10)
+                .studioEntrance(0, style: .calm)
             }
             }
         }.card(radius: 20)
@@ -295,7 +311,7 @@ struct IntelligenceDetailView: View {
         HStack {
             Text(title).font(.subheadline).foregroundStyle(.secondary)
             Spacer()
-            Text(value).font(.subheadline.weight(.semibold))
+            Text(value).font(.subheadline.weight(.semibold)).contentTransition(.numericText())
         }
     }
 
@@ -304,5 +320,6 @@ struct IntelligenceDetailView: View {
             Label(title, systemImage: icon).foregroundStyle(Theme.gold).font(.headline)
             Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading).card(radius: 20)
+            .studioEntrance(3, style: .rise)
     }
 }
