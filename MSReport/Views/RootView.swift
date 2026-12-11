@@ -34,20 +34,7 @@ enum AppTab: Hashable, CaseIterable {
 }
 
 struct RootView: View {
-    @Environment(ProfileStore.self) private var profile
-
-    var body: some View {
-        ZStack {
-            if profile.onboarded {
-                MainView()
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.04)), removal: .opacity))
-            } else {
-                OnboardingView()
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.5), value: profile.onboarded)
-    }
+    var body: some View { WorkspaceGate() }
 }
 
 struct MainView: View {
@@ -141,15 +128,7 @@ struct MainView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { showPlans = false } } }
             }.preferredColorScheme(.dark)
         }
-        .onAppear {
-            if intelligencePermission == "unset" { showIntelligencePermission = true }
-        }
-        .alert("Включить M.S Intelligence?", isPresented: $showIntelligencePermission) {
-            Button("Включить") { intelligencePermission = "allowed" }
-            Button("Только на устройстве", role: .cancel) { intelligencePermission = "denied" }
-        } message: {
-            Text("Для расширенного анализа на обработку отправляются рассчитанные показатели, названия товаров, необходимые сведения о продажах и заданные вопросы. Исходные файлы остаются на iPhone. Разрешение можно изменить в Intelligence.")
-        }
+
         .sheet(isPresented: $flow.showPicker, onDismiss: finishDocumentSelection) {
             NativeReportPicker { url in
                 // Keep the copied URL until the picker is completely dismissed.
