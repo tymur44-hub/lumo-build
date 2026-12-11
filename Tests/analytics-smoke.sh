@@ -72,6 +72,14 @@ var decorated = r
 decorated.intelligenceReview?.presentation = valid
 let roundTrip = try JSONDecoder().decode(SalesReport.self, from: JSONEncoder().encode(decorated))
 precondition(roundTrip.intelligenceReview?.presentation?.isValid == true)
+let costTable = RawTable(headers: ["Дата","Менеджер","Сумма","Себестоимость"], rows: [["46024","A","100","40"],["46024","A","200","80"],["46025","B","300","100"]])
+let costReport = try ReportBuilder.makeReport(table: costTable, mapping: ColumnDetector.detect(headers: costTable.headers), fileName: "cost.csv")
+precondition(costReport.grossProfit == 380)
+precondition(costReport.managers?.first(where: { $0.name == "A" })?.grossProfit == 180)
+precondition(costReport.managers?.first(where: { $0.name == "B" })?.grossProfit == 200)
+precondition(r.managers?.allSatisfy { $0.grossProfit == nil } == true)
+let detailCard = IntelligenceCard(kind: "finding", title: "Менеджеры", detail: "Продажи", value: nil, fraction: nil, section: "managers", explanation: "Сравнение", nextStep: "Проверка")
+precondition(IntelligencePresentation(version: 3, mode: "rules", cards: [detailCard]).isValid)
 print("Analytics smoke tests passed")
 SWIFT
 swiftc MSReport/Model/Models.swift MSReport/Analysis/ReportBuilder.swift MSReport/Analysis/IntelligenceReview.swift \
