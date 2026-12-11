@@ -10,6 +10,11 @@ struct ProfileView: View {
     private let access = StudioAccess.shared
     @State private var confirmDeleteAll = false
     @State private var confirmReset = false
+    @State private var tutorial = false
+    @State private var voiceSettings = false
+    @State private var biometric = false
+    @State private var saveError = ""
+    private let account = WorkspaceAccount.shared
 
     private var profile: UserProfile { profileStore.profile }
 
@@ -23,6 +28,13 @@ struct ProfileView: View {
                     stats.appear(1)
                     goal.appear(2)
 
+                    settingsGroup("Организация") {
+                        row("Моя организация", icon: "building.2", value: profile.shopName) { editing = true }
+                        divider
+                        row("Расположение", icon: "mappin.circle", value: [profile.city, profile.country ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")) { editing = true }
+                        divider
+                        row("Мои точки", icon: "storefront", value: profile.points == 0 ? "Онлайн" : String(profile.points)) { editing = true }
+                    }.studioEntrance(2, style: .slide)
                     settingsGroup("Подписка") {
                         row("Мой тариф", icon: "creditcard.fill", value: access.title) { showPlans = true }
                     }
@@ -46,10 +58,22 @@ struct ProfileView: View {
                         .padding(.vertical, 10)
                         divider
                         row("Изменить профиль", icon: "pencil") { editing = true }
+                        divider
+                        row("Голос Intelligence", icon: "waveform") { voiceSettings = true }
+                        divider
+                        HStack(spacing: 12) {
+                            icon("faceid")
+                            Toggle("Вход с Face ID", isOn: Binding(get: { biometric }, set: { value in
+                                Task { if await account.enableFaceID(value) { biometric = value } }
+                            })).tint(Theme.gold)
+                        }.padding(.vertical, 10)
+                        if !account.error.isEmpty { Text(account.error).font(.caption).foregroundStyle(Theme.danger) }
                     }
                     .appear(4)
 
                     settingsGroup("Помощь") {
+                        row("Повторить знакомство", icon: "play.circle") { tutorial = true }
+                        divider
                         row("Полный разбор от M.S", icon: "paperplane") {
                             open("https://t.me/ms_sales_report_bot")
                         }
@@ -63,13 +87,13 @@ struct ProfileView: View {
                     settingsGroup("Данные") {
                         row("Удалить все отчёты", icon: "trash", destructive: true) { confirmDeleteAll = true }
                         divider
-                        row("Выйти и сбросить профиль", icon: "rectangle.portrait.and.arrow.right", destructive: true) { confirmReset = true }
+                        row("Выйти из аккаунта", icon: "rectangle.portrait.and.arrow.right", destructive: true) { confirmReset = true }
                     }
                     .appear(6)
 
                     VStack(spacing: 4) {
                         Text("M.S Отчёт \(Bundle.main.appVersion)")
-                        Label("Данные хранятся только на этом телефоне", systemImage: "lock.fill")
+                        Label("Отчёты и 3D-проект хранятся на iPhone", systemImage: "lock.fill")
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -87,10 +111,21 @@ struct ProfileView: View {
                     .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { showPlans = false } } }
                 }.preferredColorScheme(.dark)
             }
+            .onAppear { biometric = account.faceIDEnabled }
+            .sheet(isPresented: $voiceSettings) {
+                NavigationStack { ScrollView { WorkspaceVoiceSettings().padding(24) }.background(Theme.background).navigationTitle("Голос Intelligence").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { voiceSettings = false } } } }.preferredColorScheme(.dark)
+            }
+            .fullScreenCover(isPresented: $tutorial) {
+                WorkspaceTutorial(name: profile.name, industry: profile.industry ?? "Другое") { tutorial = false; Task { _ = await account.save(tutorial: true) } }
+            }
             .sheet(isPresented: $editing) {
                 EditProfileView(profile: profile) { updated in
-                    withAnimation(Theme.spring) { profileStore.profile = updated }
-                    Haptics.success()
+                    Task {
+                        if await account.save(updated) {
+                            withAnimation(Theme.spring) { profileStore.profile = updated }
+                            Haptics.success()
+                        } else { saveError = account.error }
+                    }
                 }
             }
             .confirmationDialog("Удалить все отчёты?", isPresented: $confirmDeleteAll, titleVisibility: .visible) {
@@ -101,13 +136,15 @@ struct ProfileView: View {
             } message: {
                 Text("Это действие нельзя отменить.")
             }
-            .confirmationDialog("Сбросить профиль?", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Сбросить", role: .destructive) {
+            .alert("Не удалось сохранить", isPresented: Binding(get: { !saveError.isEmpty }, set: { if !$0 { saveError = "" } })) { Button("OK") { saveError = "" } } message: { Text(saveError) }
+            .confirmationDialog("Выйти из аккаунта?", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Выйти", role: .destructive) {
                     Haptics.warning()
-                    profileStore.reset()
+                    StudioNarrator.shared.stop(immediate: true)
+                    account.signOut()
                 }
             } message: {
-                Text("Отчёты останутся, а профиль и приветственные экраны начнутся заново.")
+                Text("Ваши отчёты останутся в этом аккаунте на iPhone. Для доступа войдите снова.")
             }
         }
     }
@@ -130,6 +167,8 @@ struct ProfileView: View {
                 if !line.isEmpty {
                     Text(line).font(.subheadline).foregroundStyle(.secondary)
                 }
+                Text(profile.role ?? "Пользователь").font(.caption).foregroundStyle(.secondary)
+                Text(account.email).font(.caption).foregroundStyle(.secondary)
                 Text("В M.S \(Fmt.ago(profile.createdAt).replacingOccurrences(of: " назад", with: ""))")
                     .font(.caption)
                     .foregroundStyle(Theme.gold)
@@ -310,11 +349,14 @@ struct EditProfileView: View {
                 }
                 Section("О вас") {
                     TextField("Имя", text: $draft.name)
-                    TextField("Кофейня или сеть", text: $draft.shopName)
+                    TextField("Название организации", text: $draft.shopName)
+                    TextField("Сфера деятельности", text: Binding(get: { draft.industry ?? "Другое" }, set: { draft.industry = $0 }))
+                    TextField("Должность", text: Binding(get: { draft.role ?? "Владелец бизнеса" }, set: { draft.role = $0 }))
+                    TextField("Страна", text: Binding(get: { draft.country ?? "Россия" }, set: { draft.country = $0 }))
                     TextField("Город", text: $draft.city)
                 }
                 Section {
-                    Stepper("Точек: \(draft.points)", value: $draft.points, in: 1...50)
+                    Stepper("Точек: \(draft.points)", value: $draft.points, in: 0...100000)
                     HStack {
                         Text("Цель в месяц")
                         Spacer()
