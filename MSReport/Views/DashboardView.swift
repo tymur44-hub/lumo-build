@@ -24,10 +24,30 @@ struct DashboardView: View {
                     header.appear(0)
 
                     if let latest = store.latest {
-                        latestCard(latest).appear(1)
-                        kpis(latest).appear(2)
-                        summaryCard(latest).appear(3)
-                        if let goal = goalCard(latest) { goal.appear(4) }
+                        if let result = latest.intelligenceReview?.presentation, result.isValid {
+                            Button {
+                                Haptics.tap()
+                                path.append(latest.id)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    HStack {
+                                        Label("M.S Intelligence", systemImage: "sparkles")
+                                            .font(.headline).foregroundStyle(Theme.gold)
+                                        Spacer()
+                                        Image(systemName: "arrow.up.right").foregroundStyle(Theme.gold)
+                                    }
+                                    Text(latest.periodTitle).font(.caption).foregroundStyle(.secondary)
+                                    IntelligenceCards(presentation: result, compact: true)
+                                    Text("Открыть полный анализ").font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(Theme.gold)
+                                }
+                            }.buttonStyle(.plain)
+                        } else {
+                            latestCard(latest).appear(1)
+                            kpis(latest).appear(2)
+                            summaryCard(latest).appear(3)
+                            if let goal = goalCard(latest) { goal.appear(4) }
+                        }
                     } else {
                         emptyHero.appear(1)
                     }
