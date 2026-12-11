@@ -179,6 +179,7 @@ final class WorkspaceAccount {
             let token=try await accessToken()
             let r=try await request(body,token:token)
             guard let data=r.workspace else {throw Failure(message:"Не удалось создать организацию.")}
+            if claim, let id = userID { ReportStore.adoptLegacy(accountID: id) }
             record=data;return true
         }catch{self.error=error.localizedDescription;return false}
     }
