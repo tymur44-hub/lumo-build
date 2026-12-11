@@ -34,6 +34,7 @@ final class StudioAccess {
     private var receivedUptime: TimeInterval = 0
     private var token: String?
     private var refreshing = false
+    private var accountGeneration = UUID()
     var canImport: Bool { ready && (plan != nil || remaining > 0) }
     var extended: Bool { ready && (plan == .business || plan == .pro) }
     var modelLimit: Int { guard canImport else { return 0 }; switch plan { case .start: return 15; case .business: return 80; case .pro: return 200; case nil: return 6 } }
@@ -77,8 +78,15 @@ final class StudioAccess {
         return key
     }
 
-    private func request(_ body: [String: String]) async throws -> Reply {
-        guard let key = credential() else { throw URLError(.userAuthenticationRequired) }
+    func legacyCredential() -> String? { credential() }
+    func clearAccount() {
+        accountGeneration = UUID()
+        refreshing = false
+        plan = nil; ready = false; checkoutAvailable = false
+        expiresAt = nil; paidOrder = nil; trialUntil = nil; serverAt = nil; remaining = 14; error = nil
+    }
+    @MainActor private func request(_ body: [String: String]) async throws -> Reply {
+        let key = try await WorkspaceAccount.shared.accessToken()
         var r = URLRequest(url: Self.endpoint, timeoutInterval: 12)
         r.httpMethod = "POST"
         r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
@@ -119,13 +127,22 @@ final class StudioAccess {
     @MainActor func refresh() async {
         guard !refreshing else { return }
         refreshing = true
-        defer { refreshing = false }
-        do { accept(try await request(["action":"status"])) }
-        catch { tick(); self.error = "Не удалось проверить доступ. Подключитесь к интернету и повторите."; checkoutAvailable = false }
+        let generation = accountGeneration
+        defer { if generation == accountGeneration { refreshing = false } }
+        do {
+            let reply = try await request(["action":"status"])
+            if generation == accountGeneration { accept(reply) }
+        } catch {
+            if generation == accountGeneration {
+                tick(); self.error = "Не удалось проверить доступ. Подключитесь к интернету и повторите."; checkoutAvailable = false
+            }
+        }
     }
 
     @MainActor func checkout(_ desired: StudioPlan) async throws -> (CheckoutForm, String) {
+        let generation = accountGeneration
         let reply = try await request(["action":"checkout", "plan":desired.rawValue])
+        guard generation == accountGeneration else { throw URLError(.userAuthenticationRequired) }
         accept(reply)
         guard let form = reply.checkoutForm, let order = reply.order,
               UUID(uuidString: order) != nil, form.label == "ms_" + order,
