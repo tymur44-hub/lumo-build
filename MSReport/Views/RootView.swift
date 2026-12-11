@@ -126,7 +126,7 @@ struct MainView: View {
             Button("Включить") { intelligencePermission = "allowed" }
             Button("Только на устройстве", role: .cancel) { intelligencePermission = "denied" }
         } message: {
-            Text("Для расширенного анализа на обработку отправляются рассчитанные показатели, названия товаров и заданные вопросы. Исходные файлы остаются на iPhone. Разрешение можно изменить в Intelligence.")
+            Text("Для расширенного анализа на обработку отправляются рассчитанные показатели, названия товаров, необходимые сведения о продажах и заданные вопросы. Исходные файлы остаются на iPhone. Разрешение можно изменить в Intelligence.")
         }
         .sheet(isPresented: $flow.showPicker, onDismiss: finishDocumentSelection) {
             NativeReportPicker { url in
