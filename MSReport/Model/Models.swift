@@ -106,6 +106,7 @@ struct GroupStat: Codable, Identifiable {
     var checks: Int
     var avgCheck: Double
     var share: Double
+    var grossProfit: Double? = nil
     var id: String { name }
 }
 
