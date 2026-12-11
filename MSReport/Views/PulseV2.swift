@@ -137,6 +137,7 @@ struct PulseView: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @AppStorage private var orderData: Data
     @AppStorage private var hiddenData: Data
+    @AppStorage private var membershipEvents: Bool
     @State private var range = 0
     @State private var point = ""
     @State private var healthOpen = false
@@ -151,6 +152,7 @@ struct PulseView: View {
         _tab = tab
         _orderData = AppStorage(wrappedValue: Data(), MS2Local.key("pulse.order"))
         _hiddenData = AppStorage(wrappedValue: Data(), MS2Local.key("pulse.hidden"))
+        _membershipEvents = AppStorage(wrappedValue: true, MS2Local.key("events.membership"))
     }
     private var report: SalesReport? { store.reports.filter { !$0.isDemo }.max { $0.periodEnd < $1.periodEnd } }
     private var order: [String] {
@@ -315,8 +317,8 @@ struct PulseView: View {
                     }
                     ForEach(r.insights.prefix(8)) { i in VStack(alignment: .leading, spacing: 8) { Text(i.title).font(.headline); Text(i.detail).font(.caption); MS2SaveInsight(insight: i, report: r) }.card() }
                 } else { Text("Новые события появятся после загрузки отчётов.").foregroundStyle(.secondary) }
-                if let expiry = access.expiresAt, access.plan != nil { Label("Тариф действует до " + expiry.formatted(date: .abbreviated, time: .omitted), systemImage: "creditcard").card() }
-                else if access.ready { Label("Пробный доступ: \(access.remaining) дней", systemImage: "clock").card() }
+                if membershipEvents, let expiry = access.expiresAt, access.plan != nil { Label("Тариф действует до " + expiry.formatted(date: .abbreviated, time: .omitted), systemImage: "creditcard").card() }
+                else if membershipEvents, access.ready { Label("Пробный доступ: \(access.remaining) дней", systemImage: "clock").card() }
             }.padding(18)
         }
     }
