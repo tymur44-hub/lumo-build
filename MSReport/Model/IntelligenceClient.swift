@@ -3,6 +3,8 @@ import Security
 
 enum IntelligenceClient {
     static let endpointKey = "ms.intelligence.endpoint"
+    static let liteEndpoint = "https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-intelligence"
+    static func isLite(_ raw: String) -> Bool { endpoint(raw)?.absoluteString == liteEndpoint }
     private static let service = "MSReport.Intelligence"
     struct Turn: Codable {
         let role: String
@@ -31,8 +33,10 @@ enum IntelligenceClient {
     static func endpoint(_ raw: String) -> URL? {
         guard var c = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               c.scheme?.lowercased() == "https", c.host != nil, c.user == nil, c.password == nil,
-              c.query == nil, c.fragment == nil, c.path.isEmpty || c.path == "/" || c.path == "/v1/ask"
+              c.query == nil, c.fragment == nil
         else { return nil }
+        if c.host?.lowercased() == "hkpggfhqxxqegdhrwiue.supabase.co", c.path == "/functions/v1/ms-intelligence", c.port == nil { return c.url }
+        guard c.path.isEmpty || c.path == "/" || c.path == "/v1/ask" else { return nil }
         c.path = "/v1/ask"
         return c.url
     }
@@ -76,8 +80,8 @@ enum IntelligenceClient {
         request.httpMethod = "POST"
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Payload(question: String(question.prefix(2000)), facts: String(facts.prefix(10000)),
-            history: Array(history.suffix(4)).map { Turn(role: $0.role, content: String($0.content.prefix(1000))) }))
+        request.httpBody = try JSONEncoder().encode(Payload(question: String(question.prefix(2000)), facts: isLite(raw) ? facts : String(facts.prefix(10000)),
+            history: (isLite(raw) ? [] : Array(history.suffix(4))).map { Turn(role: $0.role, content: String($0.content.prefix(1000))) }))
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForResource = 115
         config.httpShouldSetCookies = false
