@@ -20,6 +20,9 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Проверить серверный API M.S Core
+        run: python3 -m unittest discover -s IntelligenceServer -v
+
       - name: Проверить расчёты на тестовой таблице
         run: bash Tests/analytics-smoke.sh
 
