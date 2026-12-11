@@ -805,9 +805,19 @@ private final class BusinessSpeech: NSObject, ObservableObject {
     func close() { stop(); synthesizer.stopSpeaking(at: .immediate) }
 }
 
-private struct VoiceAnalystView: View {
+struct VoiceAnalystView: View {
     let report: SalesReport?
     let previous: SalesReport?
+    var onOpenReport: (() -> Void)?
+    var onUpload: (() -> Void)?
+    @State private var autoSubmitVoice = false
+
+    init(report: SalesReport?, previous: SalesReport?, onOpenReport: (() -> Void)? = nil, onUpload: (() -> Void)? = nil) {
+        self.report = report
+        self.previous = previous
+        self.onOpenReport = onOpenReport
+        self.onUpload = onUpload
+    }
     @StateObject private var speech = BusinessSpeech()
     @State private var answer = ""
     @State private var aloud = true
@@ -827,21 +837,31 @@ private struct VoiceAnalystView: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(spacing: 12) {
                     Image(systemName: speech.recording ? "waveform.circle.fill" : "waveform.circle")
-                        .font(.system(size: 80, weight: .light)).foregroundStyle(Theme.gold)
+                        .font(.system(size: 62, weight: .light)).foregroundStyle(Theme.gold)
                         .symbolEffect(.pulse, options: .repeating, isActive: speech.recording)
-                    Text("M.S Аналитик").font(.title.bold())
+                    Text(speech.recording ? "Слушаю…" : thinking ? "Анализирую…" : "Чем помочь?").font(.title2.bold())
                     Text(report == nil ? "Сначала загрузите отчёт" : "Локальный анализ ваших данных").font(.caption).foregroundStyle(.secondary)
                     Label(aiAvailable ? "Apple Intelligence • на устройстве" : "Локальный аналитический режим", systemImage: aiAvailable ? "sparkles" : "cpu").font(.caption2).foregroundStyle(Theme.gold)
                     Button {
-                        if speech.recording { speech.stop() } else { speech.start() }
-                    } label: { Label(speech.recording ? "Остановить запись" : "Задать вопрос голосом", systemImage: speech.recording ? "stop.fill" : "mic.fill") }.buttonStyle(GoldButtonStyle())
+                        if speech.recording { speech.stop() } else {
+                            responseTask?.cancel()
+                            thinking = false
+                            autoSubmitVoice = true
+                            speech.start()
+                        }
+                    } label: { Label(speech.recording ? "Завершить и отправить" : "Спросить голосом", systemImage: speech.recording ? "stop.fill" : "mic.fill") }.buttonStyle(GoldButtonStyle())
                 }.card()
                 if !speech.error.isEmpty { Text(speech.error).font(.footnote).foregroundStyle(Theme.danger) }
-                TextField("Напишите или продиктуйте вопрос", text: $speech.text, axis: .vertical)
-                    .lineLimit(2...5).padding(14).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 14))
-                Toggle("Озвучивать ответ", isOn: $aloud).tint(Theme.gold)
-                Button(thinking ? "Анализирую…" : "Получить ответ") { ask(speech.text) }.buttonStyle(GoldButtonStyle())
+                HStack(spacing: 8) {
+                    TextField("Задайте вопрос", text: $speech.text, axis: .vertical)
+                        .lineLimit(1...4).padding(.vertical, 8)
+                    Button { ask(speech.text) } label: {
+                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
+                            .foregroundStyle(Theme.gold).frame(width: 44, height: 44)
+                    }
                     .disabled(speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityLabel("Отправить вопрос")
+                }.padding(.horizontal, 12).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 22))
                 if !answer.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
                         Label(usedAI ? "Ответ ИИ" : "Анализ отчёта", systemImage: "sparkle").foregroundStyle(Theme.gold).font(.headline)
@@ -850,17 +870,40 @@ private struct VoiceAnalystView: View {
                         Button { speech.speak(answer) } label: { Label("Озвучить ещё раз", systemImage: "speaker.wave.2") }.font(.subheadline)
                     }.card()
                 }
+                if report != nil, let onOpenReport {
+                    Button(action: onOpenReport) {
+                        Label("Открыть последний отчёт", systemImage: "doc.text")
+                    }.buttonStyle(GhostButtonStyle())
+                } else if report == nil, let onUpload {
+                    Button(action: onUpload) {
+                        Label("Загрузить первый файл", systemImage: "doc.badge.plus")
+                    }.buttonStyle(GoldButtonStyle())
+                }
                 Text("Попробуйте спросить").font(.headline)
                 ForEach(["Почему упала прибыль?", "Какой у меня средний чек?", "Когда самый большой поток продаж?", "Какой индекс здоровья бизнеса?"], id: \.self) { question in
                     Button { speech.text = question; ask(question) } label: {
                         HStack { Text(question).font(.subheadline); Spacer(); Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.gold) }.card(radius: 14)
                     }.buttonStyle(.plain)
                 }
+                Toggle("Озвучивать ответ", isOn: $aloud).tint(Theme.gold).font(.subheadline)
                 Text("На совместимых устройствах используется встроенная модель Apple Intelligence. Иначе отвечает локальный алгоритм отчётов. ИИ может ошибаться: проверяйте цифры в отчёте. Микрофон включается по вашему запросу.").font(.caption).foregroundStyle(.secondary)
             }.padding(18)
-        }.onDisappear { responseTask?.cancel(); speech.close() }
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .onChange(of: speech.recording) { wasRecording, isRecording in
+            guard wasRecording, !isRecording, autoSubmitVoice else { return }
+            autoSubmitVoice = false
+            let question = speech.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !question.isEmpty { ask(question) }
+        }
+        .onDisappear {
+            autoSubmitVoice = false
+            responseTask?.cancel()
+            speech.close()
+        }
     }
     private func ask(_ question: String) {
+        autoSubmitVoice = false
         responseTask?.cancel()
         speech.close()
         usedAI = false
