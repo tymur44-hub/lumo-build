@@ -55,9 +55,18 @@ Deno.serve(async(req)=>{
     const raw=new TextDecoder().decode(bytes.subarray(0,size));
     if(kind.startsWith("application/x-www-form-urlencoded")){
       // Signed provider notifications only; never trust redirects or client claims.
-      if(!enabled())return json(503,{error:"unconfigured"});
+      // Accept signed provider test notifications even while live checkout is disabled.
+      // Test notifications must never create or activate a paid entitlement.
+      const secret=env("MS_YOOMONEY_WEBHOOK_SECRET");
+      if(secret.length<8)return json(503,{error:"unconfigured"});
       const p=new URLSearchParams(raw);
-      if(!await verify(p,env("MS_YOOMONEY_WEBHOOK_SECRET")))return json(401,{error:"signature"});
+      if(!await verify(p,secret))return json(401,{error:"signature"});
+      if(p.get("test_notification")==="true"){
+        console.info("MS_BILLING_SIGNED_TEST_OK");
+        return new Response("OK",{status:200});
+      }
+      if(p.has("test_notification")&&p.get("test_notification")!=="false")return json(400,{error:"test_flag"});
+      if(!enabled())return json(503,{error:"unconfigured"});
       const label=p.get("label")||"";
       if(!label.startsWith("ms_"))return new Response("OK",{status:200});
       const order=label.slice(3),operation=p.get("operation_id")||"",amount=cents(p.get("withdraw_amount")),credited=cents(p.get("amount"));
