@@ -64,6 +64,14 @@ enum IntelligenceClient {
                 "months": monthly.isEmpty ? "Нет данных по месяцам." : "Выручка за доступные даты: " + monthly,
                 "discounts": report.discountDataComplete == true ? "Скидки по файлу: \(Fmt.rub(report.discountTotal))." : "Нет полных данных о скидках."
             ].mapValues { String($0.prefix(500)) }
+            let q = question?.lowercased() ?? ""
+            let relevant: [String: [String]] = [
+                "health": ["здоров", "индекс"], "hours": ["час", "пик", "загруз"],
+                "managers": ["менеджер", "кассир", "сотрудник", "продавец"],
+                "regions": ["регион", "город"], "months": ["месяц", "месяч", "динамик", "январ", "феврал", "март", "апрел", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр", "май"],
+                "discounts": ["скид"]
+            ]
+            topics = topics.filter { key, _ in relevant[key]?.contains(where: { q.contains($0) }) == true }
         }
         let payload = Payload(mode: question == nil ? "report" : "question",
                               question: question.map { String($0.prefix(1000)) },
