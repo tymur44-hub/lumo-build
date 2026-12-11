@@ -63,7 +63,7 @@ struct ReportView: View {
             }
         }
         .task {
-            if !displayed.isDemo, IntelligenceClient.allowed,
+            if !displayed.isDemo, StudioAccess.shared.canImport, IntelligenceClient.allowed,
                displayed.intelligenceReview?.presentation?.version != 3 {
                 refreshing = true
                 let updated = await IntelligenceClient.enrichOnImport(displayed)
