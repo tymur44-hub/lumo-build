@@ -7,6 +7,28 @@ struct IntelligenceDetailView: View {
     let report: SalesReport?
     @Environment(\.dismiss) private var dismiss
     @State private var sortByProfit = false
+    @State private var search = ""
+    @State private var selectedGroup: GroupStat?
+    @State private var selectedItem: ItemStat?
+
+    private var section: String? {
+        if let key = card.section { return key }
+        let t = card.title.lowercased()
+        if t.contains("менеджер") { return "managers" }
+        if t.contains("регион") { return "regions" }
+        if t.contains("категори") { return "categories" }
+        if t.contains("точк") { return "stores" }
+        if t.contains("месяц") { return "months" }
+        if t.contains("прибыл") || t.contains("марж") { return "profit" }
+        if t.contains("товар") || t.contains("ассортимент") || t.contains("лидер") { return "items" }
+        if t.contains("час") { return "hours" }
+        if t.contains("недел") { return "weekdays" }
+        if t.contains("динамик") || t.contains("дн") { return "days" }
+        if t.contains("возврат") { return "refunds" }
+        if t.contains("скид") { return "discounts" }
+        if card.kind == "missing" { return "quality" }
+        return "overview"
+    }
 
     private struct Point: Identifiable {
         let label: String
@@ -16,7 +38,7 @@ struct IntelligenceDetailView: View {
 
     private var group: [GroupStat] {
         guard let r = report else { return [] }
-        switch card.section {
+        switch section {
         case "managers": return r.managers ?? []
         case "regions": return r.regions ?? []
         case "stores": return r.stores
@@ -38,7 +60,7 @@ struct IntelligenceDetailView: View {
     private var points: [Point] {
         guard let r = report else { return [] }
         let cal = Calendar.current
-        switch card.section {
+        switch section {
         case "months":
             var totals: [Date: Double] = [:]
             for p in r.daily {
@@ -64,25 +86,31 @@ struct IntelligenceDetailView: View {
                         Text(report.periodTitle).font(.caption).foregroundStyle(.secondary)
                         if !group.isEmpty {
                             groupSection
-                        } else if card.section == "items", !report.items.isEmpty {
+                        } else if section == "items", !report.items.isEmpty {
                             itemSection(report)
                         } else if !points.isEmpty {
-                            if card.section == "overview" { overviewMetrics(report) }
+                            if section == "overview" { overviewMetrics(report) }
                             trendSection
-                        } else if card.section == "profit" {
+                        } else if section == "profit" {
                             overviewMetrics(report)
                             if report.grossProfit == nil {
                                 Text("Для валовой прибыли нужны полные данные о себестоимости и корректном учёте возвратов. Для чистой прибыли также нужны операционные расходы и налоги.")
                                     .font(.subheadline).card(radius: 18)
                             }
-                        } else if card.section == "quality" {
+                        } else if section == "quality" {
                             if let parsed = report.parsedRows, let total = report.sourceRows {
                                 Label("Обработано \(parsed) из \(total) строк", systemImage: "doc.text.magnifyingglass").card(radius: 18)
                             }
-                        } else if card.section == "refunds" {
+                            let review = report.intelligenceReview ?? IntelligenceReviewBuilder.make(report)
+                            ForEach(review.limitations, id: \.self) { text in
+                                Label(text, systemImage: "info.circle").font(.subheadline).card(radius: 14)
+                            }
+                        } else if section == "refunds" {
                             Label(Fmt.rub(report.refundTotal), systemImage: "arrow.uturn.backward").font(.title2.bold()).card(radius: 18)
-                        } else if card.section == "discounts" {
+                        } else if section == "discounts" {
                             Text(report.discountDataComplete == true ? Fmt.rub(report.discountTotal) : "Недостаточно данных о скидках").card(radius: 18)
+                        } else {
+                            Text("В файле нет подробных данных для этого разреза.").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     explanation("Что это означает", icon: "sparkles", text: card.explanation ?? "Вывод основан на данных загруженного отчёта. Причины изменений требуют дополнительной проверки.")
@@ -99,6 +127,53 @@ struct IntelligenceDetailView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { dismiss() }.foregroundStyle(Theme.gold) } }
         }
         .preferredColorScheme(.dark)
+        .sheet(item: $selectedGroup) { row in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(row.name).font(.largeTitle.bold())
+                        VStack(spacing: 14) {
+                            metric("Продажи до возвратов", Fmt.rub(row.revenue))
+                            metric("Доля продаж", Fmt.pct(row.share))
+                            metric("За дату с продажами", Fmt.rub(row.perDay))
+                            metric(report?.checksEstimated == true ? "Строки продаж" : "Чеки группы", String(row.checks))
+                            metric("Средняя сумма", Fmt.rub(row.avgCheck))
+                            metric("Валовая прибыль", row.grossProfit.map { Fmt.rub($0) } ?? "Нет данных")
+                            if let gp = row.grossProfit, row.revenue > 0 {
+                                metric("Валовая маржа", Fmt.pct(gp / row.revenue))
+                            }
+                        }.card(radius: 20)
+                        explanation("Как читать показатели", icon: "info.circle", text: "Сравнение основано на отражённых продажах. Валовая прибыль не включает операционные расходы. Смена, ассортимент и число рабочих дней влияют на сравнение.")
+                    }.padding(18)
+                }.background(Theme.background)
+                .navigationTitle("Подробности")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { selectedGroup = nil }.foregroundStyle(Theme.gold) } }
+            }.preferredColorScheme(.dark)
+        }
+        .sheet(item: $selectedItem) { item in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(item.name).font(.largeTitle.bold())
+                        VStack(spacing: 14) {
+                            metric("Продажи до возвратов", Fmt.rub(item.revenue))
+                            metric("Доля продаж", Fmt.pct(item.share))
+                            metric("ABC-группа", item.abc)
+                            if report?.quantityDataComplete == true { metric("Количество", Fmt.num(item.quantity)) }
+                            if let margin = item.margin {
+                                metric("Валовая прибыль", Fmt.rub(item.revenue * margin))
+                                metric("Валовая маржа", Fmt.pct(margin))
+                            } else { metric("Валовая прибыль", "Нет данных") }
+                        }.card(radius: 20)
+                        explanation("Как читать показатели", icon: "info.circle", text: "Высокая доля продаж не означает высокую прибыль. Для решений учитывайте остатки, себестоимость и спрос.")
+                    }.padding(18)
+                }.background(Theme.background)
+                .navigationTitle("Подробности товара")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { selectedItem = nil }.foregroundStyle(Theme.gold) } }
+            }.preferredColorScheme(.dark)
+        }
     }
 
     private var groupSection: some View {
@@ -120,12 +195,16 @@ struct IntelligenceDetailView: View {
             .frame(height: CGFloat(max(140, top.count * 36)))
             Text("На графике до 10 групп; ниже — все группы. Продажи положительные, до возвратов. \(groupProfitAvailable ? "Валовая прибыль не учитывает операционные расходы." : "Валовая прибыль по группам не подтверждена; для старых отчётов может потребоваться повторный импорт.")")
                 .font(.caption).foregroundStyle(.secondary)
-            ForEach(orderedGroups) { row in
+            TextField("Поиск по названию", text: $search).textFieldStyle(.roundedBorder)
+            LazyVStack(spacing: 10) {
+            ForEach(orderedGroups.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { row in
+                Button { Haptics.soft(); selectedGroup = row } label: {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(alignment: .top) {
                         Text(row.name).font(.subheadline.bold())
                         Spacer()
-                        Text(Fmt.rub(row.revenue)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
+                        Text(Fmt.rub(sortByProfit && groupProfitAvailable ? (row.grossProfit ?? 0) : row.revenue)).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                     }
                     ProgressView(value: max(0, min(1, row.share))).tint(Theme.gold)
                     Text("Доля продаж: \(Fmt.pct(row.share)) · в день с данными: \(Fmt.rub(row.perDay))")
@@ -137,6 +216,8 @@ struct IntelligenceDetailView: View {
                             .font(.caption.weight(.medium))
                     }
                 }.card(radius: 16, padding: 12)
+                }.buttonStyle(.plain)
+            }
             }
         }
     }
@@ -149,12 +230,16 @@ struct IntelligenceDetailView: View {
             }.chartYAxis { AxisMarks(position: .leading) }
                 .frame(height: CGFloat(max(140, min(10, report.items.count) * 36)))
             Text("График: до 10 лидеров. Ниже — все товары, положительные продажи до возвратов.").font(.caption).foregroundStyle(.secondary)
-            ForEach(report.items) { item in
+            TextField("Поиск товара", text: $search).textFieldStyle(.roundedBorder)
+            LazyVStack(spacing: 10) {
+            ForEach(report.items.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }) { item in
+                Button { Haptics.soft(); selectedItem = item } label: {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(alignment: .top) {
                         Text(item.name).font(.subheadline.bold())
                         Spacer()
                         Text(Fmt.rub(item.revenue)).foregroundStyle(Theme.gold).font(.subheadline.weight(.semibold))
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
                     }
                     ProgressView(value: max(0, min(1, item.share))).tint(Theme.gold)
                     Text("Доля: \(Fmt.pct(item.share)) · ABC: \(item.abc)" + (report.quantityDataComplete == true ? " · ед.: \(Fmt.num(item.quantity))" : ""))
@@ -163,6 +248,8 @@ struct IntelligenceDetailView: View {
                         Text("Валовая прибыль: \(Fmt.rub(item.revenue * margin)) · маржа \(Fmt.pct(margin))").font(.caption)
                     }
                 }.card(radius: 16, padding: 12)
+                }.buttonStyle(.plain)
+            }
             }
         }
     }
@@ -182,12 +269,14 @@ struct IntelligenceDetailView: View {
             if let best = points.max(by: { $0.amount < $1.amount }) {
                 Label("Максимум: \(best.label) · \(Fmt.rub(best.amount))", systemImage: "arrow.up.right").font(.subheadline).foregroundStyle(Theme.gold)
             }
+            LazyVStack(spacing: 8) {
             ForEach(points) { p in
                 HStack {
                     Text(p.label).font(.subheadline)
                     Spacer()
                     Text(Fmt.rub(p.amount)).font(.subheadline.weight(.semibold))
                 }.card(radius: 12, padding: 10)
+            }
             }
         }.card(radius: 20)
     }
