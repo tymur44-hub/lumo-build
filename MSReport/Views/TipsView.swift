@@ -527,6 +527,7 @@ enum BusinessAnswers {
     }
 }
 
+@MainActor
 private final class BusinessSpeech: NSObject, ObservableObject {
     @Published var text = ""
     @Published var recording = false
@@ -537,7 +538,7 @@ private final class BusinessSpeech: NSObject, ObservableObject {
     private var task: SFSpeechRecognitionTask?
     private var tapInstalled = false
     private var generation = UUID()
-    private let synthesizer = AVSpeechSynthesizer()
+
 
     func start() {
         guard !recording else { return }
@@ -562,7 +563,7 @@ private final class BusinessSpeech: NSObject, ObservableObject {
             error = "Локальное распознавание русского языка недоступно. Введите вопрос или используйте диктовку клавиатуры."
             return
         }
-        synthesizer.stopSpeaking(at: .immediate)
+        StudioNarrator.shared.stop(immediate: true)
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.requiresOnDeviceRecognition = true; req.shouldReportPartialResults = true
         do {
@@ -596,13 +597,10 @@ private final class BusinessSpeech: NSObject, ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
     func speak(_ value: String) {
-        stop(); synthesizer.stopSpeaking(at: .immediate)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
-        let u = AVSpeechUtterance(string: value); u.voice = AVSpeechSynthesisVoice(language: "ru-RU")
-        synthesizer.speak(u)
+        stop()
+        StudioNarrator.shared.speak(value)
     }
-    func close() { stop(); synthesizer.stopSpeaking(at: .immediate) }
+    func close() { stop(); StudioNarrator.shared.stop() }
 }
 
 struct VoiceAnalystView: View {
@@ -617,7 +615,8 @@ struct VoiceAnalystView: View {
     @State private var result: IntelligencePresentation?
     @State private var fallback = ""
     @State private var notice = ""
-    @State private var aloud = true
+    @AppStorage(StudioNarrator.enabledKey) private var aloud = true
+    @ObservedObject private var narrator = StudioNarrator.shared
     @State private var thinking = false
     @State private var responseTask: Task<Void, Never>?
     @State private var showPrivacy = false
@@ -638,6 +637,8 @@ struct VoiceAnalystView: View {
                         .symbolEffect(.pulse, options: .repeating, isActive: !reducedMotion && (speech.recording || thinking))
                     Text(speech.recording ? "Слушаю…" : thinking ? "Анализирую…" : "Чем помочь?").font(.title2.bold()).contentTransition(.opacity).animation(reducedMotion ? nil : .easeInOut(duration: 0.24), value: speech.recording).animation(reducedMotion ? nil : .easeInOut(duration: 0.24), value: thinking)
                     Text(report == nil ? "Сначала загрузите отчёт" : "Ваш персональный аналитик").font(.caption).foregroundStyle(.secondary)
+                    Button { aloud.toggle() } label: { Label(aloud ? "Звук включён" : "Звук выключен", systemImage: aloud ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.subheadline).foregroundStyle(Theme.gold) }.buttonStyle(.plain)
+                    if narrator.preparing { Text("Подготавливаю озвучку…").font(.caption).foregroundStyle(.secondary) }
                     Button {
                         if speech.recording { speech.stop() } else {
                             responseTask?.cancel()
@@ -671,7 +672,7 @@ struct VoiceAnalystView: View {
                     IntelligenceCards(presentation: result, report: report)
                     Button { speech.speak(result.spoken) } label: {
                         Label("Озвучить ещё раз", systemImage: "speaker.wave.2")
-                    }.buttonStyle(GhostButtonStyle())
+                    }.buttonStyle(GhostButtonStyle()).disabled(!aloud)
                 } else if !fallback.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Анализ на устройстве", systemImage: "doc.text.magnifyingglass")
@@ -682,7 +683,7 @@ struct VoiceAnalystView: View {
                         Text(fallback).font(.subheadline).textSelection(.enabled)
                         Button { speech.speak(fallback) } label: {
                             Label("Озвучить ещё раз", systemImage: "speaker.wave.2").font(.subheadline)
-                        }
+                        }.disabled(!aloud)
                     }.card()
                 }
                 if report != nil, let onOpenReport {
@@ -697,6 +698,7 @@ struct VoiceAnalystView: View {
                     }.buttonStyle(.plain)
                 }
                 Toggle("Озвучивать ответ", isOn: $aloud).tint(Theme.gold).font(.subheadline)
+                    .onChange(of: aloud) { _, value in if !value { narrator.stop() } }
                 Button {
                     if permission == "allowed" {
                         permission = "denied"
