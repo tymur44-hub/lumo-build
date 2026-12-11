@@ -33,7 +33,9 @@ final class StudioNarrator: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let render=RenderJob(url:url);job=render
         let utterance=AVSpeechUtterance(string:String(text.prefix(6500)))
         utterance.voice=voice
-        utterance.rate=AVSpeechUtteranceDefaultSpeechRate*0.94
+        let preference = UserDefaults.standard.string(forKey: MS2Local.key("speech.rate")) ?? "Обычная"
+        let multiplier: Float = preference == "Медленная" ? 0.80 : preference == "Быстрая" ? 1.10 : 0.94
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * multiplier
         utterance.pitchMultiplier=1.0
         utterance.volume=1.0
         utterance.preUtteranceDelay=0.03
