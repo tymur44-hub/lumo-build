@@ -24,7 +24,7 @@ struct DashboardView: View {
                     header.appear(0)
 
                     if let latest = store.latest {
-                        if let result = latest.intelligenceReview?.presentation, result.isValid {
+                        if let result = latest.intelligenceReview?.presentation, result.isValid, result.version == 3 {
                             Button {
                                 Haptics.tap()
                                 path.append(latest.id)
