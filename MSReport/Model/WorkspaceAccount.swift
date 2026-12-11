@@ -124,6 +124,7 @@ final class WorkspaceAccount {
             guard let s=r.session,s.userID==old.userID else { throw Failure(message:"Войдите заново.") }
             try persist(s); session=s
             try await loadRecord(s)
+            UserDefaults.standard.set(s.userID, forKey: "ms.v2.activeAccount")
             unlocked=true
         } catch { session=nil;record=nil;self.error=error.localizedDescription }
     }
@@ -137,6 +138,7 @@ final class WorkspaceAccount {
             guard let s=r.session, UUID(uuidString:s.userID) != nil else { throw Failure(message:"Подтвердите почту.") }
             try persist(s); session=s
             try await loadRecord(s)
+            UserDefaults.standard.set(s.userID, forKey: "ms.v2.activeAccount")
             unlocked=true
         } catch { session=nil;record=nil;self.error=error.localizedDescription }
     }
@@ -213,6 +215,7 @@ final class WorkspaceAccount {
         let previous=session
         generation=UUID();refreshTask?.cancel();refreshTask=nil
         unlocked=false;session=nil;record=nil;cached=nil
+        UserDefaults.standard.removeObject(forKey: "ms.v2.activeAccount")
         SecItemDelete(keyQuery() as CFDictionary)
         StudioAccess.shared.clearAccount()
         if let previous {Task{_ = try? await request(["action":"logout"],token:previous.accessToken)}}
