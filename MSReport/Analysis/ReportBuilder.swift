@@ -112,7 +112,7 @@ enum ReportBuilder {
         let hasTime = lines.contains { ValueParser.secondsSinceMidnight($0.date) > 0 }
         let hasCheck = !sales.isEmpty && sales.allSatisfy { $0.check != nil }
         let hasItems = sales.contains { $0.item != nil }
-        let hasCost = !sales.isEmpty && refunds.isEmpty && sales.allSatisfy { $0.cost != nil }
+        let hasCost = !sales.isEmpty && refunds.isEmpty && sales.allSatisfy { $0.cost?.isFinite == true }
 
         let start = lines.map(\.date).min() ?? Date()
         let end = lines.map(\.date).max() ?? start
@@ -183,12 +183,14 @@ enum ReportBuilder {
 
         func groups(_ key: (SaleLine) -> String?) -> [GroupStat] {
             var rev: [String: Double] = [:]
+            var costs: [String: Double] = [:]
             var chk: [String: Set<String>] = [:]
             var days: [String: Set<Date>] = [:]
             for (checkKey, ls) in checkLines {
                 for l in ls {
                     guard let k = key(l) else { continue }
                     rev[k, default: 0] += l.amount
+                    if hasCost, let cost = l.cost { costs[k, default: 0] += cost }
                     chk[k, default: []].insert(checkKey)
                     days[k, default: []].insert(cal.startOfDay(for: l.date))
                 }
@@ -198,7 +200,8 @@ enum ReportBuilder {
                 let c = max(chk[k]?.count ?? 1, 1)
                 let d = max(days[k]?.count ?? 1, 1)
                 return GroupStat(name: k, revenue: r, perDay: r / Double(d), checks: c,
-                                 avgCheck: r / Double(c), share: salesRevenue > 0 ? r / salesRevenue : 0)
+                                 avgCheck: r / Double(c), share: salesRevenue > 0 ? r / salesRevenue : 0,
+                                 grossProfit: hasCost ? r - (costs[k] ?? 0) : nil)
             }
             .sorted { $0.revenue > $1.revenue }
         }
