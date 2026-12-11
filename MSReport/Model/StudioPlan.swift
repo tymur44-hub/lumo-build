@@ -39,6 +39,9 @@ final class StudioAccess {
     var modelLimit: Int { guard canImport else { return 0 }; switch plan { case .start: return 15; case .business: return 80; case .pro: return 200; case nil: return 6 } }
     var title: String { plan?.rawValue ?? (ready ? (remaining > 0 ? "Пробный" : "Период завершён") : "Проверка доступа") }
 
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+    }
     private struct Reply: Decodable {
         let plan: String?
         let trialUntil: Double
@@ -75,7 +78,11 @@ final class StudioAccess {
         r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.httpBody = try JSONEncoder().encode(body)
-        let (data, response) = try await URLSession.shared.data(for: r)
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForResource = 15
+        let session = URLSession(configuration: cfg, delegate: NoRedirect(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: r)
         guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 32000 else { throw URLError(.badServerResponse) }
         return try JSONDecoder().decode(Reply.self, from: data)
     }
