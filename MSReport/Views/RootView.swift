@@ -65,8 +65,8 @@ struct MainView: View {
 
             VStack(spacing: 0) {
                 ZStack {
-                    DashboardView(tab: $tab).tabContent(active: tab == .home)
-                    ReportsListView().tabContent(active: tab == .reports)
+                    PulseView(tab: $tab).tabContent(active: tab == .home)
+                    AnalyticsV2().tabContent(active: tab == .reports)
                     TipsView().tabContent(active: tab == .tips)
                     ProfileView(tab: $tab).tabContent(active: tab == .profile)
                 }
