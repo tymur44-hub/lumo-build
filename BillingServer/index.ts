@@ -22,6 +22,12 @@ async function rpc(name:string,args:object){
   if(!result.ok)throw Error("db");
   return await result.json();
 }
+async function workspaceRPC(name:string,args:object){
+  const key=env("SUPABASE_SERVICE_ROLE_KEY");
+  const result=await fetch(env("SUPABASE_URL")+"/rest/v1/rpc/ms_workspace_"+name,{method:"POST",headers:{apikey:key,Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(args),redirect:"error"});
+  if(!result.ok)throw Error("workspace_db");
+  return await result.json();
+}
 function encode(value:string){return encodeURIComponent(value).replace(/[!'()*]/g,c=>"%"+c.charCodeAt(0).toString(16).toUpperCase());}
 export async function verify(params:URLSearchParams,secret:string){
   const entries=[...params.entries()];
@@ -88,8 +94,22 @@ Deno.serve(async(req)=>{
     if(!kind.startsWith("application/json"))return json(415,{error:"type"});
     const now=Math.floor(Date.now()/60000);if(now!==minute){minute=now;calls=0;}if(++calls>180)return json(429,{error:"busy"});
     const auth=req.headers.get("authorization")||"";
-    if(!/^Bearer [a-f0-9]{64}$/.test(auth))return json(401,{error:"identity"});
-    const hash=hex(await crypto.subtle.digest("SHA-256",encoder.encode(auth.slice(7))));
+    let hash:string;
+    if(/^Bearer [a-f0-9]{64}$/.test(auth)){
+      hash=hex(await crypto.subtle.digest("SHA-256",encoder.encode(auth.slice(7))));
+      // Old builds continue working until their installation is explicitly linked to an account.
+      if(await workspaceRPC("legacy_allowed",{p_hash:hash})!==true)return json(401,{error:"account_required"});
+    }else{
+      const token=auth.startsWith("Bearer ")?auth.slice(7):"";
+      if(!token||token.length>8192)return json(401,{error:"identity"});
+      const user=await fetch(env("SUPABASE_URL")+"/auth/v1/user",{headers:{apikey:env("SUPABASE_ANON_KEY"),Authorization:"Bearer "+token},redirect:"error"});
+      if(!user.ok)return json(401,{error:"identity"});
+      const u=await user.json();
+      if(!u.id||!u.email_confirmed_at)return json(401,{error:"identity"});
+      const account=await workspaceRPC("get",{p_user:u.id});
+      if(!account||!(/^[a-f0-9]{64}$/).test(account.billingHash))return json(403,{error:"setup"});
+      hash=account.billingHash;
+    }
     const p=JSON.parse(raw);
     if(p.action==="status")return json(200,{...await rpc("status",{p_hash:hash}),checkoutAvailable:enabled()});
     if(p.action==="checkout"&&enabled()&&plans.has(p.plan)){
