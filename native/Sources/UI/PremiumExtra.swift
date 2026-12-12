@@ -71,6 +71,7 @@ final class ExtraStore: ObservableObject {
     }
 
     func setPin(_ pin: String?) {
+        ShareDirectory.clear()
         if let p = pin { d.set(hash(p), forKey: "lm_lock"); hasLock = true }
         else { d.removeObject(forKey: "lm_lock"); d.removeObject(forKey: "lm_faceid"); hasLock = false; locked = false; faceId = false }
     }

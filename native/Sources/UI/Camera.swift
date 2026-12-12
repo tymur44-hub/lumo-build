@@ -245,17 +245,17 @@ private struct QRPattern: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { time in
             Canvas { context, size in
                 let phase = still ? 0 : time.date.timeIntervalSinceReferenceDate * 0.65
-                let symbol = context.resolve(Text(emoji).font(.system(size: 24)))
                 let step = max(43, size.width / 5)
-                for row in 0...Int(size.height / step) + 1 {
-                    for col in 0...Int(size.width / step) {
-                        let shift = sin(phase + Double(row + col)) * 3
-                        let x = (CGFloat(col) + (row.isMultiple(of: 2) ? 0.25 : 0.75)) * step
-                        let side = step * (0.19 + 0.035 * Double((row + col * 2) % 4))
-                        let point = CGPoint(x: x + shift, y: CGFloat(row) * step + shift)
-                        context.draw(symbol, in: CGRect(x: point.x, y: point.y, width: side, height: side))
-                        context.draw(symbol, in: CGRect(x: point.x + step * 0.48, y: point.y + step * 0.46,
-                                                        width: side * 0.55, height: side * 0.55))
+                let symbols = [0.19, 0.225, 0.26, 0.295, 0.145].map { ratio in
+                    context.resolve(Text(emoji).font(.system(size: step * CGFloat(ratio))))
+                }
+                for row in 0...Int(size.height / step) {
+                    for col in 0..<5 {
+                        let shift = CGFloat(sin(phase + Double(row + col))) * 3
+                        let x = (CGFloat(col) + 0.25) * step + shift
+                        let y = (CGFloat(row) + 0.22) * step + shift
+                        context.draw(symbols[(row + col * 2) % 4], at: CGPoint(x: x, y: y))
+                        context.draw(symbols[4], at: CGPoint(x: x + step / 2, y: y + step / 2))
                     }
                 }
             }

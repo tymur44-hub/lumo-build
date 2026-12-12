@@ -346,6 +346,18 @@ final class E2E: ObservableObject {
         return true
     }
 
+    func shareKey(_ chatId: String, peer: String, owner: String) -> Data? {
+        guard me == owner, status == .ready, let priv else { return nil }
+        if let key = chatKeys[chatId] { return key.withUnsafeBytes { Data($0) } }
+        guard let data = peer == owner ? pub : peerPubs[peer],
+              let key = try? P256.KeyAgreement.PublicKey(x963Representation: data),
+              let secret = try? priv.sharedSecretFromKeyAgreement(with: key) else { return nil }
+        if chatId == "saved", peer == owner { return secret.withUnsafeBytes { Data($0) } }
+        let derived = secret.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(chatId.lowercased().utf8),
+                                                     sharedInfo: Data("lumo-e2e-v1".utf8), outputByteCount: 32)
+        return derived.withUnsafeBytes { Data($0) }
+    }
+
     func active(_ chatId: String) -> Bool { chatKeys[chatId] != nil }
 
     func syncDraft(_ chat: String, owner: String, value: String? = nil, stamp: Int64 = 0) async throws -> String? {

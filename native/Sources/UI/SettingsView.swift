@@ -256,8 +256,16 @@ struct SettingsView: View {
     private var pinnedHeader: some View {
         let light = model.me?.profileBg != nil && !heroExpanded && headerBlend < 0.5
         return HStack {
-            HeroGlassButton(icon: "qrcode", light: light) { showQR = true }
-                .qrZoomSource(qrSpace)
+            Button { showQR = true } label: {
+                Image(systemName: "qrcode").font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(light ? .white : Theme.text)
+                    .frame(width: 46, height: 46)
+                    .lumoGlass(Circle(), interactive: true)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(BouncyButtonStyle(drop: true))
+            .accessibilityLabel("Мой QR-код")
+            .qrZoomSource(qrSpace)
             Spacer()
             HeroGlassButton(icon: nil, text: "Изм.", light: light) { path.append(.profileEdit) }
         }
@@ -268,6 +276,7 @@ struct SettingsView: View {
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
+        .zIndex(1)
         .background(Theme.bg.opacity(headerBlend).ignoresSafeArea(edges: .top))
     }
 

@@ -27,7 +27,7 @@ struct AvatarView: View {
                     .font(.system(size: size * 0.36, weight: .heavy))
                     .foregroundColor(.white)
             }
-            if let u = url, let link = URL(string: u) {
+            if icon != "bookmark.fill", let u = url, let link = URL(string: u) {
                 CachedImage(url: link) { img in
                     img.resizable().scaledToFill()
                 } placeholder: { Color.clear }

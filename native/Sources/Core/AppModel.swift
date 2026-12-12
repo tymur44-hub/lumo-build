@@ -112,8 +112,14 @@ final class AppModel: ObservableObject {
         Task.detached { await Fast.refreshNodes() }
         API.shared.onSessionChange = { [weak self] s in
             guard let self = self else { return }
-            if let s = s { Realtime.shared.updateToken(s.accessToken) }
-            else if self.loggedIn { self.resetAfterLogout() }
+            if let s {
+                if self.me?.id == s.userId && self.chatsLoaded { self.publishShareDirectory() }
+                else { ShareDirectory.clear() }
+                Realtime.shared.updateToken(s.accessToken)
+            } else {
+                ShareDirectory.clear()
+                if self.loggedIn { self.resetAfterLogout() }
+            }
         }
     }
 
@@ -913,7 +919,9 @@ final class AppModel: ObservableObject {
         if !crashFlushed, loggedIn { crashFlushed = true; Outbox.shared.restore() }
         guard loggedIn else { return }
         do {
+            let owner = myId
             let rows = try await API.shared.rpc("lm_chats_v2") as? [JSON] ?? []
+            guard owner == myId else { return }
             LocalCache.saveChats(rows)
             await applyChats(rows)
             Task { await self.loadUnseenReactions() }
@@ -928,6 +936,7 @@ final class AppModel: ObservableObject {
     }
 
     private func applyChats(_ rows: [JSON], prefetch: Bool = true) async {
+        let owner = myId
         var list = rows.map { ChatItem(json: $0) }
         if prefetch { await E2E.shared.prefetch(list.filter { $0.isPrivate }.compactMap { $0.peerId }) }
         for i in list.indices {
@@ -938,11 +947,16 @@ final class AppModel: ObservableObject {
                 list[i].lastBody = E2E.shared.decrypt(list[i].id, list[i].lastBody)
             }
         }
+        guard owner == myId else { return }
         list.sort { a, b in
+            let aSaved = a.isPrivate && a.peerId == myId
+            let bSaved = b.isPrivate && b.peerId == myId
+            if aSaved != bSaved { return aSaved }
             if a.pinned != b.pinned { return a.pinned }
             return (a.lastAt ?? .distantPast) > (b.lastAt ?? .distantPast)
         }
         chats = list
+        if prefetch { publishShareDirectory() }
         syncTypingChannels()
         Task { await self.loadProfiles(self.chats.compactMap { $0.peerId }) }
         chatsLoaded = true

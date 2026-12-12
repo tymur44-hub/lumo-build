@@ -187,16 +187,16 @@ struct ChatListView: View {
             HStack(spacing: 0) {
                 Button { showNet = true } label: {
                     Image(systemName: Net.mode == .direct ? "checkmark.shield" : "bolt.shield")
-                        .font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text).frame(width: 36, height: 40)
+                        .font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 Button { addStory = true } label: {
                     Image(systemName: "plus.circle.dashed")
-                        .font(.system(size: 18, weight: .semibold)).foregroundColor(Theme.text).frame(width: 36, height: 40)
+                        .font(.system(size: 18, weight: .semibold)).foregroundColor(Theme.text).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
             }
-            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
-            .padding(.horizontal, 3)
-            .background(Theme.panel, in: Capsule())
+            .buttonStyle(BouncyButtonStyle(drop: true))
+            .lumoGlass(Capsule())
+            .overlay(Capsule().stroke(Color.primary.opacity(0.13), lineWidth: 0.6).allowsHitTesting(false))
             Button { showNew = true } label: {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 18, weight: .semibold)).foregroundColor(.white)

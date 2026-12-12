@@ -14,6 +14,7 @@ targets:
     platform: iOS
     sources:
       - path: Sources
+      - path: Shared
       - path: Resources
     dependencies:
       - package: WebRTC
@@ -62,6 +63,7 @@ targets:
           NSAllowsArbitraryLoads: false
     settings:
       base:
+        CODE_SIGN_ENTITLEMENTS: SharedAccess.entitlements
         PRODUCT_NAME: Lumo
         PRODUCT_BUNDLE_IDENTIFIER: ru.volshebnymir.lumo.native
         MARKETING_VERSION: "4.29"
@@ -80,10 +82,12 @@ targets:
     type: app-extension
     platform: iOS
     sources:
+      - path: Shared
       - path: ShareExt
         excludes: ["Info.plist"]
     settings:
       base:
+        CODE_SIGN_ENTITLEMENTS: SharedAccess.entitlements
         PRODUCT_NAME: LumoShare
         PRODUCT_BUNDLE_IDENTIFIER: ru.volshebnymir.lumo.native.share
         MARKETING_VERSION: "4.29"

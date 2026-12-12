@@ -21,7 +21,7 @@ struct ChatView: View {
     @ObservedObject private var note = NoteRec.shared
     let chatId: String
     @Environment(\.dismiss) private var dismissChat
-    @Environment(\.isPresented) private var pushed
+    var pushed = true
 
     @State private var text = ""
     @MainActor private func restoreCloudDraft() async {
