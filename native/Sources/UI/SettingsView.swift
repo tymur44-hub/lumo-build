@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var showAvatarPicker = false
     @State private var trimVideo: IdentifiedURL?
     @State private var confirmLogout = false
+    @Namespace private var qrSpace
     @State private var showQR = false
     @State private var showScan = false
     @State private var showEmoji = false
@@ -234,7 +235,7 @@ struct SettingsView: View {
             .confirmationDialog("Выйти из аккаунта на этом iPhone?", isPresented: $confirmLogout, titleVisibility: .visible) {
                 Button("Выйти", role: .destructive) { Task { await model.logout() } }
             }
-            .sheet(isPresented: $showQR) { MyQRView().environmentObject(model) }
+            .fullScreenCover(isPresented: $showQR) { MyQRView().environmentObject(model).qrZoomDestination(qrSpace) }
             .sheet(isPresented: $showEmoji) { EmojiStatusSheet().environmentObject(model) }
             .sheet(isPresented: $limitSheet) { AccountLimitSheet(onPremium: { path.append(.premium) }).environmentObject(model) }
             .fullScreenCover(isPresented: $showScan) { QRScanScreen().environmentObject(model) }
@@ -264,6 +265,7 @@ struct SettingsView: View {
                            top: {
                                HStack {
                                    HeroGlassButton(icon: "qrcode", light: styled) { showQR = true }
+                                       .qrZoomSource(qrSpace)
                                    Spacer()
                                    HeroGlassButton(icon: nil, text: "Изм.", light: styled) { path.append(.profileEdit) }
                                }
@@ -343,6 +345,7 @@ struct MyProfileView: View {
     @State private var avatarPick: PhotosPickerItem?
     @State private var showPicker = false
     @State private var addStory = false
+    @Namespace private var qrSpace
     @State private var showQR = false
     @State private var avatarFull: IdentifiedURL?
     @State private var uploading = false
@@ -401,6 +404,7 @@ struct MyProfileView: View {
                                 .frame(width: 48, height: 48).contentShape(Rectangle())
                         }
                         .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
+                        .qrZoomSource(qrSpace)
                     }
                     .padding(.vertical, 10)
                     Divider().overlay(Theme.line)
@@ -466,7 +470,7 @@ struct MyProfileView: View {
             }
         }
         .sheet(isPresented: $showPicker) { AvatarPickerSheet().environmentObject(model) }
-        .sheet(isPresented: $showQR) { MyQRView().environmentObject(model) }
+        .fullScreenCover(isPresented: $showQR) { MyQRView().environmentObject(model).qrZoomDestination(qrSpace) }
         .sheet(isPresented: $addStory) { AddStoryView().environmentObject(model) }
         .fullScreenCover(item: $avatarFull) { ImageScreen(url: $0.url) }
     }
