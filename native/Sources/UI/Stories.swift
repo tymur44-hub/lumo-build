@@ -548,7 +548,7 @@ struct AddStoryView: View {
                         .foregroundColor(.white).padding(.horizontal, 20).frame(height: 44)
                         .background(Capsule().fill(StoryUI.blue))
                     }
-                    .buttonStyle(BouncyButtonStyle())
+                    .buttonStyle(BouncyButtonStyle(drop: true))
                 }
             }
             .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 6)

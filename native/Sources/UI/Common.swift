@@ -157,6 +157,7 @@ struct GradientButton: View {
             .background(Theme.accent, in: RoundedRectangle(cornerRadius: 16))
             .foregroundColor(.white)
         }
+        .buttonStyle(BouncyButtonStyle())
         .disabled(loading)
     }
 }
@@ -282,8 +283,9 @@ struct FloatingTabBar: View {
 
     private let tabs: [AppTab] = [.contacts, .calls, .chats, .settings]
     @State private var width: CGFloat = 0
-    @State private var lensX: CGFloat?          // центр линзы, пока палец на панели
-    @State private var pressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @GestureState private var touch: CGPoint? = nil
+    @State private var feedbackTab: AppTab?
     @State private var pops: [AppTab: Int] = [:]
     private let pad: CGFloat = 5
     private let height: CGFloat = 62
@@ -294,105 +296,88 @@ struct FloatingTabBar: View {
         let i = Int(((x - pad) / itemW).rounded(.down))
         return tabs[min(tabs.count - 1, max(0, i))]
     }
-    /// где сейчас пилюля/линза
-    private var indicatorX: CGFloat { lensX ?? center(tab) }
-    /// вкладка, которая подсвечена (под линзой или выбранная)
-    private var lit: AppTab { lensX.map(nearest) ?? tab }
+    private var indicatorX: CGFloat {
+        guard let point = touch, width > 0 else { return center(tab) }
+        return max(pad + itemW / 2, min(width - pad - itemW / 2, point.x))
+    }
+
+    private var lit: AppTab { touch == nil ? tab : nearest(indicatorX) }
+
+    private var indicator: some View {
+        let active = touch != nil && !reduced
+        let travel = abs(indicatorX - center(lit)) / itemW
+        let lift = active ? min(6, max(-8, ((touch?.y ?? height / 2) - height / 2) * 0.18)) : 0
+        return DropPill(tint: Theme.active)
+            .frame(width: itemW, height: height - pad * 2)
+            .scaleEffect(x: active ? 1.04 + travel * 0.36 : 1,
+                         y: active ? 1.13 - travel * 0.22 : 1)
+            .shadow(color: Theme.a1.opacity(active ? 0.18 : 0), radius: 5, y: 3)
+            .offset(x: indicatorX - itemW / 2, y: lift)
+            .animation(reduced ? nil : .interactiveSpring(response: active ? 0.14 : 0.29,
+                                                          dampingFraction: active ? 0.86 : 0.74), value: touch)
+            .animation(reduced ? nil : Motion.snappy, value: tab)
+    }
 
     var body: some View {
         ZStack(alignment: .leading) {
-            // обычная пилюля выбранной вкладки (пока не тянем)
-            Capsule().fill(Theme.active)
-                .frame(width: itemW, height: height - pad * 2)
-                .offset(x: indicatorX - itemW / 2)
-                .opacity(lensX == nil ? 1 : 0)
-            items(scale: 1)
-            if let x = lensX {
-                lens(x)
-            }
+            indicator
+            items
         }
         // панель всегда на всю ширину (иначе ширина считалась нулевой и всё сжималось в точку)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
         .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { width = $0 } })
-        .lumoGlass(Capsule(), interactive: true)
-        .shadow(color: .black.opacity(0.22), radius: 16, y: 10)
+        .lumoGlass(Capsule())
+        .shadow(color: .black.opacity(0.16), radius: 10, y: 6)
         .contentShape(Capsule())
         .gesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                .onChanged { v in
-                    let x = min(max(v.location.x, pad + itemW / 2), width - pad - itemW / 2)
-                    let moved = abs(v.translation.width) > 6
-                    if lensX == nil {
-                        if !pressed { pressed = true; UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
-                        // сначала линза «выдувается» из выбранной вкладки, потом едет к пальцу
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.72)) { lensX = moved ? x : center(tab) + (x - center(tab)) * 0.35 }
-                    } else {
-                        let before = nearest(lensX!)
-                        withAnimation(.interactiveSpring(response: 0.22, dampingFraction: 0.82)) { lensX = x }
-                        if nearest(x) != before { UISelectionFeedbackGenerator().selectionChanged() }
+                .updating($touch) { value, state, _ in state = value.location }
+                .onChanged { value in
+                    guard width > 0 else { return }
+                    let target = nearest(value.location.x)
+                    if feedbackTab == nil {
+                        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                    } else if feedbackTab != target {
+                        UISelectionFeedbackGenerator().selectionChanged()
                     }
+                    if feedbackTab != target { feedbackTab = target }
                 }
-                .onEnded { v in
-                    let x = min(max(v.location.x, pad), width - pad)
-                    let t = nearest(x)
-                    pressed = false
-                    select(t)
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.68)) { lensX = nil }
+                .onEnded { value in
+                    if width > 0 { select(nearest(value.location.x)) }
                 }
         )
+        .onChange(of: touch == nil) { ended in if ended { feedbackTab = nil } }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
     }
 
     private func select(_ t: AppTab) {
         if t == tab, t == .chats { NotificationCenter.default.post(name: .lumoChatsTop, object: nil) }
-        if t != tab { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.8)) { tab = t }
-        pops[t, default: 0] += 1
+        tab = t
+        if !reduced { pops[t, default: 0] += 1 }
     }
 
-    /// ряд вкладок; scale — для увеличенной копии внутри линзы
-    private func items(scale: CGFloat) -> some View {
+    private var items: some View {
         HStack(spacing: 0) {
             ForEach(tabs, id: \.self) { t in
                 TabBarItem(t: t, lit: lit == t, badge: badge(t), pop: pops[t] ?? 0)
                     .frame(width: itemW, height: height - pad * 2)
+                    .scaleEffect(!reduced && touch != nil && lit == t ? 1.09 : 1)
+                    .animation(reduced ? nil : Motion.snappy, value: touch != nil && lit == t)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(tab == t ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { select(t) }
             }
         }
         .padding(.horizontal, pad)
         .frame(width: width, height: height, alignment: .leading)
-        .scaleEffect(scale, anchor: UnitPoint(x: width > 0 ? indicatorX / width : 0.5, y: 0.5))
-        .allowsHitTesting(false)
     }
 
     private func badge(_ t: AppTab) -> Int {
         switch t { case .chats: return chatsBadge; case .settings: return settingsBadge; case .contacts: return 0; case .calls: return 0 }
     }
 
-    /// капля-линза: прозрачное стекло с радужной кромкой, внутри — увеличенные значки
-    private func lens(_ x: CGFloat) -> some View {
-        let w = itemW + 14, h = height + 10
-        let shape = Capsule()
-        return ZStack {
-            items(scale: 1.18)
-                .frame(width: width, height: height)
-                .offset(x: width / 2 - x)
-                .frame(width: w, height: h)
-                .clipShape(shape)
-            shape.fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.04), .white.opacity(0.12)], startPoint: .top, endPoint: .bottom))
-                .blendMode(.plusLighter)
-            // радужная преломляющая кромка
-            shape.strokeBorder(AngularGradient(colors: [.pink, .orange, .yellow, .mint, .cyan, .blue, .purple, .pink], center: .center), lineWidth: 2.2)
-                .blur(radius: 1.6).opacity(0.75)
-            shape.strokeBorder(.white.opacity(0.9), lineWidth: 0.8)
-        }
-        .frame(width: w, height: h)
-        .compositingGroup()
-        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-        .position(x: x, y: height / 2)
-        .transition(.scale(scale: 0.7).combined(with: .opacity))
-        .allowsHitTesting(false)
-    }
+
 }
 
 /// Одна вкладка: значок + подпись; у «Настроек» — своя аватарка. При выборе значок оживает.

@@ -15,6 +15,8 @@ struct CallGroup: Identifiable {
 }
 
 struct CallsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
+    @Namespace private var callsNS
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var calls: CallManager
     @ObservedObject private var vice = ViceState.shared
@@ -99,12 +101,14 @@ struct CallsView: View {
                 seg("Пропущ.", onlyMissed) { onlyMissed = true }
             }
             .padding(4).background(Capsule().fill(Theme.panel))
+            .animation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77), value: onlyMissed)
             Spacer()
             Button { showNew = true } label: {
                 Image(systemName: "phone.badge.plus").font(.system(size: 19)).foregroundColor(Theme.text)
                     .frame(width: 44, height: 44).background(Circle().fill(Theme.panel))
             }
         }
+        .buttonStyle(BouncyButtonStyle(drop: true))
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
@@ -112,7 +116,8 @@ struct CallsView: View {
         Button(action: f) {
             Text(t).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
                 .padding(.horizontal, 18).frame(height: 36)
-                .background(Capsule().fill(on ? Theme.panel2 : .clear))
+                .background { if on { DropPill(tint: Theme.panel2).matchedGeometryEffect(id: "callFilter", in: callsNS) } }
+                .contentShape(Capsule())
         }
     }
 
@@ -241,9 +246,9 @@ struct NewCallSheet: View {
                     Text(c.displayName).font(.system(size: 17, weight: .semibold))
                     Spacer()
                     Button { go(c, video: false) } label: { Image(systemName: "phone.fill").frame(width: 40, height: 40).background(Circle().fill(Theme.panel2)) }
-                        .buttonStyle(BouncyButtonStyle())
+                        .buttonStyle(BouncyButtonStyle(drop: true))
                     Button { go(c, video: true) } label: { Image(systemName: "video.fill").frame(width: 40, height: 40).background(Circle().fill(Theme.panel2)) }
-                        .buttonStyle(BouncyButtonStyle())
+                        .buttonStyle(BouncyButtonStyle(drop: true))
                 }
                 .listRowBackground(Theme.bg)
             }

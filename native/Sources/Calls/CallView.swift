@@ -295,7 +295,7 @@ struct CallView: View {
                     .id(icon)
                     .transition(.scale.combined(with: .opacity))
             }
-            .buttonStyle(BouncyButtonStyle())
+            .buttonStyle(BouncyButtonStyle(drop: true))
             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: icon)
             Text(label).font(.caption).foregroundColor(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.75)
         }
@@ -355,7 +355,7 @@ struct RingingButton: View {
                 .offset(y: answer ? -abs(sin(t * 2.4)) * 7 : 0)
                 .scaleEffect(answer ? 1 : 1 + 0.04 * sin(t * 3))
             }
-            .buttonStyle(BouncyButtonStyle())
+            .buttonStyle(BouncyButtonStyle(drop: true))
             Text(label).font(.caption).foregroundColor(.white.opacity(0.85))
         }
         .onReceive(tick) { _ in t += 1 / 30 }

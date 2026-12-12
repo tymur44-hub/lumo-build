@@ -69,6 +69,8 @@ private struct AssetThumb: View {
 
 /// Шторка «скрепки»: галерея с выбором нескольких фото, подпись и вкладки внизу (как в Telegram)
 struct AttachSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
+    @Namespace private var attachmentNS
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let canLumens: Bool
@@ -219,12 +221,19 @@ struct AttachSheet: View {
                             }
                             .foregroundColor(t.0 == tab ? Theme.a1 : Theme.text)
                             .frame(width: 84, height: 62)
-                            .background(Capsule().fill(t.0 == tab ? Theme.a1.opacity(0.14) : Color.clear))
+                            .background {
+                                if t.0 == tab {
+                                    DropPill(tint: Theme.a1.opacity(0.14))
+                                        .matchedGeometryEffect(id: "attachment", in: attachmentNS)
+                                }
+                            }
+                            .contentShape(Capsule())
                         }
-                        .buttonStyle(BouncyButtonStyle())
+                        .buttonStyle(BouncyButtonStyle(drop: true))
                     }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 6)
+                .animation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77), value: tab)
             }
             .lumoGlass(Capsule())
             .padding(.horizontal, 10).padding(.bottom, 8)
@@ -248,6 +257,7 @@ struct AttachSheet: View {
                             .offset(x: 4, y: -4)
                     }
                 }
+                .buttonStyle(BouncyButtonStyle(drop: true))
                 .disabled(sending)
             }
             .padding(.horizontal, 10).padding(.bottom, 8)

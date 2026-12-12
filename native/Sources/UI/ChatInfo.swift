@@ -287,7 +287,7 @@ struct ChatInfoView: View {
                 } else {
                     actionButton("magnifyingglass", "поиск") { dismiss(); onSearch() }
                 }
-                Menu { moreMenu(c) } label: { actionLabel("ellipsis", "ещё") }
+                moreAction(c)
             }
         }
         .padding(.horizontal, 14)
@@ -308,7 +308,7 @@ struct ChatInfoView: View {
                     }
                 }
                 actionButton("magnifyingglass", "поиск") { dismiss(); onSearch() }
-                Menu { moreMenu(c) } label: { actionLabel("ellipsis", "ещё") }
+                moreAction(c)
             }
         }
         .padding(.horizontal, 14)
@@ -366,6 +366,21 @@ struct ChatInfoView: View {
             Button { report = ReportTarget(user: nil, chat: c.id, message: nil) } label: { Label("Пожаловаться", systemImage: "exclamationmark.bubble") }
         }
         Button(role: .destructive) { deleting = c } label: { Label(c.deleteTitle, systemImage: c.deleteIcon) }
+    }
+
+    // Keep Menu's native label free of glass. Otherwise iOS may add a
+    // second effect around the full stack, including the caption.
+    private func moreAction(_ chat: ChatItem) -> some View {
+        actionLabel("ellipsis", "ещё")
+            .accessibilityHidden(true)
+            .overlay {
+                Menu { moreMenu(chat) } label: {
+                    Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                }
+                .menuIndicator(.hidden)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ещё")
+            }
     }
 
     private func actionLabel(_ icon: String, _ title: String) -> some View {
@@ -1594,6 +1609,7 @@ struct SharedMediaSection: View {
     @State private var tab: Tab = .media
     @State private var posts: [ProfilePost] = []
     @State private var openPost: ProfilePost?
+    @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
     @Namespace private var tabNS
     @State private var media: [Message] = []
     @State private var files: [Message] = []
@@ -1629,13 +1645,13 @@ struct SharedMediaSection: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 2) {
                         ForEach(available, id: \.self) { t in
-                            Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { tab = t } } label: {
+                            Button { withAnimation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77)) { tab = t } } label: {
                                 Text(t.rawValue).font(.system(size: 15, weight: .semibold)).lineLimit(1).fixedSize()
                                     .foregroundColor(cur == t ? Theme.text : Theme.muted)
                                     .padding(.horizontal, 14).padding(.vertical, 8)
-                                    .background { if cur == t { Capsule().fill(Theme.panel2).matchedGeometryEffect(id: "smtab", in: tabNS) } }
+                                    .background { if cur == t { DropPill(tint: Theme.panel2).matchedGeometryEffect(id: "smtab", in: tabNS) } }
                             }
-                            .buttonStyle(BouncyButtonStyle())
+                            .buttonStyle(BouncyButtonStyle(drop: true))
                         }
                     }
                     .padding(3)

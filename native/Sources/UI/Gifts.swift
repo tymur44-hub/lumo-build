@@ -359,7 +359,7 @@ struct OwnedGrid: View {
                     }
                     .padding(6).background(Theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .opacity(o.hidden ? 0.5 : 1)
-                }.buttonStyle(BouncyButtonStyle())
+                }.buttonStyle(BouncyButtonStyle(drop: true))
             }
         }
         .padding(.horizontal, 14)
@@ -469,7 +469,7 @@ struct GiftShopSheet: View {
                                             .padding(6)
                                     }
                                 }
-                            }.buttonStyle(BouncyButtonStyle())
+                            }.buttonStyle(BouncyButtonStyle(drop: true))
                         }
                     }
                     .padding(.horizontal, 14).padding(.top, 6)

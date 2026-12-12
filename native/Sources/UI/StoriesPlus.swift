@@ -346,6 +346,7 @@ struct PostViewer: View {
 // MARK: - Вкладки профиля «Публикации / Подарки»
 
 struct ProfileTabs: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
     @EnvironmentObject var model: AppModel
     let userId: String
     var gifts = true
@@ -386,7 +387,7 @@ struct ProfileTabs: View {
             }
             .transition(.opacity)
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.86), value: tab)
+        .animation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77), value: tab)
         .task(id: userId) { posts = await model.profilePosts(userId); loaded = true }
         .fullScreenCover(item: $open, onDismiss: { Task { posts = await model.profilePosts(userId) } }) { p in
             PostViewer(post: p, mine: userId == model.myId).environmentObject(model)
@@ -395,14 +396,14 @@ struct ProfileTabs: View {
 
     private func tabButton(_ i: Int, _ t: String) -> some View {
         Button {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { tab = i }
+            withAnimation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77)) { tab = i }
         } label: {
             Text(t).font(.system(size: 15, weight: .semibold)).foregroundColor(Theme.text)
                 .frame(maxWidth: .infinity).frame(height: 36)
-                .background { if tab == i { Capsule().fill(Theme.panel).shadow(color: .black.opacity(0.08), radius: 3, y: 1).matchedGeometryEffect(id: "ptab", in: ns) } }
+                .background { if tab == i { DropPill(tint: Theme.panel).matchedGeometryEffect(id: "ptab", in: ns) } }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle(drop: true))
     }
 }
 

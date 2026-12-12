@@ -39,6 +39,7 @@ struct ChatListView: View {
     @State private var storiesOpen = false
     @State private var pulled = false
     @State private var archiveMode: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
     @Namespace private var foldNS
     /// поиск уезжает, когда листаешь список вниз, и возвращается, когда тянешь к началу
     @State private var searchHidden = false
@@ -163,6 +164,7 @@ struct ChatListView: View {
                     .frame(width: 58, height: 40)
                     .lumoGlass(Capsule(), interactive: true)
             }
+            .buttonStyle(.plain)
             HStack(spacing: 5) {
                 if !storiesOpen { storyStack.transition(.scale(scale: 0.5).combined(with: .opacity)) }
                 if vice.on {
@@ -178,7 +180,7 @@ struct ChatListView: View {
                         if let e = model.me?.emojiStatus, !e.isEmpty { StatusEmojiView(s: e, size: 20) }
                         else { Image(systemName: "star.fill").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.a1) }
                     }
-                    .buttonStyle(BouncyButtonStyle())
+                    .buttonStyle(BouncyButtonStyle(drop: true))
                 }
             }
             .frame(maxWidth: .infinity)
@@ -192,15 +194,16 @@ struct ChatListView: View {
                         .font(.system(size: 18, weight: .semibold)).foregroundColor(Theme.text).frame(width: 36, height: 40)
                 }
             }
+            .buttonStyle(BouncyButtonStyle(drop: true))
             .padding(.horizontal, 3)
-            .lumoGlass(Capsule(), interactive: true)
+            .lumoGlass(Capsule())
             Button { showNew = true } label: {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
                     .frame(width: 42, height: 42)
                     .background(Circle().fill(Theme.a1))
             }
-            .buttonStyle(BouncyButtonStyle())
+            .buttonStyle(BouncyButtonStyle(drop: true))
         }
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $showEmoji) { EmojiStatusSheet().environmentObject(model) }
@@ -237,7 +240,7 @@ struct ChatListView: View {
                     }
                 }
             }
-            .buttonStyle(BouncyButtonStyle())
+            .buttonStyle(BouncyButtonStyle(drop: true))
         }
     }
 
@@ -255,7 +258,7 @@ struct ChatListView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         model.path.append(c.id)
                     } label: { PinnedChatBubble(chat: c) }
-                    .buttonStyle(BouncyButtonStyle())
+                    .buttonStyle(BouncyButtonStyle(drop: true))
                     .contextMenu {
                         Button { Task { await model.setPinned(c.id, false) } } label: { Label("Открепить", systemImage: "pin.slash") }
                         Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
@@ -285,7 +288,7 @@ struct ChatListView: View {
                         builtinChips
                         ForEach(fstore.folders) { f in
                             Button {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { customFolder = f.id }
+                                withAnimation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77)) { customFolder = f.id }
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: f.icon).font(.system(size: 13, weight: .semibold))
@@ -299,10 +302,10 @@ struct ChatListView: View {
                                 }
                                 .padding(.horizontal, 14).frame(height: 38)
                                 .foregroundColor(Theme.text)
-                                .background { if customFolder == f.id { Capsule().fill(Theme.text.opacity(0.08)).matchedGeometryEffect(id: "fold", in: foldNS) } }
+                                .background { if customFolder == f.id { DropPill(tint: Theme.a1.opacity(0.13)).matchedGeometryEffect(id: "fold", in: foldNS) } }
                                 .contentShape(Capsule())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(BouncyButtonStyle(drop: true))
                             .contextMenu {
                                 Button { editFolder = f } label: { Label("Изменить папку", systemImage: "pencil") }
                                 Button(role: .destructive) { if customFolder == f.id { customFolder = nil }; fstore.delete(f.id) } label: { Label("Удалить папку", systemImage: "trash") }
@@ -334,7 +337,7 @@ struct ChatListView: View {
     @ViewBuilder private var builtinChips: some View {
         ForEach(ChatFolder.allCases, id: \.self) { f in
             Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { folder = f; customFolder = nil }
+                withAnimation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77)) { folder = f; customFolder = nil }
             } label: {
                 HStack(spacing: 6) {
                     Text(f.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
@@ -357,13 +360,13 @@ struct ChatListView: View {
                                 .rotationEffect(.degrees(-2)).padding(.horizontal, 4)
                                 .matchedGeometryEffect(id: "fold", in: foldNS)
                         } else {
-                            Capsule().fill(Theme.text.opacity(0.08)).matchedGeometryEffect(id: "fold", in: foldNS)
+                            DropPill(tint: Theme.a1.opacity(0.13)).matchedGeometryEffect(id: "fold", in: foldNS)
                         }
                     }
                 }
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(BouncyButtonStyle(drop: true))
         }
     }
 

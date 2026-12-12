@@ -77,7 +77,7 @@ struct ReactionChip: View {
                 ? (mine ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.22)))
                 : (mine ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.a1.opacity(0.13)))))
         }
-        .buttonStyle(BouncyButtonStyle())
+        .buttonStyle(BouncyButtonStyle(drop: !ghost))
         .overlay { if burst > 0 { EmojiBurst(emoji: emoji).id(burst).allowsHitTesting(false) } }
         .animation(.spring(response: 0.32, dampingFraction: 0.62), value: count)
         .animation(.spring(response: 0.28, dampingFraction: 0.4), value: pop)

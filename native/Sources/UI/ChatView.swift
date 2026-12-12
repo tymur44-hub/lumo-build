@@ -797,6 +797,7 @@ struct ChatView: View {
                                 }
                             }
                     }
+                    .buttonStyle(BouncyButtonStyle(drop: true))
                     .padding(.trailing, 12).padding(.bottom, 10)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
@@ -1233,7 +1234,7 @@ struct ComposerView: View {
                                 .foregroundColor(Theme.text).frame(width: 44, height: 44)
                                 .lumoGlass(Circle(), interactive: true)
                         }
-                        .buttonStyle(BouncyButtonStyle())
+                        .buttonStyle(BouncyButtonStyle(drop: true))
                         .sheet(item: $sendLumensTo) { t in SendLumensSheet(userId: t.id).environmentObject(model) }
                         .sheet(isPresented: $showAttach) {
                             AttachSheet(canLumens: lumensPeer != nil,
@@ -1299,6 +1300,7 @@ struct ComposerView: View {
                                     .frame(width: 40, height: 44)
                             }
                         }
+                        .buttonStyle(BouncyButtonStyle(drop: true))
                         .lumoGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
                     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !rec.recording {
@@ -1308,17 +1310,17 @@ struct ComposerView: View {
                             .background(Circle().fill(urgentOn && canUrgent && editing == nil
                                 ? AnyShapeStyle(LinearGradient(colors: [Color(hex: 0xffb020), Color(hex: 0xff4d3d)], startPoint: .topLeading, endPoint: .bottomTrailing))
                                 : AnyShapeStyle(Theme.accent)))
-                            .contentShape(Circle())
-                            .onTapGesture { sendText() }
-                            .onLongPressGesture(minimumDuration: 0.4) {
+                            .modifier(SendDrop(send: { sendText() }, menu: {
                                 if editing == nil { UIImpactFeedbackGenerator(style: .medium).impactOccurred(); onSendMenu() }
-                            }
+                            }))
+                            .accessibilityLabel(editing != nil ? "Сохранить" : "Отправить")
                     } else if rec.recording && voiceLocked {
                         Button { finishVoice() } label: {
                             Image(systemName: "arrow.up")
                                 .font(.system(size: 17, weight: .heavy)).foregroundColor(.white)
                                 .frame(width: 44, height: 44).background(Circle().fill(Theme.accent))
                         }
+                        .buttonStyle(BouncyButtonStyle(drop: true))
                     } else {
                         recordButton
                     }
@@ -1442,8 +1444,9 @@ struct ComposerView: View {
             .foregroundColor(.white)
             .frame(width: rec.recording ? 54 : 44, height: rec.recording ? 54 : 44)
             .lumoGlass(Circle(), interactive: true, tint: rec.recording ? Theme.danger : Theme.a1)
-            .scaleEffect(rec.recording ? 1 + CGFloat(rec.level) * 0.25 : 1)
-            .animation(.easeOut(duration: 0.1), value: rec.level)
+            .modifier(RecordingDrop(held: holding && !voiceLocked,
+                                    level: rec.recording ? CGFloat(rec.level) : 0,
+                                    dx: dragX, dy: dragY))
             .overlay(alignment: .top) {
                 // замок над кнопкой: вести палец вверх — запись без удержания
                 if rec.recording && !voiceLocked {
@@ -1625,7 +1628,7 @@ struct StickerPanel: View {
                 } else if tab == 2 {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5), spacing: 10) {
                         ForEach(Self.animated, id: \.self) { e in
-                            Button { onAnim(e) } label: { AnimatedEmoji(emoji: e, size: 46, tappable: false) }.buttonStyle(BouncyButtonStyle())
+                            Button { onAnim(e) } label: { AnimatedEmoji(emoji: e, size: 46, tappable: false) }.buttonStyle(BouncyButtonStyle(drop: true))
                         }
                     }
                     .padding(10)
@@ -1888,7 +1891,7 @@ struct MentionJumpButton: View {
                                 .background(Capsule().fill(Theme.accent)).offset(y: -10)
                         }
                 }
-                .buttonStyle(BouncyButtonStyle())
+                .buttonStyle(BouncyButtonStyle(drop: true))
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
         }

@@ -398,7 +398,7 @@ struct MyProfileView: View {
                             Image(systemName: "qrcode").font(.system(size: 26, weight: .medium)).foregroundColor(Theme.a1)
                                 .frame(width: 48, height: 48).contentShape(Rectangle())
                         }
-                        .buttonStyle(BouncyButtonStyle())
+                        .buttonStyle(BouncyButtonStyle(drop: true))
                     }
                     .padding(.vertical, 10)
                     Divider().overlay(Theme.line)
@@ -1223,6 +1223,8 @@ struct ProfileChannelCard: View {
 
 /// Вкладки профиля: Публикации (мои истории) · Подарки
 struct MyProfileTabs: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
+    @Namespace private var myTabsNS
     @EnvironmentObject var model: AppModel
     @ObservedObject private var store = GiftStore.shared
     @State private var tab = 0
@@ -1232,12 +1234,17 @@ struct MyProfileTabs: View {
     @State private var video: IdentifiedURL?
 
     private func tabBtn(_ t: String, _ i: Int) -> some View {
-        Button { withAnimation(.easeOut(duration: 0.15)) { tab = i } } label: {
+        Button { withAnimation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77)) { tab = i } } label: {
             Text(t).font(.system(size: 15, weight: .semibold))
                 .foregroundColor(tab == i ? .white : Theme.text)
                 .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(tab == i ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.panel), in: Capsule())
-        }.buttonStyle(BouncyButtonStyle())
+                .background {
+                    if tab == i {
+                        Capsule().fill(Theme.accent).matchedGeometryEffect(id: "profile", in: myTabsNS)
+                    }
+                }
+                .background(Theme.panel, in: Capsule())
+        }.buttonStyle(BouncyButtonStyle(drop: true))
     }
 
     var body: some View {
