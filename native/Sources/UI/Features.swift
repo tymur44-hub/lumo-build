@@ -1550,6 +1550,7 @@ struct ProfileTopHero<Top: View, Bottom: View>: View {
     let pattern: String?
     var storyUid: String? = nil
     @Binding var expanded: Bool
+    let pull: PortraitPull
     var onAvatar: () -> Void = {}
     var onStatus: (() -> Void)? = nil
     @ViewBuilder var top: () -> Top
@@ -1557,62 +1558,59 @@ struct ProfileTopHero<Top: View, Bottom: View>: View {
 
     private var styled: Bool { bg != nil }
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var width: CGFloat = 0
+
     var body: some View {
-        let hasPhoto = (avatarURL ?? "").isEmpty == false
-        VStack(spacing: 0) {
-            if expanded && hasPhoto {
-                ZStack(alignment: .bottomLeading) {
-                    if let u = avatarURL, let link = URL(string: u) {
-                        CachedImage(url: link) { img in img.resizable().scaledToFill() } placeholder: { Theme.panel2 }
-                            .frame(maxWidth: .infinity).frame(height: UIScreen.main.bounds.width)
-                            .clipped()
-                    }
-                    LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
-                    VStack(alignment: .leading, spacing: 4) {
-                        nameRow(white: true, size: 26)
-                        Text(subtitle).font(.system(size: 15)).foregroundColor(.white.opacity(0.85))
-                    }
-                    .padding(.horizontal, 18).padding(.bottom, 16)
-                }
-                .frame(height: UIScreen.main.bounds.width)
-                .overlay(alignment: .top) { top().padding(.horizontal, 14).padding(.top, 8) }
-                .contentShape(Rectangle())
-                .onTapGesture { onAvatar() }
-                .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                bottom().padding(.top, 12)
-            } else {
-                VStack(spacing: 8) {
-                    top().padding(.horizontal, 14)
+        let link = avatarURL.flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        let open = expanded && link != nil
+        let white = styled || open
+        return VStack(spacing: 8) {
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    if !open { top().padding(.horizontal, 14).padding(.bottom, 8) }
                     Button(action: onAvatar) {
-                        AvatarView(name: name, url: avatarURL, color: color, size: 112, storyUid: storyUid)
+                        ProfileDrop(avatar: AvatarView(name: name, url: avatarURL, color: color,
+                                                       size: 112, storyUid: storyUid),
+                                    url: link, expanded: open, pull: pull, width: width)
                     }
-                    .buttonStyle(BouncyButtonStyle())
-                    nameRow(white: styled, size: 27).padding(.top, 6)
-                    Text(subtitle).font(.system(size: 16))
-                        .foregroundColor(styled ? .white.opacity(0.85) : (subtitleAccent ? Theme.a2 : Theme.muted))
-                        .multilineTextAlignment(.center).lineLimit(2)
-                    bottom()
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Фото профиля")
                 }
-                .padding(.bottom, styled ? 22 : 6)
-                .frame(maxWidth: .infinity)
-                .background {
-                    ZStack {
-                        // без своего цвета профиля — мягкий фон из цветов аватарки
-                        if !styled, hasPhoto, let u = avatarURL, let link = URL(string: u) {
-                            CachedImage(url: link) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                .blur(radius: 70).opacity(0.42).clipped()
-                                .overlay(LinearGradient(colors: [.clear, Theme.bg.opacity(0.6), Theme.bg], startPoint: .top, endPoint: .bottom))
-                                .allowsHitTesting(false)
-                        }
-                        ProfileStyleBackground(bg: bg, pattern: pattern, status: status, avatarCenterY: 308)
-                    }
-                    .padding(.top, -200).padding(.horizontal, -40)
-                }
-                .transition(.opacity)
+                if open { top().padding(.horizontal, 14).padding(.top, 8) }
             }
+            VStack(spacing: 4) {
+                nameRow(white: white, size: 27)
+                Text(subtitle).font(.system(size: 16))
+                    .foregroundColor(white ? .white.opacity(0.85) : (subtitleAccent ? Theme.a2 : Theme.muted))
+                    .multilineTextAlignment(.center).lineLimit(2)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, open ? -90 : 6)
+            .padding(.bottom, open ? 30 : 0)
+            bottom()
         }
-        .animation(.spring(response: 0.42, dampingFraction: 0.84), value: expanded)
+        .padding(.bottom, styled ? 22 : 6)
+        .frame(maxWidth: .infinity)
+        .background {
+            GeometryReader { geo in
+                Color.clear.onAppear { width = geo.size.width }
+                    .onChange(of: geo.size.width) { width = $0 }
+            }
+            ZStack {
+                if !styled, let link = link {
+                    CachedImage(url: link) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+                        .frame(width: 96, height: 96).clipped()
+                        .blur(radius: 14).scaleEffect(6).opacity(0.42)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                        .overlay(LinearGradient(colors: [.clear, Theme.bg.opacity(0.6), Theme.bg], startPoint: .top, endPoint: .bottom))
+                }
+                ProfileStyleBackground(bg: bg, pattern: pattern, status: status, avatarCenterY: 308)
+            }
+            .padding(.top, -200).padding(.horizontal, -40)
+            .allowsHitTesting(false)
+        }
+        .animation(reduced ? nil : .interactiveSpring(response: 0.31, dampingFraction: 0.88), value: open)
     }
 
     @ViewBuilder private func nameRow(white: Bool, size: CGFloat) -> some View {
@@ -1649,10 +1647,10 @@ struct HeroGlassButton: View {
             }
             .frame(height: 44)
             .foregroundColor(light ? .white : Theme.text)
-            .background(Capsule().fill(light ? Color.white.opacity(0.22) : Theme.panel.opacity(0.9)))
+            .lumoGlass(Capsule(), interactive: true, tint: light ? Color.white.opacity(0.16) : nil)
             .overlay(Capsule().stroke(Color.white.opacity(light ? 0.3 : 0), lineWidth: 0.8))
         }
-        .buttonStyle(BouncyButtonStyle())
+        .buttonStyle(BouncyButtonStyle(drop: true))
     }
 }
 

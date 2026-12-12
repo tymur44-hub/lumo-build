@@ -22,6 +22,7 @@ struct SettingsView: View {
     @State private var showScan = false
     @State private var showEmoji = false
     @State private var heroExpanded = false
+    @State private var portraitPull = PortraitPull()
     @State private var share = false
     @State private var limitSheet = false
     @ObservedObject private var accounts = Accounts.shared
@@ -174,6 +175,7 @@ struct SettingsView: View {
             }
             .coordinateSpace(name: "setscroll")
             .onPull { y in
+                portraitPull.update(y)
                 if y > 90, !heroExpanded, model.me?.avatarURL != nil { UIImpactFeedbackGenerator(style: .light).impactOccurred(); heroExpanded = true }
                 else if y < -40, heroExpanded { heroExpanded = false }
             }
@@ -254,7 +256,7 @@ struct SettingsView: View {
                            status: me?.premium == true ? me?.emojiStatus : nil, premiumStar: me?.premium == true, verified: me?.verified == true,
                            subtitle: [phone, "@" + (me?.username ?? "")].compactMap { $0 }.joined(separator: " • "),
                            bg: me?.profileBg, pattern: me?.profilePattern,
-                           expanded: $heroExpanded,
+                           expanded: $heroExpanded, pull: portraitPull,
                            onAvatar: { if me?.avatarURL != nil { path.append(.profile) } },
                            onStatus: { if me?.premium == true { showEmoji = true } else { path.append(.premium) } },
                            top: {
@@ -344,8 +346,10 @@ struct MyProfileView: View {
     @State private var uploading = false
     @ObservedObject private var phoneStore = PhoneStore.shared
     @State private var heroExpanded = false
+    @State private var portraitPull = PortraitPull()
 
     private func heroPull(_ y: CGFloat) {
+        portraitPull.update(y)
         if y > 90, !heroExpanded, model.me?.avatarURL != nil { UIImpactFeedbackGenerator(style: .light).impactOccurred(); heroExpanded = true }
         else if y < -40, heroExpanded { heroExpanded = false }
     }
@@ -366,7 +370,7 @@ struct MyProfileView: View {
                 ProfileTopHero(name: me?.name ?? "", avatarURL: me?.avatarURL, color: me?.color ?? 0,
                                status: me?.premium == true ? me?.emojiStatus : nil, premiumStar: me?.premium == true, verified: me?.verified == true,
                                subtitle: "в сети", subtitleAccent: true, bg: me?.profileBg, pattern: me?.profilePattern,
-                               expanded: $heroExpanded,
+                               expanded: $heroExpanded, pull: portraitPull,
                                onAvatar: { if let u = me?.avatarURL.flatMap(URL.init(string:)) { avatarFull = IdentifiedURL(url: u) } else { showPicker = true } },
                                top: { EmptyView() }, bottom: {
                                    if uploading { ProgressView() }

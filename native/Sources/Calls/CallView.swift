@@ -305,10 +305,20 @@ struct CallView: View {
 
 /// Кнопка «пружинит» при нажатии
 struct BouncyButtonStyle: ButtonStyle {
+    var drop = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(configuration.isPressed ? .spring(response: 0.16, dampingFraction: 0.9) : .spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
+        let pressed = configuration.isPressed
+        let moving = pressed && !reduced
+        return configuration.label
+            .brightness(pressed && drop ? 0.13 : 0)
+            .opacity(pressed && (!drop || reduced) ? 0.78 : 1)
+            .scaleEffect(x: moving ? (drop ? 1.07 : 0.97) : 1,
+                         y: moving ? (drop ? 1.17 : 0.95) : 1)
+            .animation(reduced ? nil : .interactiveSpring(response: pressed ? 0.14 : 0.27,
+                                                           dampingFraction: pressed ? 0.87 : 0.72),
+                       value: pressed)
     }
 }
 

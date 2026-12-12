@@ -41,6 +41,7 @@ struct ChatInfoView: View {
     @State private var showBub = false
     @State private var showWall = false
     @State private var heroExpanded = false
+    @State private var portraitPull = PortraitPull()
     @State private var chatStyle: ChatStyle?
     @State private var descExpanded = false
     @State private var showChatStyle = false
@@ -71,10 +72,11 @@ struct ChatInfoView: View {
         }
         .coordinateSpace(name: "pscroll")
         .onPull { y in
-            guard chat?.isPrivate == true, !saved, chat?.displayAvatar != nil else { return }
+            portraitPull.update(y)
+            guard !saved, chat?.displayAvatar != nil else { return }
             if y > 90, !heroExpanded { UIImpactFeedbackGenerator(style: .light).impactOccurred(); heroExpanded = true }
             // тянем дальше (уже раскрыто) — аватар на весь экран
-            else if y > 200, heroExpanded, !pullFullDone, let u = chat?.displayAvatar.flatMap(URL.init(string:)) {
+            else if chat?.isPrivate == true, y > 200, heroExpanded, !pullFullDone, let u = chat?.displayAvatar.flatMap(URL.init(string:)) {
                 pullFullDone = true
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 avatarFull = IdentifiedURL(url: u)
@@ -222,7 +224,7 @@ struct ChatInfoView: View {
                               verifiedKind: c?.peerBot == true ? "бот" : "профиль",
                               subtitle: sub, subtitleAccent: model.isOnline(c?.peerId),
                               bg: p?.profileBg, pattern: p?.profilePattern, storyUid: c?.peerId,
-                              expanded: $heroExpanded,
+                              expanded: $heroExpanded, pull: portraitPull,
                               onAvatar: {
                                   if heroExpanded, let u = c?.displayAvatar.flatMap(URL.init(string:)) { avatarFull = IdentifiedURL(url: u) }
                                   else if c?.displayAvatar != nil { heroExpanded = true }
@@ -259,7 +261,7 @@ struct ChatInfoView: View {
                               verifiedKind: c?.isChannel == true ? "канал" : "группа",
                               subtitle: model.typingText(chatId) ?? sub,
                               bg: chatStyle?.bg, pattern: chatStyle?.pattern, storyUid: nil,
-                              expanded: $heroExpanded,
+                              expanded: $heroExpanded, pull: portraitPull,
                               onAvatar: {
                                   if heroExpanded, let u = c?.displayAvatar.flatMap(URL.init(string:)) { avatarFull = IdentifiedURL(url: u) }
                                   else if c?.displayAvatar != nil { heroExpanded = true }
@@ -367,21 +369,21 @@ struct ChatInfoView: View {
     }
 
     private func actionLabel(_ icon: String, _ title: String) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: icon).font(.system(size: 21, weight: .semibold)).frame(height: 24)
+        VStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 21, weight: .semibold))
+                .frame(width: 52, height: 52)
+                .lumoGlass(Circle(), interactive: true, tint: styled ? Color.white.opacity(0.16) : nil)
+                .overlay(Circle().stroke(Color.white.opacity(styled ? 0.28 : 0.12), lineWidth: 0.7))
             Text(title).font(.system(size: 12.5, weight: .medium))
+                .lineLimit(1).minimumScaleFactor(0.76)
         }
         .foregroundColor(styled ? .white : Theme.a1)
-        .frame(maxWidth: .infinity, minHeight: 66)
-        .background {
-            if styled { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.18)) }
-        }
-        .lumoGlass(RoundedRectangle(cornerRadius: 18, style: .continuous), interactive: true)
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(styled ? 0.22 : 0), lineWidth: 0.7))
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
     }
 
     private func actionButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { actionLabel(icon, title) }.buttonStyle(BouncyButtonStyle())
+        Button(action: action) { actionLabel(icon, title) }.buttonStyle(BouncyButtonStyle(drop: true))
     }
 
     private func infoRow(_ title: String, _ value: String, accent: Bool = false, trailing: String? = nil, tap: (() -> Void)? = nil) -> some View {
