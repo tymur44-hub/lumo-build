@@ -56,7 +56,41 @@ private final class ByteProgress: NSObject, URLSessionTaskDelegate, @unchecked S
 
 @MainActor
 private final class ShareModel: ObservableObject {
-    let account = ShareDirectory.load()
+    @Published var account: ShareDirectory?
+    @Published var busy = true
+    private(set) var login: ShareLogin?
+    private var sources: [NSItemProvider] = []
+
+    func connect(name: String = "", password: String = "") async {
+        busy = true
+        failure = ""
+        defer { busy = false }
+        do {
+            if password.isEmpty, ShareLogin.stored() == nil {
+                guard let shared = ShareDirectory.load(), shared.expires > Date().timeIntervalSince1970 + 60 else { return }
+                account = shared
+            } else {
+                let session = try await ShareLogin.authenticate(username: name, password: password)
+                login = session
+                account = try await session.directory()
+            }
+        } catch { failure = error.localizedDescription; return }
+        if !ready { await collect() }
+    }
+
+    func signOut() async {
+        busy = true
+        let old = login
+        login = nil
+        account = nil
+        picked = []
+        caption = ""
+        completed = []
+        for i in files.indices { files[i].media = nil; files[i].parts = [] }
+        failure = ""
+        await old?.logout()
+        busy = false
+    }
     @Published var picked: Set<String> = []
     @Published var caption = ""
     @Published var ready = false
@@ -76,10 +110,12 @@ private final class ShareModel: ObservableObject {
     deinit { for file in files { try? FileManager.default.removeItem(at: file.url) } }
 
     func prepare(_ providers: [NSItemProvider]) async {
-        guard let account, account.expires > Date().timeIntervalSince1970 else {
-            failure = "Откройте Lumo и обновите чаты. Если включена блокировка Lumo или недоступна общая связка ключей, отправка из расширения недоступна."
-            return
-        }
+        sources = providers
+        await connect()
+    }
+
+    private func collect() async {
+        let providers = sources
         do {
             for provider in providers {
                 if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
@@ -105,7 +141,7 @@ private final class ShareModel: ObservableObject {
     }
 
     private func request(_ path: String, _ account: ShareDirectory) throws -> URLRequest {
-        guard let current = ShareDirectory.load(), current.owner == account.owner,
+        guard let current = login == nil ? ShareDirectory.load() : self.account, current.owner == account.owner,
               current.expires > Date().timeIntervalSince1970, let url = URL(string: account.endpoint + path)
         else { throw URLError(.userAuthenticationRequired) }
         var request = URLRequest(url: url, timeoutInterval: 300)
@@ -204,9 +240,13 @@ private final class ShareModel: ObservableObject {
                         row["meta"] = meta
                         if index == 0 && !message.isEmpty { row["body"] = message }
                     } else if target.encrypted {
-                        guard let raw = target.key else { throw URLError(.userAuthenticationRequired) }
-                        var key = SymmetricKey(data: raw)
-                        if target.id == "saved" {
+                        var key: SymmetricKey
+                        if let login {
+                            key = try await login.key(chat: chat, peer: target.peer)
+                        } else if let raw = target.key {
+                            key = SymmetricKey(data: raw)
+                        } else { throw URLError(.userAuthenticationRequired) }
+                        if login == nil && target.id == "saved" {
                             key = HKDF<SHA256>.deriveKey(inputKeyMaterial: key, salt: Data(chat.lowercased().utf8),
                                                          info: Data("lumo-e2e-v1".utf8), outputByteCount: 32)
                         }
@@ -238,6 +278,8 @@ private final class ShareModel: ObservableObject {
 private struct ShareMenu: View {
     @ObservedObject var model: ShareModel
     let close: () -> Void
+    @State private var username = ""
+    @State private var password = ""
     @State private var query = ""
     @State private var showEmoji = false
     @State private var selectedOnly = false
@@ -266,12 +308,27 @@ private struct ShareMenu: View {
                         Image(systemName: "xmark").font(.title3).frame(width: 44, height: 44).contentShape(Circle())
                     }.outline().accessibilityLabel("Закрыть").disabled(model.sending)
                     Spacer()
-                    if let user = model.account {
+                    if model.login != nil {
+                        Menu {
+                            Text(model.account?.account ?? "Lumo")
+                            Button("Выйти из расширения", role: .destructive) {
+                                query = ""
+                                selectedOnly = false
+                                Task { await model.signOut() }
+                            }
+                        } label: { Image(systemName: "person.crop.circle").font(.title).frame(width: 44, height: 44) }
+                        .disabled(model.busy || model.sending)
+                    } else if let user = model.account {
                         avatar(user.avatar, name: user.account, saved: false, size: 36)
                             .padding(4).outline().accessibilityLabel(user.account)
                     }
                 }
             }
+            if model.account == nil {
+                if model.busy { ProgressView("Загрузка чатов…") }
+                else { signIn }
+                Spacer()
+            } else {
             HStack {
                 HStack {
                     Image(systemName: "magnifyingglass")
@@ -298,6 +355,7 @@ private struct ShareMenu: View {
                 }.scrollDismissesKeyboard(.immediately)
             }
             .disabled(model.sending || model.partial)
+            }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 14).padding(.top, 14)
@@ -320,6 +378,26 @@ private struct ShareMenu: View {
             }
         }
         .interactiveDismissDisabled(model.sending)
+    }
+
+    private var signIn: some View {
+        VStack(spacing: 16) {
+            Text("Вход в Lumo").font(.title2.bold())
+            Text("Отдельный вход для меню «Поделиться». Выйти можно через значок профиля в этом меню.")
+                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            TextField("Юзернейм Lumo", text: $username).textContentType(.username)
+                .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
+            SecureField("Пароль Lumo", text: $password).textContentType(.password).textFieldStyle(.roundedBorder)
+            if !model.failure.isEmpty { Text(model.failure).font(.footnote).foregroundColor(.red) }
+            Button {
+                let value = password
+                password = ""
+                Task { await model.connect(name: username, password: value) }
+            } label: {
+                Text("Войти").bold().frame(maxWidth: .infinity, minHeight: 46).foregroundColor(.white).background(.blue, in: Capsule())
+            }.disabled(username.isEmpty || password.isEmpty)
+            Button("Обновить доступ") { Task { await model.connect() } }.foregroundColor(.blue)
+        }.padding()
     }
 
     private func cell(_ chat: ShareRecipient, side: CGFloat) -> some View {

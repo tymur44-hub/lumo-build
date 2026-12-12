@@ -37,6 +37,11 @@ struct ChatListView: View {
     @State private var showNet = false
     @State private var showEmoji = false
     @State private var storiesOpen = false
+    @State private var spread: CGFloat = 0
+    @State private var counts: [String:Int] = [:]
+    @State private var recents: [String] = []
+    @State private var category = "Чаты"
+    private var historyKey: String { "search.history." + (model.myId ?? "") }
     @State private var pulled = false
     @State private var archiveMode: String?
     @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
@@ -107,32 +112,54 @@ struct ChatListView: View {
                     .padding(.top, 4)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                header
-                    .padding(.horizontal, 14).padding(.top, 6)
-                MiniPlayerBar()
-                BirthdayBar()
-                    .padding(.horizontal, 14).padding(.top, 8)
-                if !searchHidden || searchFocused || !query.isEmpty {
-                    SearchField(placeholder: "Поиск", text: $query, focused: $searchFocused)
-                        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 10)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                } else {
-                    Color.clear.frame(height: 6)
-                }
-
-                if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    AnnounceCard()
-                    if storiesOpen && RemoteConfig.shared.on("stories") {
+                if !model.chatSearchActive {
+                    header.padding(.horizontal, 14).padding(.top, 6)
+                    MiniPlayerBar()
+                    BirthdayBar().padding(.horizontal, 14).padding(.top, 8)
+                    if spread > 0 && RemoteConfig.shared.on("stories") {
                         StoriesBar(open: { storyStart = $0 }, add: { addStory = true }, menu: { archiveMode = $0 })
-                            .padding(.bottom, 8)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .frame(height: 100)
+                            .scaleEffect(x: 0.35 + spread * 0.65, y: 0.24 + spread * 0.76, anchor: .top)
+                            .opacity(spread)
+                            .frame(height: 100 * spread, alignment: .top)
+                            .clipped()
                     }
+                }
+                if !searchHidden || model.chatSearchActive {
+                    HStack {
+                        SearchField(placeholder: "Поиск", text: $query, focused: $searchFocused)
+                            .contentShape(Rectangle()).onTapGesture { searchFocused = true }
+                        if model.chatSearchActive {
+                            HeroGlassButton(icon: "xmark") { endSearch() }.accessibilityLabel("Закрыть поиск")
+                        }
+                    }.padding(.horizontal, 14).padding(.vertical, 10)
+                } else { Color.clear.frame(height: 6) }
+                if model.chatSearchActive {
+                    searchList.safeAreaInset(edge: .bottom) { categories }
+                } else {
+                    AnnounceCard()
                     folders
                     chatList
-                } else {
-                    searchList
                 }
             }
+            .onChange(of: searchFocused) { focused in
+                if focused { model.chatSearchActive = true }
+            }
+            .onChange(of: model.myId) { _ in endSearch(); counts = [:]; recents = [] }
+            .task(id: model.chatSearchActive) {
+                guard model.chatSearchActive, let id = model.myId else { return }
+                recents = UserDefaults.standard.stringArray(forKey: historyKey) ?? []
+                let key = "frequency." + id
+                counts = UserDefaults.standard.dictionary(forKey: key) as? [String:Int] ?? [:]
+                if let rows = try? await API.shared.select("lm_messages", ["select":"chat_id", "sender_id":"eq." + id,
+                    "order":"id.desc", "limit":"1000"]), model.myId == id, !Task.isCancelled {
+                    counts = rows.reduce(into: [String:Int]()) { result, row in
+                        if let chat = row.str("chat_id") { result[chat, default: 0] += 1 }
+                    }
+                    UserDefaults.standard.set(counts, forKey: key)
+                }
+            }
+            .animation(.easeOut(duration: 0.17), value: model.chatSearchActive)
             .animation(.easeInOut(duration: 0.25), value: model.netStatus)
             .animation(.spring(response: 0.32, dampingFraction: 0.86), value: searchHidden)
             .animation(.spring(response: 0.4, dampingFraction: 0.82), value: storiesOpen)
@@ -166,7 +193,9 @@ struct ChatListView: View {
             }
             .buttonStyle(.plain)
             HStack(spacing: 5) {
-                if !storiesOpen { storyStack.transition(.scale(scale: 0.5).combined(with: .opacity)) }
+                if spread < 1 && RemoteConfig.shared.on("stories") {
+                    storyStack.opacity(1 - spread).scaleEffect(1 + spread * 0.35).offset(y: spread * 24)
+                }
                 if vice.on {
                     Text("ЧАТЫ").viceTitle(24).lineLimit(1).minimumScaleFactor(0.75)
                     ViceStars(n: min(5, model.chats.filter { $0.unread > 0 && !$0.muted }.count))
@@ -224,14 +253,7 @@ struct ChatListView: View {
         if !groups.isEmpty {
             Button { storyStart = groups.first(where: { $0.userId != model.myId && $0.unseen })?.userId ?? groups[0].userId } label: {
                 HStack(spacing: -11) {
-                    if groups.count > 2 {
-                        Text("\(groups.count)").font(.system(size: 12, weight: .bold)).foregroundColor(.white)
-                            .frame(width: 28, height: 28)
-                            .background(Circle().fill(LinearGradient(colors: [Color(hex: 0x6fb8ff), Theme.a1], startPoint: .top, endPoint: .bottom)))
-                            .padding(2).overlay(Circle().strokeBorder(Color(hex: 0x34c759), lineWidth: 2))
-                            .zIndex(3)
-                    }
-                    ForEach(Array(groups.prefix(groups.count > 2 ? 1 : 2).enumerated()), id: \.offset) { i, g in
+                    ForEach(Array(groups.prefix(3).enumerated()), id: \.offset) { i, g in
                         AvatarView(name: g.name, url: g.avatarURL, color: g.color, size: 28)
                             .padding(2)
                             .overlay(StoryRing(unseen: g.unseen, mine: g.userId == model.myId).scaleEffect(1.0))
@@ -418,7 +440,7 @@ struct ChatListView: View {
                 } else {
                     ForEach(showPinnedRow ? filtered.filter { !$0.pinned } : filtered) { c in
                         SwipeChatRow(id: c.id, openId: $swipeOpen, leading: leadingSwipes(c), trailing: trailingSwipes(c)) {
-                            chatLink(c).buttonStyle(RowButtonStyle())
+                            Button { choose(c) } label: { ChatRow(chat: c) }.buttonStyle(RowButtonStyle())
                         }
                             .contextMenu {
                                 Button { Task { await model.setPinned(c.id, !c.pinned) } } label: {
@@ -474,11 +496,13 @@ struct ChatListView: View {
             if y < -40, !searchHidden { searchHidden = true } else if y > -4, searchHidden { searchHidden = false }
             // как в Telegram: потянуть вниз — раскрыть ленту историй, прокрутить вверх — свернуть
             if y < 10 { pulled = false }
+            if !storiesOpen { spread = min(1, max(0, y / 70)) }
+            else { spread = min(1, max(0, 1 + y / 58)) }
             if y > 70, !storiesOpen, !pulled {
                 pulled = true
                 Task { await model.loadChats(); await model.loadStories() }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred(); storiesOpen = true
-            } else if y < -24, storiesOpen { storiesOpen = false }
+            } else if y < -45, storiesOpen { storiesOpen = false; spread = 0 }
         }
         // нажали «Чаты» на панели — наверх списка
         .onReceive(NotificationCenter.default.publisher(for: .lumoChatsTop)) { _ in
@@ -517,18 +541,105 @@ struct ChatListView: View {
         ]
     }
 
+    private func endSearch() {
+        searchFocused = false
+        model.chatSearchActive = false
+        query = ""
+        category = "Чаты"
+    }
+
+    private func rememberResult(_ id: String) {
+        recents = Array(([id] + recents.filter { $0 != id }).prefix(40))
+        UserDefaults.standard.set(recents, forKey: historyKey)
+    }
+
+    private func choose(_ chat: ChatItem) {
+        rememberResult(chat.id)
+        endSearch()
+        model.open(chat.id)
+    }
+
+    private var categories: some View {
+        HStack(spacing: 0) {
+            ForEach(["Чаты", "Каналы", "Приложения", "Посты"], id: \.self) { item in
+                Button { category = item } label: {
+                    Text(item).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        .padding(.horizontal, 9).frame(height: 40)
+                        .background(category == item ? Theme.panel2 : Color.clear, in: Capsule())
+                }.foregroundColor(Theme.text)
+            }
+        }.padding(4).lumoGlass(Capsule()).padding(.bottom, 6)
+    }
+
+    private func matches(_ c: ChatItem) -> Bool {
+        switch category {
+        case "Каналы": return c.isChannel
+        case "Приложения": return c.peerBot
+        case "Посты": return c.isChannel && c.lastBody != nil
+        default: return true
+        }
+    }
+
+    private var suggested: some View {
+        let people = model.chats.filter { $0.isPrivate && !$0.peerBot && $0.peerId != model.myId && ($0.lastId != nil || counts[$0.id] != nil) }
+            .sorted { counts[$0.id, default: 0] > counts[$1.id, default: 0] }
+        let history = recents.compactMap { id in model.chats.first { $0.id == id || $0.peerId == id } }
+        return VStack(spacing: 0) {
+            if category == "Чаты" && !people.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 4) {
+                        ForEach(Array(people.prefix(20))) { chat in
+                            Button { choose(chat) } label: {
+                                VStack {
+                                    AvatarView(name: chat.displayName, url: chat.displayAvatar, color: chat.displayColor, size: 60)
+                                    Text(chat.displayName).font(.caption).lineLimit(1).foregroundColor(Theme.text)
+                                }.frame(width: 76)
+                            }
+                        }
+                    }
+                }.frame(height: 94)
+            }
+            if category == "Чаты" {
+                HStack {
+                    Text("НЕДАВНИЕ")
+                    Spacer()
+                    Button("Очистить") { recents = []; UserDefaults.standard.removeObject(forKey: historyKey) }
+                }.font(.subheadline).foregroundColor(Theme.muted).padding(10)
+            }
+            ForEach(category == "Чаты" ? history : model.chats.filter(matches)) { chat in
+                Button { choose(chat) } label: {
+                    HStack(spacing: 12) {
+                        AvatarView(name: chat.displayName, url: chat.displayAvatar, color: chat.displayColor, size: 42,
+                                   icon: chat.isPrivate && chat.peerId == model.myId ? "bookmark.fill" : nil)
+                        VStack(alignment: .leading) {
+                            Text(chat.isPrivate && chat.peerId == model.myId ? "Избранное" : chat.displayName).foregroundColor(Theme.text).lineLimit(1)
+                            Text(category == "Посты" ? chat.lastBody ?? "" : chat.isPrivate ? model.lastSeenText(chat.peerId, fallback: chat.peerLastSeen) : "\(chat.membersCount) уч.")
+                                .foregroundColor(Theme.muted).font(.footnote).lineLimit(1)
+                        }
+                        Spacer()
+                    }.padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+                }.buttonStyle(RowButtonStyle())
+                Divider().padding(.leading, 62)
+            }
+        }
+    }
+
     private var searchList: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 let q = query.lowercased().replacingOccurrences(of: "@", with: "")
-                let local = model.chats.filter { $0.displayName.lowercased().contains(q) || ($0.peerUsername ?? "").contains(q) }
+                if q.isEmpty { suggested } else {
+                let local = model.chats.filter { c in
+                    matches(c) && (category == "Посты" ? (c.lastBody ?? "").lowercased().contains(q) :
+                        c.displayName.lowercased().contains(q) || (c.peerUsername ?? "").contains(q))
+                }
                 if !local.isEmpty {
                     SectionTitle(text: "Чаты")
                     ForEach(local) { c in
-                        chatLink(c).buttonStyle(RowButtonStyle())
+                        Button { choose(c) } label: { ChatRow(chat: c) }.buttonStyle(RowButtonStyle())
                     }
                 }
-                let global = results.filter { r in !local.contains { $0.id == r.id || $0.peerId == r.id } }
+                let global = results.filter { r in (category == "Чаты" || (category == "Каналы" && r.kind == "channel")) && !local.contains { $0.id == r.id || $0.peerId == r.id } }
                 if !global.isEmpty {
                     SectionTitle(text: "Глобальный поиск")
                     ForEach(global) { r in
@@ -553,6 +664,7 @@ struct ChatListView: View {
                 } else if !searching && local.isEmpty && global.isEmpty {
                     Text("Ничего не найдено").foregroundColor(Theme.muted).frame(maxWidth: .infinity).padding(30)
                 }
+                }
                 Color.clear.frame(height: 100)
             }
             .padding(.horizontal, 8)
@@ -561,8 +673,8 @@ struct ChatListView: View {
     }
 
     private func openResult(_ r: SearchResult) {
-        query = ""
-        searchFocused = false
+        rememberResult(r.id)
+        endSearch()
         Task {
             if r.kind == "user" { await model.openDM(r.id) }
             else if model.chat(r.id) != nil { model.open(r.id) }

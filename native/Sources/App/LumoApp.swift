@@ -202,7 +202,7 @@ struct MainView: View {
 
     private var tabBarVisible: Bool {
         switch model.tab {
-        case .chats: return model.path.isEmpty
+        case .chats: return model.path.isEmpty && !model.chatSearchActive
         case .contacts: return model.contactsPath.isEmpty
         case .calls: return true
         case .settings: return model.settingsPath.isEmpty
@@ -246,6 +246,9 @@ struct MainView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .id(model.tab)
+            .transition(.opacity)
+            .animation(.easeInOut(duration: 0.16), value: model.tab)
             if tabBarVisible {
                 FloatingTabBar(tab: $model.tab,
                                chatsBadge: model.chats.filter { !$0.muted }.reduce(0) { $0 + $1.unread },
@@ -254,6 +257,7 @@ struct MainView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.easeInOut(duration: 0.16), value: model.tab)
         .animation(.easeInOut(duration: 0.2), value: tabBarVisible)
     }
 }

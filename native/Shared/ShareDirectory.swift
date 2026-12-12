@@ -8,6 +8,7 @@ struct ShareRecipient: Codable, Identifiable {
     let saved: Bool
     let encrypted: Bool
     let key: Data?
+    var peer: String? = nil
 }
 
 struct ShareDirectory: Codable {
