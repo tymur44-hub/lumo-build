@@ -177,7 +177,7 @@ struct CallView: View {
                     HStack {
                         Button { calls.minimize() } label: {
                             Image(systemName: "chevron.down").font(.system(size: 17, weight: .bold)).foregroundColor(.white)
-                                .frame(width: 42, height: 42).background(.ultraThinMaterial, in: Circle())
+                                .frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true)
                                 .environment(\.colorScheme, .dark)
                         }
                         .buttonStyle(BouncyButtonStyle())
@@ -288,14 +288,14 @@ struct CallView: View {
                 Image(systemName: icon)
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundColor(fg)
-                    .frame(width: 62, height: 62)
-                    .background(Circle().fill(vice.on && color == .white ? Vice.sun : color))
-                    // временная тема: включённые кнопки и «Завершить» — с комикс-тенью
-                    .background(Circle().fill(Color(hex: 0x0c0620)).offset(x: 3, y: 3).opacity(vice.on && (color == .white || color == Theme.danger) ? 1 : 0))
                     .id(icon)
                     .transition(.scale.combined(with: .opacity))
+                    .frame(width: 58, height: 58)
+                    .lumoGlass(Circle(), interactive: true, tint: color == .white && vice.on ? Vice.sun : color)
+                    .overlay(Circle().stroke(.white.opacity(0.28), lineWidth: 0.7).allowsHitTesting(false))
+                    .contentShape(Circle())
             }
-            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
+            .buttonStyle(BouncyButtonStyle(drop: true))
             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: icon)
             Text(label).font(.caption).foregroundColor(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.75)
         }
@@ -352,7 +352,8 @@ struct RingingButton: View {
                                 .opacity(0.7 * (1 - p))
                         }
                     }
-                    Circle().fill(color).frame(width: 68, height: 68)
+                    Circle().fill(.clear).frame(width: 68, height: 68)
+                        .lumoGlass(Circle(), interactive: true, tint: color)
                         .shadow(color: color.opacity(0.6), radius: answer ? 10 + 6 * sin(t * 4) : 4)
                     Image(systemName: icon)
                         .font(.system(size: 26, weight: .semibold))
@@ -362,7 +363,7 @@ struct RingingButton: View {
                 .offset(y: answer ? -abs(sin(t * 2.4)) * 7 : 0)
                 .scaleEffect(answer ? 1 : 1 + 0.04 * sin(t * 3))
             }
-            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
+            .buttonStyle(BouncyButtonStyle(drop: true))
             Text(label).font(.caption).foregroundColor(.white.opacity(0.85))
         }
         .onReceive(tick) { _ in t += 1 / 30 }

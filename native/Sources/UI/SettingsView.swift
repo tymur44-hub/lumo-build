@@ -24,6 +24,7 @@ struct SettingsView: View {
     @State private var showEmoji = false
     @State private var heroExpanded = false
     @State private var portraitPull = PortraitPull()
+    @State private var headerBlend: CGFloat = 0
     @State private var share = false
     @State private var limitSheet = false
     @ObservedObject private var accounts = Accounts.shared
@@ -175,9 +176,11 @@ struct SettingsView: View {
                 .padding(.top, 8)
             }
             .islandPortraitOverlay()
-        .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
+            .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
+            .overlay(alignment: .top) { pinnedHeader }
             .coordinateSpace(name: "setscroll")
             .onPull { y in
+                headerBlend = min(1, max(0, (-y - 112) / 58))
                 portraitPull.update(y)
                 if y > 90, !heroExpanded, model.me?.avatarURL != nil { heroExpanded = true }
                 else if y < -40, heroExpanded { heroExpanded = false }
@@ -250,9 +253,26 @@ struct SettingsView: View {
         return (t == "light" ? "Светлая тема" : t == "dark" ? "Тёмная тема" : "Как в системе") + " · цвет, фон, текст"
     }
 
+    private var pinnedHeader: some View {
+        let light = model.me?.profileBg != nil && !heroExpanded && headerBlend < 0.5
+        return HStack {
+            HeroGlassButton(icon: "qrcode", light: light) { showQR = true }
+                .qrZoomSource(qrSpace)
+            Spacer()
+            HeroGlassButton(icon: nil, text: "Изм.", light: light) { path.append(.profileEdit) }
+        }
+        .overlay {
+            Text(model.me?.name ?? "").font(.headline).foregroundColor(Theme.text)
+                .lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 84)
+                .opacity(headerBlend).offset(y: 8 * (1 - headerBlend))
+                .allowsHitTesting(false)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(Theme.bg.opacity(headerBlend).ignoresSafeArea(edges: .top))
+    }
+
     private var hero: some View {
         let me = model.me
-        let styled = !heroExpanded && me?.profileBg != nil
         let phone = MyProfileView.fmtPhone(PhoneStore.shared.phone)
         return VStack(spacing: 12) {
             ProfileTopHero(name: me?.name ?? "", avatarURL: me?.avatarURL, color: me?.color ?? 0,
@@ -262,14 +282,7 @@ struct SettingsView: View {
                            expanded: $heroExpanded, pull: portraitPull,
                            onAvatar: { if me?.avatarURL != nil { path.append(.profile) } },
                            onStatus: { if me?.premium == true { showEmoji = true } else { path.append(.premium) } },
-                           top: {
-                               HStack {
-                                   HeroGlassButton(icon: "qrcode", light: styled) { showQR = true }
-                                       .qrZoomSource(qrSpace)
-                                   Spacer()
-                                   HeroGlassButton(icon: nil, text: "Изм.", light: styled) { path.append(.profileEdit) }
-                               }
-                           }, bottom: { EmptyView() })
+                           top: { Color.clear.frame(height: 44).allowsHitTesting(false) }, bottom: { EmptyView() })
             SettingsGroup {
                 Button { if me?.premium == true { showEmoji = true } else { path.append(.premium) } } label: {
                     heroAction("face.smiling", (me?.emojiStatus ?? "").isEmpty ? "Установить эмодзи-статус" : "Изменить эмодзи-статус")

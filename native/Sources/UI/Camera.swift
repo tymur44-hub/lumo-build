@@ -13,8 +13,9 @@ struct MyQRView: View {
     @State private var wave: CGFloat = 1
     @State private var emoji = "😘"
     @State private var panel = QRPanel.colors
-    @State private var expansion: CGFloat = 0
-    @State private var dragStart: CGFloat?
+    @State private var panelOpen = false
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.3, dampingFraction: 0.9)))
+    private var drag: CGFloat = 0
     @State private var revealed = false
     @State private var code: UIImage?
     @State private var shareImage: ShareImageItem?
@@ -34,7 +35,7 @@ struct MyQRView: View {
             let height = geo.size.height
             let fullHeight = height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             let tray = min(fullHeight * 0.39, height * 0.48)
-            let progress = expansion
+            let progress: CGFloat = panelOpen ? max(0.06, 1 - drag / tray) : 0
             let width = min(geo.size.width * 0.74, height * 0.53, 360)
             ZStack {
                 ZStack {
@@ -79,16 +80,16 @@ struct MyQRView: View {
                             panelButton("paintpalette", "Цвета", .colors)
                             panelButton("face.smiling", "Эмодзи", .emojis)
                         }
-                        .lumoGlass(Capsule(), interactive: true, tint: .white.opacity(0.16))
+                        .background { Capsule().fill(.clear).lumoGlass(Capsule(), tint: .white.opacity(0.16)).allowsHitTesting(false) }
                         Spacer()
                         action("link", "Скопировать ссылку") {
                             UIPasteboard.general.string = model.profileLink
                             model.say("Ссылка скопирована")
                         }
                     }
-                    .opacity(1 - progress)
-                    .allowsHitTesting(progress == 0)
-                    .accessibilityHidden(progress > 0)
+                    .opacity(panelOpen ? 0 : 1)
+                    .allowsHitTesting(!panelOpen)
+                    .accessibilityHidden(panelOpen)
                 }
                 .padding(.horizontal, 10)
                 picker(panel, travel: tray)
@@ -99,9 +100,9 @@ struct MyQRView: View {
                                  anchor: .bottom)
                     .opacity(min(1, progress * 4))
                     .offset(y: (geo.safeAreaInsets.bottom - 3) * progress)
+                    .allowsHitTesting(panelOpen)
                     .frame(maxHeight: .infinity, alignment: .bottom)
-                    .allowsHitTesting(progress > 0)
-                    .accessibilityHidden(progress == 0)
+                    .accessibilityHidden(!panelOpen)
             }
             .frame(width: geo.size.width, height: height)
         }
@@ -118,7 +119,7 @@ struct MyQRView: View {
                 previousTone = nil
             } catch { return }
         }
-        .sheet(item: $shareImage) { ShareSheet(items: [$0.image]) }
+        .sheet(item: $shareImage) { ShareSheet(items: [$0.item]) }
         .fullScreenCover(isPresented: $scan) { QRScanScreen().environmentObject(model) }
     }
 
@@ -137,19 +138,27 @@ struct MyQRView: View {
 
     private func select(_ value: QRPanel?) {
         if let value { panel = value }
-        withAnimation(spring) { expansion = value == nil ? 0 : 1 }
+        withAnimation(spring) { panelOpen = value != nil }
     }
 
     private func panelButton(_ icon: String, _ label: String, _ kind: QRPanel) -> some View {
         Button { select(kind) } label: {
-            Image(systemName: icon).foregroundColor(.white).frame(width: 44, height: 44)
+            Image(systemName: icon).font(.title3).foregroundColor(.white)
+                .frame(width: 54, height: 50).contentShape(Rectangle())
         }
         .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
         .accessibilityLabel(label)
     }
 
     private func action(_ symbol: String, _ label: String, perform: @escaping () -> Void) -> some View {
-        HeroGlassButton(icon: symbol, light: true, action: perform).accessibilityLabel(label)
+        Button(action: perform) {
+            Image(systemName: symbol).font(.title3).foregroundColor(.white)
+                .frame(width: 50, height: 50)
+                .lumoGlass(Circle(), interactive: true, tint: .white.opacity(0.16))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(BouncyButtonStyle(drop: true))
+        .accessibilityLabel(label)
     }
 
     private func card(width: CGFloat, reveal: Bool = true) -> some View {
@@ -182,15 +191,15 @@ struct MyQRView: View {
             }
             .frame(maxWidth: .infinity).padding(.top, 8).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                .onChanged { value in
-                    let origin = dragStart ?? expansion
-                    dragStart = origin
-                    expansion = min(1, max(0.001, origin - value.translation.height / travel))
+                .updating($drag) { value, state, _ in
+                    state = max(0, value.translation.height)
                 }
                 .onEnded { value in
-                    dragStart = nil
-                    select(value.predictedEndTranslation.height > travel * 0.24 ? nil : kind)
+                    if value.translation.height > travel * 0.35 || value.predictedEndTranslation.height > travel * 0.24 {
+                        select(nil)
+                    }
                 })
+            .onTapGesture { select(nil) }
             .accessibilityAction(named: Text("Закрыть")) { select(nil) }
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 8) {
@@ -221,7 +230,11 @@ struct MyQRView: View {
     @MainActor private func share(width: CGFloat) {
         let renderer = ImageRenderer(content: card(width: width).padding(20).background(color))
         renderer.scale = 3
-        if let image = renderer.uiImage { shareImage = ShareImageItem(image: image) }
+        if code != nil, let image = renderer.uiImage {
+            shareImage = ShareImageItem(item: image)
+        } else {
+            shareImage = ShareImageItem(item: model.profileLink)
+        }
     }
 }
 
@@ -250,7 +263,7 @@ private struct QRPattern: View {
     }
 }
 
-struct ShareImageItem: Identifiable { let id = UUID(); let image: UIImage }
+struct ShareImageItem: Identifiable { let id = UUID(); let item: Any }
 
 struct QRScanScreen: View {
     @EnvironmentObject var model: AppModel

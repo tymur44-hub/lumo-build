@@ -45,6 +45,7 @@ struct ChatView: View {
     @State private var imageURL: IdentifiedURL?
     @State private var videoURL: IdentifiedURL?
     @State private var showInfo = false
+    @Namespace private var profileSpace
     @State private var gcCount = 0
     @State private var gcBusy = false
     @State private var forwarding: ForwardBatch?
@@ -295,6 +296,7 @@ struct ChatView: View {
             ChatInfoView(chatId: chatId, onSearch: {
                 Task { try? await Task.sleep(nanoseconds: 450_000_000); showSearch = true }
             })
+            .profileDestination(profileSpace)
         }
         .sheet(item: $forwarding) { b in ForwardView(messages: b.messages).environmentObject(model) }
         .modifier(TranslateHost(text: $translateText))
@@ -977,6 +979,7 @@ struct ChatView: View {
                     .lumoGlass(Capsule(), interactive: true)
             }
             .buttonStyle(BouncyButtonStyle(glass: false))
+            .profileSource(profileSpace)
         }
     }
     }
@@ -1896,5 +1899,17 @@ struct MentionJumpButton: View {
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.75), value: info.mentions.count)
+    }
+}
+
+private extension View {
+    @ViewBuilder func profileSource(_ space: Namespace.ID) -> some View {
+        if #available(iOS 18, *) { matchedTransitionSource(id: "chatProfile", in: space) }
+        else { self }
+    }
+
+    @ViewBuilder func profileDestination(_ space: Namespace.ID) -> some View {
+        if #available(iOS 18, *) { navigationTransition(.zoom(sourceID: "chatProfile", in: space)) }
+        else { self }
     }
 }

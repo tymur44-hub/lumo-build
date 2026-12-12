@@ -32,6 +32,8 @@ final class FullSwipeBack: NSObject, UIGestureRecognizerDelegate {
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard let nav = navController(of: g.view), nav.viewControllers.count > 1, nav.transitionCoordinator == nil else { return false }
+        // The zoom destination owns its interactive dismissal, including cancellation.
+        if #available(iOS 18, *), nav.topViewController?.preferredTransition != nil { return false }
         if let pan = g as? UIPanGestureRecognizer, !(g is UIScreenEdgePanGestureRecognizer) {
             let v = pan.velocity(in: pan.view), t = pan.translation(in: pan.view)
             // только движение вправо и явно горизонтальное — прокрутка и свайп «ответить» не мешают

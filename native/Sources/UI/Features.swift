@@ -1523,6 +1523,7 @@ struct ProfileStyleBackground: View {
                 .onAppear { withAnimation(.easeInOut(duration: 7).repeatForever(autoreverses: true)) { drift = true } }
             }
         }
+        .clipped()
         .allowsHitTesting(false)
     }
 }
