@@ -173,10 +173,11 @@ struct SettingsView: View {
                 }
                 .padding(.top, 8)
             }
+            .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
             .coordinateSpace(name: "setscroll")
             .onPull { y in
                 portraitPull.update(y)
-                if y > 90, !heroExpanded, model.me?.avatarURL != nil { UIImpactFeedbackGenerator(style: .light).impactOccurred(); heroExpanded = true }
+                if y > 90, !heroExpanded, model.me?.avatarURL != nil { heroExpanded = true }
                 else if y < -40, heroExpanded { heroExpanded = false }
             }
             .background(Theme.bg.ignoresSafeArea())
@@ -249,7 +250,7 @@ struct SettingsView: View {
 
     private var hero: some View {
         let me = model.me
-        let styled = me?.profileBg != nil
+        let styled = !heroExpanded && me?.profileBg != nil
         let phone = MyProfileView.fmtPhone(PhoneStore.shared.phone)
         return VStack(spacing: 12) {
             ProfileTopHero(name: me?.name ?? "", avatarURL: me?.avatarURL, color: me?.color ?? 0,
@@ -350,7 +351,7 @@ struct MyProfileView: View {
 
     private func heroPull(_ y: CGFloat) {
         portraitPull.update(y)
-        if y > 90, !heroExpanded, model.me?.avatarURL != nil { UIImpactFeedbackGenerator(style: .light).impactOccurred(); heroExpanded = true }
+        if y > 90, !heroExpanded, model.me?.avatarURL != nil { heroExpanded = true }
         else if y < -40, heroExpanded { heroExpanded = false }
     }
 
@@ -375,7 +376,7 @@ struct MyProfileView: View {
                                top: { EmptyView() }, bottom: {
                                    if uploading { ProgressView() }
                                    if let u = me?.musicURL {
-                                       ProfileMusicRow(url: u, title: me?.musicTitle ?? "", artist: me?.musicArtist ?? "", light: me?.profileBg != nil)
+                                       ProfileMusicRow(url: u, title: me?.musicTitle ?? "", artist: me?.musicArtist ?? "", light: !heroExpanded && me?.profileBg != nil, compact: heroExpanded)
                                            .padding(.horizontal, 14).padding(.top, 8)
                                    }
                                })
@@ -443,6 +444,7 @@ struct MyProfileView: View {
         }
         .coordinateSpace(name: "myprof")
         .onPull { y in heroPull(y) }
+        .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
         .task { if !phoneStore.loaded { await phoneStore.load() } }
         .background(Theme.bg.ignoresSafeArea())
         .toolbarBackground(.hidden, for: .navigationBar)

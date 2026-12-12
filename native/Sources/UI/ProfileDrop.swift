@@ -23,7 +23,7 @@ struct ProfileDrop: View {
         GeometryReader { proxy in
             portrait(proxy)
         }
-        .frame(height: expanded ? max(112, width) : 112 + extraHeight)
+        .frame(height: expanded ? max(112, width * 1.09) : 112 + extraHeight)
         .contentShape(PortraitTarget(open: expanded))
         .onAppear {
             let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
@@ -49,8 +49,9 @@ struct ProfileDrop: View {
         let drag = reduced ? 0 : pull.distance
         let preview = min(1, drag / 90)
         let growth = url == nil ? 0 : preview * preview * 0.44
-        let side = expanded ? min(w, h) : 112 + max(0, w - 112) * growth
-        let height = expanded ? h + drag : side + 16 * preview
+        let side = expanded ? w : 112 + max(0, w - 112) * growth
+        let topExtension = expanded ? max(0, proxy.frame(in: .global).minY) : 0
+        let height = expanded ? h + topExtension : side + 16 * preview
         let radius = expanded ? 0 : side * (0.5 - growth * 0.64)
         let scale = 1 - shrink * 0.69
         let merge = islandBottom > 0 && !reduced && !expanded ? min(1, max(0, (44 - gap) / 18)) : 0
@@ -71,10 +72,21 @@ struct ProfileDrop: View {
                     .opacity(Double(max(0, 1 - growth * 8)))
                     .transition(.opacity)
             }
-            LinearGradient(colors: [.black.opacity(0.18), .clear, .clear, .black.opacity(0.66)],
-                           startPoint: .top, endPoint: .bottom)
-                .opacity(expanded ? 1 : 0)
+            if expanded {
+                Rectangle().fill(.ultraThinMaterial)
+                    .mask(LinearGradient(stops: [
+                        .init(color: .clear, location: 0.63),
+                        .init(color: .black, location: 0.94)
+                    ], startPoint: .top, endPoint: .bottom))
+                    .allowsHitTesting(false)
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0.64),
+                    .init(color: Theme.bg.opacity(0.18), location: 0.73),
+                    .init(color: Theme.bg.opacity(0.86), location: 0.88),
+                    .init(color: Theme.bg, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
                 .allowsHitTesting(false)
+            }
         }
         .frame(width: side, height: height)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .circular))
@@ -96,7 +108,7 @@ struct ProfileDrop: View {
             }
         }
         .opacity(Double(fade))
-        .position(x: w / 2, y: h / 2 - (expanded ? drag / 2 : preview * 8))
+        .position(x: w / 2, y: h / 2 - (expanded ? topExtension / 2 : preview * 8))
     }
 }
 

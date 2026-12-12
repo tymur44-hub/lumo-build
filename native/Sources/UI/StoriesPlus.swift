@@ -436,36 +436,48 @@ struct ProfileMusicRow: View {
     let title: String
     let artist: String
     var light = false
+    var compact = false
     @ObservedObject private var mp = ProfileMusicPlayer.shared
     @State private var wave = false
 
     var body: some View {
         let on = mp.playing == url
         Button { mp.toggle(url) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: on ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .bold))
-                    .foregroundColor(light ? .black : .white)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(light ? Color.white : Theme.a1))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title.isEmpty ? "Без названия" : title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                    if !artist.isEmpty { Text(artist).font(.system(size: 13)).opacity(0.75).lineLimit(1) }
+            if compact {
+                HStack(spacing: 6) {
+                    Image(systemName: on ? "pause.fill" : "waveform")
+                    Text(title.isEmpty ? "Без названия" : title).fontWeight(.semibold)
+                    if !artist.isEmpty { Text("– " + artist).foregroundColor(Theme.muted) }
                 }
-                .foregroundColor(light ? .white : Theme.text)
-                Spacer(minLength: 4)
-                HStack(spacing: 2) {
-                    ForEach(0..<4, id: \.self) { i in
-                        Capsule().frame(width: 3, height: on && wave ? CGFloat([14, 8, 16, 10][i]) : 5)
-                            .animation(on ? .easeInOut(duration: 0.4 + Double(i) * 0.08).repeatForever(autoreverses: true) : .default, value: wave)
+                .font(.subheadline).lineLimit(1).foregroundColor(Theme.text)
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .lumoGlass(Capsule(), interactive: true)
+            } else {
+                HStack(spacing: 10) {
+                    Image(systemName: on ? "pause.fill" : "play.fill").font(.system(size: 14, weight: .bold))
+                        .foregroundColor(light ? .black : .white)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(light ? Color.white : Theme.a1))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title.isEmpty ? "Без названия" : title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                        if !artist.isEmpty { Text(artist).font(.system(size: 13)).opacity(0.75).lineLimit(1) }
                     }
+                    .foregroundColor(light ? .white : Theme.text)
+                    Spacer(minLength: 4)
+                    HStack(spacing: 2) {
+                        ForEach(0..<4, id: \.self) { i in
+                            Capsule().frame(width: 3, height: on && wave ? CGFloat([14, 8, 16, 10][i]) : 5)
+                                .animation(on ? .easeInOut(duration: 0.4 + Double(i) * 0.08).repeatForever(autoreverses: true) : .default, value: wave)
+                        }
+                    }
+                    .foregroundColor(light ? .white.opacity(0.85) : Theme.a1)
+                    .frame(height: 18)
+                    Image(systemName: "music.note").font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(light ? .white.opacity(0.7) : Theme.muted)
                 }
-                .foregroundColor(light ? .white.opacity(0.85) : Theme.a1)
-                .frame(height: 18)
-                Image(systemName: "music.note").font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(light ? .white.opacity(0.7) : Theme.muted)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 16).fill(light ? Color.white.opacity(0.18) : Theme.panel))
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 16).fill(light ? Color.white.opacity(0.18) : Theme.panel))
         }
         .buttonStyle(BouncyButtonStyle())
         .onChange(of: on) { v in wave = v }

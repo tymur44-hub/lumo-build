@@ -70,11 +70,12 @@ struct ChatInfoView: View {
             }
             .padding(.top, 4)
         }
+        .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
         .coordinateSpace(name: "pscroll")
         .onPull { y in
             portraitPull.update(y)
             guard !saved, chat?.displayAvatar != nil else { return }
-            if y > 90, !heroExpanded { UIImpactFeedbackGenerator(style: .light).impactOccurred(); heroExpanded = true }
+            if y > 90, !heroExpanded { heroExpanded = true }
             // тянем дальше (уже раскрыто) — аватар на весь экран
             else if chat?.isPrivate == true, y > 200, heroExpanded, !pullFullDone, let u = chat?.displayAvatar.flatMap(URL.init(string:)) {
                 pullFullDone = true
@@ -236,11 +237,12 @@ struct ChatInfoView: View {
                                           .multilineTextAlignment(.center).padding(.horizontal, 20)
                                   }
                                   VStack(spacing: 10) {
-                                      actions
+                                      if !heroExpanded { actions }
                                       if let u = p?.musicURL {
-                                          ProfileMusicRow(url: u, title: p?.musicTitle ?? "", artist: p?.musicArtist ?? "", light: styled)
+                                          ProfileMusicRow(url: u, title: p?.musicTitle ?? "", artist: p?.musicArtist ?? "", light: styled, compact: heroExpanded)
                                               .padding(.horizontal, 14)
                                       }
+                                      if heroExpanded { actions }
                                   }
                                   .padding(.top, 8)
                               })
@@ -248,7 +250,7 @@ struct ChatInfoView: View {
 
     /// у собеседника выбран цвет профиля — текст в шапке белый
     private var styled: Bool {
-        (chat?.isPrivate == true && !saved && peer?.profileBg != nil) || (chat?.isPrivate == false && chatStyle?.bg != nil)
+        !heroExpanded && ((chat?.isPrivate == true && !saved && peer?.profileBg != nil) || (chat?.isPrivate == false && chatStyle?.bg != nil))
     }
 
     /// канал или группа: цветная шапка с узором (настраивает администратор), как в Telegram
@@ -392,7 +394,7 @@ struct ChatInfoView: View {
             Text(title).font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1).minimumScaleFactor(0.76)
         }
-        .foregroundColor(styled ? .white : Theme.a1)
+        .foregroundColor(heroExpanded ? Theme.text : (styled ? .white : Theme.a1))
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
     }

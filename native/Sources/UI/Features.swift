@@ -1560,11 +1560,12 @@ struct ProfileTopHero<Top: View, Bottom: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var width: CGFloat = 0
+    @State private var statusInset: CGFloat = 0
 
     var body: some View {
         let link = avatarURL.flatMap { $0.isEmpty ? nil : URL(string: $0) }
         let open = expanded && link != nil
-        let white = styled || open
+        let white = styled && !open
         return VStack(spacing: 8) {
             ZStack(alignment: .top) {
                 VStack(spacing: 0) {
@@ -1577,7 +1578,12 @@ struct ProfileTopHero<Top: View, Bottom: View>: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Фото профиля")
                 }
-                if open { top().padding(.horizontal, 14).padding(.top, 8) }
+                if open {
+                    GeometryReader { geo in
+                        top().padding(.horizontal, 14)
+                            .padding(.top, max(8, statusInset + 8 - geo.frame(in: .global).minY))
+                    }
+                }
             }
             VStack(spacing: 4) {
                 nameRow(white: white, size: 27)
@@ -1586,29 +1592,36 @@ struct ProfileTopHero<Top: View, Bottom: View>: View {
                     .multilineTextAlignment(.center).lineLimit(2)
             }
             .padding(.horizontal, 14)
-            .padding(.top, open ? -90 : 6)
-            .padding(.bottom, open ? 30 : 0)
+            .padding(.top, open ? -64 : 6)
             bottom()
         }
         .padding(.bottom, styled ? 22 : 6)
         .frame(maxWidth: .infinity)
         .background {
             GeometryReader { geo in
-                Color.clear.onAppear { width = geo.size.width }
+                Color.clear.onAppear {
+                    width = geo.size.width
+                    statusInset = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.safeAreaInsets.top ?? 0
+                }
                     .onChange(of: geo.size.width) { width = $0 }
             }
-            ZStack {
-                if !styled, let link = link {
-                    CachedImage(url: link) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
-                        .frame(width: 96, height: 96).clipped()
-                        .blur(radius: 14).scaleEffect(6).opacity(0.42)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-                        .overlay(LinearGradient(colors: [.clear, Theme.bg.opacity(0.6), Theme.bg], startPoint: .top, endPoint: .bottom))
+            if !open {
+                ZStack {
+                    if !styled, let link = link {
+                        CachedImage(url: link) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+                            .frame(width: 96, height: 96).clipped()
+                            .blur(radius: 14).scaleEffect(6).opacity(0.42)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                            .overlay(LinearGradient(colors: [.clear, Theme.bg.opacity(0.6), Theme.bg], startPoint: .top, endPoint: .bottom))
+                    }
+                    ProfileStyleBackground(bg: bg, pattern: pattern, status: status, avatarCenterY: 308)
                 }
-                ProfileStyleBackground(bg: bg, pattern: pattern, status: status, avatarCenterY: 308)
+                .padding(.top, -200).padding(.horizontal, -40)
+                .allowsHitTesting(false)
             }
-            .padding(.top, -200).padding(.horizontal, -40)
-            .allowsHitTesting(false)
+        }
+        .onChange(of: open) { opened in
+            if opened { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.65) }
         }
         .animation(reduced ? nil : .interactiveSpring(response: 0.31, dampingFraction: 0.88), value: open)
     }
