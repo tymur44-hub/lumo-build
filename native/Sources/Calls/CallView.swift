@@ -295,7 +295,7 @@ struct CallView: View {
                     .id(icon)
                     .transition(.scale.combined(with: .opacity))
             }
-            .buttonStyle(BouncyButtonStyle(drop: true))
+            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
             .animation(.spring(response: 0.3, dampingFraction: 0.6), value: icon)
             Text(label).font(.caption).foregroundColor(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.75)
         }
@@ -306,7 +306,7 @@ struct CallView: View {
 /// Кнопка «пружинит» при нажатии
 struct BouncyButtonStyle: ButtonStyle {
     var drop = false
-    var glass = true
+    var glass = false
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     func makeBody(configuration: Configuration) -> some View {
@@ -362,7 +362,7 @@ struct RingingButton: View {
                 .offset(y: answer ? -abs(sin(t * 2.4)) * 7 : 0)
                 .scaleEffect(answer ? 1 : 1 + 0.04 * sin(t * 3))
             }
-            .buttonStyle(BouncyButtonStyle(drop: true))
+            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
             Text(label).font(.caption).foregroundColor(.white.opacity(0.85))
         }
         .onReceive(tick) { _ in t += 1 / 30 }

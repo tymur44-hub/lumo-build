@@ -212,7 +212,7 @@ struct IncomingBannerView: View {
             }
             .padding(12)
             .contentShape(RoundedRectangle(cornerRadius: 20))
-            .lumoGlass(RoundedRectangle(cornerRadius: 20))
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(BouncyButtonStyle(glass: false))
         .padding(.horizontal, 10)

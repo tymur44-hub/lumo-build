@@ -143,7 +143,7 @@ struct RootView: View {
                         .font(.subheadline.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16).padding(.vertical, 11)
-                        .lumoGlass(Capsule())
+                        .background(Theme.panel, in: Capsule())
                         .padding(.horizontal, 24)
                         .padding(.bottom, 100)
                 }

@@ -220,7 +220,7 @@ struct ContactsPanel: View {
         let groups = Dictionary(grouping: list, by: letter).sorted { $0.key < $1.key }
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                TextField("Поиск", text: $q).padding(12).lumoGlass(RoundedRectangle(cornerRadius: 20))
+                TextField("Поиск", text: $q).padding(12).background(Theme.panel, in: RoundedRectangle(cornerRadius: 20))
                     .padding(.horizontal, 14).padding(.bottom, 6)
                 if list.isEmpty { Text("Контактов пока нет").foregroundColor(Theme.muted).padding(24) }
                 ForEach(groups, id: \.key) { g in

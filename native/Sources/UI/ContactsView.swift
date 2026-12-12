@@ -148,7 +148,7 @@ struct ContactsView: View {
                     .font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.a1)
                     .frame(width: 40, height: 40).background(Circle().fill(Theme.panel2))
             }
-            .buttonStyle(BouncyButtonStyle(drop: true))
+            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .contentShape(Rectangle())

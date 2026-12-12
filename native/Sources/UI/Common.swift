@@ -157,7 +157,7 @@ struct GradientButton: View {
             .background(Theme.accent, in: RoundedRectangle(cornerRadius: 16))
             .foregroundColor(.white)
         }
-        .buttonStyle(BouncyButtonStyle())
+        .buttonStyle(BouncyButtonStyle(glass: true))
         .disabled(loading)
     }
 }
@@ -200,7 +200,7 @@ struct SearchField: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 48)
-        .lumoGlass(RoundedRectangle(cornerRadius: 22))
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22))
     }
 }
 
@@ -326,7 +326,7 @@ struct FloatingTabBar: View {
         // панель всегда на всю ширину (иначе ширина считалась нулевой и всё сжималось в точку)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
         .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { width = $0 } })
-        .lumoGlass(Capsule())
+        .background(Theme.panel, in: Capsule())
         .shadow(color: .black.opacity(0.16), radius: 10, y: 6)
         .contentShape(Capsule())
         .gesture(
@@ -726,7 +726,7 @@ struct PlaqueOverlay: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .lumoGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .shadow(color: .black.opacity(0.12), radius: 16, y: 6)
                 .padding(.horizontal, 14).padding(.top, 6)
                 .transition(.move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.9, anchor: .top)))

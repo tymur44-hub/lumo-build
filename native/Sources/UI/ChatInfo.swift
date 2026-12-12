@@ -1097,7 +1097,7 @@ struct ForwardView: View {
                         .buttonStyle(BouncyButtonStyle())
                     }
                     .padding(14)
-                    .lumoGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     .padding(.horizontal, 10).padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }

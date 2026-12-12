@@ -108,7 +108,7 @@ struct CallsView: View {
                     .frame(width: 44, height: 44).background(Circle().fill(Theme.panel))
             }
         }
-        .buttonStyle(BouncyButtonStyle(drop: true))
+        .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
@@ -246,9 +246,9 @@ struct NewCallSheet: View {
                     Text(c.displayName).font(.system(size: 17, weight: .semibold))
                     Spacer()
                     Button { go(c, video: false) } label: { Image(systemName: "phone.fill").frame(width: 40, height: 40).background(Circle().fill(Theme.panel2)) }
-                        .buttonStyle(BouncyButtonStyle(drop: true))
+                        .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
                     Button { go(c, video: true) } label: { Image(systemName: "video.fill").frame(width: 40, height: 40).background(Circle().fill(Theme.panel2)) }
-                        .buttonStyle(BouncyButtonStyle(drop: true))
+                        .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
                 }
                 .listRowBackground(Theme.bg)
             }

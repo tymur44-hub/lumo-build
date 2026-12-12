@@ -400,7 +400,7 @@ struct MyProfileView: View {
                             Image(systemName: "qrcode").font(.system(size: 26, weight: .medium)).foregroundColor(Theme.a1)
                                 .frame(width: 48, height: 48).contentShape(Rectangle())
                         }
-                        .buttonStyle(BouncyButtonStyle(drop: true))
+                        .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
                     }
                     .padding(.vertical, 10)
                     Divider().overlay(Theme.line)
@@ -566,6 +566,7 @@ struct ProfileEditView: View {
                             Text("Изменить фотографию").font(.system(size: 18)).foregroundColor(Theme.a1)
                                 .padding(.horizontal, 12).padding(.vertical, 7)
                         }
+                        .buttonStyle(BouncyButtonStyle(glass: true))
                     }
                     .padding(.top, 6)
                     Spacer()

@@ -180,7 +180,7 @@ struct ChatListView: View {
                         if let e = model.me?.emojiStatus, !e.isEmpty { StatusEmojiView(s: e, size: 20) }
                         else { Image(systemName: "star.fill").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.a1) }
                     }
-                    .buttonStyle(BouncyButtonStyle(drop: true))
+                    .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
                 }
             }
             .frame(maxWidth: .infinity)
@@ -194,16 +194,16 @@ struct ChatListView: View {
                         .font(.system(size: 18, weight: .semibold)).foregroundColor(Theme.text).frame(width: 36, height: 40)
                 }
             }
-            .buttonStyle(BouncyButtonStyle(drop: true))
+            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
             .padding(.horizontal, 3)
-            .lumoGlass(Capsule())
+            .background(Theme.panel, in: Capsule())
             Button { showNew = true } label: {
                 Image(systemName: "square.and.pencil")
                     .font(.system(size: 18, weight: .semibold)).foregroundColor(.white)
                     .frame(width: 42, height: 42)
                     .background(Circle().fill(Theme.a1))
             }
-            .buttonStyle(BouncyButtonStyle(drop: true))
+            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
         }
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $showEmoji) { EmojiStatusSheet().environmentObject(model) }
@@ -317,7 +317,7 @@ struct ChatListView: View {
                 }
             }
         }
-        .lumoGlass(Capsule())
+        .background(Theme.panel, in: Capsule())
         .padding(.horizontal, 14)
         .padding(.bottom, 6)
         .sheet(isPresented: $newFolder) {
@@ -593,13 +593,9 @@ struct IdentifiedString: Identifiable {
 
 /// Подсветка строки при нажатии (как hover на сайте)
 struct RowButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .lumoGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true)
-            .scaleEffect(x: 1, y: configuration.isPressed && !reduced ? 0.975 : 1)
-            .brightness(configuration.isPressed ? 0.06 : 0)
-            .animation(reduced ? nil : Motion.snappy, value: configuration.isPressed)
+            .background(RoundedRectangle(cornerRadius: 16).fill(configuration.isPressed ? Theme.hover : Color.clear))
     }
 }
 

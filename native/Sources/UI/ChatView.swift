@@ -962,7 +962,7 @@ struct ChatView: View {
             Text(selected.isEmpty ? "Выберите сообщения" : "Выбрано: \(selected.count)")
                 .font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text).lineLimit(1)
                 .padding(.horizontal, 22).frame(height: 46)
-                .lumoGlass(Capsule())
+                .background(Theme.panel, in: Capsule())
         } else {
             Button { showInfo = true } label: {
                 HStack(spacing: 9) {
@@ -1301,7 +1301,7 @@ struct ComposerView: View {
                             }
                         }
                         .buttonStyle(BouncyButtonStyle(drop: true))
-                        .lumoGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     }
                     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !rec.recording {
                         Image(systemName: editing != nil ? "checkmark" : (urgentOn && canUrgent ? "bolt.fill" : "arrow.up"))
@@ -1320,7 +1320,7 @@ struct ComposerView: View {
                                 .font(.system(size: 17, weight: .heavy)).foregroundColor(.white)
                                 .frame(width: 44, height: 44).background(Circle().fill(Theme.accent))
                         }
-                        .buttonStyle(BouncyButtonStyle(drop: true))
+                        .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
                     } else {
                         recordButton
                     }
@@ -1429,7 +1429,7 @@ struct ComposerView: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
-        .lumoGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .onChange(of: rec.level) { l in
             levels.append(min(1, max(0.05, CGFloat(l) * 1.6)))
             if levels.count > 60 { levels.removeFirst(levels.count - 60) }
@@ -1456,7 +1456,7 @@ struct ComposerView: View {
                     }
                     .foregroundColor(dragY < -50 ? Theme.a1 : Theme.text)
                     .frame(width: 40, height: 66)
-                    .lumoGlass(Capsule())
+                    .background(Theme.panel, in: Capsule())
                     .offset(y: -86 + max(-30, min(0, dragY * 0.35)))
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .allowsHitTesting(false)
@@ -1861,7 +1861,7 @@ struct FloatingDayPill: View {
                         Text(d)
                             .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
                             .padding(.horizontal, 12).frame(height: 28)
-                            .lumoGlass(Capsule())
+                            .background(Theme.panel, in: Capsule())
                     }
                 }
                     .id(d)

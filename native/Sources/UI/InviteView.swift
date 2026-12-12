@@ -39,7 +39,7 @@ struct InviteView: View {
                         Text(link).font(.system(size: 14, design: .monospaced)).foregroundColor(Theme.text)
                             .lineLimit(1).minimumScaleFactor(0.7)
                             .padding(.horizontal, 14).frame(maxWidth: .infinity).frame(height: 44)
-                            .lumoGlass(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         HStack(spacing: 10) {
                             Button { UIPasteboard.general.string = link; model.say("Ссылка скопирована") } label: {
                                 Label("Копировать", systemImage: "doc.on.doc").frame(maxWidth: .infinity).frame(height: 48)
@@ -67,7 +67,7 @@ struct InviteView: View {
                                 TextField("@юзернейм", text: $who)
                                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                                     .padding(.horizontal, 14).frame(height: 46)
-                                    .lumoGlass(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 Button { Task { await claim() } } label: {
                                     Group { if busy { ProgressView().tint(.white) } else { Text("Готово") } }
                                         .font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
@@ -77,7 +77,7 @@ struct InviteView: View {
                             }
                         }
                         .padding(16)
-                        .lumoGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .padding(.horizontal, 16)
                     }
                 }
@@ -97,7 +97,7 @@ struct InviteView: View {
             Text(t).font(.system(size: 13)).foregroundColor(Theme.muted)
         }
         .frame(maxWidth: .infinity).frame(height: 74)
-        .lumoGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     private func load() async {

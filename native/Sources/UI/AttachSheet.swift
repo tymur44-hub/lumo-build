@@ -235,7 +235,7 @@ struct AttachSheet: View {
                 .padding(.horizontal, 8).padding(.vertical, 6)
                 .animation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77), value: tab)
             }
-            .lumoGlass(Capsule())
+            .background(Theme.panel, in: Capsule())
             .padding(.horizontal, 10).padding(.bottom, 8)
         } else {
             HStack(alignment: .bottom, spacing: 8) {
@@ -243,7 +243,7 @@ struct AttachSheet: View {
                     .lineLimit(1...4)
                     .focused($capFocus)
                     .padding(.horizontal, 16).padding(.vertical, 12)
-                    .lumoGlass(RoundedRectangle(cornerRadius: 24))
+                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 24))
                 Button { send() } label: {
                     ZStack {
                         if sending { ProgressView().tint(.white) }
@@ -257,7 +257,7 @@ struct AttachSheet: View {
                             .offset(x: 4, y: -4)
                     }
                 }
-                .buttonStyle(BouncyButtonStyle(drop: true))
+                .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
                 .disabled(sending)
             }
             .padding(.horizontal, 10).padding(.bottom, 8)
