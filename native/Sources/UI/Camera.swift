@@ -9,9 +9,12 @@ struct MyQRView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scan = false
     @State private var tone = 13
+    @State private var previousTone: Int?
+    @State private var wave: CGFloat = 1
     @State private var emoji = "😘"
-    @State private var panel: QRPanel?
-    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2))) private var drag: CGFloat = 0
+    @State private var panel = QRPanel.colors
+    @State private var expansion: CGFloat = 0
+    @State private var dragStart: CGFloat?
     @State private var revealed = false
     @State private var code: UIImage?
     @State private var shareImage: ShareImageItem?
@@ -29,13 +32,27 @@ struct MyQRView: View {
     var body: some View {
         GeometryReader { geo in
             let height = geo.size.height
-            let tray = min(height * 0.41, 332)
-            let progress = panel == nil ? CGFloat.zero : max(0, 1 - min(1, drag / tray))
+            let fullHeight = height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
+            let tray = min(fullHeight * 0.39, height * 0.48)
+            let progress = expansion
             let width = min(geo.size.width * 0.74, height * 0.53, 360)
             ZStack {
                 ZStack {
-                    color
-                    LinearGradient(colors: [.white.opacity(0.13), .clear, .black.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    if let previousTone {
+                        backdrop(Self.tones[previousTone])
+                        GeometryReader { area in
+                            let diameter = 2 * hypot(area.size.width, area.size.height)
+                            let origin = CGPoint(x: area.size.width / 2, y: area.size.height * 0.39)
+                            backdrop(Self.tones[tone])
+                                .mask(Circle().frame(width: diameter, height: diameter)
+                                    .scaleEffect(wave).position(origin))
+                            Circle().stroke(Color.white.opacity(Double(1 - wave) * 0.55), lineWidth: 3)
+                                .frame(width: diameter, height: diameter)
+                                .scaleEffect(wave).position(origin)
+                        }
+                    } else {
+                        backdrop(Self.tones[tone])
+                    }
                     if !emoji.isEmpty {
                         QRPattern(emoji: emoji, still: reduceMotion)
                             .id(emoji).transition(.opacity)
@@ -45,7 +62,7 @@ struct MyQRView: View {
                 .onTapGesture { select(nil) }
 
                 card(width: width, reveal: revealed)
-                    .position(x: geo.size.width / 2, y: height * 0.47 - tray * 0.34 * progress)
+                    .position(x: geo.size.width / 2, y: fullHeight * (0.465 - 0.125 * progress) - geo.safeAreaInsets.top)
 
                 VStack {
                     HStack {
@@ -58,8 +75,11 @@ struct MyQRView: View {
                     HStack {
                         action("square.and.arrow.up", "Поделиться") { share(width: 320) }
                         Spacer()
-                        action("paintpalette", "Цвета") { select(.colors) }
-                        action("face.smiling", "Эмодзи") { select(.emojis) }
+                        HStack(spacing: 0) {
+                            panelButton("paintpalette", "Цвета", .colors)
+                            panelButton("face.smiling", "Эмодзи", .emojis)
+                        }
+                        .lumoGlass(Capsule(), interactive: true, tint: .white.opacity(0.16))
                         Spacer()
                         action("link", "Скопировать ссылку") {
                             UIPasteboard.general.string = model.profileLink
@@ -67,19 +87,21 @@ struct MyQRView: View {
                         }
                     }
                     .opacity(1 - progress)
-                    .allowsHitTesting(panel == nil)
-                    .accessibilityHidden(panel != nil)
+                    .allowsHitTesting(progress == 0)
+                    .accessibilityHidden(progress > 0)
                 }
                 .padding(.horizontal, 10)
-                if let panel {
-                    picker(panel)
-                        .frame(height: tray)
-                        .padding(.horizontal, 8)
-                        .scaleEffect(reduceMotion ? 1 : 0.5 + 0.5 * progress, anchor: .bottom)
-                        .offset(y: tray * (1 - progress))
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.25, anchor: .bottom).combined(with: .opacity))
-                        .frame(maxHeight: .infinity, alignment: .bottom)
-                }
+                picker(panel, travel: tray)
+                    .frame(height: tray)
+                    .frame(maxWidth: .infinity)
+                    .scaleEffect(x: reduceMotion ? 1 : 0.27 + 0.73 * progress,
+                                 y: reduceMotion ? 1 : 0.12 + 0.88 * progress,
+                                 anchor: .bottom)
+                    .opacity(min(1, progress * 4))
+                    .offset(y: (geo.safeAreaInsets.bottom - 3) * progress)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .allowsHitTesting(progress > 0)
+                    .accessibilityHidden(progress == 0)
             }
             .frame(width: geo.size.width, height: height)
         }
@@ -87,12 +109,43 @@ struct MyQRView: View {
             code = QRCode.image(model.profileLink, correction: "H")
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { revealed = true }
         }
+        .task(id: tone) {
+            guard previousTone != nil else { return }
+            do {
+                try await Task.sleep(nanoseconds: 16_000_000)
+                withAnimation(.easeOut(duration: 0.33)) { wave = 1 }
+                try await Task.sleep(nanoseconds: 350_000_000)
+                previousTone = nil
+            } catch { return }
+        }
         .sheet(item: $shareImage) { ShareSheet(items: [$0.image]) }
         .fullScreenCover(isPresented: $scan) { QRScanScreen().environmentObject(model) }
     }
 
+    private func backdrop(_ hex: UInt32) -> some View {
+        LinearGradient(colors: [Color(hex: hex).opacity(0.86), Color(hex: hex), Color.black.opacity(0.23)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .background(Color(hex: hex))
+    }
+
+    private func chooseTone(_ next: Int) {
+        guard tone != next else { return }
+        previousTone = reduceMotion ? nil : tone
+        wave = 0
+        tone = next
+    }
+
     private func select(_ value: QRPanel?) {
-        withAnimation(spring) { panel = value }
+        if let value { panel = value }
+        withAnimation(spring) { expansion = value == nil ? 0 : 1 }
+    }
+
+    private func panelButton(_ icon: String, _ label: String, _ kind: QRPanel) -> some View {
+        Button { select(kind) } label: {
+            Image(systemName: icon).foregroundColor(.white).frame(width: 44, height: 44)
+        }
+        .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
+        .accessibilityLabel(label)
     }
 
     private func action(_ symbol: String, _ label: String, perform: @escaping () -> Void) -> some View {
@@ -121,21 +174,29 @@ struct MyQRView: View {
         .compositingGroup()
     }
 
-    private func picker(_ kind: QRPanel) -> some View {
+    private func picker(_ kind: QRPanel, travel: CGFloat) -> some View {
         VStack(spacing: 6) {
             VStack(spacing: 6) {
                 Capsule().fill(.secondary.opacity(0.4)).frame(width: 32, height: 4)
                 Text(kind == .colors ? "Цвета" : "Эмодзи").font(.caption.weight(.semibold))
             }
             .frame(maxWidth: .infinity).padding(.top, 8).contentShape(Rectangle())
-            .gesture(DragGesture().updating($drag) { value, state, _ in state = max(0, value.translation.height) }
-                .onEnded { if $0.predictedEndTranslation.height > 55 { select(nil) } })
+            .gesture(DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                .onChanged { value in
+                    let origin = dragStart ?? expansion
+                    dragStart = origin
+                    expansion = min(1, max(0.001, origin - value.translation.height / travel))
+                }
+                .onEnded { value in
+                    dragStart = nil
+                    select(value.predictedEndTranslation.height > travel * 0.24 ? nil : kind)
+                })
             .accessibilityAction(named: Text("Закрыть")) { select(nil) }
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 6), spacing: 8) {
                     if kind == .colors {
                         ForEach(Self.tones.indices, id: \.self) { i in
-                            Button { withAnimation(.easeInOut(duration: 0.24)) { tone = i } } label: {
+                            Button { chooseTone(i) } label: {
                                 Circle().fill(Color(hex: Self.tones[i]))
                                     .overlay(Circle().inset(by: 3).stroke(.white, lineWidth: tone == i ? 2 : 0))
                             }
@@ -171,13 +232,17 @@ private struct QRPattern: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { time in
             Canvas { context, size in
                 let phase = still ? 0 : time.date.timeIntervalSinceReferenceDate * 0.65
-                let symbol = context.resolve(Text(emoji).font(.system(size: 21)))
-                let step = max(46, size.width / 7)
+                let symbol = context.resolve(Text(emoji).font(.system(size: 24)))
+                let step = max(43, size.width / 5)
                 for row in 0...Int(size.height / step) + 1 {
                     for col in 0...Int(size.width / step) {
                         let shift = sin(phase + Double(row + col)) * 3
                         let x = (CGFloat(col) + (row.isMultiple(of: 2) ? 0.25 : 0.75)) * step
-                        context.draw(symbol, at: CGPoint(x: x + shift, y: CGFloat(row) * step + shift))
+                        let side = step * (0.19 + 0.035 * Double((row + col * 2) % 4))
+                        let point = CGPoint(x: x + shift, y: CGFloat(row) * step + shift)
+                        context.draw(symbol, in: CGRect(x: point.x, y: point.y, width: side, height: side))
+                        context.draw(symbol, in: CGRect(x: point.x + step * 0.48, y: point.y + step * 0.46,
+                                                        width: side * 0.55, height: side * 0.55))
                     }
                 }
             }
