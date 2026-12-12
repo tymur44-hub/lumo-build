@@ -913,7 +913,7 @@ struct ChatView: View {
                         .contentShape(Capsule())
                         .lumoGlass(Capsule(), interactive: true)
                     }
-                    .buttonStyle(BouncyButtonStyle())
+                    .buttonStyle(BouncyButtonStyle(glass: false))
                 }
                 Spacer(minLength: 0)
                 centerPill.layoutPriority(1)
@@ -976,7 +976,7 @@ struct ChatView: View {
                     .contentShape(Capsule())
                     .lumoGlass(Capsule(), interactive: true)
             }
-            .buttonStyle(BouncyButtonStyle())
+            .buttonStyle(BouncyButtonStyle(glass: false))
         }
     }
     }
@@ -1234,7 +1234,7 @@ struct ComposerView: View {
                                 .foregroundColor(Theme.text).frame(width: 44, height: 44)
                                 .lumoGlass(Circle(), interactive: true)
                         }
-                        .buttonStyle(BouncyButtonStyle(drop: true))
+                        .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
                         .sheet(item: $sendLumensTo) { t in SendLumensSheet(userId: t.id).environmentObject(model) }
                         .sheet(isPresented: $showAttach) {
                             AttachSheet(canLumens: lumensPeer != nil,

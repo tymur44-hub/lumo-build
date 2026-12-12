@@ -173,7 +173,7 @@ struct StoryShareSheet: View {
                     }
                     .foregroundColor(StoryUI.blue)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BouncyButtonStyle())
             }
             Spacer()
         }
@@ -403,7 +403,7 @@ struct ProfileTabs: View {
                 .background { if tab == i { DropPill(tint: Theme.panel).matchedGeometryEffect(id: "ptab", in: ns) } }
                 .contentShape(Capsule())
         }
-        .buttonStyle(BouncyButtonStyle(drop: true))
+        .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
     }
 }
 
@@ -504,7 +504,7 @@ struct ProfileMusicEditRow: View {
             else if model.me?.musicURL != nil {
                 Button { Task { busy = true; _ = await model.setProfileMusic(data: nil); busy = false } } label: {
                     Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted)
-                }.buttonStyle(.plain)
+                }.buttonStyle(BouncyButtonStyle())
             }
         }
         .padding(.vertical, 6)

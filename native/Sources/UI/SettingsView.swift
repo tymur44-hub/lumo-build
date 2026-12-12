@@ -173,7 +173,8 @@ struct SettingsView: View {
                 }
                 .padding(.top, 8)
             }
-            .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
+            .islandPortraitOverlay()
+        .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
             .coordinateSpace(name: "setscroll")
             .onPull { y in
                 portraitPull.update(y)
@@ -444,6 +445,7 @@ struct MyProfileView: View {
         }
         .coordinateSpace(name: "myprof")
         .onPull { y in heroPull(y) }
+        .islandPortraitOverlay()
         .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
         .task { if !phoneStore.loaded { await phoneStore.load() } }
         .background(Theme.bg.ignoresSafeArea())
@@ -550,29 +552,34 @@ struct ProfileEditView: View {
                 HStack(alignment: .top) {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.system(size: 20, weight: .semibold)).foregroundColor(Theme.text)
-                            .frame(width: 52, height: 52).background(Circle().fill(Theme.panel))
+                            .frame(width: 52, height: 52).lumoGlass(Circle(), interactive: true)
                     }
-                    .buttonStyle(BouncyButtonStyle())
+                    .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
+                    .accessibilityLabel("Отменить изменения")
                     Spacer()
                     VStack(spacing: 12) {
                         Button { showPicker = true } label: {
                             AvatarView(name: [first, last].joined(separator: " "), url: me?.avatarURL, color: me?.color ?? 0, size: 124)
                         }
-                        .buttonStyle(BouncyButtonStyle())
+                        .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
                         Button { showPicker = true } label: {
                             Text("Изменить фотографию").font(.system(size: 18)).foregroundColor(Theme.a1)
+                                .padding(.horizontal, 12).padding(.vertical, 7)
                         }
                     }
                     .padding(.top, 6)
                     Spacer()
                     Button { save() } label: {
                         ZStack {
-                            Circle().fill(Theme.accent).frame(width: 52, height: 52)
                             if saving { ProgressView().tint(.white) }
                             else { Image(systemName: "checkmark").font(.system(size: 22, weight: .bold)).foregroundColor(.white) }
                         }
+                        .frame(width: 52, height: 52)
+                        .lumoGlass(Circle(), interactive: true, tint: Theme.a1)
                     }
-                    .buttonStyle(BouncyButtonStyle())
+                    .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
+                    .disabled(saving)
+                    .accessibilityLabel("Сохранить профиль")
                 }
                 .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 22)
 
@@ -1246,7 +1253,7 @@ struct MyProfileTabs: View {
                     }
                 }
                 .background(Theme.panel, in: Capsule())
-        }.buttonStyle(BouncyButtonStyle(drop: true))
+        }.buttonStyle(BouncyButtonStyle(drop: true, glass: false))
     }
 
     var body: some View {

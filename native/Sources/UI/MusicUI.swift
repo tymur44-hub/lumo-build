@@ -203,7 +203,7 @@ struct PlayerSheet: View {
                                     }
                                     .padding(.horizontal, 24).padding(.vertical, 9).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(BouncyButtonStyle())
                             }
                         }
                     }
@@ -261,7 +261,7 @@ struct AudioBubbleView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
         .frame(minWidth: 180)
         .animation(AudioManager.anim, value: isCurrent)
     }

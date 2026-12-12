@@ -16,7 +16,6 @@ struct LumoApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .buttonStyle(BouncyButtonStyle())   // живое нажатие у всех кнопок
                 .environmentObject(model)
                 .environmentObject(calls)
                 .environmentObject(look)
@@ -44,6 +43,7 @@ struct LumoApp: App {
                             .transition(.opacity.combined(with: .scale(scale: 1.04)))
                     }
                 }
+                .buttonStyle(BouncyButtonStyle())
         }
         .onChange(of: phase) { p in
             if p == .active { model.scenePhase(true); ExtraStore.shared.scene(active: true); Task { await RemoteConfig.shared.refresh() } }

@@ -594,16 +594,17 @@ extension View {
             } else if interactive { self.glassEffect(.regular.interactive(), in: shape) }
             else { self.glassEffect(.regular, in: shape) }
         } else {
-            self.lumoMaterial(shape)
+            self.lumoMaterial(shape, tint: tint)
         }
         #else
-        self.lumoMaterial(shape)
+        self.lumoMaterial(shape, tint: tint)
         #endif
     }
 
-    func lumoMaterial<S: Shape>(_ shape: S) -> some View {
-        self.background(.ultraThinMaterial, in: shape)
-            .background(Theme.panel.opacity(0.6), in: shape)
+    func lumoMaterial<S: Shape>(_ shape: S, tint: Color? = nil) -> some View {
+        self.background { shape.fill(tint?.opacity(0.75) ?? .clear) }
+            .background(.ultraThinMaterial, in: shape)
+            .background(Theme.panel.opacity(0.4), in: shape)
             .overlay(shape.stroke(Theme.line))
     }
 

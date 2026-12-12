@@ -116,7 +116,7 @@ struct GroupCallBanner: View {
             .padding(.horizontal, 14).padding(.vertical, 8)
             .background(Theme.panel)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
@@ -327,7 +327,7 @@ struct GroupCallModeSection: View {
             }
             .padding(.horizontal, 16).frame(height: 48).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
     }
 }
 

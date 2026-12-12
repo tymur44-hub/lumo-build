@@ -75,7 +75,7 @@ private struct BirthdayList: View {
                             }
                             .padding(.horizontal, 16).padding(.vertical, 10).contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BouncyButtonStyle())
                     }
                 }
                 .padding(.vertical, 8)

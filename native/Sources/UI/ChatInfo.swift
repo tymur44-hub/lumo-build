@@ -70,6 +70,7 @@ struct ChatInfoView: View {
             }
             .padding(.top, 4)
         }
+        .islandPortraitOverlay()
         .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
         .coordinateSpace(name: "pscroll")
         .onPull { y in
@@ -400,7 +401,7 @@ struct ChatInfoView: View {
     }
 
     private func actionButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { actionLabel(icon, title) }.buttonStyle(BouncyButtonStyle(drop: true))
+        Button(action: action) { actionLabel(icon, title) }.buttonStyle(BouncyButtonStyle(drop: true, glass: false))
     }
 
     private func infoRow(_ title: String, _ value: String, accent: Bool = false, trailing: String? = nil, tap: (() -> Void)? = nil) -> some View {
@@ -1653,7 +1654,7 @@ struct SharedMediaSection: View {
                                     .padding(.horizontal, 14).padding(.vertical, 8)
                                     .background { if cur == t { DropPill(tint: Theme.panel2).matchedGeometryEffect(id: "smtab", in: tabNS) } }
                             }
-                            .buttonStyle(BouncyButtonStyle(drop: true))
+                            .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
                         }
                     }
                     .padding(3)

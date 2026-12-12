@@ -348,7 +348,7 @@ struct WalletView: View {
                         .frame(maxWidth: .infinity).frame(height: 34)
                         .background { if tab == i { Capsule().fill(Theme.panel).shadow(color: .black.opacity(0.08), radius: 3, y: 1) } }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BouncyButtonStyle())
             }
         }
         .padding(3).background(Capsule().fill(Theme.panel2))
@@ -612,7 +612,7 @@ struct PremiumPlansSheet: View {
                         }
                         .padding(.horizontal, 16).padding(.vertical, 13).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(BouncyButtonStyle())
                 }
             }
             .background(Theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))

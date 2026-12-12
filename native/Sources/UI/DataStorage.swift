@@ -93,7 +93,7 @@ struct FileBubbleView: View {
                 .foregroundColor(mine ? .white : Theme.text)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
         .disabled(remote == nil || opening)
         .sheet(item: $document) { DocumentPreviewScreen(item: $0) }
         .task {
@@ -296,7 +296,7 @@ struct StorageUsageView: View {
                             }
                             .padding(.vertical, 11)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BouncyButtonStyle())
                         if b != order.last { Divider().overlay(Theme.line).padding(.leading, 38) }
                     }
                     Button { confirm = true } label: {
@@ -406,7 +406,7 @@ struct NetUsageView: View {
                             }
                             .padding(.vertical, 10)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BouncyButtonStyle())
                         if open.contains(k) {
                             VStack(spacing: 6) {
                                 row("arrow.up", "Отправлено", c.sent)

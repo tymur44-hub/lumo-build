@@ -306,19 +306,26 @@ struct CallView: View {
 /// Кнопка «пружинит» при нажатии
 struct BouncyButtonStyle: ButtonStyle {
     var drop = false
+    var glass = true
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         let moving = pressed && !reduced
-        return configuration.label
-            .brightness(pressed && drop ? 0.13 : 0)
-            .opacity(pressed && (!drop || reduced) ? 0.78 : 1)
-            .scaleEffect(x: moving ? (drop ? 1.07 : 0.97) : 1,
-                         y: moving ? (drop ? 1.17 : 0.95) : 1)
-            .animation(reduced ? nil : .interactiveSpring(response: pressed ? 0.14 : 0.27,
-                                                           dampingFraction: pressed ? 0.87 : 0.72),
-                       value: pressed)
+        return Group {
+            if glass {
+                configuration.label
+                    .lumoGlass(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
+            } else {
+                configuration.label
+            }
+        }
+        .brightness(pressed ? 0.09 : 0)
+        .scaleEffect(x: moving ? (drop ? 1.045 : 0.987) : 1,
+                     y: moving ? (drop ? 1.10 : 0.95) : 1)
+        .animation(reduced ? nil : .interactiveSpring(response: pressed ? 0.15 : 0.31,
+                                                       dampingFraction: pressed ? 0.89 : 0.84),
+                   value: pressed)
     }
 }
 

@@ -305,7 +305,7 @@ struct ChatListView: View {
                                 .background { if customFolder == f.id { DropPill(tint: Theme.a1.opacity(0.13)).matchedGeometryEffect(id: "fold", in: foldNS) } }
                                 .contentShape(Capsule())
                             }
-                            .buttonStyle(BouncyButtonStyle(drop: true))
+                            .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
                             .contextMenu {
                                 Button { editFolder = f } label: { Label("Изменить папку", systemImage: "pencil") }
                                 Button(role: .destructive) { if customFolder == f.id { customFolder = nil }; fstore.delete(f.id) } label: { Label("Удалить папку", systemImage: "trash") }
@@ -593,9 +593,13 @@ struct IdentifiedString: Identifiable {
 
 /// Подсветка строки при нажатии (как hover на сайте)
 struct RowButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(RoundedRectangle(cornerRadius: 16).fill(configuration.isPressed ? Theme.hover : Color.clear))
+            .lumoGlass(RoundedRectangle(cornerRadius: 16, style: .continuous), interactive: true)
+            .scaleEffect(x: 1, y: configuration.isPressed && !reduced ? 0.975 : 1)
+            .brightness(configuration.isPressed ? 0.06 : 0)
+            .animation(reduced ? nil : Motion.snappy, value: configuration.isPressed)
     }
 }
 

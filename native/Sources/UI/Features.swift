@@ -1636,11 +1636,11 @@ struct ProfileTopHero<Top: View, Bottom: View>: View {
                     .onTapGesture { Plaque.shared.verified(verifiedKind) }
             }
             if let e = status, !e.isEmpty {
-                Button { onStatus?() } label: { StatusEmojiView(s: e, size: size * 0.85) }.buttonStyle(.plain).disabled(onStatus == nil)
+                Button { onStatus?() } label: { StatusEmojiView(s: e, size: size * 0.85) }.buttonStyle(BouncyButtonStyle(drop: true)).disabled(onStatus == nil)
             } else if premiumStar {
                 Button { onStatus?() } label: {
                     Image(systemName: "star.fill").font(.system(size: size * 0.75)).foregroundColor(white ? .white : Color(hex: 0xffb020))
-                }.buttonStyle(.plain).disabled(onStatus == nil)
+                }.buttonStyle(BouncyButtonStyle(drop: true)).disabled(onStatus == nil)
             }
         }
     }
@@ -1663,7 +1663,7 @@ struct HeroGlassButton: View {
             .lumoGlass(Capsule(), interactive: true, tint: light ? Color.white.opacity(0.16) : nil)
             .overlay(Capsule().stroke(Color.white.opacity(light ? 0.3 : 0), lineWidth: 0.8))
         }
-        .buttonStyle(BouncyButtonStyle(drop: true))
+        .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
     }
 }
 

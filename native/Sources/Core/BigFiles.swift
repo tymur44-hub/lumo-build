@@ -105,7 +105,7 @@ struct BigFileBubble: View {
                 .foregroundColor(mine ? .white : Theme.text)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
         .disabled(opening)
         .onAppear { ready = bf.isReady(m) }
         .sheet(item: $preview) { it in

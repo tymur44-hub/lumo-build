@@ -74,7 +74,7 @@ struct ContactCard: View {
             }
             .frame(minWidth: 200, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
     }
 
     @ViewBuilder private var avatar: some View {
@@ -183,7 +183,7 @@ struct LocationPanel: View {
             }
             .padding(.horizontal, 16).padding(.vertical, 8)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
     }
 
     private func search(_ c: CLLocationCoordinate2D) async {
@@ -246,7 +246,7 @@ struct ContactsPanel: View {
                                 }
                                 .padding(.horizontal, 14).padding(.vertical, 7)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(BouncyButtonStyle())
                         }
                     }
                     .background(RoundedRectangle(cornerRadius: 22).fill(Theme.panel))
@@ -317,7 +317,7 @@ struct FilesPanel: View {
                                 }
                                 .padding(.horizontal, 14).padding(.vertical, 8)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(BouncyButtonStyle())
                         }
                     }
                     .background(RoundedRectangle(cornerRadius: 24).fill(Theme.panel)).padding(.horizontal, 14)
@@ -339,7 +339,7 @@ struct FilesPanel: View {
             }
             .padding(.horizontal, 18).frame(height: 58)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
     }
 }
 

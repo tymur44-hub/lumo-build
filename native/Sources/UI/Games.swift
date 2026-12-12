@@ -90,7 +90,7 @@ struct GameOverlayView: View {
                             .background(Theme.panel)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(BouncyButtonStyle())
                         .transition(.opacity)
                     }
                 }
@@ -451,7 +451,7 @@ struct GamesSheet: View {
                                 .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(game == k ? Theme.a1 : .clear, lineWidth: 2))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(BouncyButtonStyle())
                         }
                     }
                     if game == "chess" || game == "checkers" {

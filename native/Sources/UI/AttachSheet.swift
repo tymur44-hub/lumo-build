@@ -229,7 +229,7 @@ struct AttachSheet: View {
                             }
                             .contentShape(Capsule())
                         }
-                        .buttonStyle(BouncyButtonStyle(drop: true))
+                        .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
                     }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 6)

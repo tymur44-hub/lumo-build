@@ -214,7 +214,7 @@ struct IncomingBannerView: View {
             .contentShape(RoundedRectangle(cornerRadius: 20))
             .lumoGlass(RoundedRectangle(cornerRadius: 20))
         }
-        .buttonStyle(BouncyButtonStyle())
+        .buttonStyle(BouncyButtonStyle(glass: false))
         .padding(.horizontal, 10)
         .offset(y: min(drag, 0))
         .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { v in if v.translation.height < 0 { drag = v.translation.height } }

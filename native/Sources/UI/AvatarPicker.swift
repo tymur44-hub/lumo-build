@@ -70,7 +70,7 @@ struct AvatarPickerSheet: View {
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
     }
 
     private var noAccess: some View {

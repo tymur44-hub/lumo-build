@@ -420,7 +420,7 @@ struct MessageRow: View {
                 .contentShape(Rectangle())
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BouncyButtonStyle())
     }
 
     /// у обычных сообщений реакции внутри пузыря; у стикеров, крупных эмодзи и кружков — под ними
