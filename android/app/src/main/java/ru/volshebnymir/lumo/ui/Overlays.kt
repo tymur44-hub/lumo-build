@@ -510,29 +510,39 @@ private val QR_BG: List<List<Color>> = listOf(
     listOf(Color(0xFFF7B731), Color(0xFFFA8231)),
     listOf(Color(0xFFEB3B5A), Color(0xFF8854D0)),
     listOf(Color(0xFF45AAF2), Color(0xFFA5B1FF)),
+    listOf(Color(0xFF26282a), Color(0xFF1c1e1f)),
+    listOf(Color(0xFF35434b), Color(0xFF273238)),
+    listOf(Color(0xFF545e73), Color(0xFF3f4656)),
+    listOf(Color(0xFF70778a), Color(0xFF545967)),
+    listOf(Color(0xFF868993), Color(0xFF64666e)),
+    listOf(Color(0xFF999ba3), Color(0xFF72747a)),
+    listOf(Color(0xFFa43d60), Color(0xFF7b2d48)),
+    listOf(Color(0xFFc13e64), Color(0xFF902e4b)),
+    listOf(Color(0xFFbc424a), Color(0xFF8d3137)),
+    listOf(Color(0xFFc75441), Color(0xFF953f30)),
+    listOf(Color(0xFFb65a41), Color(0xFF884330)),
+    listOf(Color(0xFFae673a), Color(0xFF824d2b)),
+    listOf(Color(0xFFa25a30), Color(0xFF794324)),
+    listOf(Color(0xFFac5035), Color(0xFF813c27)),
+    listOf(Color(0xFFa96d20), Color(0xFF7e5118)),
+    listOf(Color(0xFFa18024), Color(0xFF78601b)),
+    listOf(Color(0xFF89812e), Color(0xFF666022)),
+    listOf(Color(0xFF6d8134), Color(0xFF516027)),
+    listOf(Color(0xFF5d873b), Color(0xFF45652c)),
+    listOf(Color(0xFF4c8c42), Color(0xFF396931)),
+    listOf(Color(0xFF358754), Color(0xFF27653f)),
+    listOf(Color(0xFF368879), Color(0xFF28665a)),
+    listOf(Color(0xFF317888), Color(0xFF245a66)),
+    listOf(Color(0xFF34678c), Color(0xFF274d69)),
+    listOf(Color(0xFF435b88), Color(0xFF324466)),
+    listOf(Color(0xFF505781), Color(0xFF3c4160)),
+    listOf(Color(0xFF635687), Color(0xFF4a4065)),
+    listOf(Color(0xFF79578a), Color(0xFF5a4167)),
+    listOf(Color(0xFF8e5985), Color(0xFF6a4263)),
+    listOf(Color(0xFF975073), Color(0xFF713c56)),
 )
-private val QR_EMOJI = listOf("", "\u2764\uFE0F", "\uD83D\uDD25", "\u2B50", "\uD83D\uDE0E", "\uD83C\uDF89", "\uD83D\uDE80", "\uD83C\uDF08", "\uD83D\uDC8E", "\uD83C\uDF38", "\uD83D\uDC7E", "\uD83C\uDFA7", "\uD83D\uDC31", "\uD83C\uDF40", "\u26A1", "\uD83E\uDD84")
+private val QR_EMOJI = listOf("", "😘","😇","🥰","🤭","✨","🎉","😎","🔥","🥳","💜","🌟","😂","🤩","😍","🫶", "\u2764\uFE0F", "\uD83D\uDD25", "\u2B50", "\uD83D\uDE0E", "\uD83C\uDF89", "\uD83D\uDE80", "\uD83C\uDF08", "\uD83D\uDC8E", "\uD83C\uDF38", "\uD83D\uDC7E", "\uD83C\uDFA7", "\uD83D\uDC31", "\uD83C\uDF40", "\u26A1", "\uD83E\uDD84")
 
-/** Эмодзи на QR: появляется «каплей жидкого стекла» и мягко покачивается */
-@Composable
-private fun LiquidEmoji(e: String, size: androidx.compose.ui.unit.Dp) {
-    val appear = remember(e) { androidx.compose.animation.core.Animatable(0.1f) }
-    LaunchedEffect(e) { appear.animateTo(1f, androidx.compose.animation.core.spring(0.45f, androidx.compose.animation.core.Spring.StiffnessLow)) }
-    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "lq")
-    val rot by inf.animateFloat(-4f, 4f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600), androidx.compose.animation.core.RepeatMode.Reverse), label = "r")
-    val sq by inf.animateFloat(0.97f, 1.03f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100), androidx.compose.animation.core.RepeatMode.Reverse), label = "s")
-    Box(Modifier.size(size).graphicsLayer { scaleX = appear.value * sq; scaleY = appear.value * (2f - sq); rotationZ = rot }
-        .clip(CircleShape)
-        .background(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.75f), Color.White.copy(alpha = 0.25f))))
-        .border(1.5.dp, Brush.linearGradient(listOf(Color.White, Color.White.copy(alpha = 0.2f))), CircleShape),
-        contentAlignment = Alignment.Center) {
-        Text(e, fontSize = (size.value * 0.5f).sp)
-        // блик капли
-        Box(Modifier.align(Alignment.TopStart).padding(start = size * 0.2f, top = size * 0.14f).size(size * 0.28f, size * 0.14f).clip(CircleShape).background(Color.White.copy(alpha = 0.8f)))
-    }
-}
-
-/** Картинка карточки для «Поделиться»: PNG с фоном, кодом, именем и эмодзи */
 private fun qrCardBitmap(link: String, name: String, user: String, bg: List<Color>, emoji: String): Bitmap {
     val w = 1080; val h = 1440
     val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
@@ -568,7 +578,7 @@ fun MyQRScreen(onClose: () -> Unit) {
     val bmp = remember(link) { qrBitmap(link) }
     val pref = remember { ctx.getSharedPreferences("lumo_qr", 0) }
     var bg by remember { mutableIntStateOf(pref.getInt("bg", 0).coerceIn(0, QR_BG.size - 1)) }
-    var emoji by remember { mutableStateOf(pref.getString("emoji", "") ?: "") }
+    var emoji by remember { mutableStateOf(pref.getString("emoji", "😘") ?: "") }
     LaunchedEffect(bg, emoji) { pref.edit().putInt("bg", bg).putString("emoji", emoji).apply() }
     val c0 by androidx.compose.animation.animateColorAsState(QR_BG[bg][0], androidx.compose.animation.core.tween(450), label = "c0")
     val c1 by androidx.compose.animation.animateColorAsState(QR_BG[bg][1], androidx.compose.animation.core.tween(450), label = "c1")
@@ -581,53 +591,91 @@ fun MyQRScreen(onClose: () -> Unit) {
                 .putExtra(android.content.Intent.EXTRA_STREAM, u).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), "Поделиться QR-кодом").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }.onFailure { AppModel.say("Не удалось подготовить картинку") }
     }
-    BackHandler { onClose() }
-    Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(c0, c1))).clickable(remember { MutableInteractionSource() }, null) {}) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon(Icons.Filled.Close, tint = Color.White, bg = Color.Black.copy(alpha = 0.2f)) { onClose() }
-                Spacer(Modifier.weight(1f))
-                RoundIcon(Icons.Filled.QrCodeScanner, tint = Color.White, bg = Color.Black.copy(alpha = 0.2f)) { onClose(); Ui.qrScan = true }
-            }
-            Spacer(Modifier.weight(1f))
-            Box {
-                Column(Modifier.padding(horizontal = 34.dp).clip(RoundedCornerShape(30.dp)).background(Color.White).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(me?.name ?: "", me?.avatarUrl, me?.color ?: 0, 64.dp)
-                    Text(me?.name ?: "", color = Color(0xFF14163A), fontWeight = FontWeight.Black, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp))
-                    Text("@" + (me?.username ?: ""), color = Color(0xFF7276A0), fontSize = 15.sp)
-                    Box(Modifier.padding(top = 12.dp), contentAlignment = Alignment.Center) {
-                        Image(bmp.asImageBitmap(), null, Modifier.size(230.dp))
-                    }
-                }
-                androidx.compose.animation.AnimatedVisibility(emoji.isNotEmpty(), Modifier.align(Alignment.TopEnd).padding(end = 18.dp).offset(y = (-18).dp),
-                    enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
-                    LiquidEmoji(emoji, 62.dp)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            Text("Фон", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(start = 20.dp, bottom = 6.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QR_BG.forEachIndexed { i, g ->
-                    val sel by androidx.compose.animation.core.animateFloatAsState(if (i == bg) 1f else 0f, androidx.compose.animation.core.spring(0.6f), label = "bs$i")
-                    Box(Modifier.size(44.dp).graphicsLayer { scaleX = 1f + 0.12f * sel; scaleY = 1f + 0.12f * sel }.clip(CircleShape).background(Brush.linearGradient(g))
-                        .border((2 + sel * 1.5f).dp, Color.White.copy(alpha = 0.5f + 0.5f * sel), CircleShape).bouncy { bg = i })
-                }
-            }
-            Text("Эмодзи", color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(start = 20.dp, top = 14.dp, bottom = 6.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QR_EMOJI.forEach { e ->
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = if (e == emoji) 0.45f else 0.18f)).bouncy { emoji = e }, contentAlignment = Alignment.Center) {
-                        if (e.isEmpty()) Icon(Icons.Filled.Block, null, tint = Color.White, modifier = Modifier.size(20.dp)) else Text(e, fontSize = 22.sp)
+    var panel by remember { mutableStateOf("") }
+    var drag by remember { mutableStateOf(0f) }
+    val amount by androidx.compose.animation.core.animateFloatAsState(if (panel.isEmpty()) 0f else 1f,
+        androidx.compose.animation.core.spring(0.86f, 450f), label = "tray")
+    val phase by androidx.compose.animation.core.rememberInfiniteTransition(label = "pattern").animateFloat(
+        0f, 6.283185f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(8500,
+            easing = androidx.compose.animation.core.LinearEasing)), label = "drift")
+    BackHandler { if (panel.isNotEmpty()) panel = "" else onClose() }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(c0,c1)))) {
+        val width = maxWidth
+        val height = maxHeight
+        val tray = height * 0.39f
+        val travel = with(androidx.compose.ui.platform.LocalDensity.current) { tray.toPx() }
+        val progress = (amount - drag / travel).coerceIn(0f,1f)
+        val card = minOf(width * 0.74f, height * 0.45f, 360.dp)
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { panel = "" }) {
+            if (emoji.isNotEmpty()) {
+                val step = width / 5
+                for (row in 0..(height / step).toInt()) {
+                    for (col in 0..4) {
+                        val x = step * (col + 0.1f)
+                        val y = step * row
+                        Text(emoji, fontSize = (16 + (row+col)%5).sp, modifier = Modifier.offset(x,y)
+                            .graphicsLayer { translationY = kotlin.math.sin(phase + row + col) * 4.dp.toPx() })
+                        Text(emoji, fontSize = 12.sp, modifier = Modifier.offset(x + step/2, y + step/2))
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(26.dp)).background(Color.White).bouncy { shareImage() }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Icon(Icons.Filled.Share, null, tint = c0, modifier = Modifier.size(20.dp))
-                    Text("  Поделиться", color = c0, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        }
+        Column(Modifier.align(Alignment.Center).offset(y = -height * (0.035f + 0.125f * progress))
+            .width(card).clip(RoundedCornerShape(34.dp)).background(Color.White).padding(card * 0.1f),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(bmp.asImageBitmap(), "QR", Modifier.fillMaxWidth().aspectRatio(1f))
+            Text("@" + me?.username.orEmpty().uppercase(), fontWeight = FontWeight.Bold, maxLines = 1,
+                fontSize = 18.sp, color = Color(0xff27334c))
+        }
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIcon(Icons.Filled.Close) { onClose() }
+            Spacer(Modifier.weight(1f))
+            Text("Сканировать QR-код", color = p.text, modifier = Modifier.glassChip(CircleShape)
+                .bouncy { onClose(); Ui.qrScan = true }.padding(14.dp))
+        }
+        if (panel.isEmpty()) {
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                RoundIcon(Icons.Filled.Share) { shareImage() }
+                Row(Modifier.glassChip(CircleShape)) {
+                    Icon(Icons.Filled.Palette, "Цвета", tint = p.text, modifier = Modifier.size(48.dp).bouncy { panel = "Цвета" }.padding(12.dp))
+                    Icon(Icons.Filled.EmojiEmotions, "Эмодзи", tint = p.text, modifier = Modifier.size(48.dp).bouncy { panel = "Эмодзи" }.padding(12.dp))
                 }
-                Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f)).bouncy { copy(ctx, link); AppModel.say("Ссылка скопирована") }, contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.Link, null, tint = Color.White)
+                RoundIcon(Icons.Filled.Link) { copy(ctx,link); AppModel.say("Ссылка скопирована") }
+            }
+        }
+        var shown by remember { mutableStateOf("Цвета") }
+        LaunchedEffect(panel) { if (panel.isNotEmpty()) shown = panel }
+        if (amount > 0.001f) {
+            Column(Modifier.align(Alignment.BottomCenter).height(tray).fillMaxWidth().padding(horizontal = 6.dp)
+                .graphicsLayer {
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f,1f)
+                    scaleX = 0.27f + 0.73f * progress
+                    scaleY = 0.12f + 0.88f * progress
+                    alpha = (progress * 4).coerceAtMost(1f)
+                }.clip(RoundedCornerShape(26.dp)).background(p.panel).navigationBarsPadding()) {
+                Text(shown, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().pointerInput(travel) {
+                        detectVerticalDragGestures(onDragCancel = { drag = 0f }, onDragEnd = {
+                            if (drag > travel * 0.25f) panel = ""
+                            drag = 0f
+                        }) { change, delta -> change.consume(); drag = (drag + delta).coerceIn(0f,travel) }
+                    }.padding(12.dp))
+                val colors = shown == "Цвета"
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
+                    val count = if (colors) QR_BG.size else QR_EMOJI.size
+                    for (line in (0 until count).chunked(6)) {
+                        Row {
+                            for (i in line) {
+                                Box(Modifier.size((width - 30.dp) / 6).padding(5.dp).clip(CircleShape)
+                                    .then(if (colors) Modifier.background(Brush.linearGradient(QR_BG[i])) else Modifier)
+                                    .border(2.dp, if (if (colors) i == bg else QR_EMOJI[i] == emoji) p.a1 else Color.Transparent,CircleShape)
+                                    .bouncy { if (colors) bg = i else emoji = QR_EMOJI[i] }, contentAlignment = Alignment.Center) {
+                                    if (!colors) Text(QR_EMOJI[i].ifEmpty { "∅" }, color = p.text, fontSize = 24.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

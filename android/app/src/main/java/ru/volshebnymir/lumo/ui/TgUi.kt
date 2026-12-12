@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -132,10 +133,12 @@ object ProfileStyleKt {
 fun GlassTile(icon: ImageVector, label: String, light: Boolean, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) {
     val p = P
     val fg = if (light) Color.White else if (danger) p.danger else p.a1
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(if (light) Color.White.copy(alpha = 0.18f) else p.panel)
-        .border(0.7.dp, Color.White.copy(alpha = if (light) 0.22f else 0f), RoundedCornerShape(16.dp))
-        .bouncy(onClick).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = fg, modifier = Modifier.size(24.dp))
+    Column(modifier.bouncy(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(52.dp).clip(CircleShape).background(if (light) Color.White.copy(alpha = 0.2f) else p.panel)
+            .border(0.8.dp, if (light) Color.White.copy(alpha = 0.4f) else p.muted.copy(alpha = 0.2f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(24.dp))
+        }
         Spacer(Modifier.height(4.dp))
         Text(label, color = if (light) Color.White else p.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
@@ -156,6 +159,7 @@ fun TgProfileHero(
     val p = P
     var expanded by remember { mutableStateOf(false) }
     val styled = bg != null
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val screenW = LocalConfiguration.current.screenWidthDp.dp
     AnimatedContent(expanded && !avatarUrl.isNullOrEmpty(), transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) }, label = "hero") { big ->
         if (big) Column {
@@ -163,7 +167,7 @@ fun TgProfileHero(
                 AsyncImage(avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.6f))))
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { top(true) }
-                Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
+                Column(Modifier.align(Alignment.BottomCenter).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     NameRow(name, status, premiumStar, verified, true, 26, onStatus)
                     Text(subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp)
                 }
@@ -175,10 +179,13 @@ fun TgProfileHero(
             Spacer(Modifier.height(12.dp))
             Column(Modifier.fillMaxWidth()) { bottom(false) }
         } else Box(Modifier.fillMaxWidth()) {
-            ProfileStyleKt.Background(bg, pattern, status, 150.dp, Modifier.matchParentSize())
+            ProfileStyleKt.Background(bg, pattern, status, 150.dp, Modifier.matchParentSize().clipToBounds())
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(bottom = if (styled) 20.dp else 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { top(styled) }
-                Box(Modifier.clip(CircleShape).clickable { if (!avatarUrl.isNullOrEmpty()) expanded = true }) { Avatar(name, avatarUrl, color, 108.dp, storyUid = storyUid) }
+                Box(Modifier.clip(CircleShape).clickable { if (!avatarUrl.isNullOrEmpty()) {
+                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    expanded = true
+                } }) { Avatar(name, avatarUrl, color, 108.dp, storyUid = storyUid) }
                 Spacer(Modifier.height(12.dp))
                 NameRow(name, status, premiumStar, verified, styled, 25, onStatus)
                 if (subtitle.isNotEmpty()) Text(subtitle, color = if (styled) Color.White.copy(alpha = 0.85f) else if (subtitleAccent) p.a2 else p.muted, fontSize = 15.sp,

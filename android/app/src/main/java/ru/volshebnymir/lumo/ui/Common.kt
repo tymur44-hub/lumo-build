@@ -131,7 +131,7 @@ fun Divider() { val p = P; Box(Modifier.fillMaxWidth().height(1.dp).background(p
 @Composable
 fun RoundIcon(icon: ImageVector, size: Dp = 44.dp, tint: Color? = null, bg: Color? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val p = P
-    Box(modifier.size(size).clip(CircleShape).background(bg ?: Color.Transparent).bouncy(onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(CircleShape).then(if (bg == null) Modifier.glassChip(CircleShape) else Modifier.background(bg).border(0.7.dp,Color.White.copy(alpha=0.32f),CircleShape)).bouncy(onClick), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint ?: p.text, modifier = Modifier.size(size * 0.5f))
     }
 }

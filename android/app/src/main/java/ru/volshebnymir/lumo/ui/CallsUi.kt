@@ -333,7 +333,7 @@ object CallsUi {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val comic = Vice.on && (on || bg != null)
             Box(Modifier.size(64.dp).then(if (comic) Modifier.drawBehind { drawCircle(Color(0xFF0C0620), size.minDimension / 2, center + Offset(3.dp.toPx(), 3.dp.toPx())) } else Modifier)
-                .clip(CircleShape).background(bg ?: if (on) (if (Vice.on) Vice.sun else Color.White) else Color.White.copy(alpha = 0.18f)).bouncy(onClick), contentAlignment = Alignment.Center) {
+                .clip(CircleShape).background(bg ?: if (on) (if (Vice.on) Vice.sun else Color.White) else Color.White.copy(alpha = 0.18f)).border(0.8.dp, Color.White.copy(alpha = 0.32f), CircleShape).bouncy(onClick), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = if (on && bg == null) Color.Black else Color.White, modifier = Modifier.size(28.dp))
             }
             Spacer(Modifier.height(6.dp))

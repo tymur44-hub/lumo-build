@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -95,18 +96,16 @@ fun SettingsScreen() {
     var styleDlg by remember { mutableStateOf(false) }
     if (styleDlg) ProfileStyleDialog { styleDlg = false }
     LaunchedEffect(Unit) { if (!ru.volshebnymir.lumo.core.PhoneStore.loaded) ru.volshebnymir.lumo.core.PhoneStore.load() }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val scroll = rememberScrollState()
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // шапка как в Telegram: цвет профиля, QR слева, «Изм.» справа, имя со статусом, телефон и @юзернейм
         val light = me?.profileBg != null
         Box(Modifier.fillMaxWidth()) {
-            ProfileStyleKt.Background(me?.profileBg, me?.profilePattern, me?.emojiStatus, 150.dp, Modifier.matchParentSize())
+            ProfileStyleKt.Background(me?.profileBg, me?.profilePattern, me?.emojiStatus, 150.dp, Modifier.matchParentSize().clipToBounds())
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(bottom = if (light) 20.dp else 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundIcon(Icons.Filled.QrCode, tint = if (light) Color.White else p.text, bg = if (light) Color.White.copy(alpha = 0.2f) else p.panel2) { Ui.qrMine = true }
-                    Spacer(Modifier.weight(1f))
-                    Text("Изм.", color = if (light) Color.White else p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(if (light) Color.White.copy(alpha = 0.2f) else p.panel2).bouncy { AppModel.push(Screen.EditProfile) }.padding(horizontal = 16.dp, vertical = 11.dp))
-                }
+                Spacer(Modifier.height(56.dp))
                 Box(Modifier.clip(CircleShape).bouncy { AppModel.push(Screen.MyProfile) }) { Avatar(me?.name ?: "", me?.avatarUrl, me?.color ?: 0, 104.dp) }
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -213,6 +212,18 @@ fun SettingsScreen() {
         }
         Text("Lumo · бета-версия 1.6 для Android", color = p.muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
         Spacer(Modifier.height(110.dp))
+    }
+    val blend = ((scroll.value / density - 115f) / 55f).coerceIn(0f,1f)
+    val lightHeader = me?.profileBg != null && blend < 0.5f
+    Row(Modifier.fillMaxWidth().background(p.bg.copy(alpha = blend)).statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        RoundIcon(Icons.Filled.QrCode, tint = if (lightHeader) Color.White else p.text,
+            bg = if (lightHeader) Color.White.copy(alpha = 0.2f) else p.panel2) { Ui.qrMine = true }
+        Text(me?.name.orEmpty(), color = p.text.copy(alpha = blend), fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f), textAlign = TextAlign.Center, maxLines = 1)
+        Text("Изм.", color = p.text, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.glassChip(CircleShape).bouncy { AppModel.push(Screen.EditProfile) }.padding(horizontal = 16.dp, vertical = 11.dp))
+    }
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },

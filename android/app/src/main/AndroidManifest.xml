@@ -34,6 +34,16 @@
         android:label="Lumo"
         android:supportsRtl="false"
         android:theme="@style/Theme.Lumo">
+        <activity android:name=".ShareActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:exported="true" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|keyboardHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+        </activity>
         <activity
             android:name=".MainActivity"
             android:exported="true"

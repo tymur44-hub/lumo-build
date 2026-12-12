@@ -1,10 +1,13 @@
 package ru.volshebnymir.lumo.ui
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import android.content.Intent
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -66,6 +69,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Bookmark
@@ -253,7 +257,15 @@ fun MainScreen() {
         }
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { translationX = drag.value; shadowElevation = if (drag.value > 0f) 24f else 0f }
+                .graphicsLayer { translationX = drag.value
+                    shadowElevation = if (drag.value > 0f) 24f else 0f
+                    if (top is Screen.Person || top is Screen.Info || top == Screen.MyProfile) {
+                        val progress = (drag.value / w).coerceIn(0f,1f)
+                        scaleX = 1f - 0.62f * progress
+                        scaleY = scaleX
+                        shape = RoundedCornerShape((progress * 52).dp)
+                        clip = progress > 0
+                    } }
                 .pointerInput(top) {
                     if (top == null) return@pointerInput
                     val slop = viewConfiguration.touchSlop
@@ -316,18 +328,19 @@ fun MainScreen() {
 @Composable
 fun Tabs() {
     val p = P
+    var searching by remember(AppModel.tab) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(p.bg)) {
         AnimatedContent(AppModel.tab, transitionSpec = {
             (fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.985f)) togetherWith fadeOut(tween(120))
         }, label = "tabs") { t ->
             when (t) {
-                Tab.Chats -> ChatListScreen()
+                Tab.Chats -> ChatListScreen { searching = it }
                 Tab.Contacts -> ContactsScreen()
                 Tab.Calls -> CallsHistoryScreen(tab = true)
                 Tab.Settings -> SettingsScreen()
             }
         }
-        TabBar(Modifier.align(Alignment.BottomCenter))
+        if (!searching) TabBar(Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -410,7 +423,9 @@ fun NetStatusBar() {
 // ---------------- список чатов ----------------
 
 @Composable
-fun ChatListScreen() {
+fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
+    var searching by remember { mutableStateOf(false) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val p = P
     var q by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("all") }
@@ -422,28 +437,45 @@ fun ChatListScreen() {
     }
     // как в Telegram: истории свёрнуты в стопку у «Чаты»; потянуть список вниз — лента раскрывается, прокрутить вверх — сворачивается
     var storiesOpen by remember { mutableStateOf(false) }
+    var pullFraction by remember { mutableStateOf(0f) }
+    val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 76.dp.toPx() }
+    val spread by androidx.compose.animation.core.animateFloatAsState(pullFraction, spring(0.86f, 520f), label = "stories")
+    fun closeSearch() {
+        focus.clearFocus()
+        q = ""
+        searching = false
+        onSearching(false)
+    }
+    BackHandler(searching) { closeSearch() }
     var emojiDlg by remember { mutableStateOf(false) }
     var editMenu by remember { mutableStateOf(false) }
     val scopeL = rememberCoroutineScope()
-    val pull = remember {
+    val pull = remember(threshold) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            var acc = 0f
             override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                if (available.y < -6f && storiesOpen) storiesOpen = false
-                if (available.y < 0) acc = 0f
-                return androidx.compose.ui.geometry.Offset.Zero
+                if (available.y >= 0 || pullFraction <= 0f) return androidx.compose.ui.geometry.Offset.Zero
+                val delta = maxOf(available.y, -pullFraction * threshold)
+                pullFraction = (pullFraction + delta / threshold).coerceIn(0f,1f)
+                return androidx.compose.ui.geometry.Offset(0f,delta)
             }
             override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                if (available.y > 0 && !storiesOpen) {
-                    acc += available.y
-                    if (acc > 140f) { acc = 0f; storiesOpen = true; scopeL.launch { AppModel.loadStories() } }
-                }
-                return androidx.compose.ui.geometry.Offset.Zero
+                if (available.y <= 0 || pullFraction >= 1f) return androidx.compose.ui.geometry.Offset.Zero
+                val delta = minOf(available.y, (1f - pullFraction) * threshold)
+                pullFraction = (pullFraction + delta / threshold).coerceIn(0f,1f)
+                return androidx.compose.ui.geometry.Offset(0f,delta)
+            }
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                val open = pullFraction > 0.5f
+                if (open && !storiesOpen) scopeL.launch { AppModel.loadStories() }
+                storiesOpen = open
+                pullFraction = if (open) 1f else 0f
+                return androidx.compose.ui.unit.Velocity.Zero
             }
         }
     }
     if (emojiDlg) EmojiPickerDialog { emojiDlg = false }
     Column(Modifier.fillMaxSize().then(if (Vice.on) Modifier.viceSky() else Modifier).statusBarsPadding()) {
+        if (!searching) {
         NetStatusBar()
         MiniPlayerBar()
         BirthdayBar()
@@ -459,7 +491,7 @@ fun ChatListScreen() {
                 }
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.animation.AnimatedVisibility(!storiesOpen && AppModel.stories.isNotEmpty(),
+                androidx.compose.animation.AnimatedVisibility(spread < 0.95f && AppModel.stories.isNotEmpty(),
                     enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.5f),
                     exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.5f)) { StoryStack() }
                 if (Vice.on) { Text("ЧАТЫ", style = viceTitleStyle, fontSize = 25.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp)); ViceStars(minOf(5, AppModel.chats.count { it.unread > 0 && !it.muted })) }
@@ -470,7 +502,7 @@ fun ChatListScreen() {
                     if (!es.isNullOrEmpty()) StatusEmoji(es, 20.sp) else Icon(Icons.Filled.Star, null, tint = p.a1, modifier = Modifier.size(18.dp))
                 }
             }
-            Row(Modifier.clip(RoundedCornerShape(22.dp)).background(p.panel2), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.glassChip(CircleShape), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).bouncy { Ui.qrMine = true }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.QrCodeScanner, null, tint = p.text, modifier = Modifier.size(20.dp)) }
                 Box(Modifier.size(42.dp).bouncy { Ui.addStory = true }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.AddCircleOutline, null, tint = p.text, modifier = Modifier.size(21.dp)) }
             }
@@ -479,15 +511,30 @@ fun ChatListScreen() {
                 Icon(Icons.Filled.Edit, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
+        if (spread > 0.001f && ru.volshebnymir.lumo.core.RemoteConfig.on("stories")) {
+            Box(Modifier.fillMaxWidth().height((106 * spread).dp).clipToBounds()) {
+                Box(Modifier.requiredHeight(106.dp).graphicsLayer {
+                    alpha = spread
+                    scaleX = 0.36f + 0.64f * spread
+                    scaleY = 0.25f + 0.75f * spread
+                }) { StoriesBar() }
+            }
+        }
+        }
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         // поиск уезжает, когда листаешь список вниз, и возвращается у начала списка
         val searchHidden by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80 } }
-        androidx.compose.animation.AnimatedVisibility(!searchHidden || q.isNotEmpty(),
+        androidx.compose.animation.AnimatedVisibility(!searchHidden || searching,
             enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
-            SearchBox(q, { q = it }, Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth())
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SearchBox(q, { q = it }, Modifier.weight(1f).onFocusChanged {
+                    if (it.hasFocus) { searching = true; onSearching(true) }
+                })
+                if (searching) RoundIcon(Icons.Filled.Close) { closeSearch() }
+            }
         }
-        if (q.isBlank()) {
+        if (!searching) {
             val unreadOf = { f: (ChatItem) -> Boolean -> AppModel.chats.count { it.unread > 0 && !it.muted && f(it) } }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((k, t) in listOf("all" to "Все", "private" to "Чаты", "group" to "Группы", "channel" to "Каналы", "unread" to "Непрочитанные")) {
@@ -500,8 +547,6 @@ fun ChatListScreen() {
             val list = AppModel.chats.filter { !ChatArchive.has(it.id) }.filter {
                 when (folder) { "private" -> it.isPrivate; "group" -> it.type == "group"; "channel" -> it.isChannel; "unread" -> it.unread > 0; else -> true }
             }
-            androidx.compose.animation.AnimatedVisibility(storiesOpen && ru.volshebnymir.lumo.core.RemoteConfig.on("stories"), enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) { StoriesBar() }
             if (folder == "all") AnnounceCard()
             val pinnedList = AppModel.chats.filter { it.pinned && !ChatArchive.has(it.id) }
             val pinRow = folder == "all" && pinnedList.isNotEmpty()
@@ -519,20 +564,17 @@ fun ChatListScreen() {
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 110.dp)) {
-                val local = AppModel.chats.filter { it.displayName.contains(q.trim(), ignoreCase = true) }
-                items(local, key = { "l" + it.id }) { ChatRow(it) }
-                items(results.filter { r -> local.none { it.peerId == r.id || it.id == r.id } }, key = { "r" + it.id }) { r -> ResultRow(r) }
-            }
+            Discovery(q, results) { closeSearch() }
         }
     }
 }
 
 @Composable
-fun ResultRow(r: SearchResult) {
+fun ResultRow(r: SearchResult, onChosen: () -> Unit = {}) {
     val p = P
     val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth().bouncy {
+        onChosen()
         scope.launch { if (r.kind == "user") AppModel.openDM(r.id) else if (AppModel.chat(r.id) != null) AppModel.open(r.id) else AppModel.join(r.id) }
     }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(r.name, r.avatarUrl, r.color, 52.dp)
@@ -747,11 +789,7 @@ fun StoryStack() {
     val groups = AppModel.stories.sortedWith(compareBy({ it.userId != AppModel.myId }, { !it.unseen }))
     Row(Modifier.clip(CircleShape).bouncy { Ui.storyUser = groups.firstOrNull { it.userId != AppModel.myId && it.unseen }?.userId ?: groups.firstOrNull()?.userId },
         horizontalArrangement = Arrangement.spacedBy((-12).dp), verticalAlignment = Alignment.CenterVertically) {
-        if (groups.size > 2) Box(Modifier.size(34.dp).clip(CircleShape).background(p.bg).padding(2.dp).clip(CircleShape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF6FB8FF), p.a1))), contentAlignment = Alignment.Center) {
-            Text("${groups.size}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        }
-        groups.take(2).forEach { g ->
+        groups.take(3).forEach { g ->
             Box(Modifier.size(34.dp).clip(CircleShape).background(p.bg).padding(2.dp)) { Avatar(g.name, g.avatarUrl, g.color, 30.dp) }
         }
     }
