@@ -7,6 +7,8 @@ struct WorkspaceGate: View {
         Group {
             if !account.restored {
                 ProgressView().tint(Theme.gold)
+            } else if account.mfaPending {
+                WorkspaceMFA()
             } else if account.unlocked, let id=account.userID {
                 if let record=account.record {
                     WorkspaceMain(record:record,id:id).id(id)
@@ -62,11 +64,14 @@ private struct WorkspaceLogin:View {
     @State private var code=""
     @State private var message=""
     @State private var showPassword=false
+    @State private var useOtherAccount=false
     var body:some View {
         ScrollView{
             VStack(alignment:.leading,spacing:18){
                 HStack{Text("M.S").font(.title2.bold()).foregroundStyle(Theme.goldGradient);Spacer();Text("WORKSPACE").font(.caption.bold()).tracking(2).foregroundStyle(.secondary)}
-                if mode==0 {
+                if mode==0 && account.hasSavedSession && !useOtherAccount {
+                    returningAccount
+                } else if mode==0 {
                     Image(systemName:"chart.line.uptrend.xyaxis").font(.system(size:76,weight:.light)).foregroundStyle(Theme.goldGradient).frame(maxWidth:.infinity).padding(.vertical,36).studioEntrance(0,style:.focus)
                     Text("Ваш бизнес.\nНовый уровень.").font(.system(size:40,weight:.bold,design:.rounded)).studioEntrance(1,style:.rise)
                     Text("Превращайте таблицы в решения. Настройте рабочее пространство и познакомьтесь с Intelligence.").foregroundStyle(.secondary)
@@ -116,6 +121,27 @@ private struct WorkspaceLogin:View {
                 if !account.error.isEmpty{Label(account.error,systemImage:"exclamationmark.circle").font(.subheadline).foregroundStyle(Theme.danger)}
             }.padding(24)
         }
+    }
+    private var returningAccount: some View {
+        VStack(alignment:.leading,spacing:18) {
+            Image(systemName:"person.crop.circle.badge.checkmark").font(.system(size:76,weight:.light)).foregroundStyle(Theme.goldGradient).frame(maxWidth:.infinity).padding(.vertical,24)
+            Text("С возвращением!").font(.system(size:36,weight:.bold,design:.rounded))
+            Text(account.savedEmail).font(.subheadline).foregroundStyle(Theme.gold).textSelection(.enabled)
+            Text(account.faceIDEnabled ? "Введите пароль или войдите с Face ID." : "Введите пароль, чтобы продолжить.").foregroundStyle(.secondary)
+            HStack {
+                Group { if showPassword { TextField("Пароль",text:$password) } else { SecureField("Пароль",text:$password) } }
+                    .textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button { showPassword.toggle() } label: { Image(systemName:showPassword ? "eye.slash":"eye") }
+            }.padding(14).background(Theme.cardRaised,in:RoundedRectangle(cornerRadius:14))
+            Button { Task { await account.authenticate(email:account.savedEmail,password:password,register:false); password="" } } label: {
+                HStack { if account.busy { ProgressView().tint(.black) }; Text("Войти") }
+            }.buttonStyle(GoldButtonStyle()).disabled(account.busy || password.count<8)
+            if account.faceIDEnabled {
+                Button { Task { await account.unlock() } } label: { Label("Войти с Face ID",systemImage:"faceid") }.buttonStyle(GhostButtonStyle()).disabled(account.busy)
+            }
+            Button("Забыли пароль?"){email=account.savedEmail;change(3)}.buttonStyle(GhostButtonStyle()).disabled(account.busy)
+            Button("Войти в другой аккаунт"){useOtherAccount=true;email="";change(2)}.font(.footnote).foregroundStyle(Theme.gold).disabled(account.busy)
+        }.studioEntrance(0,style:.focus)
     }
     private func change(_ next:Int){
         password="";confirm="";code="";message="";account.error=""
@@ -197,5 +223,34 @@ private struct WorkspaceSetup:View {
     }
     private func options(_ values:[String],selected:String,choose:@escaping(String)->Void)->some View{
         VStack(spacing:8){ForEach(values,id:\.self){value in Button{choose(value)}label:{HStack{Text(value);Spacer();Image(systemName:selected==value ? "checkmark.circle.fill":"circle").foregroundStyle(Theme.gold)}.padding(14).background(Theme.card,in:RoundedRectangle(cornerRadius:14))}.buttonStyle(.plain)}}
+    }
+}
+
+
+private struct WorkspaceMFA: View {
+    private let account = WorkspaceAccount.shared
+    @State private var code = ""
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:20) {
+                Image(systemName:"lock.shield").font(.system(size:48)).foregroundStyle(Theme.gold)
+                Text("Двухфакторная защита").font(.largeTitle.bold())
+                if account.factorID == nil {
+                    Text("Настройте приложение-аутентификатор для защиты аккаунта.")
+                    Button("Настроить 2FA") { Task { await account.enrollMFA() } }.buttonStyle(GoldButtonStyle()).disabled(account.busy)
+                } else {
+                    if let secret=account.mfaSecret {
+                        Text("Добавьте вручную аккаунт M.S Report в аутентификаторе (TOTP, 6 цифр, 30 секунд). Сохраните ключ в безопасном месте, не передавайте его другим.")
+                        Text(secret).font(.system(.body,design:.monospaced)).textSelection(.enabled).privacySensitive()
+                    }
+                    Text("Введите текущий шестизначный код.")
+                    TextField("000000",text:$code).keyboardType(.numberPad).textContentType(.oneTimeCode).textFieldStyle(.roundedBorder)
+                    Button("Подтвердить") { Task { await account.verifyMFA(code); code="" } }.buttonStyle(GoldButtonStyle()).disabled(account.busy || code.range(of:"^[0-9]{6}$",options:.regularExpression)==nil)
+                }
+                if account.busy { ProgressView() }
+                if !account.error.isEmpty { Text(account.error).foregroundStyle(Theme.danger) }
+                Button("Выйти") { account.signOut() }.buttonStyle(GhostButtonStyle()).disabled(account.busy)
+            }.padding(24)
+        }
     }
 }
