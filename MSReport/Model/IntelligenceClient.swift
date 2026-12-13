@@ -320,6 +320,7 @@ enum MSAIClient {
             return UserDefaults.standard.bool(forKey: consentKey)
         }
         guard let owner, consentAllowed(), report?.isDemo != true, report != nil || scenarioFacts != nil else { throw Failure.invalid }
+        if let reportOwner, reportOwner.caseInsensitiveCompare(owner) != .orderedSame { throw Failure.invalid }
         let token = try await WorkspaceAccount.shared.accessToken()
         guard WorkspaceAccount.shared.userID == owner, consentAllowed(), !Task.isCancelled else { throw Failure.invalid }
         let payload = RequestBody(question: String(question.prefix(1000)), facts: String(((scenarioFacts.map { $0 + "\n" } ?? "") + (report.map { facts($0, question: question, previous: previous, history: history) } ?? "")).prefix(5500)), history: Array(history.suffix(4)).map { Turn(question: String($0.question.prefix(400)), answer: String($0.answer.prefix(600))) }, consent: true)
