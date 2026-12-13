@@ -312,16 +312,17 @@ enum MSAIClient {
         rows.insert(contentsOf: limits.prefix(5), at: min(6, rows.count))
         return String(rows.joined(separator: "\n").prefix(5500))
     }
-    @MainActor static func answer(_ question: String, report: SalesReport, previous: SalesReport?, history: [Turn], reportOwner: String? = nil, scenarioFacts: String? = nil) async throws -> String {
+    @MainActor static func answer(_ question: String, report: SalesReport?, previous: SalesReport?, history: [Turn], reportOwner: String? = nil, scenarioFacts: String? = nil, explicitConsent: Bool = false) async throws -> String {
         let owner = WorkspaceAccount.shared.userID
         func consentAllowed() -> Bool {
+            if explicitConsent { return true }
             if let reportOwner { return reportAnalysisAllowed(owner: reportOwner) }
             return UserDefaults.standard.bool(forKey: consentKey)
         }
-        guard let owner, consentAllowed(), !report.isDemo else { throw Failure.invalid }
+        guard let owner, consentAllowed(), report?.isDemo != true, report != nil || scenarioFacts != nil else { throw Failure.invalid }
         let token = try await WorkspaceAccount.shared.accessToken()
         guard WorkspaceAccount.shared.userID == owner, consentAllowed(), !Task.isCancelled else { throw Failure.invalid }
-        let payload = RequestBody(question: String(question.prefix(1000)), facts: String(((scenarioFacts.map { $0 + "\n" } ?? "") + facts(report, question: question, previous: previous, history: history)).prefix(5500)), history: Array(history.suffix(4)).map { Turn(question: String($0.question.prefix(400)), answer: String($0.answer.prefix(600))) }, consent: true)
+        let payload = RequestBody(question: String(question.prefix(1000)), facts: String(((scenarioFacts.map { $0 + "\n" } ?? "") + (report.map { facts($0, question: question, previous: previous, history: history) } ?? "")).prefix(5500)), history: Array(history.suffix(4)).map { Turn(question: String($0.question.prefix(400)), answer: String($0.answer.prefix(600))) }, consent: true)
         var r = URLRequest(url: endpoint, timeoutInterval: 40)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
