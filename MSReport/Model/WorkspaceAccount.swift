@@ -17,7 +17,7 @@ struct WorkspaceRecord: Codable {
 @MainActor @Observable
 final class WorkspaceAccount {
     static let shared = WorkspaceAccount()
-    static let endpoint = URL(string: "https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-workspace")!
+    static let endpoint = URL(string: "https://suopocomuouoqegimzwu.supabase.co/functions/v1/ms-workspace")!
     private static let service = "MSReport.Workspace.Session"
     private(set) var session: WorkspaceSession?
     private(set) var record: WorkspaceRecord?
@@ -114,6 +114,16 @@ final class WorkspaceAccount {
     }
     func unlock() async {
         guard let old=cached, !busy else { return }
+        // Sessions from a different Supabase project cannot be refreshed here.
+        let fields = old.accessToken.split(separator: ".")
+        if fields.count == 3 {
+            var part = String(fields[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+            while part.count % 4 != 0 { part += "=" }
+            if let data = Data(base64Encoded: part), let claims = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let issuer = claims["iss"] as? String, issuer != "https://suopocomuouoqegimzwu.supabase.co/auth/v1" {
+                error = "Сервер обновлён. Войдите по паролю один раз, чтобы восстановить Face ID."
+                return
+            }
+        }
         busy=true;error=""
         defer { busy=false }
         if faceIDEnabled {
