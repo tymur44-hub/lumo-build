@@ -8,6 +8,11 @@ struct ReportView: View {
     @State private var pdfURL: URL?
     @State private var refreshed: SalesReport?
     @State private var refreshing = false
+    @State private var analyzingAI = false
+    @State private var showAIConsent = false
+    @State private var showAIChat = false
+    @State private var autoAI = false
+    @State private var aiTask: Task<Void, Never>?
     private var displayed: SalesReport { refreshed ?? report }
 
     var body: some View {
@@ -20,6 +25,38 @@ struct ReportView: View {
                     }.card(radius: 18)
                 }
                 ReportContent(report: displayed, palette: .app)
+                if !displayed.isDemo, StudioAccess.shared.extended {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if analyzingAI {
+                            HStack {
+                                ProgressView().tint(Theme.gold)
+                                Text("MS AI анализирует отчёт…").font(.subheadline)
+                            }
+                        } else {
+                            Button {
+                                if autoAI { generateReview() } else { showAIConsent = true }
+                            } label: {
+                                Label(displayed.intelligenceReview?.serverModel == "MS AI 1.0" ? "Обновить вывод MS AI" : "Проанализировать с MS AI", systemImage: "sparkles")
+                            }.buttonStyle(GoldButtonStyle()).disabled(refreshing)
+                            if displayed.intelligenceReview?.aiReviewStatus == "quota" {
+                                Text("Достигнут дневной лимит ИИ. Расчёты отчёта доступны.").font(.caption).foregroundStyle(.secondary)
+                            } else if displayed.intelligenceReview?.aiReviewStatus == "unavailable" {
+                                Text("ИИ-разбор временно недоступен. Расчёты отчёта сохранены.").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Button { showAIChat = true } label: {
+                            Label("Спросить об этом отчёте", systemImage: "waveform")
+                        }.buttonStyle(GhostButtonStyle())
+                        if autoAI {
+                            Button("Отключить автоматический ИИ-разбор новых файлов") {
+                                aiTask?.cancel()
+                                analyzingAI = false
+                                MSAIClient.setReportAnalysisAllowed(false, owner: store.accountID)
+                                autoAI = false
+                            }.font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).card(radius: 18)
+                }
 
             }
             .padding(.horizontal, 16)
@@ -62,7 +99,27 @@ struct ReportView: View {
                 }
             }
         }
+        .alert("Разрешить ИИ-анализ отчётов?", isPresented: $showAIConsent) {
+            Button("Разрешить") {
+                MSAIClient.setReportAnalysisAllowed(true, owner: store.accountID)
+                autoAI = MSAIClient.reportAnalysisAllowed(owner: store.accountID)
+                if autoAI { generateReview() }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("MS AI будет анализировать этот и новые отчёты автоматически. В Cloudflare передаются рассчитанные показатели, названия товаров и групп, а не исходные файлы. Не загружайте конфиденциальные названия в облачный анализ. Разрешение можно отключить в отчёте.")
+        }
+        .sheet(isPresented: $showAIChat) {
+            NavigationStack {
+                VoiceAnalystView(report: displayed, previous: comparablePrevious)
+                    .navigationTitle("MS AI")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { showAIChat = false } } }
+            }.preferredColorScheme(.dark)
+        }
+        .onDisappear { aiTask?.cancel() }
         .task {
+            autoAI = MSAIClient.reportAnalysisAllowed(owner: store.accountID)
             if !displayed.isDemo, StudioAccess.shared.canImport, IntelligenceClient.allowed,
                displayed.intelligenceReview?.presentation?.version != 3 {
                 refreshing = true
@@ -77,6 +134,23 @@ struct ReportView: View {
                 let url = PDFExporter.export(displayed)
                 withAnimation(Theme.snappy) { pdfURL = url }
             }
+        }
+    }
+    private var comparablePrevious: SalesReport? {
+        store.reports.filter { !$0.isDemo && $0.id != displayed.id && $0.periodEnd < displayed.periodStart && Set($0.stores.map(\.name)) == Set(displayed.stores.map(\.name)) }.max { $0.periodEnd < $1.periodEnd }
+    }
+
+    private func generateReview() {
+        guard !analyzingAI, !refreshing, autoAI else { return }
+        let source = displayed
+        analyzingAI = true
+        aiTask = Task { @MainActor in
+            let updated = await MSAIClient.enrichReport(source, owner: store.accountID, force: true)
+            guard !Task.isCancelled else { return }
+            analyzingAI = false
+            refreshed = updated
+            store.replace(updated)
+            pdfURL = PDFExporter.export(updated)
         }
     }
 }
