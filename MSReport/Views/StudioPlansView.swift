@@ -1,13 +1,9 @@
 import SwiftUI
-import StoreKit
 import WebKit
 import UIKit
 
 struct StudioPlansView: View {
     private let access = StudioAccess.shared
-    private let apple = ApplePurchases.shared
-    // Public App Store build has no external checkout; sideload build can use existing YooMoney.
-    private var externalCheckoutAllowed: Bool { Bundle.main.object(forInfoDictionaryKey: "MSAllowExternalCheckout") as? Bool == true }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @AppStorage private var pendingOrder: String
@@ -51,7 +47,7 @@ struct StudioPlansView: View {
                     Text(error).font(.footnote).foregroundStyle(Theme.danger)
                     Button("Повторить проверку") { Task { await access.refresh(); checkPayment() } }.buttonStyle(GhostButtonStyle())
                 }
-                if externalCheckoutAllowed && !pendingOrder.isEmpty {
+                if !pendingOrder.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Ожидаем подтверждения", systemImage: "clock.arrow.circlepath").font(.headline).foregroundStyle(Theme.gold)
                         Text("Если вы оплатили заказ, вернитесь сюда. Тариф активируется после получения подтверждения платежа.").font(.caption).foregroundStyle(.secondary)
@@ -61,7 +57,7 @@ struct StudioPlansView: View {
                 Picker("Тариф", selection: $selectedPlan) {
                     ForEach(StudioPlan.allCases) { plan in Text(plan.rawValue).tag(plan) }
                 }.pickerStyle(.segmented)
-                MembershipCardV2(plan: selectedPlan, title: selectedPlan.rawValue, subtitle: externalCheckoutAllowed ? "\(selectedPlan.price) ₽ · один месяц" : (apple.product(selectedPlan).map { "\($0.displayPrice) · месяц" } ?? "Цена App Store"))
+                MembershipCardV2(plan: selectedPlan, title: selectedPlan.rawValue, subtitle: "\(selectedPlan.price) ₽ · один месяц")
                 ForEach(Array([selectedPlan].enumerated()), id: \.element.id) { index, plan in
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
@@ -74,16 +70,12 @@ struct StudioPlansView: View {
                             }
                         }
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(externalCheckoutAllowed ? "\(plan.price.formatted(.number.locale(Locale(identifier: "ru_RU")))) ₽" : (apple.product(plan)?.displayPrice ?? "—")).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Theme.gold)
+                            Text("\(plan.price.formatted(.number.locale(Locale(identifier: "ru_RU")))) ₽").font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Theme.gold)
                             Text("/ месяц").font(.caption).foregroundStyle(.secondary)
                         }
                         ForEach(plan.features, id: \.self) { item in
                             Label(item, systemImage: "checkmark.circle").font(.subheadline).foregroundStyle(.secondary)
                         }
-                        Button { Task { await apple.buy(plan) } } label: {
-                            Label(apple.product(plan).map { "App Store · \($0.displayPrice)" } ?? "Подписка App Store", systemImage:"apple.logo")
-                        }.buttonStyle(GoldButtonStyle()).disabled(apple.busy || !access.appleAvailable || apple.product(plan)==nil)
-                        if externalCheckoutAllowed {
                         Button {
                             Task { await buy(plan) }
                         } label: {
@@ -92,7 +84,6 @@ struct StudioPlansView: View {
                             .disabled(buying || !access.checkoutAvailable || (access.plan != nil && access.plan != plan))
                         if access.plan != nil && access.plan != plan {
                             Text("Смена тарифа доступна после окончания действующего периода.").font(.caption).foregroundStyle(.secondary)
-                        }
                         }
                     }.card(radius: 24)
                     .studioEntrance(index + 2, style: .rise)
@@ -103,22 +94,17 @@ struct StudioPlansView: View {
                     Text("Доступный лимит 3D-объектов: \(access.modelLimit)").font(.subheadline)
                     Text(access.extended ? "Голосовой помощник и симулятор доступны" : "Голосовой помощник и симулятор — с Business").font(.caption).foregroundStyle(.secondary)
                 }.card(radius: 18)
-                Button("Восстановить покупки Apple") { Task { await apple.restore() } }.buttonStyle(GhostButtonStyle()).disabled(apple.busy)
-                if !apple.notice.isEmpty { Text(apple.notice).font(.footnote) }
-                if !access.appleAvailable { Text("Покупки Apple пока недоступны для этого аккаунта или не настроены.").font(.caption).foregroundStyle(.secondary) }
-                if externalCheckoutAllowed && !access.checkoutAvailable {
+                if !access.checkoutAvailable {
                     Label("Оплата пока недоступна", systemImage: "lock").font(.headline).foregroundStyle(Theme.gold)
                     Text("Платёжный сервис ещё не настроен. Деньги не списываются, платный доступ не включается до подтверждения.").font(.caption).foregroundStyle(.secondary)
                 }
                 if !notice.isEmpty { Text(notice).font(.footnote).foregroundStyle(Theme.danger) }
-                Text(externalCheckoutAllowed ? "ЮMoney: разовая оплата за месяц. Подписка Apple продлевается автоматически, если не отменить её в Apple ID." : "Подписка Apple продлевается автоматически, если не отменить её в Apple ID. Цена и условия подтверждаются системным окном.").font(.caption).foregroundStyle(.secondary)
+                Text("Разовая оплата за один месяц. Автоматического продления и списаний нет. Командная работа и приоритетная поддержка пока не входят в доступные функции.").font(.caption).foregroundStyle(.secondary)
             }.padding(18)
         }
         .background(Theme.background)
         .task {
             await access.refresh()
-            await apple.load()
-            await apple.reconcile()
             checkPayment()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
