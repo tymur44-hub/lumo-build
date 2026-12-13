@@ -77,11 +77,7 @@ private struct WorkspaceLogin:View {
                     Text("Превращайте таблицы в решения. Настройте рабочее пространство и познакомьтесь с Intelligence.").foregroundStyle(.secondary)
                     Button("Создать аккаунт"){change(1)}.buttonStyle(GoldButtonStyle())
                     Button("Уже есть аккаунт? Войти"){change(2)}.buttonStyle(GhostButtonStyle())
-                    if account.hasSavedSession && account.faceIDEnabled {
-                        Button{Task{await account.unlock()}}label:{Label("Войти с Face ID",systemImage:"faceid")}.buttonStyle(GoldButtonStyle()).disabled(account.busy)
-                    } else if account.hasSavedSession {
-                        Button("Продолжить сохранённую сессию"){Task{await account.unlock()}}.buttonStyle(GhostButtonStyle()).disabled(account.busy)
-                    }
+                    if account.hasSavedSession { Button("Вернуться к сохранённому аккаунту") { useOtherAccount=false; change(0) }.buttonStyle(GhostButtonStyle()) }
                     Label("14 дней пробного доступа",systemImage:"gift").font(.caption).foregroundStyle(Theme.gold)
                 } else {
                     Button{change(0)}label:{Label("Назад",systemImage:"chevron.left")}.foregroundStyle(Theme.gold)
