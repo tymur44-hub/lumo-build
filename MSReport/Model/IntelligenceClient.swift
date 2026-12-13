@@ -146,3 +146,95 @@ enum IntelligenceClient {
         return result
     }
 }
+
+
+/// MS AI is accessed only through our authenticated backend. Provider keys never enter the app.
+enum MSAIClient {
+    static let consentKey = "ms.ai.providerConsent.v1"
+    private static let endpoint = URL(string: "https://suopocomuouoqegimzwu.supabase.co/functions/v1/ms-ai")!
+    struct Turn: Codable {
+        let question: String
+        let answer: String
+    }
+    private struct RequestBody: Encodable {
+        let question: String
+        let facts: String
+        let history: [Turn]
+        let consent: Bool
+    }
+    private struct Reply: Decodable {
+        let answer: String?
+        let mode: String?
+        let version: Int?
+        let error: String?
+    }
+    enum Failure: Error { case unavailable, quota, plan, invalid }
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+    }
+    static func facts(_ r: SalesReport, question: String, previous: SalesReport?, history: [Turn]) -> String {
+        let quantityKnown = r.quantityDataComplete == true
+        let q = (question + " " + history.suffix(2).map { $0.question }.joined(separator: " ")).lowercased()
+        func rub(_ n: Double) -> String { Fmt.rub(n) }
+        var rows = [
+            "Период: \(r.periodTitle); календарных дней: \(r.dayCount).",
+            "Выручка с учётом возвратов: \(rub(r.revenue)); возвраты в файле: \(rub(abs(r.refundTotal))).",
+            "\(r.checksEstimated ? "Строки положительных продаж" : "Чеки положительных продаж"): \(r.checks); средняя сумма: \(rub(r.avgCheck)).",
+            "Количество проданных единиц до вычета возвратов: " + (quantityKnown ? String(r.itemsSold) : "нет полных данных"),
+            "Валовая прибыль: " + (r.grossProfit.map { rub($0) } ?? "неизвестна") + "; чистая прибыль неизвестна.",
+            "Скидки: " + (r.discountDataComplete == true ? rub(r.discountTotal) : "нет полных данных")
+        ]
+        if let p = previous {
+            rows.append("Предыдущий доступный отчёт: \(p.periodTitle), дней \(p.dayCount), выручка \(rub(p.revenue)), валовая прибыль " + (p.grossProfit.map { rub($0) } ?? "неизвестна") + ". Сопоставимость периодов не подтверждена.")
+        }
+        let byRevenue = r.items.sorted { $0.revenue > $1.revenue }
+        let byUnits = quantityKnown ? r.items.sorted { $0.quantity > $1.quantity } : []
+        let byLowRevenue = r.items.sorted { $0.revenue < $1.revenue }
+        let byLowUnits = quantityKnown ? r.items.sorted { $0.quantity < $1.quantity } : []
+        let named = r.items.filter { $0.name.count >= 2 && q.contains($0.name.lowercased()) }
+        var seen = Set<String>()
+        let candidates = Array(named.prefix(4)) + Array(byRevenue.prefix(5)) + Array(byUnits.prefix(5)) + Array(byLowRevenue.prefix(2)) + Array(byLowUnits.prefix(2))
+        rows.append("Товарные показатели (положительные продажи до вычета возвратов, выборка лидеров/аутсайдеров, не весь ассортимент):")
+        for item in candidates where seen.insert(item.name).inserted {
+            rows.append(String(item.name.prefix(100)) + ": сумма " + rub(item.revenue) + "; количество " + (quantityKnown ? String(item.quantity) : "неизвестно"))
+        }
+        for (label, groups) in [("Категории", r.categories), ("Точки", r.stores), ("Регионы", r.regions ?? [])] {
+            let top = groups.sorted { $0.revenue > $1.revenue }.prefix(3)
+            if !top.isEmpty { rows.append(label + " (лидеры по положительным продажам): " + top.map { String($0.name.prefix(70)) + " " + rub($0.revenue) }.joined(separator: "; ")) }
+        }
+        if let peak = r.hourly.max(by: { $0.avgRevenue < $1.avgRevenue }) {
+            rows.append("Пиковый час по средней выручке: \(peak.hour):00, \(rub(peak.avgRevenue)); число посетителей неизвестно.")
+        }
+        if let best = r.weekdays.max(by: { $0.avgRevenue < $1.avgRevenue }) {
+            rows.append("Лучший день недели по средней выручке: \(best.name), \(rub(best.avgRevenue)).")
+        }
+        // Keep employee names, raw rows, organization details, and source files on device.
+        if !(r.managers ?? []).isEmpty { rows.append("Есть данные по сотрудникам; персональные имена в облако не передаются.") }
+        if let review = r.intelligenceReview { rows += review.limitations.prefix(3).map { String($0.prefix(180)) } }
+        return String(rows.joined(separator: "\n").prefix(5500))
+    }
+    @MainActor static func answer(_ question: String, report: SalesReport, previous: SalesReport?, history: [Turn]) async throws -> String {
+        guard UserDefaults.standard.bool(forKey: consentKey), !report.isDemo else { throw Failure.invalid }
+        let token = try await WorkspaceAccount.shared.accessToken()
+        let payload = RequestBody(question: String(question.prefix(1000)), facts: facts(report, question: question, previous: previous, history: history), history: Array(history.suffix(4)).map { Turn(question: String($0.question.prefix(400)), answer: String($0.answer.prefix(600))) }, consent: true)
+        var r = URLRequest(url: endpoint, timeoutInterval: 40)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        r.httpBody = try JSONEncoder().encode(payload)
+        guard (r.httpBody?.count ?? 0) <= 18000 else { throw Failure.invalid }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 45
+        config.httpShouldSetCookies = false
+        let network = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { network.finishTasksAndInvalidate() }
+        let (data, response) = try await network.data(for: r)
+        guard !Task.isCancelled, UserDefaults.standard.bool(forKey: consentKey) else { throw Failure.invalid }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let reply = try? JSONDecoder().decode(Reply.self, from: data)
+        if status == 429 { throw Failure.quota }
+        if reply?.error == "plan" { throw Failure.plan }
+        guard status == 200, reply?.mode == "llm", reply?.version == 1, let text = reply?.answer, !text.isEmpty, text.count <= 1800 else { throw Failure.unavailable }
+        return text
+    }
+}
