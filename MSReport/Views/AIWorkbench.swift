@@ -42,21 +42,14 @@ struct AIWorkbenchPanel: View {
                 Text("AI Edition").font(.caption).foregroundStyle(.secondary)
             }
             Text("Ваши данные — ваши решения").font(.subheadline).foregroundStyle(.secondary)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                ForEach(AIWorkSection.allCases) { item in
-                    Button { if item == .files { flow.startImport() } else { section = item }; Haptics.soft() } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Image(systemName: item.icon).font(.title2).foregroundStyle(Theme.gold)
-                                Spacer()
-                                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
-                            }
-                            Text(item.rawValue).font(.headline)
-                            Text(item.subtitle).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }.frame(maxWidth: .infinity, minHeight: 82, alignment: .leading).card(radius: 18)
-                    }.buttonStyle(PressableStyle())
-                }
-            }
+            Text("Анализ и управление")
+                .font(.headline)
+                .padding(.top, 4)
+            toolGrid([.files, .director, .predict, .radar])
+            Text("Планирование и создание")
+                .font(.headline)
+                .padding(.top, 7)
+            toolGrid([.studio, .planner, .model])
         }
         .sheet(item: $section) { item in
             MS2Sheet(title: "MS AI · " + item.rawValue) {
@@ -67,6 +60,31 @@ struct AIWorkbenchPanel: View {
                 } else {
                     StudioPlansView()
                 }
+            }
+        }
+    }
+
+    private func toolGrid(_ items: [AIWorkSection]) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+            ForEach(items) { item in
+                Button {
+                    if item == .files { flow.startImport() }
+                    else { section = item }
+                    Haptics.soft()
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Image(systemName: item.icon).font(.title2).foregroundStyle(Theme.gold)
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Text(item.rawValue).font(.headline)
+                        Text(item.subtitle).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 82, alignment: .leading)
+                    .card(radius: 18)
+                }.buttonStyle(PressableStyle())
             }
         }
     }
