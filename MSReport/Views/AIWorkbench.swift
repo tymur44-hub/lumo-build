@@ -80,7 +80,6 @@ private struct AIWorkbenchView: View {
     @State private var loading = false
     @State private var answer = ""
     @State private var status = ""
-    @State private var showConsent = false
     @State private var activeTask: Task<Void,Never>?
     @State private var documentType = "Управленческий отчёт"
     @State private var shareURL: URL?
@@ -119,11 +118,11 @@ private struct AIWorkbenchView: View {
                     case .files, .model: EmptyView()
                     }
                     if section != .planner || !answer.isEmpty {
-                        Button { showConsent = true } label: {
+                        Button { generate() } label: {
                             Label(loading ? "MS AI анализирует…" : actionTitle, systemImage: "sparkles")
                         }.buttonStyle(GoldButtonStyle()).disabled(loading)
                     } else {
-                        Button { showConsent = true } label: {
+                        Button { generate() } label: {
                             Label(loading ? "Генерирую…" : "Предложить задачи с MS AI", systemImage: "sparkles")
                         }.buttonStyle(GoldButtonStyle()).disabled(loading)
                     }
@@ -134,7 +133,7 @@ private struct AIWorkbenchView: View {
                             Label("Ответ MS AI", systemImage: "sparkles").font(.headline).foregroundStyle(Theme.gold)
                             if section == .studio || section == .planner {
                                 TextEditor(text: $answer).frame(minHeight: 190).scrollContentBackground(.hidden).onChange(of: answer) { _,_ in shareURL = nil }
-                            } else { Text(answer).textSelection(.enabled).font(.subheadline) }
+                            } else { MSAIFormattedAnswer(answer: answer) }
                             Button { StudioNarrator.shared.speak(answer) } label: { Label("Озвучить", systemImage: "speaker.wave.2") }.buttonStyle(GhostButtonStyle())
                             if section == .studio {
                                 Button("Подготовить PDF") { shareURL = AITextPDF.export(title: documentType, period: r.periodTitle, text: answer) }.buttonStyle(GhostButtonStyle())
@@ -152,10 +151,6 @@ private struct AIWorkbenchView: View {
             }.padding(18)
         }
         .background(Theme.background)
-        .alert("Запустить MS AI?", isPresented: $showConsent) {
-            Button("Разрешить и запустить") { generate() }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("Рассчитанные показатели, названия товаров и групп и запрос будут переданы модели Cloudflare. Исходные файлы не отправляются. Один запрос из дневного лимита.") }
         .sheet(isPresented: $showTasks) { MS2Sheet(title: "Задачи") { MS2TasksView() } }
         .onDisappear { activeTask?.cancel(); StudioNarrator.shared.stop() }
         .onChange(of: growth) { _,_ in activeTask?.cancel(); loading = false; answer = ""; status = ""; shareURL = nil }
@@ -266,7 +261,7 @@ private struct AIWorkbenchView: View {
         showTasks = true
     }
     private func generate() {
-        guard let r = report, !r.isDemo, !loading else { return }
+        guard let r = report, !r.isDemo, !loading, MSAIClient.reportAnalysisAllowed(owner: store.accountID) else { status = "Включите анализ в настройках MS AI."; return }
         let owner = store.accountID
         let question: String
         var context: String? = nil
@@ -283,7 +278,7 @@ private struct AIWorkbenchView: View {
         loading = true; status = ""; answer = ""; shareURL = nil
         activeTask = Task { @MainActor in
             do {
-                let text = try await MSAIClient.answer(question, report: r, previous: previous, history: [], reportOwner: owner, scenarioFacts: context, explicitConsent: true)
+                let text = try await MSAIClient.answer(question, report: r, previous: previous, history: [], reportOwner: owner, scenarioFacts: context)
                 guard !Task.isCancelled else { return }
                 answer = text
             } catch {
