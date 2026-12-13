@@ -80,9 +80,34 @@ precondition(costReport.managers?.first(where: { $0.name == "B" })?.grossProfit 
 precondition(r.managers?.allSatisfy { $0.grossProfit == nil } == true)
 let detailCard = IntelligenceCard(kind: "finding", title: "Менеджеры", detail: "Продажи", value: nil, fraction: nil, section: "managers", explanation: "Сравнение", nextStep: "Проверка")
 precondition(IntelligencePresentation(version: 3, mode: "rules", cards: [detailCard]).isValid)
+// Voice answers must identify the requested metric, not just repeat cards.
+var voice = r
+voice.items = [
+    ItemStat(name: "Капучино", quantity: 3, revenue: 600, share: 0.6, abc: "A", margin: nil),
+    ItemStat(name: "Эспрессо", quantity: 8, revenue: 400, share: 0.4, abc: "B", margin: nil)
+]
+voice.quantityDataComplete = true
+let countAnswer = BusinessAnswers.answer("Какой самый продаваемый продукт?", report: voice, previous: nil)
+precondition(countAnswer.contains("Эспрессо") && countAnswer.contains("8 единиц") && !countAnswer.contains("Капучино"))
+let moneyAnswer = BusinessAnswers.answer("Какой товар приносит больше всего выручки?", report: voice, previous: nil)
+precondition(moneyAnswer.contains("Капучино") && !moneyAnswer.contains("Эспрессо"))
+let namedAnswer = BusinessAnswers.answer("Какая выручка у товара Эспрессо?", report: voice, previous: nil)
+precondition(namedAnswer.contains("Эспрессо") && namedAnswer.contains("400"))
+voice.quantityDataComplete = false
+let limited = BusinessAnswers.answer("Какой самый продаваемый продукт?", report: voice, previous: nil)
+precondition(limited.contains("нет полного количества") && limited.contains("Капучино"))
+precondition(BusinessAnswers.answer("Какой у меня средний чек?", report: r, previous: nil).contains("300"))
+precondition(BusinessAnswers.answer("Какая чистая прибыль?", report: r, previous: nil).contains("определить нельзя"))
+precondition(BusinessAnswers.answer("Какой самый продаваемый продукт?", report: nil, previous: nil).contains("Загрузите отчёт"))
 print("Analytics smoke tests passed")
 SWIFT
-swiftc MSReport/Model/Models.swift MSReport/Analysis/ReportBuilder.swift MSReport/Analysis/IntelligenceReview.swift \
+# Extract the exact production answer engine and its pure Foundation health model.
+{
+    echo 'import Foundation'
+    sed -n '/^struct HealthFactor: Identifiable {$/,/^struct HealthRing: View {$/p' MSReport/Views/TipsView.swift | sed '$d'
+    sed -n '/^enum BusinessAnswers {$/,/^@MainActor$/p' MSReport/Views/TipsView.swift | sed '$d'
+} > "$tmp/VoiceAnswers.swift"
+swiftc "$tmp/VoiceAnswers.swift" MSReport/Model/Models.swift MSReport/Analysis/ReportBuilder.swift MSReport/Analysis/IntelligenceReview.swift \
     MSReport/Import/ValueParser.swift MSReport/Import/SpreadsheetReaders.swift \
     MSReport/Import/ZipArchive.swift MSReport/Import/FileLoader.swift "$tmp/main.swift" -o "$tmp/analytics"
 "$tmp/analytics" "$tmp/sample.xlsx"
