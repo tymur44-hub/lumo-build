@@ -68,6 +68,6 @@ final class ReportStore {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(reports) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
     }
 }
