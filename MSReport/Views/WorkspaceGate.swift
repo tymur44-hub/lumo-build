@@ -26,32 +26,88 @@ struct WorkspaceGate: View {
 }
 
 private struct WorkspaceMain: View {
-    let record:WorkspaceRecord
-    let id:String
-    @State private var reports:ReportStore
-    @State private var profile:ProfileStore
-    @State private var flow=ImportFlow()
-    @State private var tutorial=false
-    private let account=WorkspaceAccount.shared
-    init(record:WorkspaceRecord,id:String){
-        self.record=record;self.id=id
-        _reports=State(initialValue:ReportStore(accountID:id))
-        _profile=State(initialValue:ProfileStore(accountProfile:record.profile))
+    let record: WorkspaceRecord
+    let id: String
+    @State private var reports: ReportStore
+    @State private var profile: ProfileStore
+    @State private var flow = ImportFlow()
+    @State private var tutorial = false
+    @State private var appUnlocked = false
+    @State private var showPrivacy = false
+    @Environment(\.scenePhase) private var scenePhase
+    private let account = WorkspaceAccount.shared
+
+    init(record: WorkspaceRecord, id: String) {
+        self.record = record
+        self.id = id
+        _reports = State(initialValue: ReportStore(accountID: id))
+        _profile = State(initialValue: ProfileStore(accountProfile: record.profile))
     }
-    var body:some View {
-        MainView()
-            .environment(reports).environment(profile).environment(flow)
-            .task {
-                if !record.tutorialDone && !UserDefaults.standard.bool(forKey:"ms.tutorial."+id) { tutorial=true }
+
+    private var privacyDecisionKey: String { "ms.ai.privacyDecision.v2." + id.lowercased() }
+
+    var body: some View {
+        Group {
+            if appUnlocked {
+                MainView()
+            } else {
+                MSAppLockView(accountID: id) { unlockApp() }
             }
-            .onChange(of:record.profile){_,value in profile.profile=value}
-            .fullScreenCover(isPresented:$tutorial){
-                WorkspaceTutorial(name:profile.profile.name,industry:profile.profile.industry ?? "Другое"){
-                    UserDefaults.standard.set(true,forKey:"ms.tutorial."+id)
-                    tutorial=false
-                    Task{_ = await account.save(tutorial:true)}
+        }
+        .environment(reports).environment(profile).environment(flow)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background {
+                // Hide all business information immediately when app leaves foreground.
+                appUnlocked = false
+                tutorial = false
+                showPrivacy = false
+            }
+        }
+        .onChange(of: record.profile) { _, value in profile.profile = value }
+        .fullScreenCover(isPresented: $tutorial) {
+            WorkspaceTutorial(name: profile.profile.name,
+                              industry: profile.profile.industry ?? "Другое") {
+                UserDefaults.standard.set(true, forKey: "ms.tutorial." + id)
+                tutorial = false
+                Task { _ = await account.save(tutorial: true) }
+                if !UserDefaults.standard.bool(forKey: privacyDecisionKey) { showPrivacy = true }
+            }
+        }
+        .sheet(isPresented: $showPrivacy) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 17) {
+                    Image(systemName: "sparkles").font(.largeTitle).foregroundStyle(Theme.gold)
+                    Text("Анализ данных с MS AI").font(.title2.bold())
+                    Text("MS AI может обрабатывать рассчитанные показатели из загруженных отчётов, необходимые названия товаров и групп и ваши вопросы на защищённом сервере. Сам файл целиком не передаётся.")
+                        .font(.subheadline)
+                    Text("Разрешение запрашивается однократно для этого аккаунта. Позже его можно изменить в разделе MS AI → Настройки анализа данных. При отказе локальные расчёты и отчёты останутся доступны.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Разрешить MS AI") { decidePrivacy(true) }.buttonStyle(GoldButtonStyle())
+                    Button("Продолжить без AI-анализа") { decidePrivacy(false) }.buttonStyle(GhostButtonStyle())
+                    Spacer()
                 }
-            }
+                .padding(22)
+                .navigationTitle("Конфиденциальность")
+                .navigationBarTitleDisplayMode(.inline)
+            }.interactiveDismissDisabled()
+        }
+    }
+
+    private func unlockApp() {
+        appUnlocked = true
+        if !record.tutorialDone && !UserDefaults.standard.bool(forKey: "ms.tutorial." + id) {
+            tutorial = true
+        } else if !UserDefaults.standard.bool(forKey: privacyDecisionKey) {
+            showPrivacy = true
+        }
+    }
+
+    private func decidePrivacy(_ allowed: Bool) {
+        MSAIClient.setReportAnalysisAllowed(allowed, owner: id)
+        UserDefaults.standard.set(allowed, forKey: MSAIClient.consentKey)
+        UserDefaults.standard.set(allowed ? "allowed" : "denied", forKey: IntelligenceClient.privacyKey)
+        UserDefaults.standard.set(true, forKey: privacyDecisionKey)
+        showPrivacy = false
     }
 }
 
