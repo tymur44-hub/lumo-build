@@ -6,9 +6,11 @@ import Observation
 final class ReportStore {
     private(set) var reports: [SalesReport] = []
 
+    let accountID: String?
     private let fileURL: URL
 
     init(accountID: String? = nil) {
+        self.accountID = accountID
         let root = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         if let accountID, let uuid = UUID(uuidString: accountID) {
             fileURL = root.appendingPathComponent("reports-" + uuid.uuidString.lowercased() + ".json")
