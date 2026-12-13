@@ -70,7 +70,8 @@ final class ImportFlow {
                         await MainActor.run { self.phase = .analyzing }
                         let base = try ReportBuilder.makeReport(table: table, mapping: mapping, fileName: url.lastPathComponent)
                         await MainActor.run { self.phase = .enriching }
-                        let report = await IntelligenceClient.enrichOnImport(base)
+                        let enriched = await IntelligenceClient.enrichOnImport(base)
+                let report = await MSAIClient.enrichReport(enriched, owner: store.accountID)
                         await MainActor.run { self.phase = .saving }
                         await MainActor.run {
                             store.add(report)
@@ -105,7 +106,8 @@ final class ImportFlow {
             do {
                 let base = try ReportBuilder.makeReport(table: pending.table, mapping: pending.mapping, fileName: pending.fileName)
                 await MainActor.run { self.phase = .enriching }
-                let report = await IntelligenceClient.enrichOnImport(base)
+                let enriched = await IntelligenceClient.enrichOnImport(base)
+                let report = await MSAIClient.enrichReport(enriched, owner: store.accountID)
                 await MainActor.run { self.phase = .saving }
                 await MainActor.run {
                     store.add(report)
@@ -164,7 +166,8 @@ final class ImportFlow {
                 let base = try ReportBuilder.makeReport(table: RawTable(headers: first.headers, rows: rows), mapping: mapping, fileName: "Fusion • \(urls.count) файлов")
                 guard base.parsedRows == rows.count else { throw ImportError.message("Fusion: часть строк не была рассчитана.") }
                 await MainActor.run { self.phase = .enriching }
-                let report = await IntelligenceClient.enrichOnImport(base)
+                let enriched = await IntelligenceClient.enrichOnImport(base)
+                let report = await MSAIClient.enrichReport(enriched, owner: store.accountID)
                 await MainActor.run {
                     self.phase = .saving
                     store.add(report)
