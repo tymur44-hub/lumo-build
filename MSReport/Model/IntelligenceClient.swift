@@ -152,6 +152,38 @@ enum IntelligenceClient {
 enum MSAIClient {
     static let consentKey = "ms.ai.providerConsent.v1"
     private static let endpoint = URL(string: "https://suopocomuouoqegimzwu.supabase.co/functions/v1/ms-ai")!
+    private static func reportConsentKey(_ owner: String) -> String {
+        "ms.ai.reportConsent.v1." + owner.lowercased()
+    }
+    @MainActor static func reportAnalysisAllowed(owner: String?) -> Bool {
+        guard let owner, let current = WorkspaceAccount.shared.userID,
+              owner.caseInsensitiveCompare(current) == .orderedSame else { return false }
+        return UserDefaults.standard.bool(forKey: reportConsentKey(owner))
+    }
+    @MainActor static func setReportAnalysisAllowed(_ allowed: Bool, owner: String?) {
+        guard let owner, let current = WorkspaceAccount.shared.userID,
+              owner.caseInsensitiveCompare(current) == .orderedSame else { return }
+        UserDefaults.standard.set(allowed, forKey: reportConsentKey(owner))
+    }
+    @MainActor static func enrichReport(_ report: SalesReport, owner: String?, previous: SalesReport? = nil, force: Bool = false) async -> SalesReport {
+        guard !report.isDemo, let owner, reportAnalysisAllowed(owner: owner), StudioAccess.shared.extended else { return report }
+        var result = report
+        var review = report.intelligenceReview ?? IntelligenceReviewBuilder.make(report)
+        guard force || review.serverConclusion == nil || review.serverModel != "MS AI 1.0" else { return report }
+        do {
+            let question = "Проанализируй этот отчёт по данным загруженного файла. Дай руководителю короткое резюме: главный результат, самая существенная подтверждённая находка или риск, и 1–2 конкретных действия. Отделяй факт от гипотезы; при недостатке данных укажи, что нужно проверить."
+            let conclusion = try await answer(question, report: report, previous: previous, history: [], reportOwner: owner)
+            guard !Task.isCancelled, reportAnalysisAllowed(owner: owner) else { return report }
+            review.serverConclusion = conclusion
+            review.serverModel = "MS AI 1.0"
+            review.aiReviewStatus = "ready"
+        } catch {
+            guard !Task.isCancelled, reportAnalysisAllowed(owner: owner) else { return report }
+            review.aiReviewStatus = (error as? Failure) == .quota ? "quota" : "unavailable"
+        }
+        result.intelligenceReview = review
+        return result
+    }
     struct Turn: Codable {
         let question: String
         let answer: String
@@ -210,12 +242,23 @@ enum MSAIClient {
         }
         // Keep employee names, raw rows, organization details, and source files on device.
         if !(r.managers ?? []).isEmpty { rows.append("Есть данные по сотрудникам; персональные имена в облако не передаются.") }
-        if let review = r.intelligenceReview { rows += review.limitations.prefix(3).map { String($0.prefix(180)) } }
+        let review = r.intelligenceReview ?? IntelligenceReviewBuilder.make(r)
+        let findings = review.findings.map { String(($0.title + ": " + $0.evidence).prefix(300)) }
+        let limits = review.limitations.map { String($0.prefix(180)) }
+        // Give key statistical signals and limitations priority over the sample of items.
+        rows.insert(contentsOf: findings.prefix(5), at: min(6, rows.count))
+        rows.insert(contentsOf: limits.prefix(5), at: min(6, rows.count))
         return String(rows.joined(separator: "\n").prefix(5500))
     }
-    @MainActor static func answer(_ question: String, report: SalesReport, previous: SalesReport?, history: [Turn]) async throws -> String {
-        guard UserDefaults.standard.bool(forKey: consentKey), !report.isDemo else { throw Failure.invalid }
+    @MainActor static func answer(_ question: String, report: SalesReport, previous: SalesReport?, history: [Turn], reportOwner: String? = nil) async throws -> String {
+        let owner = WorkspaceAccount.shared.userID
+        func consentAllowed() -> Bool {
+            if let reportOwner { return reportAnalysisAllowed(owner: reportOwner) }
+            return UserDefaults.standard.bool(forKey: consentKey)
+        }
+        guard let owner, consentAllowed(), !report.isDemo else { throw Failure.invalid }
         let token = try await WorkspaceAccount.shared.accessToken()
+        guard WorkspaceAccount.shared.userID == owner, consentAllowed(), !Task.isCancelled else { throw Failure.invalid }
         let payload = RequestBody(question: String(question.prefix(1000)), facts: facts(report, question: question, previous: previous, history: history), history: Array(history.suffix(4)).map { Turn(question: String($0.question.prefix(400)), answer: String($0.answer.prefix(600))) }, consent: true)
         var r = URLRequest(url: endpoint, timeoutInterval: 40)
         r.httpMethod = "POST"
@@ -229,7 +272,7 @@ enum MSAIClient {
         let network = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
         defer { network.finishTasksAndInvalidate() }
         let (data, response) = try await network.data(for: r)
-        guard !Task.isCancelled, UserDefaults.standard.bool(forKey: consentKey) else { throw Failure.invalid }
+        guard !Task.isCancelled, WorkspaceAccount.shared.userID == owner, consentAllowed() else { throw Failure.invalid }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let reply = try? JSONDecoder().decode(Reply.self, from: data)
         if status == 429 { throw Failure.quota }
