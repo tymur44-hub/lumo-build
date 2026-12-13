@@ -29,6 +29,9 @@ function session(data:any){
  if(typeof data.access_token!=="string"||typeof data.refresh_token!=="string"||typeof data.user?.id!=="string"||!data.user.email_confirmed_at)return null;
  return {accessToken:data.access_token,refreshToken:data.refresh_token,userID:data.user.id,email:data.user.email||""};
 }
+function aal(token:string){
+ try{return JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).aal}catch{return null}
+}
 function view(data:any){return data?{profile:data.profile,tutorialDone:data.tutorialDone}:null}
 Deno.serve(async(req)=>{
  if(req.method!=="POST")return reply(405,{error:"method"});
@@ -79,6 +82,32 @@ Deno.serve(async(req)=>{
   if(!r.ok)return reply(401,{error:"session"});
   const u=await r.json();if(!u.id||!u.email_confirmed_at)return reply(401,{error:"confirm"});
   if(p.action==="logout"){await auth("logout?scope=local",{},token);return reply(200,{sent:true})}
+  // Auth /user has validated the token. Preserve old clients only until a factor is enrolled.
+  const factors=Array.isArray(u.factors)?u.factors:[];
+  const verified=factors.filter((f:any)=>f.status==="verified");
+  if(p.action==="mfa_status")return reply(200,{factorID:verified.find((f:any)=>f.factor_type==="totp")?.id??null,requiresMFA:aal(token)!=="aal2"});
+  if(p.action==="mfa_enroll"){
+   if(verified.length)return reply(409,{error:"mfa"});
+   for(const f of factors.filter((x:any)=>x.status==="unverified"&&x.factor_type==="totp")){
+    const deleted=await auth("factors/"+f.id,undefined,token,"DELETE");
+    if(!deleted.ok)return reply(409,{error:"mfa"});
+   }
+   const e=await auth("factors",{factor_type:"totp",friendly_name:"M.S Report"},token);
+   if(!e.ok)return reply(e.status===429?429:400,{error:e.status===429?"rate":"mfa"});
+   const d=await e.json();return reply(200,{factorID:d.id,secret:d.totp?.secret});
+  }
+  if(p.action==="mfa_verify"){
+   if(typeof p.factorID!=="string"||!/^[a-f0-9-]{36}$/i.test(p.factorID)||typeof p.code!=="string"||!/^\d{6}$/.test(p.code)||!factors.some((f:any)=>f.id===p.factorID&&f.factor_type==="totp"))return reply(400,{error:"mfa"});
+   const c=await auth("factors/"+p.factorID+"/challenge",{},token);
+   if(!c.ok)return reply(c.status===429?429:400,{error:c.status===429?"rate":"mfa"});
+   const challenge=await c.json();
+   const v=await auth("factors/"+p.factorID+"/verify",{challenge_id:challenge.id,code:p.code},token);
+   if(!v.ok)return reply(v.status===429?429:400,{error:v.status===429?"rate":"mfa"});
+   const d=await v.json(); const s=session({...d,user:d.user??u});
+   if(!s||aal(s.accessToken)!=="aal2")return reply(401,{error:"mfa"});
+   return reply(200,{session:s});
+  }
+  if(verified.length && aal(token)!=="aal2")return reply(403,{error:"mfa"});
   if(p.action==="get")return reply(200,{workspace:view(await rpc("get",{p_user:u.id}))});
   if(p.action==="setup"){
    let profile;try{profile=publicProfile(p.profile)}catch{return reply(400,{error:"profile"})}
