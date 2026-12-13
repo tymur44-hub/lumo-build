@@ -13,6 +13,7 @@ struct IntelligenceReview: Codable {
     var serverConclusion: String? = nil
     var serverModel: String? = nil
     var serverUnavailable: Bool? = nil
+    var aiReviewStatus: String? = nil
     var presentation: IntelligencePresentation? = nil
 
     var facts: String {
