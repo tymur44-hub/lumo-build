@@ -3,12 +3,13 @@ import UIKit
 import UniformTypeIdentifiers
 
 enum AppTab: Hashable, CaseIterable {
-    case home, reports, tips, profile
+    case home, reports, ai, tips, profile
 
     var title: String {
         switch self {
         case .home: return "Главная"
         case .reports: return "Отчёты"
+        case .ai: return "MS AI"
         case .tips: return "Бизнес"
         case .profile: return "Кабинет"
         }
@@ -18,6 +19,7 @@ enum AppTab: Hashable, CaseIterable {
         switch self {
         case .home: return "house"
         case .reports: return "chart.bar.doc.horizontal"
+        case .ai: return "sparkles"
         case .tips: return "chart.line.uptrend.xyaxis"
         case .profile: return "person.crop.circle"
         }
@@ -27,6 +29,7 @@ enum AppTab: Hashable, CaseIterable {
         switch self {
         case .home: return "house.fill"
         case .reports: return "chart.bar.doc.horizontal.fill"
+        case .ai: return "sparkles"
         case .tips: return "chart.line.uptrend.xyaxis"
         case .profile: return "person.crop.circle.fill"
         }
@@ -67,6 +70,7 @@ struct MainView: View {
                 ZStack {
                     PulseView(tab: $tab).tabContent(active: tab == .home)
                     AnalyticsV2().tabContent(active: tab == .reports)
+                    MSAIHubView().tabContent(active: tab == .ai)
                     TipsView().tabContent(active: tab == .tips)
                     ProfileView(tab: $tab).tabContent(active: tab == .profile)
                 }
@@ -159,7 +163,7 @@ struct MainView: View {
                 .background(Theme.background)
                 } else { StudioPlansView() }
                 }
-                .navigationTitle("M.S Intelligence")
+                .navigationTitle("MS AI")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -300,7 +304,7 @@ private struct IntelligenceOrb: View {
             .frame(width: 56, height: 56)
         }
         .buttonStyle(PressableStyle(scale: 0.93))
-        .accessibilityLabel("M.S Intelligence")
+        .accessibilityLabel("MS AI")
         .accessibilityHint("Открыть голосового помощника")
         .onAppear {
             guard !reduceMotion else { return }
@@ -326,6 +330,7 @@ private struct TabBar: View {
         HStack(spacing: 3) {
             item(.home)
             item(.reports)
+            item(.ai)
             item(.tips)
             item(.profile)
         }
