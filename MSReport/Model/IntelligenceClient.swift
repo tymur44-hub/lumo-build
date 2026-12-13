@@ -312,7 +312,7 @@ enum MSAIClient {
         rows.insert(contentsOf: limits.prefix(5), at: min(6, rows.count))
         return String(rows.joined(separator: "\n").prefix(5500))
     }
-    @MainActor static func answer(_ question: String, report: SalesReport?, previous: SalesReport?, history: [Turn], reportOwner: String? = nil, scenarioFacts: String? = nil, ) async throws -> String {
+    @MainActor static func answer(_ question: String, report: SalesReport?, previous: SalesReport?, history: [Turn], reportOwner: String? = nil, scenarioFacts: String? = nil) async throws -> String {
         let owner = WorkspaceAccount.shared.userID
         func consentAllowed() -> Bool {
             guard UserDefaults.standard.bool(forKey: consentKey) else { return false }
