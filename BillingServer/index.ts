@@ -1,3 +1,4 @@
+import {appleReady,appleStatus} from "./apple.ts";
 // Deployment is fail-closed for payments until the merchant config is set.
 const encoder=new TextEncoder();
 const base="https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-billing";
@@ -50,15 +51,16 @@ Deno.serve(async(req)=>{
   const url=new URL(req.url);
   try{
     if(req.method==="GET"){
-      if(url.searchParams.get("health")==="1")return json(200,{service:"ms-billing",checkoutAvailable:enabled(),formVersion:2,checks:readiness()});
+      if(url.searchParams.get("health")==="1")return json(200,{service:"ms-billing",checkoutAvailable:enabled(),formVersion:2,checks:readiness(),appleConfigured:appleReady()});
       if(url.searchParams.get("complete")==="1")return html("<h1>Проверяем оплату</h1><p>Вернитесь в M.S Отчёт. Тариф активируется после подтверждения перевода.</p>");
       const order=url.searchParams.get("order")||"";
       if(!enabled()||!uuid.test(order))return html("<h2>Оплата пока недоступна</h2>",503);
       const data=await rpc("checkout",{p_order:order});
-      if(!data||!plans.has(data.plan)||![150000,250000,350000].includes(data.amount))return html("<h2>Заказ недоступен</h2><p>Вернитесь в приложение и создайте новый заказ.</p>",404);
+      if(!data||!plans.has(data.plan)||!((data.plan==="Start"&&data.amount===150000)||(data.plan==="Business"&&[200,250000].includes(data.amount))||(data.plan==="Pro"&&data.amount===350000)))return html("<h2>Заказ недоступен</h2><p>Вернитесь в приложение и создайте новый заказ.</p>",404);
       const amount=(data.amount/100).toFixed(2);
-      const form=(type:string,title:string)=>"<form method='POST' action='https://yoomoney.ru/quickpay/confirm'><input type='hidden' name='receiver' value='"+receiver()+"'><input type='hidden' name='quickpay-form' value='button'><input type='hidden' name='sum' value='"+amount+"'><input type='hidden' name='label' value='ms_"+order+"'><input type='hidden' name='paymentType' value='"+type+"'><input type='hidden' name='successURL' value='"+base+"?complete=1'><button>"+title+"</button></form>";
-      return html("<h1>M.S "+data.plan+"</h1><h2>"+amount+" ₽ за месяц</h2><p>Разовый платёж. Автосписания не подключены.</p>"+form("AC","Оплатить картой")+form("PC","Оплатить ЮMoney")+"<p><small>Платёжные данные вводятся только на странице ЮMoney. После оплаты вернитесь в приложение.</small></p>");
+      const payment=new URL("https://yoomoney.ru/quickpay/confirm");
+      payment.search=new URLSearchParams({receiver:receiver(),"quickpay-form":"button",paymentType:"AC",sum:amount,label:"ms_"+order,successURL:base+"?complete=1"}).toString();
+      return new Response(null,{status:302,headers:{Location:payment.toString(),"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
     }
     if(req.method!=="POST")return json(405,{error:"method"});
     const kind=req.headers.get("content-type")||"";
@@ -94,7 +96,7 @@ Deno.serve(async(req)=>{
     if(!kind.startsWith("application/json"))return json(415,{error:"type"});
     const now=Math.floor(Date.now()/60000);if(now!==minute){minute=now;calls=0;}if(++calls>180)return json(429,{error:"busy"});
     const auth=req.headers.get("authorization")||"";
-    let hash:string;
+    let hash:string; let userID:string|null=null; let isAAL2=false;
     if(/^Bearer [a-f0-9]{64}$/.test(auth)){
       hash=hex(await crypto.subtle.digest("SHA-256",encoder.encode(auth.slice(7))));
       // Old builds continue working until their installation is explicitly linked to an account.
@@ -106,16 +108,45 @@ Deno.serve(async(req)=>{
       if(!user.ok)return json(401,{error:"identity"});
       const u=await user.json();
       if(!u.id||!u.email_confirmed_at)return json(401,{error:"identity"});
+      let aal;try{aal=JSON.parse(atob(token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).aal}catch{return json(401,{error:"identity"})}
+      isAAL2=aal==="aal2";
+      if(Array.isArray(u.factors)&&u.factors.some((f:any)=>f.status==="verified")&&!isAAL2)return json(403,{error:"mfa"});
+      userID=u.id;
       const account=await workspaceRPC("get",{p_user:u.id});
       if(!account||!(/^[a-f0-9]{64}$/).test(account.billingHash))return json(403,{error:"setup"});
       hash=account.billingHash;
     }
     const p=JSON.parse(raw);
-    if(p.action==="status")return json(200,{...await rpc("status",{p_hash:hash}),checkoutAvailable:enabled()});
+    if(p.action==="status"||p.action==="apple_sync"){
+      const status=await rpc("status",{p_hash:hash});
+      let apple=null;
+      let appleCheckFailed=false;
+      if(userID&&isAAL2&&appleReady()){
+        if(p.action==="apple_sync"){
+          if(typeof p.transactionID!=="string"||!/^\d{1,32}$/.test(p.transactionID))return json(400,{error:"transaction"});
+          apple=await appleStatus(p.transactionID,userID);
+          if(!apple)return json(409,{error:"apple_unconfirmed"});
+          await rpc("apple_link",{p_user:userID,p_original:apple.original});
+        }else{
+          const original=await rpc("apple_link",{p_user:userID,p_original:null});
+          if(original){try{apple=await appleStatus(original,userID)}catch{appleCheckFailed=true;}}
+        }
+      }else if(p.action==="apple_sync")return json(503,{error:"apple_configuration"});
+      const yooActive=!!status.plan;
+      const rank:Record<string,number>={Start:1,Business:2,Pro:3};
+      if(apple&&(!status.plan||rank[apple.plan]>rank[status.plan]||(apple.plan===status.plan&&apple.expires>(status.expiresAt??0)))){
+       status.plan=apple.plan;status.expiresAt=apple.expires;
+      }
+      return json(200,{...status,checkoutAvailable:enabled()&&!apple&&!appleCheckFailed,appleAvailable:!!userID&&isAAL2&&appleReady()&&!yooActive&&!appleCheckFailed});
+    }
     if(p.action==="checkout"&&enabled()&&plans.has(p.plan)){
+      if(userID&&appleReady()){
+        const original=await rpc("apple_link",{p_user:userID,p_original:null});
+        if(original&&await appleStatus(original,userID))return json(409,{error:"apple_active"});
+      }
       const order=await rpc("order",{p_hash:hash,p_plan:p.plan});
       if(typeof order!=="string"||!uuid.test(order))return json(409,{error:"order"});
-      return json(200,{...await rpc("status",{p_hash:hash}),checkoutAvailable:true,order,checkoutURL:base+"?order="+order,checkoutForm:{receiver:receiver(),label:"ms_"+order,sum:({Start:"1500.00",Business:"2500.00",Pro:"3500.00"} as Record<string,string>)[p.plan]}});
+      const invoice=await rpc("checkout",{p_order:order}); if(!invoice||invoice.plan!==p.plan)return json(409,{error:"order"}); return json(200,{...await rpc("status",{p_hash:hash}),checkoutAvailable:true,order,checkoutURL:base+"?order="+order,checkoutForm:{receiver:receiver(),label:"ms_"+order,sum:(invoice.amount/100).toFixed(2)}});
     }
     return json(503,{error:"unavailable"});
   }catch{return json(503,{error:"unavailable"});}
