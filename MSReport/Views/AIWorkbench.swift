@@ -3,10 +3,11 @@ import Charts
 import UIKit
 
 private enum AIWorkSection: String, CaseIterable, Identifiable {
-    case director = "Director", predict = "Predict", radar = "Radar", studio = "Studio", planner = "Planner", model = "3D-бизнес"
+    case files = "Файлы", director = "Director", predict = "Predict", radar = "Radar", studio = "Studio", planner = "Planner", model = "3D-бизнес"
     var id: String { rawValue }
     var icon: String {
         switch self {
+        case .files: return "doc.badge.plus"
         case .director: return "brain.head.profile"
         case .predict: return "chart.line.uptrend.xyaxis"
         case .radar: return "scope"
@@ -17,6 +18,7 @@ private enum AIWorkSection: String, CaseIterable, Identifiable {
     }
     var subtitle: String {
         switch self {
+        case .files: return "Анализ таблиц"
         case .director: return "Решения руководителю"
         case .predict: return "Сценарии выручки"
         case .radar: return "Сигналы и риски"
@@ -30,6 +32,7 @@ private enum AIWorkSection: String, CaseIterable, Identifiable {
 struct AIWorkbenchPanel: View {
     let report: SalesReport?
     @State private var section: AIWorkSection?
+    @Environment(ImportFlow.self) private var flow
     private let access = StudioAccess.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -41,7 +44,7 @@ struct AIWorkbenchPanel: View {
             Text("Ваши данные — ваши решения").font(.subheadline).foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 ForEach(AIWorkSection.allCases) { item in
-                    Button { section = item; Haptics.soft() } label: {
+                    Button { if item == .files { flow.startImport() } else { section = item }; Haptics.soft() } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Image(systemName: item.icon).font(.title2).foregroundStyle(Theme.gold)
@@ -113,7 +116,7 @@ private struct AIWorkbenchView: View {
                     case .radar: radar(r)
                     case .studio: studio(r)
                     case .planner: planner(r)
-                    case .model: EmptyView()
+                    case .files, .model: EmptyView()
                     }
                     if section != .planner || !answer.isEmpty {
                         Button { showConsent = true } label: {
@@ -165,7 +168,7 @@ private struct AIWorkbenchView: View {
         case .radar: return "Разобрать сигналы"
         case .studio: return "Создать черновик"
         case .planner: return "Обновить предложения"
-        case .model: return "Создать"
+        case .files, .model: return "Создать"
         }
     }
     private func director(_ r: SalesReport) -> some View {
@@ -275,7 +278,7 @@ private struct AIWorkbenchView: View {
         case .radar: question = "Разбери статистические сигналы и риски. Не утверждай, что найдено нарушение; предложи проверки."
         case .studio: question = "Создай компактный черновик документа «\(documentType)» по файлу: результат, находки, действия. Для презентации разбей на 3 коротких слайда. Не придумывай цифры."
         case .planner: question = "Предложи до четырёх конкретных проверяемых задач руководителя на неделю. Каждая задача отдельной строкой, без заголовков, не назначай людей или даты без данных."
-        case .model: return
+        case .files, .model: return
         }
         loading = true; status = ""; answer = ""; shareURL = nil
         activeTask = Task { @MainActor in
