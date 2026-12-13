@@ -62,8 +62,9 @@ struct StudioModelEditor: View {
     let report: SalesReport?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage private var saved: Data
-    init(report: SalesReport?, projectID: String = "original") {
+    init(report: SalesReport?, projectID: String = "original", startWithAI: Bool = false) {
         self.report = report
+        _aiBuilder = State(initialValue: startWithAI)
         let base = "ms.studio.layout." + (WorkspaceAccount.shared.userID ?? "locked")
         _saved = AppStorage(wrappedValue: Data(), projectID == "original" ? base : base + "." + projectID)
     }
