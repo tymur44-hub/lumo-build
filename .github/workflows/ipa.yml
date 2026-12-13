@@ -3,7 +3,7 @@ name: IPA
 
 on:
   push:
-    branches: [ms-report]
+    branches: [ms-report, ms-report-2.4-ai-ui-security]
   workflow_dispatch:
 
 permissions:
@@ -71,6 +71,7 @@ jobs:
           path: MSReport.ipa
 
       - name: Положить .ipa в ветку ms-report-ipa
+        if: github.ref == 'refs/heads/ms-report'
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
