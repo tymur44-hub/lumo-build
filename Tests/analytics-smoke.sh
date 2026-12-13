@@ -99,6 +99,15 @@ precondition(limited.contains("нет полного количества") && l
 precondition(BusinessAnswers.answer("Какой у меня средний чек?", report: r, previous: nil).contains("300"))
 precondition(BusinessAnswers.answer("Какая чистая прибыль?", report: r, previous: nil).contains("определить нельзя"))
 precondition(BusinessAnswers.answer("Какой самый продаваемый продукт?", report: nil, previous: nil).contains("Загрузите отчёт"))
+var reviewed = r
+reviewed.intelligenceReview?.serverModel = "MS AI 1.0"
+reviewed.intelligenceReview?.serverConclusion = "Синтетический вывод"
+reviewed.intelligenceReview?.aiReviewStatus = "ready"
+let restoredReview = try JSONDecoder().decode(SalesReport.self, from: JSONEncoder().encode(reviewed))
+precondition(restoredReview.intelligenceReview?.serverConclusion == "Синтетический вывод")
+precondition(restoredReview.revenue == r.revenue)
+precondition(restoredReview.itemsSold == r.itemsSold)
+precondition(decoded.intelligenceReview?.aiReviewStatus == nil)
 print("Analytics smoke tests passed")
 SWIFT
 # Extract the exact production answer engine and its pure Foundation health model.
