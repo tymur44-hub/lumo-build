@@ -223,7 +223,7 @@ enum MSAIClient {
         let error: String?
     }
     @MainActor static func generateLayout(_ description: String, limit: Int) async throws -> LayoutDraft {
-        guard let owner = WorkspaceAccount.shared.userID, StudioAccess.shared.extended, limit > 0, UserDefaults.standard.bool(forKey: consentKey) else { throw Failure.plan }
+        guard let owner = WorkspaceAccount.shared.userID, StudioAccess.shared.extended, limit > 0, reportAnalysisAllowed(owner: WorkspaceAccount.shared.userID) else { throw Failure.plan }
         let count = min(limit, 24)
         let token = try await WorkspaceAccount.shared.accessToken()
         guard WorkspaceAccount.shared.userID == owner, !Task.isCancelled else { throw Failure.invalid }
@@ -315,7 +315,8 @@ enum MSAIClient {
     @MainActor static func answer(_ question: String, report: SalesReport?, previous: SalesReport?, history: [Turn], reportOwner: String? = nil, scenarioFacts: String? = nil) async throws -> String {
         let owner = WorkspaceAccount.shared.userID
         func consentAllowed() -> Bool {
-            guard UserDefaults.standard.bool(forKey: consentKey) else { return false }
+            guard let owner = WorkspaceAccount.shared.userID,
+                  reportAnalysisAllowed(owner: owner) else { return false }
             if let reportOwner { return reportAnalysisAllowed(owner: reportOwner) }
             return true
         }
