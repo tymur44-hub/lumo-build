@@ -16,8 +16,7 @@ struct ReportContent: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Вывод MS AI", systemImage: "sparkles")
                         .font(.headline).foregroundStyle(palette.text)
-                    Text(conclusion)
-                        .font(.subheadline).foregroundStyle(palette.text)
+                    MSAIFormattedAnswer(answer: conclusion)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("ИИ интерпретирует рассчитанные показатели. Сверяйте выводы с цифрами отчёта.")
                         .font(.caption).foregroundStyle(palette.secondary)
