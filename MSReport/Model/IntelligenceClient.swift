@@ -184,6 +184,68 @@ enum MSAIClient {
         result.intelligenceReview = review
         return result
     }
+    struct LayoutDraft: Codable {
+        struct Piece: Codable {
+            let kind: String
+            let name: String
+            let x: Double
+            let z: Double
+            let angle: Double
+            let scale: Double
+            let tint: Int
+        }
+        let name: String
+        let width: Double
+        let depth: Double
+        let assumptions: String
+        let pieces: [Piece]
+        func valid(limit: Int) -> Bool {
+            let allowed = Set(["table","chair","counter","shelf","plant","partition","zone"])
+            return !name.isEmpty && (4...24).contains(width) && (4...24).contains(depth) &&
+                !pieces.isEmpty && pieces.count <= limit && pieces.allSatisfy {
+                    allowed.contains($0.kind) && ((-width/2+0.3)...(width/2-0.3)).contains($0.x) &&
+                    ((-depth/2+0.3)...(depth/2-0.3)).contains($0.z) && (0...360).contains($0.angle) &&
+                    (0.5...2).contains($0.scale) && (0...5).contains($0.tint)
+                }
+        }
+    }
+    private struct LayoutRequest: Encodable {
+        let mode = "layout"
+        let question: String
+        let facts = ""
+        let consent = true
+        let limit: Int
+    }
+    private struct LayoutReply: Decodable {
+        let mode: String?
+        let version: Int?
+        let layout: LayoutDraft?
+        let error: String?
+    }
+    @MainActor static func generateLayout(_ description: String, limit: Int) async throws -> LayoutDraft {
+        guard let owner = WorkspaceAccount.shared.userID, StudioAccess.shared.extended, limit > 0 else { throw Failure.plan }
+        let count = min(limit, 24)
+        let token = try await WorkspaceAccount.shared.accessToken()
+        guard WorkspaceAccount.shared.userID == owner, !Task.isCancelled else { throw Failure.invalid }
+        var request = URLRequest(url: endpoint, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(LayoutRequest(question: String(description.prefix(2000)), limit: count))
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 65
+        config.httpShouldSetCookies = false
+        let network = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
+        defer { network.finishTasksAndInvalidate() }
+        let (data, response) = try await network.data(for: request)
+        guard !Task.isCancelled, WorkspaceAccount.shared.userID == owner else { throw Failure.invalid }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 429 { throw Failure.quota }
+        let result = try? JSONDecoder().decode(LayoutReply.self, from: data)
+        if result?.error == "plan" { throw Failure.plan }
+        guard status == 200, result?.mode == "layout", result?.version == 1, let draft = result?.layout, draft.valid(limit: count) else { throw Failure.unavailable }
+        return draft
+    }
     struct Turn: Codable {
         let question: String
         let answer: String
@@ -250,7 +312,7 @@ enum MSAIClient {
         rows.insert(contentsOf: limits.prefix(5), at: min(6, rows.count))
         return String(rows.joined(separator: "\n").prefix(5500))
     }
-    @MainActor static func answer(_ question: String, report: SalesReport, previous: SalesReport?, history: [Turn], reportOwner: String? = nil) async throws -> String {
+    @MainActor static func answer(_ question: String, report: SalesReport, previous: SalesReport?, history: [Turn], reportOwner: String? = nil, scenarioFacts: String? = nil) async throws -> String {
         let owner = WorkspaceAccount.shared.userID
         func consentAllowed() -> Bool {
             if let reportOwner { return reportAnalysisAllowed(owner: reportOwner) }
@@ -259,7 +321,7 @@ enum MSAIClient {
         guard let owner, consentAllowed(), !report.isDemo else { throw Failure.invalid }
         let token = try await WorkspaceAccount.shared.accessToken()
         guard WorkspaceAccount.shared.userID == owner, consentAllowed(), !Task.isCancelled else { throw Failure.invalid }
-        let payload = RequestBody(question: String(question.prefix(1000)), facts: facts(report, question: question, previous: previous, history: history), history: Array(history.suffix(4)).map { Turn(question: String($0.question.prefix(400)), answer: String($0.answer.prefix(600))) }, consent: true)
+        let payload = RequestBody(question: String(question.prefix(1000)), facts: String(((scenarioFacts.map { $0 + "\n" } ?? "") + facts(report, question: question, previous: previous, history: history)).prefix(5500)), history: Array(history.suffix(4)).map { Turn(question: String($0.question.prefix(400)), answer: String($0.answer.prefix(600))) }, consent: true)
         var r = URLRequest(url: endpoint, timeoutInterval: 40)
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
