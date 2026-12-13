@@ -634,7 +634,7 @@ enum BusinessAnswers {
 }
 
 @MainActor
-private final class BusinessSpeech: NSObject, ObservableObject {
+final class BusinessSpeech: NSObject, ObservableObject {
     @Published var text = ""
     @Published var recording = false
     @Published var error = ""
