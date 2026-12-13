@@ -55,6 +55,7 @@ struct ReportView: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).card(radius: 18)
                 }
+                if !displayed.isDemo { MSAIFileReviewPanel(report: displayed) }
                 ReportContent(report: displayed, palette: .app)
 
             }
