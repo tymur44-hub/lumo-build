@@ -24,7 +24,6 @@ struct ReportView: View {
                         Text("Обновляем подробный анализ Intelligence").font(.subheadline)
                     }.card(radius: 18)
                 }
-                ReportContent(report: displayed, palette: .app)
                 if !displayed.isDemo, StudioAccess.shared.extended {
                     VStack(alignment: .leading, spacing: 12) {
                         if analyzingAI {
@@ -57,6 +56,7 @@ struct ReportView: View {
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).card(radius: 18)
                 }
+                ReportContent(report: displayed, palette: .app)
 
             }
             .padding(.horizontal, 16)
