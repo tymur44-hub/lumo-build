@@ -21,7 +21,7 @@ enum StudioPlan: String, CaseIterable, Identifiable {
 @Observable
 final class StudioAccess {
     static let shared = StudioAccess()
-    static let endpoint = URL(string: "https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-billing")!
+    static let endpoint = URL(string: "https://suopocomuouoqegimzwu.supabase.co/functions/v1/ms-billing")!
     private static let service = "MSReport.Billing.v1"
     private(set) var plan: StudioPlan?
     private(set) var remaining = 14
