@@ -172,6 +172,7 @@ struct StudioProjectsView: View {
     @AppStorage private var saved: Data
     @State private var draft = ""
     @State private var opened: MS2Project?
+    @State private var startWithAI = false
     private let access = StudioAccess.shared
     init(report: SalesReport?) {
         self.report = report
@@ -182,8 +183,15 @@ struct StudioProjectsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 MS2Heading(brand: "M.S • STUDIO 2.0", title: "Ваши 3D-проекты", subtitle: "Независимые планировки, сохранённые на iPhone.")
+                Button {
+                    guard access.extended, projects.count < 20 else { return }
+                    let project = MS2Project(id: UUID().uuidString, name: "Новый проект MS AI")
+                    saved = MS2Local.encode(projects + [project]); startWithAI = true; opened = project
+                } label: {
+                    Label("Создать 3D по голосу", systemImage: "mic.circle.fill")
+                }.buttonStyle(GoldButtonStyle()).disabled(!access.extended || projects.count >= 20)
                 ForEach(projects) { project in
-                    Button { opened = project } label: {
+                    Button { startWithAI = false; opened = project } label: {
                         HStack(spacing: 14) {
                             Image(systemName: "cube.transparent").font(.system(size: 38)).foregroundStyle(Theme.gold)
                             VStack(alignment: .leading, spacing: 6) { Text(project.name).font(.headline); Text("Открыть планировку").font(.caption).foregroundStyle(.secondary) }
@@ -197,12 +205,12 @@ struct StudioProjectsView: View {
                         let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard access.canImport, !name.isEmpty else { return }
                         let project = MS2Project(id: UUID().uuidString, name: String(name.prefix(100)))
-                        saved = MS2Local.encode(projects + [project]); draft = ""; opened = project
+                        saved = MS2Local.encode(projects + [project]); draft = ""; startWithAI = false; opened = project
                     }.buttonStyle(GoldButtonStyle()).disabled(!access.canImport || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || projects.count >= 20)
                     Text("До 20 локальных проектов. Лимит объектов в каждом проекте — по текущему тарифу.").font(.caption).foregroundStyle(.secondary)
                 }.card()
             }.padding(18)
         }
-        .fullScreenCover(item: $opened) { p in MS2Sheet(title: p.name) { StudioModelEditor(report: report, projectID: p.id).id(p.id) } }
+        .fullScreenCover(item: $opened) { p in MS2Sheet(title: p.name) { StudioModelEditor(report: report, projectID: p.id, startWithAI: startWithAI).id(p.id) } }
     }
 }
