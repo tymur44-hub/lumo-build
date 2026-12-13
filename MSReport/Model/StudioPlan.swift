@@ -5,6 +5,7 @@ import Observation
 enum StudioPlan: String, CaseIterable, Identifiable {
     case start = "Start", business = "Business", pro = "Pro"
     var id: String { rawValue }
+    var productID: String { "msreport." + rawValue.lowercased() + ".monthly" }
     var price: Int { switch self { case .start: return 1500; case .business: return 2500; case .pro: return 3500 } }
     var features: [String] {
         switch self {
@@ -26,6 +27,7 @@ final class StudioAccess {
     private(set) var remaining = 14
     private(set) var ready = false
     private(set) var checkoutAvailable = false
+    private(set) var appleAvailable = false
     private(set) var expiresAt: Date?
     private(set) var error: String?
     private(set) var paidOrder: String?
@@ -54,6 +56,7 @@ final class StudioAccess {
         let expiresAt: Double?
         let serverTime: Double
         let checkoutAvailable: Bool
+        let appleAvailable: Bool?
         let paidOrder: String?
         let checkoutURL: String?
         let order: String?
@@ -82,7 +85,7 @@ final class StudioAccess {
     func clearAccount() {
         accountGeneration = UUID()
         refreshing = false
-        plan = nil; ready = false; checkoutAvailable = false
+        plan = nil; ready = false; checkoutAvailable = false; appleAvailable = false
         expiresAt = nil; paidOrder = nil; trialUntil = nil; serverAt = nil; remaining = 14; error = nil
     }
     @MainActor private func request(_ body: [String: String]) async throws -> Reply {
@@ -109,6 +112,7 @@ final class StudioAccess {
         plan = result.plan.flatMap(StudioPlan.init(rawValue:))
         paidOrder = result.paidOrder
         checkoutAvailable = result.checkoutAvailable
+        appleAvailable = result.appleAvailable ?? false
         ready = true
         error = nil
         tick()
@@ -134,9 +138,16 @@ final class StudioAccess {
             if generation == accountGeneration { accept(reply) }
         } catch {
             if generation == accountGeneration {
-                tick(); self.error = "Не удалось проверить доступ. Подключитесь к интернету и повторите."; checkoutAvailable = false
+                tick(); self.error = "Не удалось проверить доступ. Подключитесь к интернету и повторите."; checkoutAvailable = false; appleAvailable = false
             }
         }
+    }
+
+    @MainActor func syncApple(_ transactionID: UInt64) async throws {
+        let generation = accountGeneration
+        let reply = try await request(["action":"apple_sync", "transactionID":String(transactionID)])
+        guard generation == accountGeneration else { throw URLError(.userAuthenticationRequired) }
+        accept(reply)
     }
 
     @MainActor func checkout(_ desired: StudioPlan) async throws -> (CheckoutForm, String) {
