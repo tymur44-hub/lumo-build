@@ -3,7 +3,7 @@ import SceneKit
 import UIKit
 
 private enum StudioObject: String, Codable, CaseIterable, Identifiable {
-    case table = "Стол", chair = "Стул", counter = "Стойка", shelf = "Стеллаж", plant = "Растение", partition = "Перегородка", zone = "Зона"
+    case table = "Стол", chair = "Стул", counter = "Стойка", shelf = "Стеллаж", plant = "Растение", partition = "Перегородка", zone = "Зона", sofa = "Диван", desk = "Рабочий стол", cabinet = "Шкаф", door = "Дверь", window = "Окно"
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -14,6 +14,11 @@ private enum StudioObject: String, Codable, CaseIterable, Identifiable {
         case .plant: return "leaf.fill"
         case .partition: return "rectangle.split.2x1"
         case .zone: return "square.dashed"
+        case .sofa: return "sofa.fill"
+        case .desk: return "desktopcomputer"
+        case .cabinet: return "cabinet.fill"
+        case .door: return "door.left.hand.open"
+        case .window: return "window.vertical.open"
         }
     }
     var dimensions: (CGFloat,CGFloat,CGFloat) {
@@ -25,6 +30,11 @@ private enum StudioObject: String, Codable, CaseIterable, Identifiable {
         case .plant: return (0.55,1.1,0.55)
         case .partition: return (2,2.1,0.12)
         case .zone: return (1.7,0.025,1.7)
+        case .sofa: return (1.9,0.9,0.9)
+        case .desk: return (1.5,0.8,0.7)
+        case .cabinet: return (1.2,1.85,0.55)
+        case .door: return (0.95,2.1,0.12)
+        case .window: return (1.5,1.3,0.12)
         }
     }
 }
@@ -386,6 +396,20 @@ private struct StudioSceneHost: UIViewRepresentable {
         case .plant:
             box(0.44,0.35,0.44,0,0.175,0)
             let leaves = SCNNode(geometry:SCNSphere(radius:0.33)); leaves.position = SCNVector3(0,0.68,0); root.addChildNode(leaves)
+        case .sofa:
+            box(w,0.3,d,0,0.28,0)
+            box(w,0.55,0.18,0,0.63,-0.36)
+            box(0.18,0.42,d,-0.86,0.47,0); box(0.18,0.42,d,0.86,0.47,0)
+        case .desk:
+            box(w,0.09,d,0,0.75,0)
+            box(0.07,0.7,d,-0.69,0.35,0); box(0.07,0.7,d,0.69,0.35,0)
+        case .door:
+            box(0.07,h,d,-0.44,1.05,0); box(0.07,h,d,0.44,1.05,0)
+            box(w,0.08,d,0,2.06,0)
+        case .window:
+            box(0.07,h,d,-0.72,1.55,0); box(0.07,h,d,0.72,1.55,0)
+            box(w,0.07,d,0,0.93,0); box(w,0.07,d,0,2.17,0)
+            box(0.05,h,d,0,1.55,0)
         default: box(w,h,d,0,Float(h/2),0)
         }
         return root
@@ -505,7 +529,7 @@ private struct StudioAIDesigner: View {
             do {
                 let plan = try await MSAIClient.generateLayout(description, limit: limit)
                 guard !Task.isCancelled else { return }
-                let types: [String:StudioObject] = ["table":.table,"chair":.chair,"counter":.counter,"shelf":.shelf,"plant":.plant,"partition":.partition,"zone":.zone]
+                let types: [String:StudioObject] = ["table":.table,"chair":.chair,"counter":.counter,"shelf":.shelf,"plant":.plant,"partition":.partition,"zone":.zone,"sofa":.sofa,"desk":.desk,"cabinet":.cabinet,"door":.door,"window":.window]
                 let pieces = plan.pieces.compactMap { p -> StudioPiece? in
                     guard let type = types[p.kind] else { return nil }
                     return StudioPiece(type: type, name: String(p.name.prefix(70)), x: p.x, z: p.z, angle: p.angle, scale: p.scale, tint: p.tint)
