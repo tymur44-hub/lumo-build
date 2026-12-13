@@ -4,7 +4,7 @@ import Foundation
 enum IntelligenceClient {
     static let privacyKey = "ms.intelligence.cloudPermission.v2"
     static var allowed: Bool { UserDefaults.standard.string(forKey: privacyKey) == "allowed" }
-    private static let serviceURL = URL(string: "https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-intelligence-v3")!
+    private static let serviceURL = URL(string: "https://suopocomuouoqegimzwu.supabase.co/functions/v1/ms-intelligence-v3")!
 
     private struct Leader: Encodable {
         let name: String
