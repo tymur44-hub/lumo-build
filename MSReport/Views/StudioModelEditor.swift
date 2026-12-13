@@ -61,6 +61,7 @@ struct StudioModelEditor: View {
     @State private var selected: UUID?
     @State private var undoStack: [StudioLayout] = []
     @State private var library = false
+    @State private var aiBuilder = false
     @State private var resetConfirm = false
     @State private var initialized = false
     @State private var topView = false
@@ -82,6 +83,17 @@ struct StudioModelEditor: View {
                     Spacer()
                     Button { resetConfirm = true } label: { Image(systemName: "arrow.counterclockwise").font(.title3).foregroundStyle(Theme.gold) }.disabled(!editable)
                 }
+                Button { aiBuilder = true } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "waveform.and.sparkles").font(.title2).foregroundStyle(Theme.gold)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Создать 3D с MS AI").font(.headline)
+                            Text(access.extended ? "Опишите помещение голосом или текстом" : "Доступно с Business").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: access.extended ? "chevron.right" : "lock.fill").foregroundStyle(Theme.gold)
+                    }.card(radius: 20)
+                }.buttonStyle(PressableStyle()).disabled(!editable || !access.extended)
                 StudioSceneHost(model: model, selected: selected, topView: topView, moveMode: moveMode && editable, reduceMotion: reduceMotion, onSelect: { id in
                     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { selected = id }
                     Haptics.soft()
@@ -162,6 +174,22 @@ struct StudioModelEditor: View {
         }
         .onChange(of: model) { _, value in
             if initialized, let data = try? JSONEncoder().encode(value) { saved = data }
+        }
+        .sheet(isPresented: $aiBuilder) {
+            NavigationStack {
+                StudioAIDesigner(limit: access.modelLimit) { draft in
+                    guard editable, access.extended, draft.pieces.count <= access.modelLimit else { return }
+                    snapshot()
+                    model = draft
+                    selected = nil
+                    notice = "Планировка MS AI создана. Проверьте размеры и расположение объектов."
+                    Haptics.success()
+                    aiBuilder = false
+                }
+                .navigationTitle("MS AI · 3D Studio")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { aiBuilder = false } } }
+            }.preferredColorScheme(.dark)
         }
         .sheet(isPresented: $library) {
             NavigationStack {
@@ -397,6 +425,94 @@ private struct StudioSceneHost: UIViewRepresentable {
                 }
             }
             onSelect?(nil)
+        }
+    }
+}
+
+private struct StudioAIDesigner: View {
+    let limit: Int
+    let apply: (StudioLayout) -> Void
+    @StateObject private var speech = BusinessSpeech()
+    @State private var draft: StudioLayout?
+    @State private var assumptions = ""
+    @State private var status = ""
+    @State private var loading = false
+    @State private var request: Task<Void,Never>?
+    @State private var consent = false
+    @State private var confirm = false
+    @State private var top = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                MS2Heading(brand: "M.S AI • ARCHITECT", title: "Расскажите о помещении", subtitle: "От голоса к редактируемому 3D-проекту")
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Например: помещение 10 на 8 метров, справа от входа стойка, слева четыре столика и восемь стульев, вдоль задней стены полки.").font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        if speech.recording { speech.stop() } else { speech.start() }
+                    } label: {
+                        Label(speech.recording ? "Завершить запись" : "Описать голосом", systemImage: speech.recording ? "stop.circle.fill" : "mic.circle.fill")
+                    }.buttonStyle(GoldButtonStyle()).disabled(loading)
+                    TextEditor(text: $speech.text).frame(minHeight: 115).scrollContentBackground(.hidden).padding(8).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 14))
+                        .disabled(loading || speech.recording)
+                    if !speech.error.isEmpty { Text(speech.error).font(.caption).foregroundStyle(Theme.danger) }
+                    Text("Отправляется только распознанное описание, не аудио. Не включайте конфиденциальные сведения. До \(min(24,limit)) объектов за одну генерацию.").font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        consent = true
+                    } label: {
+                        Label(loading ? "Создаю проект…" : "Построить 3D", systemImage: "sparkles")
+                    }.buttonStyle(GhostButtonStyle()).disabled(loading || speech.recording || speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if loading { ProgressView().tint(Theme.gold).frame(maxWidth: .infinity) }
+                    if !status.isEmpty { Text(status).font(.caption).foregroundStyle(Theme.gold) }
+                }.card(radius: 24)
+                if let draft {
+                    StudioSceneHost(model: draft, selected: nil, topView: top, moveMode: false, reduceMotion: reduced, onSelect: { _ in }, onMoveStart: {}, onMove: { _,_,_ in })
+                        .frame(height: 310).clipShape(RoundedRectangle(cornerRadius: 24))
+                        .overlay(alignment: .topTrailing) {
+                            Button { top.toggle() } label: { Label(top ? "3D" : "План", systemImage: "cube").font(.caption.bold()).padding(10).background(.ultraThinMaterial, in: Capsule()) }.padding(12)
+                        }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(draft.name).font(.title2.bold())
+                        Text("\(draft.width.formatted()) × \(draft.depth.formatted()) м · \(draft.pieces.count) объектов").foregroundStyle(Theme.gold)
+                        Text(assumptions).font(.caption).foregroundStyle(.secondary)
+                        Text("Это приблизительный макет, не архитектурный проект. Проверьте размеры, проходы и пересечения.").font(.caption).foregroundStyle(.secondary)
+                        Button { confirm = true } label: { Label("Применить к проекту", systemImage: "checkmark.circle.fill") }.buttonStyle(GoldButtonStyle()).disabled(loading)
+                    }.card()
+                }
+            }.padding(18)
+        }.background(Theme.background)
+        .alert("Отправить описание в MS AI?", isPresented: $consent) {
+            Button("Создать") { generate() }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("Текст описания будет передан языковой модели Cloudflare для создания планировки.") }
+        .confirmationDialog("Заменить текущую планировку? Предыдущую можно вернуть кнопкой отмены.", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Применить") { if let draft { apply(draft) } }
+        }
+        .onDisappear { request?.cancel(); speech.close() }
+    }
+    private func generate() {
+        let description = speech.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !description.isEmpty, !loading else { return }
+        speech.stop()
+        status = ""; draft = nil; loading = true
+        request = Task { @MainActor in
+            do {
+                let plan = try await MSAIClient.generateLayout(description, limit: limit)
+                guard !Task.isCancelled else { return }
+                let types: [String:StudioObject] = ["table":.table,"chair":.chair,"counter":.counter,"shelf":.shelf,"plant":.plant,"partition":.partition,"zone":.zone]
+                let pieces = plan.pieces.compactMap { p -> StudioPiece? in
+                    guard let type = types[p.kind] else { return nil }
+                    return StudioPiece(type: type, name: String(p.name.prefix(70)), x: p.x, z: p.z, angle: p.angle, scale: p.scale, tint: p.tint)
+                }
+                guard pieces.count == plan.pieces.count else { throw MSAIClient.Failure.invalid }
+                draft = StudioLayout(name: String(plan.name.prefix(80)), width: plan.width, depth: plan.depth, pieces: pieces)
+                assumptions = plan.assumptions
+                Haptics.success()
+            } catch {
+                guard !Task.isCancelled else { return }
+                status = (error as? MSAIClient.Failure) == .quota ? "Дневной лимит ИИ исчерпан. Ручной редактор доступен." : "Не удалось создать корректную планировку. Уточните размеры и количество объектов."
+            }
+            loading = false
         }
     }
 }
