@@ -420,13 +420,19 @@ struct BusinessHealthView: View {
     }
 }
 
-private struct CafeSimulator: View {
+struct CafeSimulator: View {
     let report: SalesReport?
     @State private var guests = 100.0
     @State private var check = 350.0
     @State private var cost = 32.0
     @State private var fixed = 350000.0
     @State private var days = 30.0
+    @StateObject private var scenarioSpeech = BusinessSpeech()
+    @State private var scenarioAnswer = ""
+    @State private var scenarioStatus = ""
+    @State private var scenarioLoading = false
+    @State private var scenarioConsent = false
+    @State private var scenarioTask: Task<Void,Never>?
     private var revenue: Double { guests * check * days }
     private var profit: Double { revenue * (1 - cost / 100) - fixed }
     var body: some View {
@@ -459,8 +465,60 @@ private struct CafeSimulator: View {
                     Text("Постоянные расходы остаются вашим предположением. Значения ограничены диапазоном симулятора; число чеков не равно числу посетителей.").font(.caption).foregroundStyle(.secondary)
                 }
                 Button("Сбросить сценарий") { guests = 100; check = 350; cost = 32; fixed = 350000; days = 30 }.buttonStyle(GhostButtonStyle())
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("MS AI · сценарий голосом", systemImage: "waveform").font(.headline).foregroundStyle(Theme.gold)
+                    Text("Например: средний чек 500, гостей 120. Проверьте числа перед применением.").font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        if scenarioSpeech.recording { scenarioSpeech.stop() } else { scenarioSpeech.start() }
+                    } label: { Label(scenarioSpeech.recording ? "Завершить" : "Сказать голосом", systemImage: scenarioSpeech.recording ? "stop.fill" : "mic.fill") }.buttonStyle(GhostButtonStyle()).disabled(scenarioLoading)
+                    TextField("Вопрос или параметры", text: $scenarioSpeech.text, axis: .vertical).textFieldStyle(.roundedBorder)
+                    if !scenarioSpeech.error.isEmpty { Text(scenarioSpeech.error).font(.caption).foregroundStyle(Theme.danger) }
+                    Button("Применить названные параметры") { applySpokenScenario() }.buttonStyle(GhostButtonStyle()).disabled(scenarioSpeech.recording || scenarioLoading)
+                    Button { scenarioConsent = true } label: {
+                        Label(scenarioLoading ? "Анализирую…" : "Объяснить сценарий с MS AI", systemImage: "sparkles")
+                    }.buttonStyle(GoldButtonStyle()).disabled(scenarioLoading || scenarioSpeech.recording)
+                    if !scenarioStatus.isEmpty { Text(scenarioStatus).font(.caption).foregroundStyle(Theme.gold) }
+                    if !scenarioAnswer.isEmpty { Text(scenarioAnswer).font(.subheadline); Button("Озвучить") { StudioNarrator.shared.speak(scenarioAnswer) }.buttonStyle(GhostButtonStyle()) }
+                }.card()
             }.padding(18)
         }.animation(.easeOut(duration: 0.18), value: profit)
+        .alert("Запустить MS AI?", isPresented: $scenarioConsent) {
+            Button("Разрешить") { explainScenario() }
+            Button("Отмена", role: .cancel) {}
+        } message: { Text("В Cloudflare передаются только вопрос и рассчитанные параметры симуляции. Это не фактические показатели вашего бизнеса.") }
+        .onDisappear { scenarioTask?.cancel(); scenarioSpeech.close() }
+        .onChange(of: profit) { _,_ in scenarioTask?.cancel(); scenarioLoading = false; scenarioAnswer = "" }
+    }
+    private func applySpokenScenario() {
+        let q = scenarioSpeech.text.lowercased().replacingOccurrences(of: ",", with: ".")
+        func value(_ pattern: String) -> Double? {
+            guard let re = try? NSRegularExpression(pattern: pattern),
+                  let match = re.firstMatch(in: q, range: NSRange(q.startIndex..., in: q)),
+                  let range = Range(match.range(at: 1), in: q) else { return nil }
+            return Double(q[range])
+        }
+        let newCheck = value("(?:средний чек|чек|цена)\\s*(?:до|=|будет)?\\s*(\\d+(?:\\.\\d+)?)")
+        let newGuests = value("(?:гостей|посетителей|чеков в день)\\s*(?:до|=|будет)?\\s*(\\d+(?:\\.\\d+)?)")
+        var changes = [String]()
+        if let n = newCheck, (50...1500).contains(n) { check = n; changes.append("чек " + Fmt.rub(n)) }
+        if let n = newGuests, (0...400).contains(n) { guests = n; changes.append("чеков/день " + Fmt.num(n)) }
+        scenarioStatus = changes.isEmpty ? "Не распознаны допустимые абсолютные значения. Укажите «чек 500, гостей 120» или настройте ползунки." : "Применено: " + changes.joined(separator: ", ")
+    }
+    private func explainScenario() {
+        let facts = "УСЛОВНЫЙ СЦЕНАРИЙ, НЕ ФАКТ: дней \(Int(days)), чеков/день \(guests), средний чек \(Fmt.rub(check)), переменные расходы \(cost)%, постоянные \(Fmt.rub(fixed)), выручка \(Fmt.rub(revenue)), расчётная прибыль до налогов \(Fmt.rub(profit))."
+        let q = scenarioSpeech.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        scenarioLoading = true; scenarioStatus = ""; scenarioAnswer = ""
+        scenarioTask = Task { @MainActor in
+            do {
+                let text = try await MSAIClient.answer(q.isEmpty ? "Объясни результат сценария и риски" : q + ". Объясни текущий сценарий; не изменяй цифры без расчёта.", report: nil, previous: nil, history: [], scenarioFacts: facts, explicitConsent: true)
+                guard !Task.isCancelled else { return }
+                scenarioAnswer = text
+            } catch {
+                guard !Task.isCancelled else { return }
+                scenarioStatus = "MS AI недоступен или достигнут лимит. Расчёты симулятора работают."
+            }
+            scenarioLoading = false
+        }
     }
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
