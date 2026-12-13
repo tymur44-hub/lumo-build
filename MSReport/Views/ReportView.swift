@@ -9,7 +9,6 @@ struct ReportView: View {
     @State private var refreshed: SalesReport?
     @State private var refreshing = false
     @State private var analyzingAI = false
-    @State private var showAIConsent = false
     @State private var showAIChat = false
     @State private var autoAI = false
     @State private var aiTask: Task<Void, Never>?
@@ -33,10 +32,10 @@ struct ReportView: View {
                             }
                         } else {
                             Button {
-                                if autoAI { generateReview() } else { showAIConsent = true }
+                                generateReview()
                             } label: {
                                 Label(displayed.intelligenceReview?.serverModel == "MS AI 1.0" ? "Обновить вывод MS AI" : "Проанализировать с MS AI", systemImage: "sparkles")
-                            }.buttonStyle(GoldButtonStyle()).disabled(refreshing)
+                            }.buttonStyle(GoldButtonStyle()).disabled(refreshing || !autoAI)
                             if displayed.intelligenceReview?.aiReviewStatus == "quota" {
                                 Text("Достигнут дневной лимит ИИ. Расчёты отчёта доступны.").font(.caption).foregroundStyle(.secondary)
                             } else if displayed.intelligenceReview?.aiReviewStatus == "unavailable" {
@@ -98,16 +97,6 @@ struct ReportView: View {
                     ProgressView().controlSize(.small)
                 }
             }
-        }
-        .alert("Разрешить ИИ-анализ отчётов?", isPresented: $showAIConsent) {
-            Button("Разрешить") {
-                MSAIClient.setReportAnalysisAllowed(true, owner: store.accountID)
-                autoAI = MSAIClient.reportAnalysisAllowed(owner: store.accountID)
-                if autoAI { generateReview() }
-            }
-            Button("Отмена", role: .cancel) {}
-        } message: {
-            Text("MS AI будет анализировать этот и новые отчёты автоматически. В Cloudflare передаются рассчитанные показатели, названия товаров и групп, а не исходные файлы. Не загружайте конфиденциальные названия в облачный анализ. Разрешение можно отключить в отчёте.")
         }
         .sheet(isPresented: $showAIChat) {
             NavigationStack {
