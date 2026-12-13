@@ -477,7 +477,100 @@ private struct CafeSimulator: View {
 }
 
 enum BusinessAnswers {
+    // Voice answers are computed from the actual report, not from card titles.
     static func answer(_ question: String, report: SalesReport?, previous: SalesReport?) -> String {
+        guard let r = report else { return "Пока нет данных для ответа. Загрузите отчёт о продажах, и я смогу его проанализировать." }
+        let q = question.lowercased().replacingOccurrences(of: "ё", with: "е")
+        func has(_ terms: [String]) -> Bool { terms.contains { q.contains($0) } }
+        let period = r.isDemo ? " По демонстрационным данным." : " За период \(r.periodTitle)."
+        func units(_ n: Double) -> String {
+            n.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "ru_RU")))
+        }
+        let low = has(["наименее", "хуже", "меньше всего", "миним", "самый низк", "слаб"])
+        let product = has(["товар", "продукт", "позиц", "ассортимент", "меню", "блюд"])
+        let explicitMoney = has(["выруч", "оборот", "деньг", "рубл", "сумм"])
+        let byCount = has(["количеств", "штук", "единиц", "продаваем", "популяр", "спрос", "продается", "продаются", "купили", "покупа"])
+        let leader = has(["сам", "лидер", "топ", "лучше", "хуже", "больше всего", "меньше всего", "максим", "миним", "какой", "какая", "какие", "кто"])
+        if product && !has(["прибыл", "марж", "себестоим"]) {
+            let named = r.items.filter { $0.name.count >= 2 && $0.name != "Без названия" && q.contains($0.name.lowercased().replacingOccurrences(of: "ё", with: "е")) }.sorted { $0.name.count > $1.name.count }
+            if let item = named.first, !leader {
+                if byCount && !explicitMoney {
+                    guard r.isDemo || r.quantityDataComplete == true else { return "По товару «\(item.name)» нет полного количества проданных единиц. По положительным продажам его выручка составляет \(Fmt.rub(item.revenue))." + period }
+                    return "Товар «\(item.name)» продан в количестве \(units(item.quantity)) единиц. Возвраты не вычтены." + period
+                }
+                return "Товар «\(item.name)» принёс \(Fmt.rub(item.revenue)) положительных продаж до вычета возвратов." + period
+            }
+            if leader || byCount || explicitMoney {
+                guard !r.items.isEmpty else { return "Не могу назвать товар-лидер: в отчёте нет названий товаров." }
+                let countKnown = r.isDemo || r.quantityDataComplete == true
+                let wantsCount = !explicitMoney
+                let useCount = wantsCount && countKnown
+                let ranked = r.items.sorted {
+                    let a = useCount ? $0.quantity : $0.revenue
+                    let b = useCount ? $1.quantity : $1.revenue
+                    return a == b ? $0.name < $1.name : (low ? a < b : a > b)
+                }
+                guard let first = ranked.first else { return "В отчёте нет продаж по товарам." }
+                if first.name == "Без названия" { return "Не могу достоверно назвать товар: у позиции с нужным показателем отсутствует наименование в файле." + period }
+                let metric = useCount ? units(first.quantity) + " единиц" : Fmt.rub(first.revenue)
+                let criterion = useCount ? "по количеству проданных единиц" : "по сумме положительных продаж"
+                let ties = ranked.filter { (useCount ? $0.quantity : $0.revenue) == (useCount ? first.quantity : first.revenue) }
+                let subject = ties.count > 1 ? "Одинаковый показатель имеют: " + ties.prefix(3).map(\.name).joined(separator: ", ") + (ties.count > 3 ? " и другие" : "") : "«\(first.name)»"
+                let intro = wantsCount && !countKnown ? "В файле нет полного количества продаж, поэтому могу определить товар только по выручке. " : ""
+                let rank = low ? "Наименьший результат" : "Лидер"
+                return intro + "\(rank) \(criterion) — \(subject): \(metric). Возвраты не вычтены." + period
+            }
+        }
+        if has(["чистая прибыл", "чистую прибыл", "чистой прибыл"]) {
+            return "Чистую прибыль по этому отчёту определить нельзя: нужны операционные расходы, зарплаты, аренда и налоги." + period
+        }
+        if has(["средний чек", "среднего чека", "среднему чеку"]) {
+            return (r.checksEstimated ? "Средняя сумма строки продажи составляет \(Fmt.rub(r.avgCheck)). Номера чеков отсутствуют, поэтому настоящий средний чек неизвестен." : "Средний чек составляет \(Fmt.rub(r.avgCheck)). Он рассчитан по положительным продажам.") + period
+        }
+        if has(["сколько чек", "количество чек", "число чек"]) {
+            return (r.checksEstimated ? "В отчёте \(r.checks) строк положительных продаж. Точное число чеков неизвестно." : "Зафиксировано \(r.checks) чеков с положительными продажами.") + period
+        }
+        if has(["сколько единиц", "сколько товаров продано", "сколько продуктов продано", "количество проданных", "сколько штук"]) {
+            guard r.isDemo || r.quantityDataComplete == true else { return "Точное количество проданных единиц неизвестно: в отчёте нет полного столбца количества." }
+            return "Всего продано \(units(r.itemsSold)) единиц. Это положительные продажи до вычета возвратов." + period
+        }
+        if has(["скид"]) && !has(["почему", "сравн", "динамик"]) {
+            guard r.isDemo || r.discountDataComplete == true else { return "Не могу достоверно назвать сумму скидок: в файле отсутствуют полные данные о них." }
+            return "Общая сумма скидок — \(Fmt.rub(r.discountTotal))." + period
+        }
+        if has(["возврат"]) && !has(["почему", "сравн", "динамик"]) {
+            return "В загруженном файле отражено возвратов на \(Fmt.rub(abs(r.refundTotal)))." + period
+        }
+        let group: ([GroupStat], String)? = has(["категори"]) ? (r.categories, "категорий") : has(["магазин", "филиал", "точк"]) ? (r.stores, "торговых точек") : has(["менеджер", "продавец", "кассир", "сотрудник"]) ? (r.managers ?? [], "сотрудников") : has(["регион", "город"]) ? (r.regions ?? [], "регионов") : nil
+        if let (groups, label) = group, leader && !has(["прибыл", "марж", "себестоим"]) {
+            guard let g = (low ? groups.min(by: { $0.revenue < $1.revenue }) : groups.max(by: { $0.revenue < $1.revenue })) else { return "В отчёте нет данных по этой группе." }
+            return "\(low ? "Наименьшая" : "Наибольшая") сумма положительных продаж среди \(label) у «\(g.name)» — \(Fmt.rub(g.revenue)). Возвраты не вычтены." + period
+        }
+        if has(["день недели", "дни недели", "по дням недели"]), leader {
+            guard let g = (low ? r.weekdays.min(by: { $0.avgRevenue < $1.avgRevenue }) : r.weekdays.max(by: { $0.avgRevenue < $1.avgRevenue })) else { return "Нет данных для сравнения дней недели." }
+            return "По средней выручке \(low ? "минимум" : "лидирует") — \(g.name): \(Fmt.rub(g.avgRevenue))." + period
+        }
+        if has(["час", "пик", "загруз", "время", "поток"]) {
+            guard let g = (low ? r.hourly.min(by: { $0.avgRevenue < $1.avgRevenue }) : r.hourly.max(by: { $0.avgRevenue < $1.avgRevenue })) else { return "В отчёте нет почасовых данных. Не могу определить время пиковых продаж." }
+            return "\(low ? "Минимальная" : "Максимальная") средняя выручка наблюдается около \(g.hour):00 — \(Fmt.rub(g.avgRevenue)). Это показатель продаж, а не число посетителей." + period
+        }
+        if leader && has(["день", "дата", "дню", "дни"]) && !has(["прибыл", "марж"]) {
+            guard let g = (low ? r.daily.min(by: { $0.revenue < $1.revenue }) : r.daily.max(by: { $0.revenue < $1.revenue })) else { return "Нет данных о выручке по датам." }
+            let date = g.date.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "ru_RU")))
+            return "\(low ? "Самая низкая" : "Самая высокая") выручка зафиксирована \(date) — \(Fmt.rub(g.revenue))."
+        }
+        if has(["выруч", "оборот", "заработ", "сумма продаж"]) && !has(["почему", "паден", "упал", "рост", "вырос", "динамик", "сравн", "прибыл", "марж", "месяц"]) {
+            return "Выручка составляет \(Fmt.rub(r.revenue)) с учётом возвратов из файла." + period
+        }
+        if has(["главн", "находк", "риски", "совет", "рекомендац", "улучш", "обзор"]) {
+            let notes = r.insights.prefix(3).map { $0.title + ". " + $0.detail }
+            if !notes.isEmpty { return "По вашему отчёту я бы обратил внимание на следующее. " + notes.joined(separator: " ") + period }
+            return "Выручка за отчётный период составляет \(Fmt.rub(r.revenue)). Чтобы назвать конкретные резервы роста, нужны более подробные показатели." + period
+        }
+        return detailedAnswer(question, report: report, previous: previous)
+    }
+
+    private static func detailedAnswer(_ question: String, report: SalesReport?, previous: SalesReport?) -> String {
         guard let r = report else { return "Загрузите отчёт, чтобы я мог проанализировать показатели." }
         let q = question.lowercased()
         let prefix = r.isDemo ? "По демонстрационным данным. " : "По отчёту за \(r.periodTitle). "
@@ -525,7 +618,7 @@ enum BusinessAnswers {
             } else { result += " Нет сопоставимого предыдущего периода для сравнения." }
             return result + tip
         }
-        return "Я локальный аналитик отчётов. Пока понимаю вопросы о прибыли, выручке, среднем чеке, скидках, пиковых часах, товарах и индексе здоровья. Попробуйте один из этих вопросов."
+        return "Не могу уверенно ответить на этот вопрос по доступным показателям. Уточните, что именно нужно узнать о продажах, прибыли, товарах или динамике."
     }
 }
 
@@ -616,6 +709,7 @@ struct VoiceAnalystView: View {
     @StateObject private var speech = BusinessSpeech()
     @State private var result: IntelligencePresentation?
     @State private var fallback = ""
+    @State private var showDetails = false
     @State private var notice = ""
     @AppStorage(StudioNarrator.enabledKey) private var aloud = true
     @ObservedObject private var narrator = StudioNarrator.shared
@@ -665,28 +759,34 @@ struct VoiceAnalystView: View {
                     .accessibilityLabel("Отправить вопрос")
                 }.padding(.horizontal, 12).background(Theme.cardRaised, in: RoundedRectangle(cornerRadius: 22)).studioEntrance(1, style: .rise)
 
-                if thinking {
-                    HStack(spacing: 12) {
-                        ProgressView().tint(Theme.gold)
-                        Text("Intelligence готовит выводы").font(.subheadline)
-                    }.frame(maxWidth: .infinity, alignment: .leading).card(radius: 18)
-                } else if let result {
-                    IntelligenceCards(presentation: result, report: report)
-                    Button { speech.speak(result.spoken) } label: {
-                        Label("Озвучить ещё раз", systemImage: "speaker.wave.2")
-                    }.buttonStyle(GhostButtonStyle()).disabled(!aloud)
-                } else if !fallback.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Анализ на устройстве", systemImage: "doc.text.magnifyingglass")
-                            .font(.headline).foregroundStyle(Theme.gold)
+                if !fallback.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Label("Ответ аналитика", systemImage: "sparkles")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
+                        Text(fallback).font(.body).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button { speech.speak(fallback) } label: {
+                            Label("Озвучить ещё раз", systemImage: "speaker.wave.2").font(.subheadline)
+                        }.buttonStyle(GhostButtonStyle()).disabled(!aloud)
                         if !notice.isEmpty {
                             Text(notice).font(.caption).foregroundStyle(.secondary)
                         }
-                        Text(fallback).font(.subheadline).textSelection(.enabled)
-                        Button { speech.speak(fallback) } label: {
-                            Label("Озвучить ещё раз", systemImage: "speaker.wave.2").font(.subheadline)
-                        }.disabled(!aloud)
-                    }.card()
+                    }.frame(maxWidth: .infinity, alignment: .leading).card(radius: 18)
+                }
+                if thinking {
+                    HStack(spacing: 10) {
+                        ProgressView().tint(Theme.gold)
+                        Text("Подготавливаю дополнительный анализ").font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let result {
+                    DisclosureGroup(isExpanded: $showDetails) {
+                        IntelligenceCards(presentation: result, report: report)
+                            .padding(.top, 8)
+                    } label: {
+                        Label("Подробнее: показатели и карточки", systemImage: "chart.bar.xaxis")
+                            .font(.subheadline.weight(.semibold))
+                    }.tint(Theme.gold).card(radius: 18)
                 }
                 if report != nil, let onOpenReport {
                     Button(action: onOpenReport) { Label("Открыть последний отчёт", systemImage: "doc.text") }.buttonStyle(GhostButtonStyle())
@@ -694,7 +794,7 @@ struct VoiceAnalystView: View {
                     Button(action: onUpload) { Label("Загрузить первый файл", systemImage: "doc.badge.plus") }.buttonStyle(GoldButtonStyle())
                 }
                 Text("Попробуйте спросить").font(.headline)
-                ForEach(["Главные находки и риски", "Почему упала прибыль?", "Какой у меня средний чек?", "Когда самый большой поток продаж?", "Какие товары самые популярные?"], id: \.self) { question in
+                ForEach(["Главные находки и риски", "Почему упала прибыль?", "Какой у меня средний чек?", "Когда самый большой поток продаж?", "Какой самый продаваемый продукт?"], id: \.self) { question in
                     Button { speech.text = question; ask(question) } label: {
                         HStack { Text(question).font(.subheadline); Spacer(); Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.gold) }.card(radius: 14)
                     }.buttonStyle(.plain)
@@ -753,12 +853,11 @@ struct VoiceAnalystView: View {
         fallback = ""
         notice = ""
         thinking = false
+        showDetails = false
         let local = BusinessAnswers.answer(question, report: report, previous: previous)
-        guard let r = report, !r.isDemo, IntelligenceClient.allowed else {
-            fallback = local
-            if aloud { speech.speak(local) }
-            return
-        }
+        fallback = local
+        if aloud { speech.speak(local) }
+        guard let r = report, !r.isDemo, IntelligenceClient.allowed else { return }
         thinking = true
         responseTask = Task { @MainActor in
             do {
@@ -766,13 +865,10 @@ struct VoiceAnalystView: View {
                 guard !Task.isCancelled else { return }
                 result = output
                 thinking = false
-                if aloud { speech.speak(output.spoken) }
             } catch {
                 guard !Task.isCancelled else { return }
-                fallback = local
-                notice = "Intelligence временно недоступен."
+                notice = "Дополнительные карточки временно недоступны."
                 thinking = false
-                if aloud { speech.speak(local) }
             }
         }
     }
