@@ -26,6 +26,10 @@ final class WorkspaceAccount {
     private(set) var busy = false
     var error = ""
     var requiresVerification = false
+    private(set) var mfaPending = false
+    private(set) var factorID: String?
+    private(set) var mfaSecret: String?
+    var savedEmail: String { cached?.email ?? "" }
     private var generation = UUID()
     private var refreshTask: Task<WorkspaceSession, Error>?
     private var cached: WorkspaceSession?
@@ -40,6 +44,9 @@ final class WorkspaceAccount {
         var workspace: WorkspaceRecord?
         var verificationRequired: Bool?
         var sent: Bool?
+        var factorID: String?
+        var secret: String?
+        var requiresMFA: Bool?
         var error: String?
     }
     private struct Failure: LocalizedError {
@@ -66,6 +73,7 @@ final class WorkspaceAccount {
             let code = result?.error ?? ""
             let message: String
             switch code {
+            case "mfa": message = "Не удалось подтвердить второй фактор. Проверьте код."
             case "rate": message = "Слишком много попыток. Попробуйте позже."
             case "login", "confirm": message = "Проверьте почту и пароль. Подтвердите адрес по ссылке из письма."
             case "password": message = "Пароль должен содержать не менее 8 символов."
@@ -91,9 +99,9 @@ final class WorkspaceAccount {
     }
     private func persist(_ s: WorkspaceSession) throws {
         let q = keyQuery(), data = try JSONEncoder().encode(s)
-        let status = SecItemUpdate(q as CFDictionary,[kSecValueData as String:data] as CFDictionary)
+        let status = SecItemUpdate(q as CFDictionary,[kSecValueData as String:data,kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly] as CFDictionary)
         if status == errSecItemNotFound {
-            var add=q;add[kSecValueData as String]=data;add[kSecAttrAccessible as String]=kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            var add=q;add[kSecValueData as String]=data;add[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             guard SecItemAdd(add as CFDictionary,nil)==errSecSuccess else { throw Failure(message:"Не удалось сохранить защищённую сессию.") }
         } else if status != errSecSuccess { throw Failure(message:"Не удалось сохранить защищённую сессию.") }
         cached=s
@@ -102,7 +110,7 @@ final class WorkspaceAccount {
         guard !restored else { return }
         cached = load()
         restored = true
-        if cached != nil, !faceIDEnabled { await unlock() }
+        // A saved account always receives its own password/biometric unlock screen.
     }
     func unlock() async {
         guard let old=cached, !busy else { return }
@@ -122,10 +130,7 @@ final class WorkspaceAccount {
         do {
             let r=try await request(["action":"refresh","refreshToken":old.refreshToken])
             guard let s=r.session,s.userID==old.userID else { throw Failure(message:"Войдите заново.") }
-            try persist(s); session=s
-            try await loadRecord(s)
-            UserDefaults.standard.set(s.userID, forKey: "ms.v2.activeAccount")
-            unlocked=true
+            try await completeLogin(s)
         } catch { session=nil;record=nil;self.error=error.localizedDescription }
     }
     func authenticate(email:String,password:String,register:Bool) async {
@@ -136,11 +141,40 @@ final class WorkspaceAccount {
             let r=try await request(["action":register ? "signup":"login","email":email,"password":password])
             if r.verificationRequired == true { requiresVerification=true;return }
             guard let s=r.session, UUID(uuidString:s.userID) != nil else { throw Failure(message:"Подтвердите почту.") }
-            try persist(s); session=s
-            try await loadRecord(s)
-            UserDefaults.standard.set(s.userID, forKey: "ms.v2.activeAccount")
-            unlocked=true
+            try await completeLogin(s)
         } catch { session=nil;record=nil;self.error=error.localizedDescription }
+    }
+    private func completeLogin(_ s: WorkspaceSession) async throws {
+        let status = try await request(["action":"mfa_status"], token:s.accessToken)
+        guard let required = status.requiresMFA else { throw Failure(message:"Требуется обновление сервера безопасности.") }
+        if required {
+            SecItemDelete(keyQuery() as CFDictionary)
+            cached=nil; session=s; factorID=status.factorID; mfaSecret=nil; mfaPending=true; unlocked=false
+            return
+        }
+        try await loadRecord(s)
+        try persist(s); session=s
+        mfaPending=false; factorID=nil; mfaSecret=nil
+        UserDefaults.standard.set(s.userID, forKey:"ms.v2.activeAccount")
+        unlocked=true
+    }
+    func enrollMFA() async {
+        guard mfaPending, factorID == nil, let s=session, !busy else {return}
+        busy=true; error=""; defer{busy=false}
+        do {
+            let r=try await request(["action":"mfa_enroll"],token:s.accessToken)
+            guard let id=r.factorID, let secret=r.secret else {throw Failure(message:"Настройка 2FA недоступна.")}
+            factorID=id; mfaSecret=secret
+        } catch {self.error=error.localizedDescription}
+    }
+    func verifyMFA(_ code:String) async {
+        guard mfaPending, let s=session, let id=factorID, !busy else{return}
+        busy=true; error=""; defer{busy=false}
+        do {
+            let r=try await request(["action":"mfa_verify","factorID":id,"code":code],token:s.accessToken)
+            guard let next=r.session,next.userID==s.userID else {throw Failure(message:"Не удалось подтвердить код.")}
+            try await completeLogin(next)
+        } catch {self.error=error.localizedDescription}
     }
     func recover(email:String) async -> Bool {
         guard !busy else { return false }
@@ -215,6 +249,7 @@ final class WorkspaceAccount {
         let previous=session
         generation=UUID();refreshTask?.cancel();refreshTask=nil
         unlocked=false;session=nil;record=nil;cached=nil
+        mfaPending=false;factorID=nil;mfaSecret=nil
         UserDefaults.standard.removeObject(forKey: "ms.v2.activeAccount")
         SecItemDelete(keyQuery() as CFDictionary)
         StudioAccess.shared.clearAccount()
