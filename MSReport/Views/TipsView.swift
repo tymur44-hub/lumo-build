@@ -489,11 +489,25 @@ enum BusinessAnswers {
         let low = has(["наименее", "хуже", "меньше всего", "миним", "самый низк", "слаб"])
         let product = has(["товар", "продукт", "позиц", "ассортимент", "меню", "блюд"])
         let explicitMoney = has(["выруч", "оборот", "деньг", "рубл", "сумм"])
-        let byCount = has(["количеств", "штук", "единиц", "продаваем", "популяр", "спрос", "продается", "продаются", "купили", "покупа"])
-        let leader = has(["сам", "лидер", "топ", "лучше", "хуже", "больше всего", "меньше всего", "максим", "миним", "какой", "какая", "какие", "кто"])
+        let byCount = has(["количеств", "штук", "единиц", "продаваем", "популяр", "спрос", "продается", "продаются", "купили", "покупа", "сколько продано", "сколько продали"])
+        let explicitRank = has(["сам", "лидер", "топ", "лучше", "хуже", "больше всего", "меньше всего", "максим", "миним"])
+        let leader = explicitRank || has(["какой", "какая", "какие", "кто"])
+        if has(["чистая прибыл", "чистую прибыл", "чистой прибыл", "чистой прибыли"]) {
+            return "Чистую прибыль по этому отчёту определить нельзя: нужны операционные расходы, зарплаты, аренда и налоги." + period
+        }
+        if product && has(["прибыл", "марж", "себестоим"]) {
+            guard r.grossProfit != nil, !r.items.isEmpty, r.items.allSatisfy({ $0.margin != nil }) else {
+                return "Не могу достоверно сравнить прибыльность товаров: необходима полная себестоимость по каждой позиции."
+            }
+            let marginQuestion = has(["марж", "рентабель"])
+            func metric(_ item: ItemStat) -> Double { (item.margin ?? 0) * (marginQuestion ? 1 : item.revenue) }
+            guard let item = (low ? r.items.min(by: { metric($0) < metric($1) }) : r.items.max(by: { metric($0) < metric($1) })) else { return "Нет данных о прибыли товаров." }
+            let value = marginQuestion ? Fmt.pct(metric(item)) : Fmt.rub(metric(item))
+            return "По \(marginQuestion ? "валовой марже" : "валовой прибыли от положительных продаж") \(low ? "наименьший результат" : "лидирует") «\(item.name)» — \(value). Чистая прибыль по товарам неизвестна, возвраты отдельно не вычтены." + period
+        }
         if product && !has(["прибыл", "марж", "себестоим"]) {
             let named = r.items.filter { $0.name.count >= 2 && $0.name != "Без названия" && q.contains($0.name.lowercased().replacingOccurrences(of: "ё", with: "е")) }.sorted { $0.name.count > $1.name.count }
-            if let item = named.first, !leader {
+            if let item = named.first, !explicitRank {
                 if byCount && !explicitMoney {
                     guard r.isDemo || r.quantityDataComplete == true else { return "По товару «\(item.name)» нет полного количества проданных единиц. По положительным продажам его выручка составляет \(Fmt.rub(item.revenue))." + period }
                     return "Товар «\(item.name)» продан в количестве \(units(item.quantity)) единиц. Возвраты не вычтены." + period
@@ -520,9 +534,6 @@ enum BusinessAnswers {
                 let rank = low ? "Наименьший результат" : "Лидер"
                 return intro + "\(rank) \(criterion) — \(subject): \(metric). Возвраты не вычтены." + period
             }
-        }
-        if has(["чистая прибыл", "чистую прибыл", "чистой прибыл"]) {
-            return "Чистую прибыль по этому отчёту определить нельзя: нужны операционные расходы, зарплаты, аренда и налоги." + period
         }
         if has(["средний чек", "среднего чека", "среднему чеку"]) {
             return (r.checksEstimated ? "Средняя сумма строки продажи составляет \(Fmt.rub(r.avgCheck)). Номера чеков отсутствуют, поэтому настоящий средний чек неизвестен." : "Средний чек составляет \(Fmt.rub(r.avgCheck)). Он рассчитан по положительным продажам.") + period
