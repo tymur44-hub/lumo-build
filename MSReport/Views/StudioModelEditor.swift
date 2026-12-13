@@ -469,7 +469,6 @@ private struct StudioAIDesigner: View {
     @State private var status = ""
     @State private var loading = false
     @State private var request: Task<Void,Never>?
-    @State private var consent = false
     @State private var confirm = false
     @State private var top = false
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -489,7 +488,7 @@ private struct StudioAIDesigner: View {
                     if !speech.error.isEmpty { Text(speech.error).font(.caption).foregroundStyle(Theme.danger) }
                     Text("Отправляется только распознанное описание, не аудио. Не включайте конфиденциальные сведения. До \(min(24,limit)) объектов за одну генерацию.").font(.caption).foregroundStyle(.secondary)
                     Button {
-                        consent = true
+                        generate()
                     } label: {
                         Label(loading ? "Создаю проект…" : "Построить 3D", systemImage: "sparkles")
                     }.buttonStyle(GhostButtonStyle()).disabled(loading || speech.recording || speech.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -512,10 +511,6 @@ private struct StudioAIDesigner: View {
                 }
             }.padding(18)
         }.background(Theme.background)
-        .alert("Отправить описание в MS AI?", isPresented: $consent) {
-            Button("Создать") { generate() }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("Текст описания будет передан языковой модели Cloudflare для создания планировки.") }
         .confirmationDialog("Заменить текущую планировку? Предыдущую можно вернуть кнопкой отмены.", isPresented: $confirm, titleVisibility: .visible) {
             Button("Применить") { if let draft { apply(draft) } }
         }
