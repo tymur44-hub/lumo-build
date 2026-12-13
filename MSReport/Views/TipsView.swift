@@ -727,6 +727,10 @@ struct VoiceAnalystView: View {
     @State private var thinking = false
     @State private var responseTask: Task<Void, Never>?
     @State private var showPrivacy = false
+    @AppStorage(MSAIClient.consentKey) private var aiConsent = false
+    @State private var showAIPrivacy = false
+    @State private var dialogue: [MSAIClient.Turn] = []
+    @State private var generatedByAI = false
 
     init(report: SalesReport?, previous: SalesReport?, onOpenReport: (() -> Void)? = nil, onUpload: (() -> Void)? = nil) {
         self.report = report
@@ -772,7 +776,7 @@ struct VoiceAnalystView: View {
 
                 if !fallback.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        Label("Ответ аналитика", systemImage: "sparkles")
+                        Label(generatedByAI ? "Ответ MS AI" : "Ответ аналитика на устройстве", systemImage: "sparkles")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
                         Text(fallback).font(.body).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -787,7 +791,7 @@ struct VoiceAnalystView: View {
                 if thinking {
                     HStack(spacing: 10) {
                         ProgressView().tint(Theme.gold)
-                        Text("Подготавливаю дополнительный анализ").font(.caption).foregroundStyle(.secondary)
+                        Text("MS AI анализирует вопрос…").font(.caption).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let result {
@@ -810,6 +814,16 @@ struct VoiceAnalystView: View {
                         HStack { Text(question).font(.subheadline); Spacer(); Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.gold) }.card(radius: 14)
                     }.buttonStyle(.plain)
                 }
+                Button {
+                    if aiConsent { aiConsent = false } else { showAIPrivacy = true }
+                } label: {
+                    Label(aiConsent ? "Отключить языковую модель MS AI" : "Включить языковую модель MS AI",
+                          systemImage: "brain.head.profile").font(.subheadline)
+                }.buttonStyle(GhostButtonStyle())
+                if !dialogue.isEmpty {
+                    Button("Начать новый диалог") { responseTask?.cancel(); speech.close(); dialogue = []; fallback = ""; result = nil; notice = ""; thinking = false; generatedByAI = false }
+                        .buttonStyle(.plain).foregroundStyle(Theme.gold)
+                }
                 Toggle("Озвучивать ответ", isOn: $aloud).tint(Theme.gold).font(.subheadline)
                     .onChange(of: aloud) { _, value in if !value { narrator.stop() } }
                 Button {
@@ -831,6 +845,22 @@ struct VoiceAnalystView: View {
             Button("Отмена", role: .cancel) {}
         } message: {
             Text("Для расширенного анализа будут отправляться рассчитанные показатели, названия товаров, необходимые сведения о продажах и заданные вопросы. Исходные файлы не отправляются.")
+        }
+        .alert("Подключить языковую модель MS AI?", isPresented: $showAIPrivacy) {
+            Button("Разрешить") { aiConsent = true }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Для генерации ответа сервер M.S передаст Cloudflare рассчитанные показатели, названия товаров и групп, вопрос и до четырёх предыдущих реплик. Исходные файлы, пароли и токены не передаются. Не включайте личные или конфиденциальные данные в вопросы. Доступ можно отключить в любой момент.")
+        }
+        .onChange(of: aiConsent) { _, _ in
+            responseTask?.cancel()
+            speech.close()
+            dialogue = []
+            generatedByAI = false
+            thinking = false
+            fallback = ""
+            notice = ""
+            result = nil
         }
         .onChange(of: permission) { _, _ in
             responseTask?.cancel()
@@ -865,21 +895,38 @@ struct VoiceAnalystView: View {
         notice = ""
         thinking = false
         showDetails = false
+        generatedByAI = false
         let local = BusinessAnswers.answer(question, report: report, previous: previous)
-        fallback = local
-        if aloud { speech.speak(local) }
-        guard let r = report, !r.isDemo, IntelligenceClient.allowed else { return }
+        guard let r = report, !r.isDemo, aiConsent else {
+            fallback = local
+            if aloud { speech.speak(local) }
+            return
+        }
+        let history = dialogue
         thinking = true
         responseTask = Task { @MainActor in
             do {
-                let output = try await IntelligenceClient.analyze(r, question: question, previous: previous)
-                guard !Task.isCancelled else { return }
-                result = output
-                thinking = false
+                let answer = try await MSAIClient.answer(question, report: r, previous: previous, history: history)
+                guard !Task.isCancelled, aiConsent else { return }
+                fallback = answer
+                generatedByAI = true
+                dialogue.append(.init(question: question, answer: answer))
+                dialogue = Array(dialogue.suffix(4))
             } catch {
-                guard !Task.isCancelled else { return }
-                notice = "Дополнительные карточки временно недоступны."
-                thinking = false
+                guard !Task.isCancelled, aiConsent else { return }
+                fallback = local
+                generatedByAI = false
+                if let failure = error as? MSAIClient.Failure, failure == .quota {
+                    notice = "Лимит MS AI исчерпан. Ответ рассчитан на устройстве."
+                } else {
+                    notice = "Языковая модель недоступна. Ответ рассчитан на устройстве."
+                }
+            }
+            thinking = false
+            if aloud { speech.speak(fallback) }
+            guard IntelligenceClient.allowed else { return }
+            if let output = try? await IntelligenceClient.analyze(r, question: question, previous: previous), !Task.isCancelled {
+                result = output
             }
         }
     }
