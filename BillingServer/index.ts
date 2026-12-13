@@ -1,7 +1,7 @@
 import {appleReady,appleStatus} from "./apple.ts";
 // Deployment is fail-closed for payments until the merchant config is set.
 const encoder=new TextEncoder();
-const base="https://hkpggfhqxxqegdhrwiue.supabase.co/functions/v1/ms-billing";
+const base="https://suopocomuouoqegimzwu.supabase.co/functions/v1/ms-billing";
 const json=(status:number,data:unknown)=>new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const env=(k:string)=>Deno.env.get(k)||"";
 const hex=(bytes:ArrayBuffer)=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
