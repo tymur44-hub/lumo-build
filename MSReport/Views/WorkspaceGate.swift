@@ -94,6 +94,12 @@ private struct WorkspaceMain: View {
     }
 
     private func unlockApp() {
+        // Refresh local UI flags for the active account, not the previous user.
+        if UserDefaults.standard.bool(forKey: privacyDecisionKey) {
+            let enabled = MSAIClient.reportAnalysisAllowed(owner: id)
+            UserDefaults.standard.set(enabled, forKey: MSAIClient.consentKey)
+            UserDefaults.standard.set(enabled ? "allowed" : "denied", forKey: IntelligenceClient.privacyKey)
+        }
         appUnlocked = true
         if !record.tutorialDone && !UserDefaults.standard.bool(forKey: "ms.tutorial." + id) {
             tutorial = true
