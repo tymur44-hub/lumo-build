@@ -1,6 +1,6 @@
 // M.S AI: authenticated, bounded language generation; no prompt logging.
 const env=(k:string)=>Deno.env.get(k)||"";
-const model="@cf/qwen/qwen3.8-27b";
+const model="@cf/qwen/qwen3-30b-a3b-fp8";
 const reply=(status:number,obj:unknown)=>new Response(JSON.stringify(obj),{status,headers:{"content-type":"application/json","cache-control":"no-store"}});
 const str=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
@@ -33,10 +33,10 @@ Deno.serve(async req=>{
   const quota=await fetch(base+"/rest/v1/rpc/ms_ai_reserve",{method:"POST",headers:{apikey:service,Authorization:"Bearer "+service,"content-type":"application/json"},body:JSON.stringify({p_user:u.id,p_session:c.session_id}),redirect:"error",signal:AbortSignal.timeout(6000)});
   if(!quota.ok)return reply(503,{error:"unavailable"});
   const grant=await quota.json();if(grant!=="ok")return reply(grant==="quota"?429:403,{error:grant==="quota"?"quota":grant==="plan"?"plan":"session"});
-  const cf=await fetch("https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},redirect:"error",signal:AbortSignal.timeout(25000),body:JSON.stringify({model,messages:[{role:"system",content:system},{role:"user",content:JSON.stringify({facts,history,question})}],max_completion_tokens:512,temperature:0.2,stream:false,chat_template_kwargs:{enable_thinking:false}})});
+  const cf=await fetch("https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/run/"+model,{method:"POST",headers:{Authorization:"Bearer "+secret,"Content-Type":"application/json"},redirect:"error",signal:AbortSignal.timeout(25000),body:JSON.stringify({messages:[{role:"system",content:system+" /no_think"},{role:"user",content:JSON.stringify({facts,history,question})}],max_tokens:384,temperature:0.2,stream:false})});
   if(!cf.ok){console.info("MS_AI_PROVIDER_STATUS",cf.status);return reply(cf.status===429?429:503,{error:cf.status===429?"quota":"provider"})}
   const out=await cf.json();
-  const answer=str(out?.choices?.[0]?.message?.content,1800).replace(/<think>[\s\S]*?<\/think>/gi,"").trim();
+  const answer=str(out?.result?.response??out?.result?.choices?.[0]?.message?.content,1800).replace(/<think>[\s\S]*?<\/think>/gi,"").trim();
   if(!answer||/<think>/i.test(answer))return reply(503,{error:"empty"});
   console.info("MS_AI_GENERATED_OK");
   return reply(200,{answer,mode:"llm",version:1});
