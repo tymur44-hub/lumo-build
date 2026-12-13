@@ -259,13 +259,12 @@ private struct AIWorkbenchView: View {
             tasks.append(MS2Task(title: title, due: nil, source: "MS AI · " + source)); added += 1
         }
         savedTasks = MS2Local.encode(tasks)
-        status = "Добавлено задач: \(added). Сроки можно задать в планировщике."
+        status = "Добавлено задач: \(added). Проверьте задачи в планировщике."
         showTasks = true
     }
     private func generate() {
         guard let r = report, !r.isDemo, !loading else { return }
         let owner = store.accountID
-        MSAIClient.setReportAnalysisAllowed(true, owner: owner)
         let question: String
         var context: String? = nil
         switch section {
@@ -281,7 +280,7 @@ private struct AIWorkbenchView: View {
         loading = true; status = ""; answer = ""; shareURL = nil
         activeTask = Task { @MainActor in
             do {
-                let text = try await MSAIClient.answer(question, report: r, previous: previous, history: [], reportOwner: owner, scenarioFacts: context)
+                let text = try await MSAIClient.answer(question, report: r, previous: previous, history: [], reportOwner: owner, scenarioFacts: context, explicitConsent: true)
                 guard !Task.isCancelled else { return }
                 answer = text
             } catch {
@@ -314,7 +313,7 @@ private enum AITextPDF {
                     context.beginPage()
                     ("M.S AI STUDIO" as NSString).draw(at: CGPoint(x: 50,y: 35), withAttributes: [.font:UIFont.boldSystemFont(ofSize: 10),.foregroundColor:UIColor(red:0.55,green:0.42,blue:0.22,alpha:1)])
                     (title as NSString).draw(in: CGRect(x:50,y:58,width:495,height:52),withAttributes:[.font:UIFont.boldSystemFont(ofSize:22),.foregroundColor:UIColor.black])
-                    (period + " · Черновик ИИ" as NSString).draw(at: CGPoint(x:50,y:114),withAttributes:[.font:UIFont.systemFont(ofSize:11),.foregroundColor:UIColor.darkGray])
+                    ((period + " · Черновик ИИ") as NSString).draw(at: CGPoint(x:50,y:114),withAttributes:[.font:UIFont.systemFont(ofSize:11),.foregroundColor:UIColor.darkGray])
                     layout.drawGlyphs(forGlyphRange: range, at: CGPoint(x:50,y:145))
                     ("M.S Report · \(page)" as NSString).draw(at: CGPoint(x:50,y:817),withAttributes:[.font:UIFont.systemFont(ofSize:9),.foregroundColor:UIColor.gray])
                     position = NSMaxRange(range); page += 1
