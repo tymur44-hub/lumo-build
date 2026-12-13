@@ -117,8 +117,6 @@ struct MainView: View {
                 if scenePhase == .active { await access.refresh() }
             }
         }
-        .task { await ApplePurchases.shared.listen() }
-        .task { await ApplePurchases.shared.reconcile() }
         .onChange(of: scenePhase) { _, value in
             if value == .active { access.tick(); Task { await access.refresh() } }
         }
