@@ -127,7 +127,7 @@ struct ChatListView: View {
                 }
                 if !searchHidden || model.chatSearchActive {
                     HStack {
-                        SearchField(placeholder: "Поиск", text: $query, focused: $searchFocused)
+                        SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused)
                             .contentShape(Rectangle()).onTapGesture { searchFocused = true }
                         if model.chatSearchActive {
                             HeroGlassButton(icon: "xmark") { endSearch() }.accessibilityLabel("Закрыть поиск")
@@ -200,7 +200,7 @@ struct ChatListView: View {
                     Text("ЧАТЫ").viceTitle(24).lineLimit(1).minimumScaleFactor(0.75)
                     ViceStars(n: min(5, model.chats.filter { $0.unread > 0 && !$0.muted }.count))
                 } else {
-                    Text("Чаты").font(.system(size: 18, weight: .bold)).foregroundColor(Theme.text)
+                    Text("Чаты").font(.system(size: 23, weight: .bold)).foregroundColor(Theme.text)
                         .lineLimit(1).minimumScaleFactor(0.75)
                 }
                 if model.me?.premium == true {
@@ -734,8 +734,12 @@ struct ChatRow: View {
                     Spacer(minLength: 4)
                     if chat.lastSender == model.myId, chat.lastId != nil, chat.lastKind != "system" {
                         let read = (chat.othersReadAt ?? .distantPast) >= (chat.lastAt ?? .distantFuture)
-                        Image(systemName: read ? "checkmark.circle.fill" : "checkmark")
-                            .font(.caption2).foregroundColor(Theme.a2)
+                        HStack(spacing: -5) {
+                            Image(systemName: "checkmark")
+                            if read { Image(systemName: "checkmark").transition(.scale.combined(with: .opacity)) }
+                        }
+                        .font(.caption2.weight(.semibold)).foregroundColor(Theme.a2)
+                        .animation(.easeInOut(duration: 0.18), value: read)
                     }
                     Text(Fmt.time(chat.lastAt)).font(.system(size: 12.5)).foregroundColor(Theme.muted)
                 }

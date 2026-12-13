@@ -64,6 +64,10 @@ struct CallsView: View {
                         sectionTitle("Видеочаты")
                         ForEach(liveChats) { c in liveRow(c) }
                     }
+                    if !onlyMissed && !quickContacts.isEmpty {
+                        sectionTitle("Быстрый звонок")
+                        quickCallStrip
+                    }
                     sectionTitle(onlyMissed ? "Пропущенные" : "Недавние звонки")
                     if groups.isEmpty {
                         Text(onlyMissed ? "Пропущенных звонков нет" : "Звонков пока нет.\nПозвонить можно из чата или из контактов")
@@ -88,34 +92,69 @@ struct CallsView: View {
         .refreshable { await model.loadCalls() }
     }
 
+    private var quickContacts: [ChatItem] {
+        var seen = Set<String>()
+        return Array(model.calls.compactMap { m -> ChatItem? in
+            guard let c = model.chat(m.chatId), c.isPrivate, !c.peerBot,
+                  c.peerId != model.myId, model.peerBlockText(c.peerId) == nil,
+                  seen.insert(c.id).inserted else { return nil }
+            return c
+        }.prefix(8))
+    }
+
+    private var quickCallStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 12) {
+                ForEach(quickContacts) { c in
+                    Menu {
+                        Button { calls.startCall(chat: c, video: false) } label: { Label("Аудиозвонок", systemImage: "phone.fill") }
+                        Button { calls.startCall(chat: c, video: true) } label: { Label("Видеозвонок", systemImage: "video.fill") }
+                    } label: {
+                        VStack(spacing: 5) {
+                            AvatarView(name: c.displayName, url: c.displayAvatar, color: c.displayColor, size: 52)
+                            Text(c.displayName).font(.caption).lineLimit(1).foregroundColor(Theme.text)
+                        }.frame(width: 72)
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.horizontal, 16).padding(.vertical, 8)
+        }
+    }
+
     private var header: some View {
+        VStack(spacing: 8) {
+        HStack {
+            Text("Звонки").font(.system(size: 30, weight: .bold)).foregroundColor(Theme.text)
+            Spacer()
+            Button { showNew = true } label: {
+                Image(systemName: "phone.badge.plus").font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(Theme.a1).frame(width: 44, height: 44)
+                    .lumoGlass(Circle(), interactive: true)
+            }.buttonStyle(BouncyButtonStyle(drop: true))
+        }
         HStack {
             Button { editing.toggle() } label: {
                 Text(editing ? "Готово" : "Изм.").font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text)
                     .padding(.horizontal, 18).frame(height: 44)
-                    .background(Capsule().fill(Theme.panel))
+                    .lumoGlass(Capsule(), interactive: true)
             }
             Spacer()
             HStack(spacing: 0) {
                 seg("Все", !onlyMissed) { onlyMissed = false }
-                seg("Пропущ.", onlyMissed) { onlyMissed = true }
+                seg("Пропущенные", onlyMissed) { onlyMissed = true }
             }
-            .padding(4).background(Capsule().fill(Theme.panel))
+            .padding(4).lumoGlass(Capsule())
             .animation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77), value: onlyMissed)
-            Spacer()
-            Button { showNew = true } label: {
-                Image(systemName: "phone.badge.plus").font(.system(size: 19)).foregroundColor(Theme.text)
-                    .frame(width: 44, height: 44).background(Circle().fill(Theme.panel))
-            }
+            Spacer(minLength: 0)
         }
-        .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
+        .buttonStyle(BouncyButtonStyle(drop: true))
+        }
         .padding(.horizontal, 16).padding(.vertical, 8)
     }
 
     private func seg(_ t: String, _ on: Bool, _ f: @escaping () -> Void) -> some View {
         Button(action: f) {
             Text(t).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
-                .padding(.horizontal, 18).frame(height: 36)
+                .padding(.horizontal, 12).frame(height: 36)
                 .background { if on { DropPill(tint: Theme.panel2).matchedGeometryEffect(id: "callFilter", in: callsNS) } }
                 .contentShape(Capsule())
         }

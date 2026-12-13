@@ -98,7 +98,9 @@ struct CallView: View {
                 // временная тема: входящий — закат над океаном, разговор — ночная неоновая сетка
                 if Vice.generic { EventArt(slot: "call").ignoresSafeArea() } else if calls.state == .incoming { ViceCallSunset() } else { ViceNightWall().ignoresSafeArea() }
             } else {
-                AuroraBackground(intensity: calls.state == .active ? 0.8 : 1, speed: calls.state == .active ? 0.7 : 1.4)
+                RadialGradient(colors: [Theme.a1.opacity(0.48), Color(hex: 0x24243B), Color(hex: 0x11121D)],
+                               center: .init(x: 0.5, y: 0.32), startRadius: 0, endRadius: 480)
+                    .background(Color(hex: 0x11121D)).ignoresSafeArea()
             }
             if calls.video && calls.state == .active { PiPAnchor().frame(width: 2, height: 2).opacity(0.01).allowsHitTesting(false) }
             if swapped, let lv = calls.localVideo {
@@ -130,9 +132,9 @@ struct CallView: View {
                     if vice.on {
                         Text(calls.peerName.uppercased()).viceTitle(38).lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 20)
                     } else {
-                        Text(calls.peerName).font(.system(size: 30, weight: .bold)).foregroundColor(.white)
+                        Text(calls.peerName).font(.system(size: 32, weight: .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, 18)
                     }
-                    Text(statusLine).font(.headline).foregroundColor(.white.opacity(0.75))
+                    Text(statusLine).font(.system(size: 17, weight: .medium)).monospacedDigit().foregroundColor(.white.opacity(0.75))
                     if vice.on && calls.state == .active && banner == nil {
                         VicePlaque(text: "Отличная связь").transition(.scale.combined(with: .opacity))
                     }
@@ -145,7 +147,10 @@ struct CallView: View {
                             CallCodeBadge(code: code)
                         }
                     }
-                    .padding(.horizontal, 20).padding(.top, 10)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .lumoGlass(Capsule())
+                    .environment(\.colorScheme, .dark)
+                    .padding(.horizontal, 70).padding(.top, 10)
                     .opacity(hideUI ? 0 : 1)
                 }
                 Spacer()
@@ -277,7 +282,12 @@ struct CallView: View {
                     roundButton("speaker.wave.2.fill", color: calls.speaker ? .white : Color.white.opacity(0.18),
                                 fg: calls.speaker ? .black : .white, label: "Динамик") { calls.toggleSpeaker() }
                 }
-                roundButton("phone.down.fill", color: Theme.danger, label: "Завершить") { calls.endTapped() }
+                Button { calls.endTapped() } label: {
+                    Label("Завершить", systemImage: "phone.down.fill")
+                        .font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
+                        .padding(.horizontal, 27).frame(height: 54)
+                        .lumoGlass(Capsule(), interactive: true, tint: Theme.danger)
+                }.buttonStyle(BouncyButtonStyle(drop: true))
             }
         }
     }

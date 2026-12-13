@@ -1018,7 +1018,7 @@ struct ChatView: View {
     private var header: some View {
         HStack(spacing: 9) {
             let saved = chat?.isPrivate == true && chat?.peerId == model.myId
-            AvatarView(name: chat?.displayName ?? "", url: chat?.displayAvatar, color: chat?.displayColor ?? 0, size: 36,
+            AvatarView(name: chat?.displayName ?? "", url: chat?.displayAvatar, color: chat?.displayColor ?? 0, size: 40,
                        online: chat?.isPrivate == true && !saved && model.isOnline(chat?.peerId),
                        icon: saved ? "bookmark.fill" : nil,
                        storyUid: chat?.isPrivate == true && !saved ? chat?.peerId : nil)

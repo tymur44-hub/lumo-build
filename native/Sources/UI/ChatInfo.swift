@@ -301,16 +301,18 @@ struct ChatInfoView: View {
     private var actions: some View {
         HStack(spacing: 8) {
             if let c = chat {
+                if c.isPrivate && !saved {
+                    actionButton("bubble.left.fill", "чат") { dismiss() }
+                }
                 if c.isPrivate, !saved, !(c.peerBot || (c.peerId.flatMap { model.profiles[$0]?.isBot } ?? false)), model.peerBlockText(c.peerId) == nil {
                     actionButton("phone.fill", "звонок") { calls.startCall(chat: c, video: false) }
                     actionButton("video.fill", "видео") { calls.startCall(chat: c, video: true) }
                 }
-                if !saved {
-                    actionButton(c.muted ? "bell.slash.fill" : "bell.fill", c.muted ? "без звука" : "звук") {
-                        Task { await model.setMuted(c.id, !c.muted) }
-                    }
+                if c.isPrivate, !saved, let pid = c.peerId, pid != model.myId,
+                   !(c.peerBot || (model.profiles[pid]?.isBot ?? false)), model.peerBlockText(pid) == nil {
+                    actionButton("gift", "подарок") { giftTarget = GiftTarget(id: pid) }
                 }
-                actionButton("magnifyingglass", "поиск") { dismiss(); onSearch() }
+                if saved { actionButton("magnifyingglass", "поиск") { dismiss(); onSearch() } }
                 moreAction(c)
             }
         }
@@ -318,6 +320,13 @@ struct ChatInfoView: View {
     }
 
     @ViewBuilder private func moreMenu(_ c: ChatItem) -> some View {
+        Button { dismiss(); onSearch() } label: { Label("Поиск в переписке", systemImage: "magnifyingglass") }
+        if !saved {
+            Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
+                Label(c.muted ? "Включить уведомления" : "Выключить уведомления",
+                      systemImage: c.muted ? "bell" : "bell.slash")
+            }
+        }
         if c.isPrivate, !saved, let pid = c.peerId, pid != model.myId, !(c.peerBot || (model.profiles[pid]?.isBot ?? false)) {
             Button { lumenTarget = LumenTarget(id: pid) } label: { Label("Отправить люмены", systemImage: "sparkle") }
             Button { giftTarget = GiftTarget(id: pid) } label: { Label("Подарить подарок", systemImage: "gift") }
@@ -389,9 +398,9 @@ struct ChatInfoView: View {
     private func actionLabel(_ icon: String, _ title: String) -> some View {
         VStack(spacing: 5) {
             Image(systemName: icon).font(.system(size: 21, weight: .semibold))
-                .frame(width: 52, height: 52)
-                .lumoGlass(Circle(), interactive: true, tint: styled ? Color.white.opacity(0.16) : nil)
-                .overlay(Circle().stroke(Color.white.opacity(styled ? 0.28 : 0.12), lineWidth: 0.7))
+                .frame(width: 50, height: 50)
+                .lumoGlass(RoundedRectangle(cornerRadius: 19, style: .continuous), interactive: true, tint: styled ? Color.white.opacity(0.16) : nil)
+                .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).stroke(Color.white.opacity(styled ? 0.28 : 0.12), lineWidth: 0.7).allowsHitTesting(false))
             Text(title).font(.system(size: 12.5, weight: .medium))
                 .lineLimit(1).minimumScaleFactor(0.76)
         }
