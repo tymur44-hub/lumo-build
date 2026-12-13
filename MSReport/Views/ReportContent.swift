@@ -11,6 +11,18 @@ struct ReportContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             header.appear(0, enabled: animated)
+            if !report.isDemo, let review = report.intelligenceReview,
+               review.serverModel == "MS AI 1.0", let conclusion = review.serverConclusion, !conclusion.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Вывод MS AI", systemImage: "sparkles")
+                        .font(.headline).foregroundStyle(palette.text)
+                    Text(conclusion)
+                        .font(.subheadline).foregroundStyle(palette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("ИИ интерпретирует рассчитанные показатели. Сверяйте выводы с цифрами отчёта.")
+                        .font(.caption).foregroundStyle(palette.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading).card(palette, radius: 18)
+            }
             if !report.isDemo, let result = report.intelligenceReview?.presentation, result.isValid, result.version == 3 {
                 IntelligenceCards(presentation: result, palette: palette, report: report)
             } else {
