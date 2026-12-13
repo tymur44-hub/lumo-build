@@ -59,6 +59,15 @@ enum MSAppPIN {
         return saved.hash == digest(pin, salt: saved.salt)
     }
 
+    static func clear(for account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+
     static func enableBiometrics(for account: String) -> Bool {
         guard var saved = record(for: account) else { return false }
         saved.biometrics = true
@@ -136,6 +145,14 @@ struct MSAppLockView: View {
                         .buttonStyle(PressableStyle())
                         .disabled(key == "face" && (stage != 0 || MSAppPIN.record(for: accountID)?.biometrics != true))
                     }
+                }
+                if stage == 0 {
+                    Button("Забыли код? Войти в аккаунт заново") {
+                        MSAppPIN.clear(for: accountID)
+                        WorkspaceAccount.shared.signOut()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Theme.gold)
                 }
             } else {
                 Button("Включить Face ID") { enrollFaceID() }.buttonStyle(GoldButtonStyle())
