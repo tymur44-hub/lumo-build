@@ -62,6 +62,7 @@ struct StudioModelEditor: View {
     @State private var undoStack: [StudioLayout] = []
     @State private var library = false
     @State private var aiBuilder = false
+    @State private var aiSimulation = false
     @State private var resetConfirm = false
     @State private var initialized = false
     @State private var topView = false
@@ -120,6 +121,8 @@ struct StudioModelEditor: View {
                     }.buttonStyle(.plain).disabled(!editable)
                 }
                 Text(moveMode ? "Коснитесь объекта, затем перетащите его по полу. Точные настройки — ниже." : "Касание — выбрать объект. Свайп — вращать камеру, щипок — масштаб.").font(.caption).foregroundStyle(.secondary)
+                Button { aiSimulation = true } label: { Label("MS AI · сценарий бизнеса", systemImage: "slider.horizontal.3") }.buttonStyle(GhostButtonStyle()).disabled(!access.extended)
+                Text("Симуляция использует введённые финансовые параметры; модель помещения сама по себе не измеряет трафик и расходы.").font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Button { library = true } label: { Label("Добавить", systemImage: "plus.circle.fill") }.buttonStyle(GoldButtonStyle()).disabled(!editable || model.pieces.count >= access.modelLimit)
                     Button { if let previous = undoStack.popLast() { model = previous; selected = nil } } label: {
@@ -174,6 +177,9 @@ struct StudioModelEditor: View {
         }
         .onChange(of: model) { _, value in
             if initialized, let data = try? JSONEncoder().encode(value) { saved = data }
+        }
+        .sheet(isPresented: $aiSimulation) {
+            MS2Sheet(title: "MS AI · Симулятор") { CafeSimulator(report: report) }
         }
         .sheet(isPresented: $aiBuilder) {
             NavigationStack {
