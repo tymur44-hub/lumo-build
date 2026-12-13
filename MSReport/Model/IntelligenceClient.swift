@@ -200,7 +200,7 @@ enum MSAIClient {
         let assumptions: String
         let pieces: [Piece]
         func valid(limit: Int) -> Bool {
-            let allowed = Set(["table","chair","counter","shelf","plant","partition","zone"])
+            let allowed = Set(["table","chair","counter","shelf","plant","partition","zone","sofa","desk","cabinet","door","window"])
             return !name.isEmpty && (4...24).contains(width) && (4...24).contains(depth) &&
                 !pieces.isEmpty && pieces.count <= limit && pieces.allSatisfy {
                     allowed.contains($0.kind) && ((-width/2+0.3)...(width/2-0.3)).contains($0.x) &&
