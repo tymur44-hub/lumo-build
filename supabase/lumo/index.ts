@@ -181,9 +181,12 @@ async function fcmAccessToken() {
   fcmTok = { tok: j.access_token, exp: Date.now() + (j.expires_in || 3600) * 1000 };
   return fcmTok.tok;
 }
-async function pushFcm(ids: string[], data: Record<string, string>, ttl = 86400) {
+async function pushFcm(ids: string[], data: Record<string, string>, ttl = 86400, sessions?: string[]) {
   if (!ids.length) return 0;
-  const { data: toks } = await db.from("lm_fcm").select("token").in("user_id", ids);
+  if (sessions && !sessions.length) return 0;
+  let q = db.from("lm_fcm").select("token").in("user_id", ids);
+  if (sessions) q = q.in("auth_session", sessions);
+  const { data: toks } = await q;
   if (!toks?.length) return 0;
   const at = await fcmAccessToken(); if (!at) return 0;
   const sa = await fcmCfg(); const pid = sa!.project_id;
@@ -201,9 +204,12 @@ async function pushFcm(ids: string[], data: Record<string, string>, ttl = 86400)
   }));
   return n;
 }
-async function pushUsers(ids: string[], data: Record<string, unknown>, ttl = 86400) {
+async function pushUsers(ids: string[], data: Record<string, unknown>, ttl = 86400, sessions?: string[]) {
   if (!ids.length) return 0;
-  const { data: subs } = await db.from("lm_push").select("endpoint,p256dh,auth").in("user_id", ids);
+  if (sessions && !sessions.length) return 0;
+  let q = db.from("lm_push").select("endpoint,p256dh,auth").in("user_id", ids);
+  if (sessions) q = q.in("auth_session", sessions);
+  const { data: subs } = await q;
   if (!subs?.length) return 0;
   const v = await vapid();
   const subj = (await secrets()).vapid_sub || "https://volshebny-mir.ru";
@@ -322,9 +328,13 @@ async function handleNotify(messageId: number) {
   if (typeof chat?.dm_key === "string" && chat.dm_key.startsWith("lumo_system:")) {
     // Official notices never expose codes, region, account activity or message content on lock screens.
     const body = "Новое уведомление безопасности. Откройте Lumo.";
+    const scoped = ["login", "code"].includes(String(m.meta?.lumo_system));
+    const recipients = scoped ? await db.rpc("lm_security_notice_sessions", {p_message:messageId}) : null;
+    if (scoped && (recipients?.error || !Array.isArray(recipients?.data) || !recipients.data.length)) return;
+    const sessions = scoped ? recipients!.data as string[] : undefined;
     await Promise.all([
-      pushUsers(targets, {title:"Lumo", body, tag:"c"+m.chat_id, chat:m.chat_id}, 300),
-      pushFcm(targets, {t:"msg",chat:String(m.chat_id),id:String(m.id),title:"Lumo",body,enc:"0"}, 300)
+      pushUsers(targets, {title:"Lumo", body, tag:"c"+m.chat_id, chat:m.chat_id}, 300, sessions),
+      pushFcm(targets, {t:"msg",chat:String(m.chat_id),id:String(m.id),title:"Lumo",body,enc:"0"}, 300, sessions)
     ]);
     return;
   }
@@ -762,12 +772,13 @@ async function handleAccount(req: Request) {
 
 // ---------- приложение для iPhone: фоновая проверка новых сообщений по ключу устройства ----------
 const DEVICE_SQL = `
-with d as (select user_id, greatest(last_check, now()-interval '1 day') since from lm_devices where token=$1),
+with d as (select user_id, auth_session, greatest(last_check, now()-interval '1 day') since from lm_devices where token=$1),
 mem as (select m.chat_id, m.last_read_at, m.cleared_at from lm_members m join d on m.user_id=d.user_id where not m.muted),
 msgs as (
  select x.id, x.chat_id, x.sender_id, x.kind, x.body, x.meta, x.created_at, (x.created_at > coalesce(mem.last_read_at,'-infinity')) as unread
  from lm_messages x join mem on mem.chat_id=x.chat_id cross join d
  where x.sender_id is distinct from d.user_id and not x.deleted and x.kind<>'system'
+   and (x.sender_id is not null or coalesce(x.meta->>'lumo_system','') not in ('login','code') or lumo_security_internal.notice_visible(d.user_id,d.auth_session,x.sender_id,x.meta,x.created_at))
    and x.created_at > coalesce(mem.cleared_at,'-infinity')
    and (x.created_at > d.since or x.created_at > coalesce(mem.last_read_at,'-infinity'))
    and not exists(select 1 from lm_blocks b where b.owner_id=d.user_id and b.blocked_id=x.sender_id))
