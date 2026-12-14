@@ -180,7 +180,7 @@ struct ChatView: View {
     private var chatBody: some View {
         VStack(spacing: 0) {
             MiniPlayerBar(compact: true)
-            if !peek { VoicePlaybackBar(excludingChat: chatId) }
+            if !peek { VoicePlaybackBar() }
             if chat?.type == "group", gcCount > 0 { GroupCallBanner(count: gcCount) { joinGroupCall(video: false) } }
             if let pid = chat?.pinnedMessageId { pinnedBar(pid) }
             PaidBar(chat: chat, chatId: chatId).environmentObject(model)

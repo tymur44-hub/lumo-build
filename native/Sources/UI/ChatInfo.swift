@@ -324,7 +324,7 @@ struct ChatInfoView: View {
     }
 
     @ViewBuilder private func moreMenu(_ c: ChatItem) -> some View {
-        Button { dismiss(); onSearch() } label: { Label("Поиск в переписке", systemImage: "magnifyingglass") }
+        Button { dismiss(); onSearch() } label: { Label(c.isChannel ? "Поиск по каналу" : "Поиск по переписке", systemImage: "magnifyingglass") }
         if !saved {
             Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
                 Label(c.muted ? "Включить уведомления" : "Без звука", systemImage: c.muted ? "bell" : "bell.slash")
@@ -355,7 +355,7 @@ struct ChatInfoView: View {
             Button { Task { await model.setPinned(c.id, !c.pinned) } } label: {
                 Label(c.pinned ? "Открепить чат" : "Закрепить чат", systemImage: c.pinned ? "pin.slash" : "pin")
             }
-            if model.isPremium, !c.isChannel, c.isPrivate || c.isAdmin {
+            if model.isPremium, !c.isChannel, !c.peerBot, !(c.peerId.flatMap { model.profiles[$0]?.isBot } ?? false), c.isPrivate || c.isAdmin {
                 let on = prot.map[c.id] == true
                 Button {
                     if on { Task { await prot.set(c.id, false) } } else { model.premium { Task { await prot.set(c.id, true) } } }

@@ -206,7 +206,7 @@ fun GemStack(n: Int, size: Dp = 24.dp) {
 }
 
 @Composable
-private fun SheetDialog(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun SheetDialog(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val p = P
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         BackHandler { onClose() }
@@ -302,6 +302,7 @@ fun PremiumPlansDialog(to: String?, months: Int, onClose: () -> Unit) {
     var sel by remember { mutableIntStateOf(months) }
     var busy by remember { mutableStateOf(false) }
     val plans = listOf(Triple(12, 2490, "Год"), Triple(6, 1490, "Полгода"), Triple(1, 199, "Месяц"))
+    if (to != null) { PremiumGiftFlow(to, months, onClose); return }
     SheetDialog(onClose) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth()) { CloseBtn(onClose) }
@@ -348,4 +349,81 @@ private fun FriendPickDialog(onClose: () -> Unit) {
     var to by remember { mutableStateOf<String?>(null) }
     to?.let { u -> LumenSendDialog(u) { to=null;onClose();Pay.paidTick++ };return }
     FlowRecipientPicker(false,onClose,{to=it})
+}
+
+@Composable
+private fun PremiumGiftFlow(to: String, months: Int, onClose: () -> Unit) {
+    val p = P
+    val scope = rememberCoroutineScope()
+    val plans = listOf(1 to 199, 6 to 1490, 12 to 2490)
+    var sel by remember(to) { mutableIntStateOf(if (plans.any { it.first == months }) months else 12) }
+    var review by remember(to) { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val price = plans.first { it.first == sel }.second
+    SheetDialog({ if (!busy) { if (review) review = false else onClose() } }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                RoundIcon(if (review) Icons.Filled.KeyboardArrowLeft else Icons.Filled.Close) { if (!busy) { if (review) review = false else onClose() } }
+                Text("Подарить Premium", Modifier.weight(1f), color=p.text, fontSize=18.sp, fontWeight=FontWeight.Bold, textAlign=TextAlign.Center)
+                Spacer(Modifier.width(44.dp))
+            }
+            GiftRecipientCard(to)
+            Row(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF30214F),Color(0xFF7955D5)))).padding(21.dp), verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text("LUMO GIFT PASS",color=Color.White.copy(alpha=.8f),fontSize=12.sp)
+                    Text("Premium",color=Color.White,fontSize=29.sp,fontWeight=FontWeight.Bold)
+                    Text("Для "+AppModel.displayName(to),color=Color.White,maxLines=1)
+                }
+                Icon(Icons.Filled.Star,null,tint=Color(0xFFD4B5FF),modifier=Modifier.size(62.dp))
+            }
+            Column(Modifier.fillMaxWidth().animateContentSize(),verticalArrangement=Arrangement.spacedBy(10.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                if (review) {
+                    Text("Проверьте данные",color=p.text,fontSize=24.sp,fontWeight=FontWeight.Bold)
+                    Text(Pay.rub(price.toDouble()),color=p.text,fontSize=34.sp,fontWeight=FontWeight.Bold)
+                    GiftDetailRow("Подарок","Lumo Premium")
+                    GiftDetailRow("Срок","$sel мес.")
+                    GiftDetailRow("Способ оплаты","Банковская карта")
+                } else {
+                    Text("Выберите срок",Modifier.fillMaxWidth(),color=p.text,fontSize=20.sp,fontWeight=FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        plans.forEach { (m,cost) ->
+                            Column(Modifier.weight(1f).glassChip(RoundedCornerShape(19.dp)).background(if(sel==m) p.a1.copy(alpha=.14f) else p.panel,RoundedCornerShape(19.dp)).clickable { sel=m }.padding(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Text("$m мес.",color=p.text,fontWeight=FontWeight.SemiBold)
+                                Text(Pay.rub(cost.toDouble()),color=p.text,fontWeight=FontWeight.Bold,maxLines=1,fontSize=14.sp)
+                                Icon(if(sel==m) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,null,tint=if(sel==m)p.a1 else p.muted)
+                            }
+                        }
+                    }
+                }
+            }
+            GradientButton(if(review) "Оплатить "+Pay.rub(price.toDouble()) else "Продолжить",busy) {
+                if (!busy) {
+                    if (!review) review=true else { busy=true; scope.launch { try { Pay.create("prem",sel,to) } finally { busy=false } } }
+                }
+            }
+            Text("Premium активируется у получателя только после подтверждения оплаты.",color=p.muted,fontSize=13.sp,textAlign=TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+internal fun GiftRecipientCard(id: String) {
+    val p=P
+    val pr=AppModel.profiles[id]
+    Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(20.dp)).padding(15.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        Avatar(AppModel.displayName(id),pr?.avatarUrl,pr?.color ?: 0,52.dp)
+        Column(Modifier.weight(1f)) {
+            Text("Получатель",color=p.muted,fontSize=12.sp)
+            Text(AppModel.displayName(id),color=p.text,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1)
+        }
+    }
+}
+
+@Composable
+internal fun GiftDetailRow(title:String,value:String) {
+    val p=P
+    Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(17.dp)).padding(15.dp),verticalAlignment=Alignment.CenterVertically) {
+        Text(title,Modifier.weight(1f),color=p.muted,fontSize=14.sp)
+        Text(value,color=p.text,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+    }
 }

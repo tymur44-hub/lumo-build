@@ -43,7 +43,7 @@ struct ChatListView: View {
     @State private var recents: [String] = []
     @State private var category = "Чаты"
     private var historyKey: String { "search.history." + (model.myId ?? "") }
-    @State private var pulled = false
+    @State private var storyGestureStarted = false
     @State private var listTop: CGFloat = 0
     @State private var storyDragFromTop = false
     @State private var archiveMode: String?
@@ -465,16 +465,20 @@ struct ChatListView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 12, coordinateSpace: .global)
                 .onChanged { g in
+                    if !storyGestureStarted {
+                        storyGestureStarted = true
+                        storyDragFromTop = !storiesOpen && listTop >= -5 && g.translation.height > 0 && abs(g.translation.height) > abs(g.translation.width) * 1.2 && rcfg.on("stories")
+                    }
                     if !folderSwiping, abs(g.translation.height) > abs(g.translation.width) * 1.2, rcfg.on("stories") {
-                        if !storiesOpen, listTop >= -5, g.translation.height > 0 { storyDragFromTop = true }
                         if storyDragFromTop, !storiesOpen { spread = min(1, max(0, g.translation.height / 74)) }
                     }
                     if !folderSwiping, !SwipeEdge.isEdge(g.startLocation.x),
                        abs(g.translation.width) > 12, abs(g.translation.width) > abs(g.translation.height) * 1.2 { folderSwiping = true }
                 }
                 .onEnded { g in
-                    if storyDragFromTop { storyDragFromTop = false; setStories(g.translation.height > 48 || g.predictedEndTranslation.height > 90) }
-                    else if storiesOpen, g.translation.height < -48, abs(g.translation.height) > abs(g.translation.width) { setStories(false) }
+                    storyGestureStarted = false
+                    if storyDragFromTop { storyDragFromTop = false; setStories(g.translation.height > 48) }
+                    else if storiesOpen, g.translation.height < -12, abs(g.translation.height) > abs(g.translation.width) { setStories(false) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { folderSwiping = false }
                     guard !SwipeEdge.isEdge(g.startLocation.x), swipeOpen == nil,
                           abs(g.translation.width) > 70, abs(g.translation.width) > abs(g.translation.height) * 1.6 else { return }
@@ -486,14 +490,6 @@ struct ChatListView: View {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { folder = all[j]; customFolder = nil }
                 }
         )
-        .onPull { y in
-            if y > 70, !storiesOpen, !storyDragFromTop, !pulled, rcfg.on("stories") {
-                pulled = true
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                setStories(true)
-            }
-            if y < 10 { pulled = false }
-        }
         // нажали «Чаты» на панели — наверх списка
         .onReceive(NotificationCenter.default.publisher(for: .lumoChatsTop)) { _ in
             withAnimation(Motion.snappy) { proxy.scrollTo("chatsTop", anchor: .top) }

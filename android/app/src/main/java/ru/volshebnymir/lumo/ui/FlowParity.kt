@@ -126,7 +126,7 @@ fun FlowPersonMenu(userId:String,chat:ChatItem?,open:Boolean,onClose:()->Unit,on
         @Composable fun item(title:String,ic:androidx.compose.ui.graphics.vector.ImageVector,danger:Boolean=false,go:()->Unit) { DropdownMenuItem(text={Text(title,color=if(danger)p.danger else p.text)},leadingIcon={Icon(ic,null,tint=if(danger)p.danger else p.text)},onClick=go) }
         if(page=="main") {
             if(chat!=null) {
-                item("Поиск в переписке",Icons.Filled.Search){onClose();AppModel.inlineSearchFor=chat.id;AppModel.open(chat.id)}
+                item(if(chat.isChannel) "Поиск по каналу" else "Поиск по переписке",Icons.Filled.Search){onClose();AppModel.inlineSearchFor=chat.id;AppModel.open(chat.id)}
                 item(if(chat.muted)"Включить уведомления" else "Без звука",Icons.Filled.NotificationsOff){onClose();scope.launch{AppModel.setMuted(chat.id,!chat.muted)}}
             }
             if(!bot) item("Контакт",Icons.Filled.Person){page="contact"}
@@ -143,7 +143,7 @@ fun FlowPersonMenu(userId:String,chat:ChatItem?,open:Boolean,onClose:()->Unit,on
                     if(!chat.isChannel) item("Обои чата",Icons.Filled.Wallpaper){onClose();style=2}
                 }
                 "manage" -> {
-                    if(chat!=null && AppModel.isPremium && !chat.isChannel) { val protected=Prot.on(chat.id);item(if(protected)"Разрешить копирование" else "Защита от копирования",Icons.Filled.Lock){onClose();scope.launch{Prot.set(chat.id,!protected)}} }
+                    if(chat!=null && AppModel.isPremium && !chat.isChannel && !bot) { val protected=Prot.on(chat.id);item(if(protected)"Разрешить копирование" else "Защита от копирования",Icons.Filled.Lock){onClose();scope.launch{Prot.set(chat.id,!protected)}} }
                     if(chat!=null) item("Очистить историю",Icons.Filled.CleaningServices){onClose();confirmClear=true}
                     if(chat!=null) item("Удалить чат",Icons.Filled.Delete,true){onClose();confirmDelete=true}
                     if(chat!=null) item(if(chat.pinned)"Открепить" else "Закрепить",Icons.Filled.PushPin){onClose();scope.launch{AppModel.setPinned(chat.id,!chat.pinned)}}

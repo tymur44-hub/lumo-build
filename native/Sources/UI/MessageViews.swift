@@ -516,10 +516,10 @@ struct VoicePlaybackBar: View {
                 .clipShape(RoundedRectangle(cornerRadius: inFolders ? 0 : 24))
                 .padding(.horizontal, inFolders ? 0 : 14)
                 .padding(.vertical, inFolders ? 0 : 4)
-                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.86, anchor: .top)), removal: .opacity.combined(with: .scale(scale: 0.18, anchor: .top))))
             }
         }
         .clipped()
-        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: visible)
+        .animation(reduceMotion ? nil : .spring(response: 0.44, dampingFraction: 0.86), value: visible)
     }
 }

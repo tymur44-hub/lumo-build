@@ -228,78 +228,81 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 /** Отправить люмены человеку (msgId — если это благодарность за конкретное сообщение) */
 @Composable
 fun LumenSendDialog(userId: String, msgId: Int? = null, onClose: () -> Unit) {
-    val p = P
-    val scope = rememberCoroutineScope()
-    val owner = AppModel.staffRole == "owner"
-    var amount by remember { mutableStateOf("5") }
+    val p=P
+    val scope=rememberCoroutineScope()
+    val owner=AppModel.staffRole=="owner"
+    var amount by remember(userId) { mutableStateOf("5") }
+    var review by remember(userId) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
-    val pr = AppModel.profiles[userId]
-    LaunchedEffect(Unit) { Lumens.load() }
-    val n = amount.toIntOrNull() ?: 0
-    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!busy) onClose() }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { if (!busy) onClose() }, contentAlignment = Alignment.Center) {
-            Box(Modifier.padding(18.dp).widthIn(max = 380.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
-                // цветные пятна позади стекла
-                Canvas(Modifier.matchParentSize().padding(0.dp)) {
-                    drawCircle(Brush.radialGradient(listOf(Color(0xFFFF9A3D).copy(alpha = 0.45f), Color.Transparent), center = Offset(size.width * 0.15f, size.height * 0.1f), radius = size.width * 0.7f), center = Offset(size.width * 0.15f, size.height * 0.1f), radius = size.width * 0.7f)
-                    drawCircle(Brush.radialGradient(listOf(Color(0xFF7C5CFF).copy(alpha = 0.5f), Color.Transparent), center = Offset(size.width * 0.9f, size.height * 0.85f), radius = size.width * 0.8f), center = Offset(size.width * 0.9f, size.height * 0.85f), radius = size.width * 0.8f)
+    var failure by remember { mutableStateOf<String?>(null) }
+    val n=amount.toIntOrNull() ?: 0
+    val valid=n>0 && (owner || n.toLong()<=Lumens.balance)
+    LaunchedEffect(userId) { Lumens.load() }
+    SheetDialog({ if (!busy) { if(review && !done) review=false else onClose() } }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(19.dp),verticalArrangement=Arrangement.spacedBy(19.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                RoundIcon(if(review && !done) Icons.Filled.KeyboardArrowLeft else Icons.Filled.Close) { if(!busy) { if(review && !done) review=false else onClose() } }
+                Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text(if(done) "Готово" else "Перевод люменов",color=p.text,fontSize=18.sp,fontWeight=FontWeight.Bold)
+                    Text(if(done) "Завершено" else if(review) "Подтверждение · 2 из 2" else "Сумма · 1 из 2",color=p.muted,fontSize=12.sp)
                 }
-                GlassCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(horizontal = 22.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (done) {
-                            Spacer(Modifier.height(10.dp))
-                            LumenLive(110.dp)
-                            Text("Отправлено", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
-                            Text("$n ${lumenWord(n.toLong())} для ${AppModel.displayName(userId)}", color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
-                            Spacer(Modifier.height(24.dp))
-                            LaunchedEffect(Unit) { delay(1700); onClose() }
-                        } else {
-                            LumenLive(84.dp, Modifier.offset(y = (-6).dp))
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.offset(y = (-14).dp)) {
-                                Avatar(AppModel.displayName(userId), pr?.avatarUrl, pr?.color ?: 0, 34.dp)
-                                Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text("Получатель", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
-                                    Text(AppModel.displayName(userId), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                                }
+                Spacer(Modifier.width(44.dp))
+            }
+            androidx.compose.animation.AnimatedContent(targetState=if(done) 2 else if(review) 1 else 0,label="lumen transfer") { step ->
+                Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(17.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    if(step==2) {
+                        Box(Modifier.size(142.dp).background(p.a1.copy(alpha=.12f),CircleShape),contentAlignment=Alignment.Center) {
+                            Box(Modifier.size(110.dp).background(p.a1.copy(alpha=.22f),CircleShape),contentAlignment=Alignment.Center) { Icon(Icons.Filled.CheckCircle,null,tint=p.a1,modifier=Modifier.size(76.dp)) }
+                        }
+                        Text("Люмены отправлены!",color=p.text,fontSize=24.sp,fontWeight=FontWeight.Bold)
+                        Text("$n ${lumenWord(n.toLong())} · ${AppModel.displayName(userId)}",color=p.muted)
+                        GiftDetailRow("Статус","Успешно")
+                        GiftDetailRow("Получатель",AppModel.displayName(userId))
+                        GradientButton("Готово",false,onClose)
+                    } else {
+                        GiftRecipientCard(userId)
+                        if(step==1) {
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(19.dp)) {
+                                LumenIcon(48.dp); Icon(Icons.AutoMirrored.Filled.Send,null,tint=p.a1)
+                                val pr=AppModel.profiles[userId]
+                                Avatar(AppModel.displayName(userId),pr?.avatarUrl,pr?.color ?: 0,56.dp)
                             }
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.White.copy(alpha = 0.12f)).border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(22.dp)).padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                BasicTextField(amount, { amount = it.filter { c -> c.isDigit() }.take(if (owner) 7 else 4) },
-                                    textStyle = TextStyle(color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center), cursorBrush = SolidColor(Color.White),
-                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number), modifier = Modifier.widthIn(min = 60.dp, max = 200.dp))
-                                Spacer(Modifier.width(8.dp))
+                            Text("$n ${lumenWord(n.toLong())}",color=p.text,fontSize=32.sp,fontWeight=FontWeight.Bold)
+                            Text("Проверьте данные перед отправкой",color=p.muted,fontSize=14.sp)
+                            GiftDetailRow("Сумма перевода","$n лм")
+                            GiftDetailRow("Остаток",if(owner)"Без списания" else "${(Lumens.balance-n).coerceAtLeast(0)} лм")
+                        } else {
+                            Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF514DE3),Color(0xFF8B6EEB))),RoundedCornerShape(25.dp)).padding(20.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Text("Lumo Wallet",color=Color.White,fontWeight=FontWeight.SemiBold)
+                                Text("Доступный баланс",color=Color.White.copy(alpha=.8f),fontSize=12.sp)
+                                Text("${Lumens.balance} ✦",color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
+                            }
+                            Text("СУММА ПЕРЕВОДА",color=p.muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
+                            Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(20.dp)).padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                BasicTextField(amount,{amount=it.filter { c->c.isDigit() }.take(if(owner)7 else 4)},textStyle=TextStyle(color=p.text,fontSize=44.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center),cursorBrush=SolidColor(p.a1),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),modifier=Modifier.weight(1f),singleLine=true)
                                 LumenIcon(30.dp)
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(1, 5, 10, 50, 100, 500).forEach { v ->
-                                    val on = n == v
-                                    Box(Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) Color.White.copy(alpha = 0.32f) else Color.White.copy(alpha = 0.1f))
-                                        .border(1.dp, Color.White.copy(alpha = if (on) 0.7f else 0.25f), RoundedCornerShape(16.dp)).bouncy { amount = v.toString() }.padding(horizontal = 11.dp, vertical = 8.dp)) {
-                                        Text("$v", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                listOf(10,50,100,250,500).forEach { v ->
+                                    Box(Modifier.weight(1f).height(37.dp).glassChip(RoundedCornerShape(24.dp)).background(if(n==v)p.a1.copy(alpha=.18f) else Color.Transparent,RoundedCornerShape(24.dp)).bouncy { amount=v.toString() },contentAlignment=Alignment.Center) { Text("$v",color=p.text,fontSize=13.sp,fontWeight=FontWeight.SemiBold) }
+                                }
+                            }
+                            GiftDetailRow("Останется в кошельке",if(owner)"Без списания" else if(valid)"${Lumens.balance-n} лм" else "—")
+                            if(!valid && n>0) Text("Недостаточно люменов",color=p.danger,fontSize=13.sp)
+                        }
+                        failure?.let { Text(it,color=p.danger,fontSize=13.sp) }
+                        GradientButton(if(step==1) "Подтвердить перевод" else "Продолжить",busy) {
+                            if(valid && !busy) {
+                                if(step==0) { failure=null;review=true } else {
+                                    busy=true;failure=null
+                                    scope.launch {
+                                        try { if(msgId!=null) Lumens.tip(msgId,n) else Lumens.send(userId,n);done=true }
+                                        catch(e:Exception) { failure=e.message ?: "Ошибка перевода" }
+                                        finally { busy=false }
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Text(if (owner) "Вы владелец: люмены начисляются без списания с вашего счёта" else "На вашем счёте: ${Lumens.balance} ${lumenWord(Lumens.balance)}",
-                                color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp, textAlign = TextAlign.Center)
-                            Spacer(Modifier.height(14.dp))
-                            Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(20.dp)).background(if (n > 0) p.accent else SolidColor(Color.White.copy(alpha = 0.15f)))
-                                .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(20.dp)).bouncy {
-                                    if (n <= 0 || busy) return@bouncy
-                                    busy = true
-                                    scope.launch {
-                                        try {
-                                            if (msgId != null) Lumens.tip(msgId, n) else Lumens.send(userId, n)
-                                            done = true
-                                        } catch (e: Exception) { AppModel.say(e.message ?: "Ошибка"); busy = false }
-                                    }
-                                }, contentAlignment = Alignment.Center) {
-                                if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.5.dp)
-                                else Text("Отправить", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                            }
-                            Spacer(Modifier.height(10.dp))
                         }
                     }
                 }

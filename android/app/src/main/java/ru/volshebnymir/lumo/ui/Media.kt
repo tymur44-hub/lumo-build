@@ -468,7 +468,7 @@ fun FloatingNoteOverlay(modifier: Modifier = Modifier) {
 fun VoiceFlowBar(inFolders: Boolean = false, excludingChat: String? = null) {
     val p = P
     androidx.compose.animation.AnimatedVisibility(Voice.current != null && Voice.chatId != null && Voice.chatId != excludingChat,
-        enter=androidx.compose.animation.expandVertically()+androidx.compose.animation.fadeIn(),exit=androidx.compose.animation.shrinkVertically()+androidx.compose.animation.fadeOut()) {
+        enter=androidx.compose.animation.expandVertically(tween(360))+androidx.compose.animation.fadeIn(tween(280))+androidx.compose.animation.scaleIn(tween(360),initialScale=.86f),exit=androidx.compose.animation.shrinkVertically(tween(420))+androidx.compose.animation.fadeOut(tween(420))+androidx.compose.animation.scaleOut(tween(420),targetScale=.18f)) {
         val shape = RoundedCornerShape(if(inFolders) 0.dp else 24.dp)
         Column(Modifier.fillMaxWidth().padding(horizontal=if(inFolders) 0.dp else 14.dp,vertical=if(inFolders) 0.dp else 4.dp)
             .clip(shape).then(if(inFolders) Modifier else Modifier.glassChip(shape))) {

@@ -475,21 +475,29 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
     var emojiDlg by remember { mutableStateOf(false) }
     var editMenu by remember { mutableStateOf(false) }
     val scopeL = rememberCoroutineScope()
-    val pull = remember(threshold) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val pull = remember(threshold, listState) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            private var gestureStarted = false
+            private var fromTop = false
             override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (!gestureStarted) {
+                    gestureStarted = true
+                    fromTop = available.y > 0 && !listState.canScrollBackward
+                }
                 if (available.y >= 0 || pullFraction <= 0f) return androidx.compose.ui.geometry.Offset.Zero
                 val delta = maxOf(available.y, -pullFraction * threshold)
                 pullFraction = (pullFraction + delta / threshold).coerceIn(0f,1f)
                 return androidx.compose.ui.geometry.Offset(0f,delta)
             }
             override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                if (available.y <= 0 || pullFraction >= 1f) return androidx.compose.ui.geometry.Offset.Zero
+                if (!fromTop || available.y <= 0 || pullFraction >= 1f) return androidx.compose.ui.geometry.Offset.Zero
                 val delta = minOf(available.y, (1f - pullFraction) * threshold)
                 pullFraction = (pullFraction + delta / threshold).coerceIn(0f,1f)
                 return androidx.compose.ui.geometry.Offset(0f,delta)
             }
             override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                gestureStarted = false; fromTop = false
                 val open = pullFraction > 0.5f
                 if (open && !storiesOpen) scopeL.launch { AppModel.loadStories() }
                 storiesOpen = open
@@ -546,7 +554,6 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
             }
         }
         }
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         // поиск уезжает, когда листаешь список вниз, и возвращается у начала списка
         val searchHidden by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 80 } }
         androidx.compose.animation.AnimatedVisibility(!searchHidden || searching,

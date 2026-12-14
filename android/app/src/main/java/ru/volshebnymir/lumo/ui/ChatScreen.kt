@@ -348,7 +348,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
             ) else ChatHeader(chatId, chat,onSearch = { if (!preview) searching = true },preview = preview,onPreviewClose = onPreviewClose,onPreviewExpand = onPreviewExpand)
             NetStatusBar()
             MiniPlayerBar(compact = true)
-            if(!preview) VoiceFlowBar(excludingChat=chatId)
+            if(!preview) VoiceFlowBar()
             if (chat?.type == "group") { val gstart = rememberGroupCallStarter(chatId, chat.displayName); GroupCallBanner(chatId) { gstart(false) } }
             PinnedBar(chat, chatId) { scrollTo(it) }
             PaidBar(chat, chatId)
@@ -710,7 +710,7 @@ fun ChatMenu(c: ChatItem) {
             @Composable fun item(icon: androidx.compose.ui.graphics.vector.ImageVector, t: String, danger: Boolean = false, f: () -> Unit) =
                 androidx.compose.material3.DropdownMenuItem(text = { Text(t, color = if (danger) p.danger else p.text) }, leadingIcon = { Icon(icon, null, tint = if (danger) p.danger else p.text) }, onClick = { open = false; f() })
             if(menuPage == "main") {
-            item(Icons.Filled.Search, "Поиск по чату") { AppModel.inlineSearchFor = c.id; AppModel.open(c.id) }
+            item(Icons.Filled.Search, if (c.isChannel) "Поиск по каналу" else "Поиск по переписке") { AppModel.inlineSearchFor = c.id; AppModel.open(c.id) }
             item(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Без звука") { scope.launch { AppModel.setMuted(c.id, !c.muted) } }
             if(AppModel.isPremium) androidx.compose.material3.DropdownMenuItem(text={Text("Оформление")},leadingIcon={Icon(Icons.Filled.Palette,null)},onClick={menuPage="style"})
             androidx.compose.material3.DropdownMenuItem(text={Text("Управление чатом")},leadingIcon={Icon(Icons.Filled.Shield,null)},onClick={menuPage="manage"})
@@ -721,7 +721,7 @@ fun ChatMenu(c: ChatItem) {
                 if(AppModel.isPremium && !c.isChannel) item(Icons.Filled.Wallpaper,"Обои чата") { wallDlg=true }
             } else {
             item(Icons.Filled.PushPin, if (c.pinned) "Открепить чат" else "Закрепить чат") { scope.launch { AppModel.setPinned(c.id, !c.pinned) } }
-            if (AppModel.isPremium && !c.isChannel && (c.isPrivate || c.isAdmin)) {
+            if (AppModel.isPremium && !c.isChannel && !c.peerBot && c.peerId?.let { AppModel.isBotUser(it) } != true && (c.isPrivate || c.isAdmin)) {
                 val on = ru.volshebnymir.lumo.core.Prot.on(c.id)
                 item(Icons.Filled.Shield, if (on) "Разрешить пересылку и скриншоты" else "Запретить пересылку и скриншоты ★") {
                     if (on) scope.launch { ru.volshebnymir.lumo.core.Prot.set(c.id, false) } else AppModel.premium { scope.launch { ru.volshebnymir.lumo.core.Prot.set(c.id, true) } }
