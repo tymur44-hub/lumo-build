@@ -408,8 +408,18 @@ struct VideoNoteOverlay: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea().opacity(Double(reveal))
-            Color.black.opacity(0.4 * Double(reveal)).ignoresSafeArea()
+            GeometryReader { geo in
+                let p = note.locked ? 1 : max(0,min(1,-note.dragY / 120))
+                let width = geo.size.width * (1-p) + min(298,geo.size.width-24)*p
+                let height = geo.size.height * (1-p) + min(298,geo.size.width-24)*p
+                RoundedRectangle(cornerRadius: 28+121*p,style:.continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay { RoundedRectangle(cornerRadius:28+121*p).strokeBorder(.white.opacity(0.5*(1-p)),lineWidth:1) }
+                    .frame(width:max(1,width),height:max(1,height))
+                    .position(x:geo.size.width/2,y:geo.size.height/2)
+                    .opacity(note.locked ? 0 : 1)
+            }.ignoresSafeArea().allowsHitTesting(false)
+            Color.black.opacity(0.34 * Double(reveal)).ignoresSafeArea()
             // вспышка передней камеры — белый экран вокруг кружка
             Color.white.opacity(note.flash && note.front ? 1 : 0).ignoresSafeArea()
                 .animation(.easeInOut(duration: 0.25), value: note.flash)
@@ -430,9 +440,8 @@ struct VideoNoteOverlay: View {
                         .frame(width: 298, height: 298)
                         .animation(.linear(duration: 0.15), value: note.elapsed)
                 }
-                .scaleEffect(shown ? reveal : 0.15, anchor: .bottomTrailing)
-                .offset(x: reduced ? 0 : (1-reveal)*65,y: reduced ? 0 : (1-reveal)*155)
-                .opacity(shown ? 1 : 0)
+                .scaleEffect(shown ? (0.78+0.22*reveal) : 0.15)
+                .opacity(shown ? Double(reveal*reveal) : 0)
                 .allowsHitTesting(false)
                 HStack(spacing: 8) {
                     Circle().fill(Theme.danger).frame(width: 9, height: 9)

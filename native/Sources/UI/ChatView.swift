@@ -1272,6 +1272,7 @@ struct ComposerView: View {
         return bot && !(model.messages[chatId] ?? []).contains { $0.senderId == model.myId }
     }
     @State private var videoMode = false
+    private var recordingModeKey: String { "lm.recordMode.\(model.myId ?? "").\(chatId)" }
     @State private var dragX: CGFloat = 0
     @State private var holding = false
     @State private var voiceLocked = false
@@ -1560,6 +1561,7 @@ struct ComposerView: View {
                 }
             }
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: rec.recording)
+            .onAppear { videoMode = UserDefaults.standard.bool(forKey: recordingModeKey) }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
@@ -1603,6 +1605,7 @@ struct ComposerView: View {
                         if !rec.recording {
                             if abs(v.translation.width) < 10 && abs(v.translation.height) < 10 {
                                 withAnimation(Motion.snappy) { videoMode.toggle() }
+                                UserDefaults.standard.set(videoMode, forKey: recordingModeKey)
                                 model.say(videoMode ? "Удерживайте, чтобы записать кружок" : "Удерживайте, чтобы записать голосовое")
                             }
                             return
@@ -1615,6 +1618,8 @@ struct ComposerView: View {
     }
 
     private func startNote(locked: Bool) {
+        videoMode = true
+        UserDefaults.standard.set(true,forKey: recordingModeKey)
         focused = false
         showStickers = false
         let r = reply?.id
@@ -1626,6 +1631,7 @@ struct ComposerView: View {
         voiceLocked = false
         guard let res = rec.stop() else { return }
         if res.1 < 0.7 { return }
+        UserDefaults.standard.set(false,forKey: recordingModeKey)
         sendVoice(res.0, res.1, res.2)
     }
 

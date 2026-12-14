@@ -228,6 +228,10 @@ struct VideoScreenInner: View {
     @StateObject private var vm: VideoPlayerModel
     @State private var visible = true
     @State private var dragY: CGFloat = 0
+    @State private var fillVideo = false
+    @State private var zoom: CGFloat = 1
+    @State private var lockedControls = false
+    @State private var shown = false
     @State private var flash = 0
     @State private var hideTask: Task<Void, Never>?
     @State private var flashTask: Task<Void, Never>?
@@ -241,8 +245,11 @@ struct VideoScreenInner: View {
         GeometryReader { geo in
             ZStack {
                 Color.black.ignoresSafeArea()
-                PlayerLayerView(player: vm.player, fill: false)
+                PlayerLayerView(player: vm.player, fill: fillVideo)
                     .ignoresSafeArea()
+                    .scaleEffect(zoom)
+                    .scaleEffect(shown ? 1 : 0.42)
+                    .opacity(shown ? 1 : 0)
                     .offset(y: dragY)
                     .scaleEffect(1 - min(0.25, abs(dragY) / 1500))
 
@@ -261,10 +268,10 @@ struct VideoScreenInner: View {
                     .simultaneousGesture(
                         DragGesture(minimumDistance: 18)
                             .onChanged { v in
-                                if abs(v.translation.height) > abs(v.translation.width) { dragY = max(0, v.translation.height) }
+                                if !lockedControls && abs(v.translation.height) > abs(v.translation.width) { dragY = max(0, v.translation.height) }
                             }
                             .onEnded { v in
-                                if v.translation.height > 120 || v.predictedEndTranslation.height > 420 { dismiss() }
+                                if !lockedControls && (v.translation.height > 120 || v.predictedEndTranslation.height > 420) { closeFlow() }
                                 else { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragY = 0 } }
                             }
                     )
@@ -295,10 +302,12 @@ struct VideoScreenInner: View {
                 }
 
                 if visible { controls.transition(.opacity) }
+                if lockedControls { VStack { HStack { Spacer(); circle("lock.open") { lockedControls = false; visible = true } }; Spacer() }.padding(16) }
             }
         }
         .statusBarHidden(!visible)
         .onAppear {
+            withAnimation(.spring(response:0.42,dampingFraction:0.86)) { shown = true }
             AudioPlayer.shared.stop()
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
             try? AVAudioSession.sharedInstance().setActive(true)
@@ -313,6 +322,12 @@ struct VideoScreenInner: View {
             UIApplication.shared.isIdleTimerDisabled = false
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
         }
+    }
+
+    private func closeFlow() {
+        guard shown else { return }
+        withAnimation(.spring(response:0.31,dampingFraction:0.9)) { shown = false }
+        Task { try? await Task.sleep(nanoseconds:240_000_000); dismiss() }
     }
 
     // MARK: управление
@@ -337,13 +352,13 @@ struct VideoScreenInner: View {
             poke()
         } label: {
             Image(systemName: system).font(.system(size: size * 0.42, weight: .semibold)).foregroundColor(.white)
-                .frame(width: size, height: size).background(Circle().fill(Color.white.opacity(0.16)))
+                .frame(width: size, height: size).lumoGlass(Circle(),interactive:true,tint:Color.white.opacity(0.16))
         }
     }
 
     private var topBar: some View {
         HStack(spacing: 10) {
-            circle("xmark") { dismiss() }
+            circle("xmark") { closeFlow() }
             Spacer()
             Menu {
                 ForEach([Float(0.5), 0.75, 1, 1.25, 1.5, 2], id: \.self) { r in
@@ -360,7 +375,12 @@ struct VideoScreenInner: View {
                     .background(Capsule().fill(Color.white.opacity(0.16)))
             }
             circle(vm.muted ? "speaker.slash.fill" : "speaker.wave.2.fill") { vm.toggleMute() }
-            circle("arrow.down.to.line") { Task { await Gallery.saveVideo(url) } }
+            Menu {
+                Button { fillVideo.toggle(); zoom = 1 } label: { Label(fillVideo ? "Исходные пропорции" : "Заполнить экран",systemImage:"arrow.up.left.and.arrow.down.right") }
+                Button { zoom = zoom > 1 ? 1 : 1.6 } label: { Label("Масштаб",systemImage:"plus.magnifyingglass") }
+                Button { lockedControls = true; visible = false } label: { Label("Заблокировать управление",systemImage:"lock") }
+                Button { Task { await Gallery.saveVideo(url) } } label: { Label("Сохранить видео",systemImage:"arrow.down.to.line") }
+            } label: { Image(systemName:"ellipsis").foregroundColor(.white).frame(width:40,height:40).lumoGlass(Circle(),interactive:true) }
         }
         .padding(.horizontal, 14)
         .padding(.top, 8)
@@ -416,11 +436,13 @@ struct VideoScreenInner: View {
     // MARK: жесты
 
     private func toggleControls() {
+        guard !lockedControls else { return }
         withAnimation(.easeInOut(duration: 0.2)) { visible.toggle() }
         if visible { poke() }
     }
 
     private func doubleTap(x: CGFloat, width: CGFloat) {
+        guard !lockedControls else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if x < width / 3 { jump(-10, side: -1) }
         else if x > width * 2 / 3 { jump(10, side: 1) }

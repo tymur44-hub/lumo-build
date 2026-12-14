@@ -1718,9 +1718,11 @@ final class AppModel: ObservableObject {
     }
 
     func forward(_ m: Message, to chatId: String, quiet: Bool = false, hideAuthor: Bool = false) async {
+        var forwardMeta = m.meta
+        forwardMeta.removeValue(forKey: "forward_author_id")
         if hideAuthor {
-            // без подписи «Переслано от…» — как своё сообщение
-            let ok = await send(chatId: chatId, kind: m.kind, body: m.body, media: m.mediaURL, meta: m.meta)
+            // Анонимная пересылка не переносит идентификатор автора.
+            let ok = await send(chatId: chatId, kind: m.kind, body: m.body, media: m.mediaURL, meta: forwardMeta)
             if ok && !quiet { say("Сообщение переслано") }
             return
         }
@@ -1728,7 +1730,12 @@ final class AppModel: ObservableObject {
         if let f = m.forwardedFrom, !f.isEmpty { from = f }
         else if let c = chat(m.chatId), c.isChannel { from = c.displayName }
         else { from = displayName(m.senderId) }
-        let ok = await send(chatId: chatId, kind: m.kind, body: m.body, media: m.mediaURL, meta: m.meta, forwardedFrom: from)
+        if let f = m.forwardedFrom, !f.isEmpty {
+            if let uid = m.meta.str("forward_author_id"), !uid.isEmpty { forwardMeta["forward_author_id"] = uid }
+        } else if chat(m.chatId)?.isChannel != true, let uid = m.senderId, !uid.isEmpty {
+            forwardMeta["forward_author_id"] = uid
+        }
+        let ok = await send(chatId: chatId, kind: m.kind, body: m.body, media: m.mediaURL, meta: forwardMeta, forwardedFrom: from)
         if ok && !quiet { say("Сообщение переслано") }
     }
 

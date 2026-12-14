@@ -42,12 +42,14 @@ struct MiniPlayerBar: View {
     @ObservedObject var audio = AudioManager.shared
     var compact = false
     @State private var showPlayer = false
+    @Namespace private var musicZoom
     @State private var drag: CGFloat = 0
 
     var body: some View {
         Group {
             if let t = audio.track {
                 bar(t)
+                    .modifier(MusicFlowSource(space:musicZoom))
                     .padding(.horizontal, compact ? 10 : 14).padding(.top, compact ? 6 : 8)
                     .transition(.asymmetric(
                         insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.92, anchor: .top)),
@@ -55,7 +57,7 @@ struct MiniPlayerBar: View {
             }
         }
         .animation(AudioManager.anim, value: audio.track?.id)
-        .sheet(isPresented: $showPlayer) { PlayerSheet().presentationDetents([.large]).presentationDragIndicator(.hidden) }
+        .fullScreenCover(isPresented: $showPlayer) { PlayerSheet().modifier(MusicFlowDestination(space:musicZoom)) }
     }
 
     private func bar(_ t: AudioTrack) -> some View {
@@ -264,5 +266,18 @@ struct AudioBubbleView: View {
         .buttonStyle(BouncyButtonStyle())
         .frame(minWidth: 180)
         .animation(AudioManager.anim, value: isCurrent)
+    }
+}
+
+private struct MusicFlowSource:ViewModifier {
+    let space:Namespace.ID
+    func body(content:Content)->some View {
+        if #available(iOS 18.0,*) { content.matchedTransitionSource(id:"music",in:space) } else { content }
+    }
+}
+private struct MusicFlowDestination:ViewModifier {
+    let space:Namespace.ID
+    func body(content:Content)->some View {
+        if #available(iOS 18.0,*) { content.navigationTransition(.zoom(sourceID:"music",in:space)) } else { content }
     }
 }

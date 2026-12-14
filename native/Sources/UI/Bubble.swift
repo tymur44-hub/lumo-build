@@ -312,11 +312,7 @@ struct MessageRow: View {
                         }
                     if !reactionsInBubble { reactionsRow }
 
-                    if chat?.isChannel == true, m.id > 0, !m.deleted {
-                        LumenReactChip(count: lumens.tips[m.id] ?? 0) { lumenSheet = true }
-                    } else {
-                        TipPill(id: m.id)
-                    }
+                    if chat?.isChannel != true { TipPill(id: m.id) }
                     botButtons
                 }
                 if !mine { Spacer(minLength: 44) }
@@ -455,13 +451,14 @@ struct MessageRow: View {
           || (m.kind == "text" && isOnlyEmoji(m.body) && m.replyTo == nil && m.forwardedFrom == nil))
     }
 
+    private var channelLumen: Bool { chat?.isChannel == true && m.id > 0 && !m.deleted }
     @ViewBuilder private var reactionsRow: some View { reactions(ghost: false) }
 
     /// ghost — невидимая копия внутри пузыря (держит место); настоящие плашки рисуются поверх,
     /// вне жестов пузыря (двойное нажатие / удержание), иначе нажатие на реакцию не доходило
     @ViewBuilder private func reactions(ghost: Bool) -> some View {
         let list = model.reactions[m.id] ?? []
-        if !list.isEmpty {
+        if !list.isEmpty || channelLumen {
             // порядок стабильный: по числу, при равенстве — в порядке появления
             // (порядок словаря случаен и менялся при каждой перерисовке — реакции «моргали»)
             let first = Dictionary(list.enumerated().map { ($0.element.emoji, $0.offset) }, uniquingKeysWith: { a, _ in a })
@@ -469,6 +466,15 @@ struct MessageRow: View {
                 $0.value.count != $1.value.count ? $0.value.count > $1.value.count : (first[$0.key] ?? 0) < (first[$1.key] ?? 0)
             }
             HStack(spacing: 4) {
+                if channelLumen {
+                    LumenReactChip(count: lumens.tips[m.id] ?? 0) { lumenSheet = true }
+                        .overlay(alignment: .topTrailing) {
+                            if !ghost {
+                                Image(systemName: "sparkle").font(.system(size: 7)).foregroundStyle(Theme.a2)
+                                    .offset(x: 2,y: -2).allowsHitTesting(false)
+                            }
+                        }
+                }
                 ForEach(groups, id: \.key) { e, rs in
                     ReactionChip(mid: m.id, emoji: e, count: rs.count, mine: rs.contains { $0.userId == model.myId }, onAccent: mine && reactionsInBubble, ghost: ghost) {
                         Task { await model.react(m, e) }
@@ -525,11 +531,19 @@ struct MessageRow: View {
                         Text(senderName).font(.system(size: 13.5, weight: .heavy)).foregroundColor(senderColor)
                     }
                     if let f = m.forwardedFrom, !f.isEmpty {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrowshape.turn.up.right.fill").font(.caption2)
-                            Text("Переслано от " + f).font(.system(size: 13, weight: .semibold))
-                        }
-                        .foregroundColor(mine ? .white.opacity(0.8) : Theme.a2)
+                        let uid = m.meta.str("forward_author_id")
+                        let person = uid.flatMap { model.profiles[$0] }
+                        Button {
+                            if let uid { Task { await model.openProfile(uid) } }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text("Переслано от").font(.system(size: 12,weight:.medium))
+                                AvatarView(name:person?.name ?? f,url:person?.avatarURL,color:person?.color ?? 0,size:20)
+                                Text(person?.name ?? f).font(.system(size:13,weight:.semibold)).lineLimit(1)
+                            }.foregroundColor(mine ? .white.opacity(0.8) : Theme.a2)
+                        }.buttonStyle(.plain)
+                         .disabled(uid == nil)
+                         .task(id: uid) { if let uid, person == nil { await model.loadProfiles([uid]) } }
                     }
                     if let st = m.meta["story"] as? JSON, let u = st.str("url"), let url = URL(string: u) {
                         HStack(spacing: 8) {
@@ -628,7 +642,7 @@ struct MessageRow: View {
 
     /// есть реакции внутри пузыря — время уезжает в строку реакций, в правый нижний угол (как в Telegram)
     private var timeInReacts: Bool {
-        guard reactionsInBubble, !showComments, !(model.reactions[m.id] ?? []).isEmpty else { return false }
+        guard reactionsInBubble, !showComments, (!(model.reactions[m.id] ?? []).isEmpty || channelLumen) else { return false }
         return timeOnBubble || m.kind == "image" || m.kind == "video"
     }
 
@@ -640,7 +654,7 @@ struct MessageRow: View {
         // фото и видео без подписи — тонкая рамка, как в Telegram
         let mediaOnly = (m.kind == "image" || m.kind == "video") && (m.body ?? "").isEmpty && m.replyTo == nil
             && (m.forwardedFrom ?? "").isEmpty && !(first && !mine && isGroup) && m.meta["story"] == nil
-        let hasReacts = !(model.reactions[m.id] ?? []).isEmpty
+        let hasReacts = !(model.reactions[m.id] ?? []).isEmpty || channelLumen
         return VStack(alignment: .leading, spacing: 0) {
                 c().padding(.horizontal, mediaOnly ? 2.5 : 11).padding(.top, mediaOnly ? 2.5 : 6).padding(.bottom, mediaOnly ? 2.5 : 6)
                 // реакции — внутри пузыря, как в Telegram
