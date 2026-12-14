@@ -184,7 +184,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     var forwarding by remember { mutableStateOf<List<Message>?>(null) }
     var deleting by remember { mutableStateOf<List<Message>?>(null) }
     val selected = remember { mutableStateListOf<Int>() }
-    val prot = ru.volshebnymir.lumo.core.Prot.map[chatId] == true
+    val prot = chat?.isSystemLumo == true || ru.volshebnymir.lumo.core.Prot.map[chatId] == true
     LaunchedEffect(chatId) { ru.volshebnymir.lumo.core.Prot.load(chatId) }
     DisposableEffect(prot) {
         var ac: android.content.Context? = ctx
@@ -477,6 +477,8 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.accent)
                             .bouncy { scope.launch { AppModel.send(chatId, "text", "/start") } }.padding(vertical = 14.dp))
                 }
+            } else if (chat?.isSystemLumo == true) {
+                Text("🔒 Официальный системный чат Lumo", color = p.muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().background(p.panel).navigationBarsPadding().padding(18.dp))
             } else if (chat != null && !chat.canPost) {
                 Box(Modifier.fillMaxWidth().background(p.panel).navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) {
                     Row(Modifier.bouncy { scope.launch { AppModel.setMuted(chatId, !chat.muted) } }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -629,20 +631,23 @@ private fun ChatHeader(chatId: String, chat: ChatItem?, onSearch: () -> Unit = {
         }
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f).height(56.dp).glassChip(RoundedCornerShape(28.dp)).combinedClickable(onClick = {
-            if (preview) onPreviewExpand() else if (chat != null && !saved) AppModel.push(if (chat.isPrivate && chat.peerId != null) Screen.Person(chat.peerId) else Screen.Info(chatId))
+            if (preview) onPreviewExpand() else if (chat != null && !saved && !chat.isSystemLumo) AppModel.push(if (chat.isPrivate && chat.peerId != null) Screen.Person(chat.peerId) else Screen.Info(chatId))
         },onLongClick = onSearch), contentAlignment = Alignment.CenterStart) {
             Box(Modifier.padding(start = 6.dp)) {
-                if (saved) Box(Modifier.size(44.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
+                if (chat?.isSystemLumo == true) Box(Modifier.size(44.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Shield, null, tint = Color.White) }
+                else if (saved) Box(Modifier.size(44.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
                 else Avatar(chat?.displayName ?: "", chat?.displayAvatar, chat?.displayColor ?: 0, 44.dp, online = chat?.isPrivate == true && AppModel.isOnline(chat.peerId), storyUid = if (chat?.isPrivate == true) chat.peerId else null)
             }
             Column(Modifier.fillMaxWidth().padding(start = 54.dp, end = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (saved) "Избранное" else chat?.displayName ?: "Чат", color = p.text, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (chat?.isSystemLumo == true) Icon(Icons.Filled.Verified, "Официальный Lumo", tint = p.a1, modifier = Modifier.size(17.dp))
                     if (chat?.isPrivate == true) { PeerBadges(chat); if (!saved && !chat.peerBot) StreakHeaderButton(chatId) { streakOpen = true } }
                 }
                 val t = AppModel.typingText(chatId)
                 val dnd = Dnd.peer(chat?.takeIf { it.isPrivate }?.peerId)
                 val status = when {
+                    chat?.isSystemLumo == true -> "Системное уведомление"
                     t != null -> t
                     chat == null || saved -> ""
                     dnd != null -> Dnd.peerLine(dnd)
@@ -727,7 +732,7 @@ fun ChatMenu(c: ChatItem) {
                     if (on) scope.launch { ru.volshebnymir.lumo.core.Prot.set(c.id, false) } else AppModel.premium { scope.launch { ru.volshebnymir.lumo.core.Prot.set(c.id, true) } }
                 }
             }
-            item(Icons.Filled.CleaningServices, "Очистить историю") { confirmClear = true }
+            if (!c.isSystemLumo) item(Icons.Filled.CleaningServices, "Очистить историю") { confirmClear = true }
             val peer = c.peerId
             if (c.isPrivate && peer != null && peer != AppModel.myId) {
                 val blocked = peer in AppModel.blockedByMe
@@ -735,8 +740,8 @@ fun ChatMenu(c: ChatItem) {
                 else item(Icons.Filled.Block, if (blocked) "Разблокировать" else "Заблокировать", danger = !blocked) { scope.launch { AppModel.setBlocked(peer, !blocked) } }
                 item(Icons.Filled.Flag, "Пожаловаться", danger = true) { report = true }
             }
-            if (!c.isPrivate) item(Icons.Filled.Flag, "Пожаловаться", danger = true) { report = true }
-            item(if (c.isPrivate || c.role == "owner") Icons.Filled.Delete else Icons.AutoMirrored.Filled.ExitToApp, chatDeleteTitle(c), danger = true) { confirmLeave = true }
+            if (!c.isPrivate && !c.isSystemLumo) item(Icons.Filled.Flag, "Пожаловаться", danger = true) { report = true }
+            if (!c.isSystemLumo) item(if (c.isPrivate || c.role == "owner") Icons.Filled.Delete else Icons.AutoMirrored.Filled.ExitToApp, chatDeleteTitle(c), danger = true) { confirmLeave = true }
             }
             }
         }
@@ -1283,7 +1288,7 @@ private fun MessageMenu(
                     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(p.line))
                     val ok = m.id > 0 && !m.deleted
                     if (ok && chat?.canPost != false) item(Icons.AutoMirrored.Filled.Reply, "Ответить", f = onReply)
-                    val prot = ru.volshebnymir.lumo.core.Prot.on(chat?.id)
+                    val prot = chat?.isSystemLumo == true || ru.volshebnymir.lumo.core.Prot.on(chat?.id)
                     if (!m.body.isNullOrEmpty() && ok && !prot) item(Icons.Filled.ContentCopy, "Копировать", f = onCopy)
                     if (mine && m.kind in listOf("text", "image", "video", "file") && ok) item(Icons.Filled.EditNote, "Изменить", f = onEdit)
                     if (ok && (chat?.isPrivate == true || chat?.isAdmin == true))

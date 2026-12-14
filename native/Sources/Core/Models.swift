@@ -209,6 +209,7 @@ struct ChatItem: Identifiable, Equatable {
         isPublic = j.bool("is_public")
     }
 
+    var isSystemLumo: Bool { type == "channel" && title == "Lumo" && description == "Системное уведомление Lumo" && peerVerified && !isPublic }
     var isPrivate: Bool { type == "private" }
     var isChannel: Bool { type == "channel" }
     var displayName: String {
@@ -217,7 +218,7 @@ struct ChatItem: Identifiable, Equatable {
     }
     var displayAvatar: String? { isPrivate ? peerAvatar : avatarURL }
     var displayColor: Int { isPrivate ? peerColor : color }
-    var canPost: Bool { !isChannel || role == "owner" || role == "admin" }
+    var canPost: Bool { !isSystemLumo && (!isChannel || role == "owner" || role == "admin") }
     var isAdmin: Bool { role == "owner" || role == "admin" }
 
     func preview(myId: String?) -> String {

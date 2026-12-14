@@ -526,8 +526,7 @@ struct ChatListView: View {
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { fstore.setArchived(c.id, !fstore.archived.contains(c.id)) }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             },
-            SwipeAction(icon: "trash.fill", title: "Удалить", color: Color(hex: 0xFF3B30)) { deleting = c },
-        ]
+        ] + (c.isSystemLumo ? [] : [SwipeAction(icon: "trash.fill", title: "Удалить", color: Color(hex: 0xFF3B30)) { deleting = c }])
     }
 
     private func endSearch() {
@@ -712,11 +711,11 @@ struct ChatRow: View {
         HStack(spacing: 12) {
             AvatarView(name: chat.displayName, url: chat.displayAvatar, color: chat.displayColor, size: 54,
                        online: chat.isPrivate && chat.peerId != model.myId && model.isOnline(chat.peerId),
-                       icon: chat.isPrivate && chat.peerId == model.myId ? "bookmark.fill" : nil,
+                       icon: chat.isSystemLumo ? "shield.checkered" : (chat.isPrivate && chat.peerId == model.myId ? "bookmark.fill" : nil),
                        storyUid: chat.isPrivate && chat.peerId != model.myId ? chat.peerId : nil)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    if chat.isChannel { Image(systemName: "megaphone.fill").font(.caption).foregroundColor(Theme.muted) }
+                    if chat.isChannel && !chat.isSystemLumo { Image(systemName: "megaphone.fill").font(.caption).foregroundColor(Theme.muted) }
                     else if chat.type == "group" { Image(systemName: "person.2.fill").font(.caption).foregroundColor(Theme.muted) }
                     Text(chat.isPrivate && chat.peerId == model.myId ? "Избранное" : chat.displayName)
                         .font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text).lineLimit(1)

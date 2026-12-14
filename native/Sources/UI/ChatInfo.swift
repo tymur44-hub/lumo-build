@@ -60,8 +60,8 @@ struct ChatInfoView: View {
                 else if chat?.isPrivate == false { chatHero }
                 else { hero; actions }
                 if let c = chat {
-                    if c.isPrivate { privateSections(c) } else { groupSections(c) }
-                    if model.isPremium { PremiumChatRows(chat: c) }
+                    if c.isSystemLumo { TGHint(text: "Официальный системный чат. Только Lumo может отправлять уведомления.") } else if c.isPrivate { privateSections(c) } else { groupSections(c) }
+                    if model.isPremium && !c.isSystemLumo { PremiumChatRows(chat: c) }
                     // публикации и подарки собеседника + медиа, файлы, голосовые и ссылки — одной строкой вкладок
                     SharedMediaSection(chatId: c.id,
                                        profileUser: (c.isPrivate && !saved && !(c.peerBot || (model.profiles[c.peerId ?? ""]?.isBot ?? false))) ? c.peerId : nil)
@@ -266,7 +266,7 @@ struct ChatInfoView: View {
         return ProfileTopHero(name: c?.displayName ?? "", avatarURL: c?.displayAvatar, color: c?.displayColor ?? 0,
                               status: chatStyle?.status, premiumStar: false, verified: chatStyle?.verified == true,
                               verifiedKind: c?.isChannel == true ? "канал" : "группа",
-                              subtitle: model.typingText(chatId) ?? sub,
+                              subtitle: c?.isSystemLumo == true ? "Системное уведомление" : (model.typingText(chatId) ?? sub),
                               bg: chatStyle?.bg, pattern: chatStyle?.pattern, storyUid: nil,
                               expanded: $heroExpanded, pull: portraitPull,
                               onAvatar: {
@@ -274,7 +274,7 @@ struct ChatInfoView: View {
                                   else if c?.displayAvatar != nil { heroExpanded = true }
                               },
                               top: { EmptyView() },
-                              bottom: { chatActions.padding(.top, 8) })
+                              bottom: { if c?.isSystemLumo != true { chatActions.padding(.top, 8) } })
     }
 
     /// трансляция/звонок, звук, чат (обсуждение) или поиск, ещё

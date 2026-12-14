@@ -632,16 +632,18 @@ fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all") 
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (saved) Box(Modifier.size(56.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
+            if (c.isSystemLumo) Box(Modifier.size(56.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Shield, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
+            else if (saved) Box(Modifier.size(56.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
             else Avatar(c.displayName, c.displayAvatar, c.displayColor, 56.dp, online = c.isPrivate && AppModel.isOnline(c.peerId), storyUid = if (c.isPrivate) c.peerId else null)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                   Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                     if (c.type == "group") Icon(Icons.Filled.Groups, null, tint = p.muted, modifier = Modifier.size(16.dp).padding(end = 3.dp))
-                    if (c.isChannel) Icon(Icons.Filled.Campaign, null, tint = p.muted, modifier = Modifier.size(16.dp).padding(end = 3.dp))
+                    if (c.isChannel && !c.isSystemLumo) Icon(Icons.Filled.Campaign, null, tint = p.muted, modifier = Modifier.size(16.dp).padding(end = 3.dp))
                     Text(if (saved) "Избранное" else c.displayName, color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.5.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (c.isSystemLumo) Icon(Icons.Filled.Verified, "Официальный Lumo", tint = p.a1, modifier = Modifier.size(17.dp))
                     if (c.isPrivate && !saved) { PeerBadges(c); StreakBadge(c.id) }
                     if (c.muted) Icon(Icons.Filled.NotificationsOff, null, tint = p.muted, modifier = Modifier.size(15.dp).padding(start = 3.dp))
                   }

@@ -148,12 +148,13 @@ data class ChatItem(
     val pinnedMessageId: Int?, val description: String?, val username: String?,
     val peerBot: Boolean = false, val peerPremium: Boolean = false, val peerVerified: Boolean = false,
 ) {
+    val isSystemLumo get() = type == "channel" && title == "Lumo" && description == "Системное уведомление Lumo" && peerVerified
     val isPrivate get() = type == "private"
     val isChannel get() = type == "channel"
     val displayName: String get() = if (isPrivate) peerName ?: peerUsername ?: "Пользователь" else title ?: if (isChannel) "Канал" else "Группа"
     val displayAvatar: String? get() = if (isPrivate) peerAvatar else avatarUrl
     val displayColor: Int get() = if (isPrivate) peerColor else color
-    val canPost get() = !isChannel || role == "owner" || role == "admin"
+    val canPost get() = !isSystemLumo && (!isChannel || role == "owner" || role == "admin")
     val isAdmin get() = role == "owner" || role == "admin"
 
     fun preview(myId: String?): String {

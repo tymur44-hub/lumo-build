@@ -62,7 +62,7 @@ struct ChatView: View {
     @ObservedObject private var lumens = Lumens.shared
     @State private var transcript: String?
     @ObservedObject private var prot = ProtStore.shared
-    private var isProt: Bool { prot.map[chatId] == true }
+    private var isProt: Bool { chat?.isSystemLumo == true || prot.map[chatId] == true }
     @State private var showSearch = false
     @State private var searchQuery = ""
     @State private var searchHits: [Message] = []
@@ -1083,7 +1083,7 @@ struct ChatView: View {
             HStack(spacing: 9) {
                     AvatarView(name: chat?.displayName ?? "", url: chat?.displayAvatar, color: chat?.displayColor ?? 0, size: 34,
                                online: chat?.isPrivate == true && !saved && model.isOnline(chat?.peerId),
-                               icon: saved ? "bookmark.fill" : nil,
+                               icon: chat?.isSystemLumo == true ? "shield.checkered" : (saved ? "bookmark.fill" : nil),
                                storyUid: chat?.isPrivate == true && !saved ? chat?.peerId : nil)
                     titleLines
                 }
@@ -1136,7 +1136,7 @@ struct ChatView: View {
             let saved = chat?.isPrivate == true && chat?.peerId == model.myId
             AvatarView(name: chat?.displayName ?? "", url: chat?.displayAvatar, color: chat?.displayColor ?? 0, size: 40,
                        online: chat?.isPrivate == true && !saved && model.isOnline(chat?.peerId),
-                       icon: saved ? "bookmark.fill" : nil,
+                       icon: chat?.isSystemLumo == true ? "shield.checkered" : (saved ? "bookmark.fill" : nil),
                        storyUid: chat?.isPrivate == true && !saved ? chat?.peerId : nil)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 4) {
@@ -1172,6 +1172,7 @@ struct ChatView: View {
 
     private var status: String {
         guard let c = chat else { return "" }
+        if c.isSystemLumo { return "Системное уведомление" }
         if c.isPrivate {
             if c.peerId == model.myId { return "заметки и сохранённое" }
             if let b = model.peerBlockText(c.peerId), model.profiles[c.peerId ?? ""]?.banned == true { return b.lowercased() }
@@ -1201,7 +1202,7 @@ struct ChatView: View {
                         if on { Task { await prot.set(c.id, false) } } else { model.premium { Task { await prot.set(c.id, true) } } }
                     } label: { Label(on ? "Разрешить пересылку и скриншоты" : "Запретить пересылку и скриншоты ★", systemImage: "shield.lefthalf.filled") }
                 }
-                Button { confirmClear = true } label: { Label("Очистить историю", systemImage: "eraser") }
+                if !c.isSystemLumo { Button { confirmClear = true } label: { Label("Очистить историю", systemImage: "eraser") } }
                 if c.isPrivate, let p = c.peerId, p != model.myId {
                     let blocked = model.blockedByMe.contains(p)
                     if model.isBotUser(p) {
@@ -1222,7 +1223,7 @@ struct ChatView: View {
                         Label("Пожаловаться", systemImage: "exclamationmark.bubble")
                     }
                 }
-                Button(role: .destructive) { deleting = c } label: { Label(c.deleteTitle, systemImage: c.deleteIcon) }
+                if !c.isSystemLumo { Button(role: .destructive) { deleting = c } label: { Label(c.deleteTitle, systemImage: c.deleteIcon) } }
             }
         } label: { Image(systemName: "ellipsis.circle") }
     }
@@ -1307,7 +1308,9 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let c = model.chat(chatId), c.isChannel, !c.canPost {
+            if model.chat(chatId)?.isSystemLumo == true {
+                Label("Официальный системный чат Lumo", systemImage: "lock.shield.fill").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).frame(maxWidth: .infinity).padding(18).background(Theme.panel)
+            } else if let c = model.chat(chatId), c.isChannel, !c.canPost {
                 Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
                     HStack(spacing: 8) {
                         Image(systemName: c.muted ? "bell.fill" : "bell.slash.fill")
