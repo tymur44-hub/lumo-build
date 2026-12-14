@@ -213,88 +213,142 @@ struct WalletView: View {
     @State private var pickFriend = false
     @State private var sendTo: LumenTarget?
     @State private var loaded = false
+    @State private var showGifts = false
+    @State private var showInfo = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var walletFilter
 
     private var shown: [LedgerRow] { tab == 1 ? rows.filter { $0.delta > 0 } : tab == 2 ? rows.filter { $0.delta < 0 } : rows }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                ZStack {
-                    Circle().fill(RadialGradient(colors: [Color(hex: 0xffb347).opacity(0.35), .clear], center: .center, startRadius: 0, endRadius: 110))
-                        .frame(width: 220, height: 220)
-                    LumenLive(size: 66)
-                }
-                .frame(height: 150).padding(.top, 2)
-                VStack(spacing: 6) {
-                    Text("Люмены Lumo").font(.system(size: 27, weight: .heavy)).foregroundColor(Theme.text)
-                    Text("Покупайте люмены, чтобы дарить подарки, поддерживать авторов и каналы и отправлять их друзьям.")
-                        .font(.system(size: 15)).foregroundColor(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 28)
-                }
-                balanceCard
-                Button { pickFriend = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "gift.fill").font(.system(size: 14, weight: .semibold))
-                        Text("Подарить люмены друзьям").font(.system(size: 15.5, weight: .semibold))
-                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .bold))
-                    }.foregroundColor(Theme.a1)
-                }
-                .buttonStyle(BouncyButtonStyle()).padding(.vertical, 2)
-                earnCard
-                payInfo
-                segmented.padding(.top, 6)
-                history
-                Color.clear.frame(height: 24)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(spacing: 16) {
+                    balanceCard
+                    HStack(spacing: 8) {
+                        quickAction("plus", "Пополнить") { buy = true }
+                        quickAction("paperplane.fill", "Отправить") { pickFriend = true }
+                        quickAction("clock.arrow.circlepath", "История") {
+                            withAnimation(reduced ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo("walletHistory", anchor: .top) }
+                        }
+                        if RemoteConfig.shared.on("gifts") {
+                            quickAction("gift.fill", "Подарки") { showGifts = true }
+                        }
+                    }
+                    HStack {
+                        Text("История операций").font(.system(size: 21, weight: .bold)).foregroundColor(Theme.text)
+                        Spacer()
+                    }.id("walletHistory")
+                    segmented
+                    history
+                    if RemoteConfig.shared.on("gifts") {
+                        HStack {
+                            Text("На что потратить").font(.system(size: 20, weight: .bold)).foregroundColor(Theme.text)
+                            Spacer()
+                        }
+                        HStack(spacing: 10) {
+                            spendTile("gift.fill", "Подарки", "Порадовать друзей") { showGifts = true }
+                            spendTile("square.stack.fill", "Коллекции", "Редкие подарки") { showGifts = true }
+                        }
+                    }
+                    earnCard
+                    Button { claim() } label: {
+                        HStack(spacing: 8) {
+                            if busy { ProgressView() } else { Image(systemName: lumens.canClaim ? "sparkles" : "checkmark") }
+                            Text(lumens.canClaim ? "Получить бонус дня" : "Бонус получен")
+                                .font(.system(size: 16, weight: .semibold))
+                        }.foregroundColor(lumens.canClaim ? Theme.a1 : Theme.muted)
+                            .frame(maxWidth: .infinity).frame(height: 50)
+                            .lumoGlass(Capsule(), interactive: true, tint: Theme.a1.opacity(0.13))
+                    }.buttonStyle(BouncyButtonStyle(drop: true)).disabled(!lumens.canClaim || busy)
+                    payInfo
+                    Color.clear.frame(height: 90)
+                }.padding(.horizontal, 16).padding(.top, 12)
             }
-            .padding(.horizontal, 16)
+            .refreshable { await lumens.load(); await reload() }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Кошелёк").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button { showInfo = true } label: { Image(systemName: "info.circle").foregroundColor(Theme.a1) }
+                    .accessibilityLabel("О люменах")
+            }
+        }
         .task { await lumens.load(); await reload() }
         .onReceive(NotificationCenter.default.publisher(for: .lumoPaid)) { _ in Task { await reload() } }
         .sheet(isPresented: $buy) { BuyLumensSheet().environmentObject(model) }
+        .sheet(isPresented: $showInfo) { LumenInfoSheet().presentationDetents([.large]) }
+        .sheet(isPresented: $showGifts, onDismiss: { Task { await lumens.load(); await reload() } }) {
+            NavigationStack { GiftsView().environmentObject(model) }
+        }
         .sheet(isPresented: $pickFriend) {
             PeoplePicker(title: "Кому отправить люмены", buttonTitle: "Далее") { ids in
                 guard let id = ids.first else { return }
+                pickFriend = false
                 Task { try? await Task.sleep(nanoseconds: 450_000_000); sendTo = LumenTarget(id: id) }
             }
             .environmentObject(model)
         }
-        .sheet(item: $sendTo, onDismiss: { Task { await reload() } }) { t in SendLumensSheet(userId: t.id).environmentObject(model) }
+        .sheet(item: $sendTo, onDismiss: { Task { await lumens.load(); await reload() } }) { t in SendLumensSheet(userId: t.id).environmentObject(model) }
     }
 
     private var balanceCard: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 8) {
-                LumenGem(size: 34)
-                Text("\(lumens.balance)").font(.system(size: 42, weight: .heavy)).foregroundColor(Theme.text)
-                    .contentTransition(.numericText()).animation(.spring(), value: lumens.balance)
-            }
-            Text("Ваш баланс").font(.system(size: 15)).foregroundColor(Theme.muted).padding(.top, -6)
-            HStack(spacing: 10) {
-                Button { buy = true } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus").font(.system(size: 15, weight: .bold))
-                        Text("Пополнить").font(.system(size: 16, weight: .bold))
-                    }
-                    .foregroundColor(.white).frame(maxWidth: .infinity).frame(height: 48)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        ZStack(alignment: .bottomTrailing) {
+            RoundedRectangle(cornerRadius: 28).fill(LinearGradient(
+                colors: scheme == .dark ? [Color(hex: 0x141526), Color(hex: 0x332454), Color(hex: 0x5351BD)] :
+                    [Color(hex: 0x514DE3), Color(hex: 0x7759E9), Color(hex: 0x9388FF)],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+            Ellipse().strokeBorder(Color.white.opacity(0.23), lineWidth: 1.5)
+                .frame(width: 210, height: 110).rotationEffect(.degrees(-34)).offset(x: 70, y: 30)
+            Ellipse().strokeBorder(Color(hex: 0x8AD7FF).opacity(0.36), lineWidth: 2)
+                .frame(width: 220, height: 100).rotationEffect(.degrees(-34)).offset(x: 66, y: 15)
+            LumenGem(size: 76).rotationEffect(.degrees(18))
+                .shadow(color: Color(hex: 0xB4B1FF).opacity(0.7), radius: 16).padding(24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Label("Lumo Wallet", systemImage: "wallet.bifold.fill").font(.system(size: 16, weight: .semibold))
+                    Spacer()
+                    Image(systemName: "sparkle").font(.system(size: 17, weight: .medium))
                 }
-                .buttonStyle(BouncyButtonStyle())
-                Button { claim() } label: {
-                    HStack(spacing: 6) {
-                        if busy { ProgressView() } else {
-                            Image(systemName: lumens.canClaim ? "sparkles" : "checkmark").font(.system(size: 15, weight: .bold))
-                            Text(lumens.canClaim ? "Бонус дня" : "Бонус получен").font(.system(size: 16, weight: .bold))
-                        }
-                    }
-                    .foregroundColor(lumens.canClaim ? Theme.a1 : Theme.muted).frame(maxWidth: .infinity).frame(height: 48)
-                    .background(Theme.a1.opacity(lumens.canClaim ? 0.14 : 0.07), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                }
-                .buttonStyle(BouncyButtonStyle()).disabled(!lumens.canClaim || busy)
-            }
+                Spacer(minLength: 10)
+                Text("Доступно сейчас").font(.system(size: 12, weight: .medium)).foregroundColor(.white.opacity(0.75))
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(lumens.balance.formatted()).font(.system(size: 39, weight: .bold, design: .rounded))
+                        .monospacedDigit().contentTransition(.numericText())
+                        .animation(reduced ? nil : .spring(response: 0.38, dampingFraction: 0.8), value: lumens.balance)
+                    Text(lumenWord(lumens.balance)).font(.system(size: 14, weight: .semibold))
+                }.lineLimit(1).minimumScaleFactor(0.52).padding(.trailing, 82)
+                Text("Внутренний баланс Lumo").font(.caption).foregroundColor(.white.opacity(0.72))
+            }.foregroundColor(.white).padding(22)
         }
-        .padding(16).frame(maxWidth: .infinity)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .frame(height: 195)
+        .clipShape(RoundedRectangle(cornerRadius: 28))
+        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.28), lineWidth: 1))
+        .shadow(color: Color(hex: 0x7055E7).opacity(scheme == .dark ? 0.16 : 0.22), radius: 14, y: 7)
+    }
+
+    private func quickAction(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Image(systemName: icon).font(.system(size: 21, weight: .semibold)).foregroundColor(Theme.a1)
+                    .frame(width: 53, height: 53).lumoGlass(Circle(), interactive: true)
+                Text(title).font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+            }.frame(maxWidth: .infinity)
+        }.buttonStyle(BouncyButtonStyle(drop: true))
+    }
+
+    private func spendTile(_ icon: String, _ title: String, _ subtitle: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundColor(Theme.a1)
+                Text(title).font(.system(size: 15, weight: .bold)).foregroundColor(Theme.text)
+                Text(subtitle).font(.caption).foregroundColor(Theme.muted)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 20))
+        }.buttonStyle(BouncyButtonStyle(drop: true))
     }
 
     private var earnCard: some View {
@@ -318,7 +372,7 @@ struct WalletView: View {
             Image(systemName: "checkmark.shield.fill").font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
                 .frame(width: 34, height: 34).background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0x2bd67b)))
             VStack(alignment: .leading, spacing: 2) {
-                Text("Оплата работает").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.text)
+                Text("Пополнение кошелька").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.text)
                 Text("Банковской картой через ЮMoney. Люмены и Premium зачисляются автоматически, обычно за минуту.")
                     .font(.system(size: 13)).foregroundColor(Theme.muted)
             }
@@ -343,15 +397,15 @@ struct WalletView: View {
     private var segmented: some View {
         HStack(spacing: 4) {
             ForEach(Array(["Все операции", "Зачисления", "Списания"].enumerated()), id: \.offset) { i, t in
-                Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { tab = i } } label: {
+                Button { withAnimation(reduced ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { tab = i } } label: {
                     Text(t).font(.system(size: 14, weight: .semibold)).foregroundColor(tab == i ? Theme.text : Theme.muted)
                         .frame(maxWidth: .infinity).frame(height: 34)
-                        .background { if tab == i { Capsule().fill(Theme.panel).shadow(color: .black.opacity(0.08), radius: 3, y: 1) } }
+                        .background { if tab == i { Color.clear.lumoGlass(Capsule(), tint: Theme.a1.opacity(0.15)).matchedGeometryEffect(id: "walletFilter", in: walletFilter) } }
                 }
                 .buttonStyle(BouncyButtonStyle())
             }
         }
-        .padding(3).background(Capsule().fill(Theme.panel2))
+        .padding(3).lumoGlass(Capsule())
     }
 
     @ViewBuilder private var history: some View {
@@ -431,7 +485,7 @@ struct WalletView: View {
     private func reload() async {
         let a = await lumens.history()
         await model.loadProfiles(a.compactMap { $0.refUser })
-        withAnimation { rows = a; loaded = true }
+        withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) { rows = a; loaded = true }
     }
 
     private func claim() {

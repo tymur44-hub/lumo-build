@@ -281,7 +281,7 @@ struct FloatingTabBar: View {
     let settingsBadge: Int
     @EnvironmentObject var model: AppModel
 
-    private let tabs: [AppTab] = [.chats, .contacts, .calls, .settings]
+    private let tabs: [AppTab] = [.contacts, .calls, .chats, .settings]
     @State private var width: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduced
     @GestureState private var touch: CGPoint? = nil
@@ -355,6 +355,7 @@ struct FloatingTabBar: View {
 
     private func select(_ t: AppTab) {
         if t == tab, t == .chats { NotificationCenter.default.post(name: .lumoChatsTop, object: nil) }
+        if t == tab && t == .settings { model.settingsPath.removeAll() }
         tab = t
         if !reduced { pops[t, default: 0] += 1 }
     }

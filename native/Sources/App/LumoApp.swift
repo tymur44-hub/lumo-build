@@ -205,7 +205,7 @@ struct MainView: View {
         case .chats: return model.path.isEmpty && !model.chatSearchActive
         case .contacts: return model.contactsPath.isEmpty
         case .calls: return true
-        case .settings: return model.settingsPath.isEmpty
+        case .settings: return model.settingsPath.isEmpty || model.settingsPath.last == .wallet || model.settingsPath.last == .premium
         }
     }
 
