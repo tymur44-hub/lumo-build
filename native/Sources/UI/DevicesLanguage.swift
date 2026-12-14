@@ -28,6 +28,7 @@ struct DevicesView: View {
         let others = items.filter { $0.deviceId != me }
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                FlowSettingsHero(icon: "laptopcomputer.and.iphone", title: "Ваши устройства", detail: loaded ? "Другие сеансы: \(others.count)" : "Загрузка активных сеансов…")
                 // вход на компьютере: открыть lumomess.ru и отсканировать QR-код с экрана
                 Button { scan = true } label: {
                     HStack(spacing: 10) {
@@ -35,7 +36,7 @@ struct DevicesView: View {
                         Text("Сканировать QR-код").font(.system(size: 17, weight: .semibold))
                     }
                     .foregroundColor(.white).frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .lumoGlass(RoundedRectangle(cornerRadius: 19), interactive: true, tint: Theme.a1)
                 }
                 .buttonStyle(BouncyButtonStyle())
                 .padding(.horizontal, 10)
@@ -49,7 +50,7 @@ struct DevicesView: View {
                 if !others.isEmpty {
                     Button(role: .destructive) { confirmAll = true } label: {
                         Text("Завершить все другие сеансы").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity).padding(.vertical, 13)
-                            .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 16)).foregroundColor(Theme.danger)
+                            .lumoGlass(RoundedRectangle(cornerRadius: 19), interactive: true).foregroundColor(Theme.danger)
                     }
                     .padding(.horizontal, 10)
                     SectionTitle(text: "Активные сеансы")
@@ -85,7 +86,8 @@ struct DevicesView: View {
     private func row(_ d: DeviceSession, current: Bool) -> some View {
         HStack(spacing: 12) {
             Image(systemName: icon(d.platform)).font(.system(size: 18)).foregroundColor(.white)
-                .frame(width: 38, height: 38).background(RoundedRectangle(cornerRadius: 11).fill(current ? Color(hex: 0x2bd67b) : Theme.a1))
+                .frame(width: 38, height: 38).foregroundColor(current ? Color(hex: 0x2bd67b) : Theme.a1)
+                .background(RoundedRectangle(cornerRadius: 11).fill((current ? Color(hex: 0x2bd67b) : Theme.a1).opacity(0.15)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(d.name).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
                 Text("Lumo " + d.version + " · " + title(d.platform) + " · " + when(d.lastActive)).font(.caption).foregroundColor(Theme.muted)
@@ -120,6 +122,7 @@ struct LanguageView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                FlowSettingsHero(icon: "globe", title: "Язык интерфейса", detail: "Выберите удобный язык Lumo.")
                 SettingsGroup {
                     ForEach(Array(Lang.all.enumerated()), id: \.element.code) { i, l in
                         if i > 0 { Divider().overlay(Theme.line) }

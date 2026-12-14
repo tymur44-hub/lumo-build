@@ -90,7 +90,12 @@ struct AppearanceView: View {
                 SectionTitle(text: "Предпросмотр переписки")
                 ZStack {
                     ChatWallpaper(index: look.wall)
-                    VStack(spacing: 8) {
+                    VStack(spacing: 12) {
+                        HStack(spacing: 8) {
+                            AvatarView(name: "Lumo", url: nil, color: 2, size: 33, icon: "sparkle")
+                            Text("Lumo").font(.subheadline.weight(.semibold)).foregroundColor(Theme.text)
+                            Spacer()
+                        }.padding(8).background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
                         Text("Привет! Как тебе новый Lumo?")
                             .font(.system(size: look.fontSize)).foregroundColor(Theme.text)
                             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -150,7 +155,7 @@ struct AppearanceView: View {
                 SettingsGroup {
                     HStack(spacing: 12) {
                         Text("A").font(.system(size: 13))
-                        Slider(value: $look.fontSize, in: 13...20, step: 1)
+                        Slider(value: $look.fontSize, in: 13...20, step: 1).tint(Theme.a1)
                         Text("A").font(.system(size: 20))
                     }
                     .padding(.vertical, 8).padding(.horizontal, 4)

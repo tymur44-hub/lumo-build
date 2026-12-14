@@ -51,6 +51,7 @@ targets:
           UIImageRespectsSafeAreaInsets: true
         UIBackgroundModes: [audio, voip]
         NSUserActivityTypes: [INSendMessageIntent]
+        NSMotionUsageDescription: "Датчики движения используются только для реакции карты Lumo Wallet на наклон телефона."
         NSCameraUsageDescription: "Камера нужна для видеозвонков, фото и видео"
         NSFaceIDUsageDescription: "Face ID нужен, чтобы быстро разблокировать Lumo"
         NSSpeechRecognitionUsageDescription: "Распознавание речи нужно для расшифровки голосовых сообщений и кружков"

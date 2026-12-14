@@ -205,7 +205,40 @@ struct SearchField: View {
 }
 
 /// Строка настроек с цветным значком, как на сайте
+private struct FlowSettingsStyleKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var flowSettingsStyle: Bool {
+        get { self[FlowSettingsStyleKey.self] }
+        set { self[FlowSettingsStyleKey.self] = newValue }
+    }
+}
+
+struct FlowSettingsHero: View {
+    let icon: String
+    let title: String
+    let detail: String
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon).font(.system(size: 24, weight: .semibold)).foregroundColor(Theme.a1)
+                .frame(width: 54, height: 54)
+                .background(Theme.a1.opacity(0.12), in: RoundedRectangle(cornerRadius: 17))
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.system(size: 19, weight: .bold)).foregroundColor(Theme.text)
+                Text(detail).font(.system(size: 13)).foregroundColor(Theme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }.padding(16)
+            .background(LinearGradient(colors: [Theme.a1.opacity(0.10), Theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 23))
+            .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(Theme.line, lineWidth: 0.6))
+            .padding(.horizontal, 14)
+    }
+}
+
 struct SettingsRow<Trailing: View>: View {
+    @Environment(\.flowSettingsStyle) private var flow
     let icon: String
     let color: Color
     let title: String
@@ -217,11 +250,11 @@ struct SettingsRow<Trailing: View>: View {
         HStack(spacing: 14) {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(flow ? color : .white)
                 .frame(width: 32, height: 32)
                 .background(RoundedRectangle(cornerRadius: 10)
-                    .fill(LinearGradient(colors: [color.opacity(0.72), color], startPoint: .topLeading, endPoint: .bottomTrailing)))
-                .shadow(color: color.opacity(0.35), radius: 4, y: 2)
+                    .fill(flow ? AnyShapeStyle(color.opacity(0.15)) : AnyShapeStyle(LinearGradient(colors: [color.opacity(0.72), color], startPoint: .topLeading, endPoint: .bottomTrailing))))
+                .shadow(color: color.opacity(flow ? 0 : 0.35), radius: 4, y: 2)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Lang.tr(title)).font(.system(size: 16, weight: .semibold)).foregroundColor(titleColor)
                 if let s = subtitle { Text(Lang.tr(s)).font(.system(size: 12.5)).foregroundColor(Theme.muted).lineLimit(2) }
@@ -229,7 +262,7 @@ struct SettingsRow<Trailing: View>: View {
             Spacer(minLength: 6)
             trailing()
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, flow ? 11 : 9)
         .padding(.horizontal, 4)
         .contentShape(Rectangle())
     }
@@ -252,11 +285,13 @@ extension SettingsRow where Trailing == AnyView {
 
 /// Группа строк на «карточке» (panel2, радиус 18)
 struct SettingsGroup<Content: View>: View {
+    @Environment(\.flowSettingsStyle) private var flow
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(spacing: 0) { content() }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 18))
+            .background(flow ? Theme.panel : Theme.panel2, in: RoundedRectangle(cornerRadius: flow ? 22 : 18))
+            .overlay { if flow { RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.line, lineWidth: 0.6) } }
             .padding(.horizontal, 14)
     }
 }

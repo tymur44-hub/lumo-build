@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import CoreMotion
 
 // MARK: - Оплата внутри Lumo
 // Окно оплаты открывается поверх любого экрана, без адресной строки и кнопок браузера — только крестик.
@@ -215,6 +216,7 @@ struct WalletView: View {
     @State private var loaded = false
     @State private var showGifts = false
     @State private var showInfo = false
+    @State private var showHistory = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var walletFilter
@@ -222,26 +224,29 @@ struct WalletView: View {
     private var shown: [LedgerRow] { tab == 1 ? rows.filter { $0.delta > 0 } : tab == 2 ? rows.filter { $0.delta < 0 } : rows }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
+        ScrollView {
                 VStack(spacing: 16) {
-                    balanceCard
+                    LiveWalletCard(motionAllowed: !showHistory && !showGifts && !showInfo && !buy && !pickFriend && sendTo == nil, owner: model.me?.name ?? "", username: model.me?.username ?? "", front: { balanceCard })
                     HStack(spacing: 8) {
                         quickAction("plus", "Пополнить") { buy = true }
                         quickAction("paperplane.fill", "Отправить") { pickFriend = true }
-                        quickAction("clock.arrow.circlepath", "История") {
-                            withAnimation(reduced ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo("walletHistory", anchor: .top) }
-                        }
                         if RemoteConfig.shared.on("gifts") {
                             quickAction("gift.fill", "Подарки") { showGifts = true }
                         }
+                        quickAction("clock.arrow.circlepath", "История") { tab = 0; showHistory = true }
                     }
                     HStack {
-                        Text("История операций").font(.system(size: 21, weight: .bold)).foregroundColor(Theme.text)
+                        Text("Последние операции").font(.system(size: 21, weight: .bold)).foregroundColor(Theme.text)
                         Spacer()
-                    }.id("walletHistory")
-                    segmented
-                    history
+                    }
+                    history(Array(rows.prefix(3)))
+                    Button { tab = 0; showHistory = true } label: {
+                        HStack(spacing: 8) {
+                            Text("Показать все операции").font(.system(size: 15, weight: .semibold))
+                            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold))
+                        }.foregroundColor(Theme.a1).frame(maxWidth: .infinity).frame(height: 48)
+                            .lumoGlass(Capsule(), interactive: true)
+                    }.buttonStyle(BouncyButtonStyle(drop: true))
                     if RemoteConfig.shared.on("gifts") {
                         HStack {
                             Text("На что потратить").font(.system(size: 20, weight: .bold)).foregroundColor(Theme.text)
@@ -265,9 +270,8 @@ struct WalletView: View {
                     payInfo
                     Color.clear.frame(height: 90)
                 }.padding(.horizontal, 16).padding(.top, 12)
-            }
-            .refreshable { await lumens.load(); await reload() }
         }
+        .refreshable { await lumens.load(); await reload() }
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("Кошелёк").navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -279,6 +283,23 @@ struct WalletView: View {
         .task { await lumens.load(); await reload() }
         .onReceive(NotificationCenter.default.publisher(for: .lumoPaid)) { _ in Task { await reload() } }
         .sheet(isPresented: $buy) { BuyLumensSheet().environmentObject(model) }
+        .sheet(isPresented: $showHistory) {
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 14) {
+                        segmented
+                        history(shown)
+                        if rows.count >= 80 {
+                            Text("Показаны последние 80 операций, доступных в текущей истории.").font(.footnote).foregroundColor(Theme.muted)
+                        }
+                    }.padding(16)
+                }
+                .refreshable { await reload() }
+                .background(Theme.bg.ignoresSafeArea())
+                .navigationTitle("История операций").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { showHistory = false } } }
+            }.presentationDetents([.large])
+        }
         .sheet(isPresented: $showInfo) { LumenInfoSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showGifts, onDismiss: { Task { await lumens.load(); await reload() } }) {
             NavigationStack { GiftsView().environmentObject(model) }
@@ -408,15 +429,15 @@ struct WalletView: View {
         .padding(3).lumoGlass(Capsule())
     }
 
-    @ViewBuilder private var history: some View {
-        if shown.isEmpty {
+    @ViewBuilder private func history(_ entries: [LedgerRow]) -> some View {
+        if entries.isEmpty {
             VStack(spacing: 6) {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 28)).foregroundColor(Theme.muted.opacity(0.6))
                 Text(loaded ? "Операций пока нет" : "Загрузка…").font(.system(size: 15)).foregroundColor(Theme.muted)
             }.frame(maxWidth: .infinity).padding(.vertical, 28)
         } else {
             LazyVStack(spacing: 0) {
-                ForEach(Array(shown.enumerated()), id: \.element.id) { i, r in
+                ForEach(Array(entries.enumerated()), id: \.element.id) { i, r in
                     if i > 0 { Divider().overlay(Theme.line).padding(.leading, 70) }
                     HStack(spacing: 12) {
                         icon(r)
@@ -485,7 +506,7 @@ struct WalletView: View {
     private func reload() async {
         let a = await lumens.history()
         await model.loadProfiles(a.compactMap { $0.refUser })
-        withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) { rows = a; loaded = true }
+        withAnimation(reduced ? nil : .easeInOut(duration: 0.24)) { rows = a.sorted { $0.at == $1.at ? $0.id > $1.id : $0.at > $1.at }; loaded = true }
     }
 
     private func claim() {
@@ -494,6 +515,150 @@ struct WalletView: View {
             defer { busy = false }
             do { let n = try await lumens.claim(); model.say("Получено: \(n) \(lumenWord(n))"); await reload() }
             catch { model.say(error.localizedDescription) }
+        }
+    }
+}
+
+// MARK: - Физическая карта внутреннего кошелька
+// Данные Core Motion остаются на устройстве; обновляется только эта маленькая View.
+private struct WalletCardFace: AnimatableModifier {
+    var angle: Double
+    var animatableData: Double {
+        get { angle }
+        set { angle = newValue }
+    }
+    func body(content: Content) -> some View {
+        content
+            .opacity(cos(angle * .pi / 180) > 0 ? 1 : 0)
+            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
+    }
+}
+
+private struct LiveWalletCard<Front: View>: View {
+    let motionAllowed: Bool
+    let owner: String
+    let username: String
+    @ViewBuilder var front: () -> Front
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage("lumo.wallet.motion") private var motionEnabled = true
+    @State private var manager = CMMotionManager()
+    @State private var pitch: Double = 0
+    @State private var roll: Double = 0
+    @State private var turn: Double = 0
+    @GestureState private var drag: CGFloat = 0
+
+    private var running: Bool { motionAllowed && motionEnabled && !reduced && phase == .active }
+    private var backVisible: Bool { cos(turn * .pi / 180) < 0 }
+    private var angle: Double { turn + (reduced ? 0 : Double(drag) * 0.7) }
+    private var lightCenter: UnitPoint {
+        UnitPoint(x: 0.5 + roll / 45, y: 0.5 - pitch / 45)
+    }
+
+    var body: some View {
+        VStack(spacing: 7) {
+            ZStack {
+                front().overlay { reflection }
+                    .modifier(WalletCardFace(angle: angle))
+                    .accessibilityHidden(backVisible)
+                back.overlay { reflection }
+                    .modifier(WalletCardFace(angle: angle + 180))
+                    .accessibilityHidden(!backVisible)
+            }
+            .frame(height: 195)
+            .rotation3DEffect(.degrees(reduced ? 0 : pitch), axis: (x: 1, y: 0, z: 0), perspective: 0.35)
+            .rotation3DEffect(.degrees(reduced ? 0 : roll), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
+            .contentShape(RoundedRectangle(cornerRadius: 28))
+            .onTapGesture { flip() }
+            .simultaneousGesture(DragGesture(minimumDistance: 12)
+                .updating($drag) { value, state, _ in
+                    guard !reduced, abs(value.translation.width) > abs(value.translation.height) else { return }
+                    state = min(220, max(-220, value.translation.width))
+                }
+                .onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height), abs(value.translation.width) > 65 else { return }
+                    flip(direction: value.translation.width > 0 ? 1 : -1)
+                })
+            .animation(reduced ? nil : .spring(response: 0.48, dampingFraction: 0.83), value: turn)
+            .animation(reduced ? nil : .spring(response: 0.38, dampingFraction: 0.84), value: drag == 0)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: Text("Перевернуть карту")) { flip() }
+            HStack(spacing: 10) {
+                Button { flip() } label: {
+                    Label("Перевернуть карту", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted)
+                        .padding(.horizontal, 10).frame(height: 34)
+                        .lumoGlass(Capsule(), interactive: true)
+                }.buttonStyle(BouncyButtonStyle(drop: true))
+                if manager.isDeviceMotionAvailable && !reduced {
+                    Button { motionEnabled.toggle() } label: {
+                        Image(systemName: "gyroscope")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(motionEnabled ? Theme.a1 : Theme.muted)
+                            .frame(width: 34, height: 34).lumoGlass(Circle(), interactive: true)
+                    }.buttonStyle(BouncyButtonStyle(drop: true))
+                    .accessibilityLabel(motionEnabled ? "Выключить реакцию на наклон" : "Включить реакцию на наклон")
+                }
+            }
+        }
+        .task(id: running) { await trackMotion() }
+        .onDisappear { manager.stopDeviceMotionUpdates() }
+    }
+
+    private var reflection: some View {
+        RoundedRectangle(cornerRadius: 28)
+            .fill(RadialGradient(colors: [.white.opacity(0.23), .white.opacity(0.04), .clear], center: lightCenter, startRadius: 0, endRadius: 185))
+            .allowsHitTesting(false)
+    }
+
+    private var back: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Lumo Wallet", systemImage: "wallet.bifold.fill").font(.system(size: 16, weight: .semibold))
+                Spacer()
+                LumenGem(size: 29)
+            }
+            RoundedRectangle(cornerRadius: 5).fill(.black.opacity(0.32))
+                .frame(height: 27)
+                .overlay(alignment: .trailing) { Image(systemName: "sparkle").font(.caption).padding(.trailing, 10) }
+            Text("Владелец кошелька").font(.caption).foregroundColor(.white.opacity(0.75))
+            Text(owner.isEmpty ? "Lumo" : owner).font(.system(size: 20, weight: .semibold)).lineLimit(1)
+            if !username.isEmpty { Text("@" + username).font(.caption).foregroundColor(.white.opacity(0.72)).lineLimit(1) }
+            Spacer(minLength: 0)
+            Text("Внутренний кошелёк · не банковская карта").font(.system(size: 10)).foregroundColor(.white.opacity(0.8))
+        }.foregroundColor(.white).padding(19).frame(maxWidth: .infinity, alignment: .leading).frame(height: 195)
+            .background(LinearGradient(colors: scheme == .dark ? [Color(hex: 0x171625), Color(hex: 0x4D3D87)] : [Color(hex: 0x5541BD), Color(hex: 0x927AF3)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 28))
+            .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.28), lineWidth: 1))
+            .shadow(color: Color(hex: 0x7055E7).opacity(0.2), radius: 12, y: 7)
+    }
+
+    private func flip(direction: Double = 1) {
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        withAnimation(reduced ? nil : .spring(response: 0.55, dampingFraction: 0.83)) { turn += direction * 180 }
+    }
+
+    @MainActor private func trackMotion() async {
+        guard running, manager.isDeviceMotionAvailable else {
+            pitch = 0; roll = 0
+            return
+        }
+        manager.deviceMotionUpdateInterval = 1.0 / 30.0
+        manager.startDeviceMotionUpdates(using: .xArbitraryZVertical)
+        defer { manager.stopDeviceMotionUpdates() }
+        var zeroPitch: Double?
+        var zeroRoll: Double?
+        while !Task.isCancelled {
+            if let attitude = manager.deviceMotion?.attitude {
+                if zeroPitch == nil { zeroPitch = attitude.pitch; zeroRoll = attitude.roll }
+                let p = attitude.pitch - (zeroPitch ?? attitude.pitch)
+                let r = attitude.roll - (zeroRoll ?? attitude.roll)
+                let targetP = max(-15.0, min(15.0, atan2(sin(p), cos(p)) * 48))
+                let targetR = max(-15.0, min(15.0, atan2(sin(r), cos(r)) * 48))
+                if abs(targetP - pitch) > 0.07 { pitch += (targetP - pitch) * 0.24 }
+                if abs(targetR - roll) > 0.07 { roll += (targetR - roll) * 0.24 }
+            }
+            do { try await Task.sleep(nanoseconds: 33_333_333) } catch { break }
         }
     }
 }

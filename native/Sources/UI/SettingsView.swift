@@ -170,6 +170,7 @@ struct SettingsView: View {
                 }.padding(18).foregroundColor(Theme.text).presentationDetents([.medium, .large])
             }
         }
+        .environment(\.flowSettingsStyle, true)
     }
 
     private var divider: some View { Divider().overlay(Theme.line).padding(.leading, 50) }
@@ -489,10 +490,12 @@ struct MyProfileView: View {
 
 /// Карточка со скруглением как в Telegram
 struct TGCard<Content: View>: View {
+    @Environment(\.flowSettingsStyle) private var flow
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(spacing: 0) { content() }
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: flow ? 22 : 26, style: .continuous))
+            .overlay { if flow { RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.line, lineWidth: 0.6) } }
             .padding(.horizontal, 16)
     }
 }
@@ -516,6 +519,7 @@ struct TGHint: View {
 }
 
 struct TGIconRow: View {
+    @Environment(\.flowSettingsStyle) private var flow
     let icon: String
     let color: Color
     let title: String
@@ -524,11 +528,11 @@ struct TGIconRow: View {
     var chevron = true
     var body: some View {
         HStack(spacing: 16) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
-                .frame(width: 34, height: 34).background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(color))
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundColor(flow ? color : .white)
+                .frame(width: 34, height: 34).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(flow ? color.opacity(0.15) : color))
             Text(title).font(.system(size: 17)).foregroundColor(Theme.text).lineLimit(1)
             Spacer(minLength: 8)
-            if let v = value { Text(v).font(.system(size: 17)).foregroundColor(valueColor).lineLimit(1) }
+            if let v = value { Text(v).font(.system(size: flow ? 13 : 17)).foregroundColor(valueColor).lineLimit(1) }
             if chevron { Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.muted.opacity(0.6)) }
         }
         .padding(.horizontal, 18).frame(minHeight: 56)
@@ -914,6 +918,8 @@ struct NotificationsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                FlowSettingsHero(icon: "bell.badge", title: "Всегда на связи", detail: "Управляйте уведомлениями и режимом тишины.")
+                SectionTitle(text: "Уведомления")
                 SettingsGroup {
                     SettingsRow(icon: "bell.badge.fill", color: Color(hex: 0xff5b5b), title: "Уведомления, когда Lumo свёрнут",
                                 subtitle: "Сообщения и звонки приходят сразу. Расходует больше батареи") {
@@ -930,6 +936,7 @@ struct NotificationsView: View {
                 Text("Если смахнуть Lumo из списка открытых приложений, iOS его закроет — тогда уведомления придут только через Telegram-бота.")
                     .font(.footnote).foregroundColor(Theme.muted).padding(.horizontal, 24)
 
+                SectionTitle(text: "Режим тишины")
                 SettingsGroup {
                     NavigationLink(value: SettingsPage.dnd) { DNDSettingsRow() }
                 }
@@ -992,55 +999,42 @@ struct PrivacyView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                TGCard {
-                    NavigationLink(value: SettingsPage.blocked) {
-                        TGIconRow(icon: "hand.raised.fill", color: Theme.danger, title: "Заблокированные",
-                                  value: model.blockedByMe.isEmpty ? "Никого" : "\(model.blockedByMe.count)")
-                    }
-                    .buttonStyle(RowButtonStyle())
-                }
-                .padding(.top, 12)
-                TGCard {
-                    Button { if e2e.status == .ready { Task { model.say(await e2e.autoBackup() ? "Ключи сохранены автоматически" : "Не удалось сохранить ключи, попробуйте позже") } } else if e2e.status == .needRestore { e2e.promptBackup = true } } label: {
-                        TGIconRow(icon: "lock.shield.fill", color: Theme.a1, title: "Сквозное шифрование",
-                                  value: e2e.status == .ready ? (e2e.backedUp ? "Копия ключей сохранена" : "Автоматическое сохранение") : "Восстановить ключ")
-                    }
-                    .buttonStyle(RowButtonStyle())
-                }
-                .padding(.top, 12)
-                TGCard {
-                    NavigationLink(value: SettingsPage.twofa) {
-                        TGIconRow(icon: "lock.shield.fill", color: Color(hex: 0xff8a3d), title: "Двухэтапная защита", value: store.tfa ? "Включена" : "Выключена")
-                    }
-                    .buttonStyle(RowButtonStyle())
-                }
-                .padding(.top, 12)
-                TGCard {
-                    Button { showLock = true } label: {
-                        TGIconRow(icon: "lock.fill", color: Color(hex: 0x5b6cff), title: "Блокировка приложения", value: ex.hasLock ? "Включена" : "Код при входе")
-                    }
-                    .buttonStyle(RowButtonStyle())
-                }
-                .padding(.top, 12)
-                Text("КОНФИДЕНЦИАЛЬНОСТЬ").font(.system(size: 13)).foregroundColor(Theme.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 32).padding(.top, 26).padding(.bottom, 8)
+            VStack(spacing: 12) {
+                FlowSettingsHero(icon: "shield.lefthalf.filled", title: "Ваше пространство", detail: "Контролируйте видимость данных и безопасность аккаунта.")
+                SectionTitle(text: "Конфиденциальность")
                 TGCard {
                     ForEach(Array(privacyItems.enumerated()), id: \.offset) { i, it in
                         NavigationLink(value: it.key == "messages" ? SettingsPage.msgPrivacy : SettingsPage.privacyKey(it.key)) {
-                            HStack {
-                                Text(it.title).font(.system(size: 17)).foregroundColor(Theme.text)
-                                Spacer()
-                                Text(it.key == "messages" ? (model.me?.privacy["msg_prem"] == "premium" ? "Контакты и Premium" : "Все") : privLabel(it.key == "phone" ? (model.me?.privacy["phone"] ?? "contacts") : (model.me?.priv(it.key) ?? "all"))).font(.system(size: 17)).foregroundColor(Theme.muted)
-                                Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.muted.opacity(0.6))
-                            }
-                            .padding(.horizontal, 20).frame(height: 58).contentShape(Rectangle())
-                        }
-                        .buttonStyle(RowButtonStyle())
-                        if i < privacyItems.count - 1 { Divider().overlay(Theme.line).padding(.leading, 20) }
+                            let icon: String = it.key == "phone" || it.key == "calls" ? "phone" : it.key == "seen" ? "clock" : it.key == "photo" ? "photo" : it.key == "voice" ? "waveform" : it.key == "birthday" ? "birthday.cake" : it.key == "invites" ? "person.2" : it.key == "messages" ? "message" : "person"
+                            TGIconRow(icon: icon, color: Theme.a1, title: it.title,
+                                      value: it.key == "messages" ? (model.me?.privacy["msg_prem"] == "premium" ? "Контакты и Premium" : "Все") : privLabel(it.key == "phone" ? (model.me?.privacy["phone"] ?? "contacts") : (model.me?.priv(it.key) ?? "all")))
+                        }.buttonStyle(RowButtonStyle())
+                        if i < privacyItems.count - 1 { Divider().overlay(Theme.line).padding(.leading, 68) }
                     }
+                    Divider().overlay(Theme.line).padding(.leading, 68)
+                    NavigationLink(value: SettingsPage.blocked) {
+                        TGIconRow(icon: "hand.raised.fill", color: Theme.danger, title: "Заблокированные", value: model.blockedByMe.isEmpty ? "Никого" : "\(model.blockedByMe.count)")
+                    }.buttonStyle(RowButtonStyle())
                 }
-                TGHint(text: "Вы можете выбрать, кому разрешаете приглашать Вас в группы и каналы.")
+                SectionTitle(text: "Безопасность")
+                TGCard {
+                    Button { showLock = true } label: {
+                        TGIconRow(icon: "lock.fill", color: Theme.a1, title: "Блокировка приложения", value: ex.hasLock ? "Включена" : "Код при входе")
+                    }.buttonStyle(RowButtonStyle())
+                    Divider().overlay(Theme.line).padding(.leading, 68)
+                    NavigationLink(value: SettingsPage.twofa) {
+                        TGIconRow(icon: "lock.shield.fill", color: Color(hex: 0xff8a3d), title: "Двухэтапная защита", value: store.tfa ? "Включена" : "Выключена")
+                    }.buttonStyle(RowButtonStyle())
+                    Divider().overlay(Theme.line).padding(.leading, 68)
+                    Button { if e2e.status == .ready { Task { model.say(await e2e.autoBackup() ? "Ключи сохранены автоматически" : "Не удалось сохранить ключи, попробуйте позже") } } else if e2e.status == .needRestore { e2e.promptBackup = true } } label: {
+                        TGIconRow(icon: "lock.shield.fill", color: Theme.a1, title: "Сквозное шифрование", value: e2e.status == .ready ? (e2e.backedUp ? "Копия сохранена" : "Автоматически") : "Восстановить ключ")
+                    }.buttonStyle(RowButtonStyle())
+                    Divider().overlay(Theme.line).padding(.leading, 68)
+                    NavigationLink(value: SettingsPage.devices) {
+                        TGIconRow(icon: "laptopcomputer.and.iphone", color: Theme.a1, title: "Активные сеансы")
+                    }.buttonStyle(RowButtonStyle())
+                }
+                TGHint(text: "Настройки видимости применяются к вашему аккаунту.")
                 TGCard {
                     Button { showPolicy = true } label: {
                         TGIconRow(icon: "doc.text.fill", color: Color(hex: 0x13b0a5), title: "Политика конфиденциальности", value: "")
@@ -1069,8 +1063,7 @@ struct PrivacyKeyView: View {
         let opts = ["all", "contacts"] + ((item?.noneAllowed ?? true) ? ["none"] : [])
         ScrollView {
             VStack(spacing: 0) {
-                Text((item?.question ?? "").uppercased()).font(.system(size: 13)).foregroundColor(Theme.muted)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 32).padding(.top, 20).padding(.bottom, 8)
+                FlowSettingsHero(icon: "person.crop.circle.badge.checkmark", title: item?.title ?? "Конфиденциальность", detail: item?.question ?? "").padding(.vertical, 12)
                 TGCard {
                     ForEach(Array(opts.enumerated()), id: \.offset) { i, v in
                         Button {
@@ -1194,7 +1187,7 @@ struct BlockedView: View {
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .navigationTitle("Заблокированные")
+        .navigationTitle("Заблокированные пользователи")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.loadBlocks(); await model.loadProfiles(Array(model.blockedByMe)) }
     }
@@ -1204,7 +1197,8 @@ struct AboutView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                Image("LaunchLogo").resizable().scaledToFit().frame(width: 96, height: 96).padding(.top, 20)
+                Image("LaunchLogo").resizable().scaledToFit().frame(width: 96, height: 96).padding(19)
+                    .background(Theme.a1.opacity(0.10), in: RoundedRectangle(cornerRadius: 27)).padding(.top, 20)
                 Text("Lumo").font(.system(size: 30, weight: .heavy))
                 BetaBadge()
                 Text(Config.versionLabel).foregroundColor(Theme.muted)

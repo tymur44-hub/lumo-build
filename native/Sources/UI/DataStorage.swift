@@ -194,11 +194,29 @@ struct DataStorageView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                NavigationLink { StorageUsageView() } label: {
+                    HStack(spacing: 16) {
+                        let used = max(0, usage ?? 0)
+                        let total = max(1, used + DeviceStorage.freeSpace)
+                        ZStack {
+                            Circle().stroke(Theme.a1.opacity(0.14), lineWidth: 9)
+                            Circle().trim(from: 0, to: CGFloat(min(1.0, Double(used) / Double(total)))).stroke(Theme.a1, style: StrokeStyle(lineWidth: 9, lineCap: .round)).rotationEffect(.degrees(-90))
+                            Image(systemName: "internaldrive.fill").foregroundColor(Theme.a1)
+                        }.frame(width: 62, height: 62)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(usage.map(DeviceStorage.fmt) ?? "…").font(.system(size: 25, weight: .bold)).foregroundColor(Theme.text)
+                            Text("Локальные данные Lumo").font(.caption).foregroundColor(Theme.muted)
+                            Text("Управление кэшем").font(.caption.weight(.semibold)).foregroundColor(Theme.a1)
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right").foregroundColor(Theme.muted)
+                    }.padding(17).background(Theme.panel, in: RoundedRectangle(cornerRadius: 23))
+                        .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(Theme.line, lineWidth: 0.6)).padding(.horizontal, 14)
+                }.buttonStyle(BouncyButtonStyle(drop: true))
+                SectionTitle(text: "Память и трафик")
                 SettingsGroup {
                     NavigationLink { StorageUsageView() } label: {
-                        SettingsRow(icon: "chart.pie.fill", color: Color(hex: 0xf4a73a), title: "Использование памяти") {
-                            Text(usage.map(DeviceStorage.fmt) ?? "…").foregroundColor(Theme.muted)
-                        }
+                        SettingsRow(icon: "trash", color: Theme.a1, title: "Очистить кэш", subtitle: "Выберите данные для очистки")
                     }
                     Divider().overlay(Theme.line).padding(.leading, 50)
                     NavigationLink { NetUsageView() } label: {
@@ -227,6 +245,9 @@ struct DataStorageView: View {
                         .padding(.vertical, 12)
                     }
                     .disabled(ad.isDefault)
+                }
+                SettingsGroup {
+                    NavigationLink { DevicesView() } label: { SettingsRow(icon: "laptopcomputer.and.iphone", color: Theme.a1, title: "Управление устройствами") }
                 }
                 Text("Медиа меньше указанного размера скачиваются сами, остальное — по нажатию. Всё скачанное хранится на телефоне и открывается без интернета.")
                     .font(.footnote).foregroundColor(Theme.muted).padding(.horizontal, 24)
@@ -306,7 +327,7 @@ struct StorageUsageView: View {
                             Text(DeviceStorage.fmt(chosen)).font(.system(size: 17, weight: .semibold)).opacity(0.7)
                         }
                         .foregroundColor(.white).frame(maxWidth: .infinity).frame(height: 52)
-                        .background(Theme.accent, in: Capsule())
+                        .lumoGlass(Capsule(), interactive: true, tint: Theme.a1)
                     }
                     .disabled(chosen == 0 || clearing)
                     .opacity(chosen == 0 ? 0.5 : 1)
