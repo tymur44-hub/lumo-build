@@ -61,7 +61,7 @@ struct ChatInfoView: View {
                 else { hero; actions }
                 if let c = chat {
                     if c.isPrivate { privateSections(c) } else { groupSections(c) }
-                    PremiumChatRows(chat: c)
+                    if model.isPremium { PremiumChatRows(chat: c) }
                     // публикации и подарки собеседника + медиа, файлы, голосовые и ссылки — одной строкой вкладок
                     SharedMediaSection(chatId: c.id,
                                        profileUser: (c.isPrivate && !saved && !(c.peerBot || (model.profiles[c.peerId ?? ""]?.isBot ?? false))) ? c.peerId : nil)
@@ -71,7 +71,7 @@ struct ChatInfoView: View {
             .padding(.top, 4)
         }
         .islandPortraitOverlay()
-        .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
+        .safeAreaInset(edge: .top, spacing: 0) { profileNavigation }
         .coordinateSpace(name: "pscroll")
         .onPull { y in
             portraitPull.update(y)
@@ -87,20 +87,8 @@ struct ChatInfoView: View {
             if y < -40, heroExpanded { heroExpanded = false }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .toolbarBackground(.hidden, for: .navigationBar)
-        .navigationTitle("")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                if let c = chat, canEdit(c) {
-                    Button("Изм.") {
-                        if c.isPrivate { aliasEdit = true }
-                        else { editChat = true }
-                    }
-                    .font(.system(size: 17, weight: .semibold))
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
+        .background(SwipeBackInstaller().frame(width: 0, height: 0))
         .task {
             if model.demo == "qr" { try? await Task.sleep(nanoseconds: 800_000_000); showQR = true }
             if model.demo == "contact" { try? await Task.sleep(nanoseconds: 1_200_000_000); aliasEdit = true }
@@ -149,6 +137,22 @@ struct ChatInfoView: View {
                 if let d = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: d) { await model.setChatAvatar(chatId, img) }
             }
         }
+    }
+
+    private var profileNavigation: some View {
+        HStack {
+            Button { dismiss() } label: {
+                Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold))
+                    .foregroundColor(Theme.text).frame(width: 46, height: 46).lumoGlass(Circle(), interactive: true)
+            }.buttonStyle(BouncyButtonStyle(glass: false)).accessibilityLabel("Назад")
+            Spacer()
+            if let c = chat, canEdit(c) {
+                Button { if c.isPrivate { aliasEdit = true } else { editChat = true } } label: {
+                    Image(systemName: "pencil").font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(Theme.text).frame(width: 46, height: 46).lumoGlass(Circle(), interactive: true)
+                }.buttonStyle(BouncyButtonStyle(glass: false)).accessibilityLabel("Изменить")
+            }
+        }.padding(.horizontal, 14).padding(.vertical, 4)
     }
 
     private func canEdit(_ c: ChatItem) -> Bool {
@@ -323,61 +327,63 @@ struct ChatInfoView: View {
         Button { dismiss(); onSearch() } label: { Label("Поиск в переписке", systemImage: "magnifyingglass") }
         if !saved {
             Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
-                Label(c.muted ? "Включить уведомления" : "Выключить уведомления",
-                      systemImage: c.muted ? "bell" : "bell.slash")
+                Label(c.muted ? "Включить уведомления" : "Без звука", systemImage: c.muted ? "bell" : "bell.slash")
             }
-        }
-        if c.isPrivate, !saved, let pid = c.peerId, pid != model.myId, !(c.peerBot || (model.profiles[pid]?.isBot ?? false)) {
-            Button { lumenTarget = LumenTarget(id: pid) } label: { Label("Отправить люмены", systemImage: "sparkle") }
-            Button { giftTarget = GiftTarget(id: pid) } label: { Label("Подарить подарок", systemImage: "gift") }
         }
         if c.isPrivate, let p = c.peerId, p != model.myId, !model.isBotUser(p) {
-            Button {
-                Task { if model.isContact(p) { await model.removeContact(p) } else { await model.addContact(p) } }
-            } label: {
-                Label(model.isContact(p) ? "Удалить из контактов" : "Добавить в контакты",
-                      systemImage: model.isContact(p) ? "person.badge.minus" : "person.badge.plus")
-            }
-        }
-        if let u = c.isPrivate ? c.peerUsername : c.username, !u.isEmpty {
-            Button {
-                UIPasteboard.general.string = "@" + u
-                model.say("Юзернейм скопирован")
-            } label: { Label("Скопировать @" + u, systemImage: "doc.on.doc") }
-        }
-        Button { Task { await model.setPinned(c.id, !c.pinned) } } label: {
-            Label(c.pinned ? "Открепить чат" : "Закрепить чат", systemImage: c.pinned ? "pin.slash" : "pin")
-        }
-        Button { model.premium { showBub = true } } label: { Label("Цвет сообщений ★", systemImage: "paintpalette") }
-        if !c.isChannel {
-            Button { model.premium { showWall = true } } label: { Label("Изменить обои ★", systemImage: "photo.artframe") }
-        }
-        if !c.isChannel, c.isPrivate || c.isAdmin {
-            let on = prot.map[c.id] == true
-            Button {
-                if on { Task { await prot.set(c.id, false) } } else { model.premium { Task { await prot.set(c.id, true) } } }
-            } label: { Label(on ? "Разрешить пересылку и скриншоты" : "Запретить пересылку и скриншоты ★", systemImage: "shield.lefthalf.filled") }
-        }
-        Button { confirmClear = true } label: { Label("Очистить историю", systemImage: "eraser") }
-        if c.isPrivate, let p = c.peerId, p != model.myId {
-            let blocked = model.blockedByMe.contains(p)
-            if model.isBotUser(p) {
-                Button(role: blocked ? nil : .destructive) { Task { await model.setBotStopped(p, chatId: c.id, !blocked) } } label: {
-                    Label(blocked ? "Перезапустить бота" : "Остановить бота", systemImage: blocked ? "play.fill" : "stop.fill")
+            Menu {
+                Button { Task { if model.isContact(p) { await model.removeContact(p) } else { await model.addContact(p) } } } label: {
+                    Label(model.isContact(p) ? "Удалить из контактов" : "Добавить в контакты", systemImage: model.isContact(p) ? "person.badge.minus" : "person.badge.plus")
                 }
-            } else {
-                Button(role: blocked ? nil : .destructive) { Task { await model.setBlocked(p, !blocked) } } label: {
-                    Label(blocked ? "Разблокировать" : "Заблокировать", systemImage: blocked ? "lock.open" : "hand.raised")
+            } label: { Label("Контакт", systemImage: "person.crop.circle") }
+            if !saved && !c.peerBot {
+                Menu {
+                    Button { lumenTarget = LumenTarget(id: p) } label: { Label("Отправить люмены", systemImage: "sparkle") }
+                    Button { giftTarget = GiftTarget(id: p) } label: { Label("Подарить подарок", systemImage: "gift") }
+                } label: { Label("Люмены и подарки", systemImage: "gift") }
+            }
+        }
+        if model.isPremium {
+            Menu {
+                Button { model.premium { showBub = true } } label: { Label("Цвет сообщений", systemImage: "paintpalette") }
+                if !c.isChannel {
+                    Button { model.premium { showWall = true } } label: { Label("Обои чата", systemImage: "photo.artframe") }
                 }
-            }
-            Button(role: .destructive) { report = ReportTarget(user: p, chat: c.id, message: nil) } label: {
-                Label("Пожаловаться", systemImage: "exclamationmark.bubble")
-            }
+            } label: { Label("Оформление", systemImage: "paintpalette") }
         }
-        if !c.isPrivate {
-            Button { report = ReportTarget(user: nil, chat: c.id, message: nil) } label: { Label("Пожаловаться", systemImage: "exclamationmark.bubble") }
-        }
-        Button(role: .destructive) { deleting = c } label: { Label(c.deleteTitle, systemImage: c.deleteIcon) }
+        Menu {
+            Button { Task { await model.setPinned(c.id, !c.pinned) } } label: {
+                Label(c.pinned ? "Открепить чат" : "Закрепить чат", systemImage: c.pinned ? "pin.slash" : "pin")
+            }
+            if model.isPremium, !c.isChannel, c.isPrivate || c.isAdmin {
+                let on = prot.map[c.id] == true
+                Button {
+                    if on { Task { await prot.set(c.id, false) } } else { model.premium { Task { await prot.set(c.id, true) } } }
+                } label: { Label(on ? "Разрешить копирование" : "Защита от копирования", systemImage: "shield.lefthalf.filled") }
+            }
+            Button { confirmClear = true } label: { Label("Очистить историю", systemImage: "eraser") }
+            Section {
+                if c.isPrivate, let p = c.peerId, p != model.myId {
+                    let blocked = model.blockedByMe.contains(p)
+                    if model.isBotUser(p) {
+                        Button(role: blocked ? nil : .destructive) { Task { await model.setBotStopped(p, chatId: c.id, !blocked) } } label: {
+                            Label(blocked ? "Перезапустить бота" : "Остановить бота", systemImage: blocked ? "play.fill" : "stop.fill")
+                        }
+                    } else {
+                        Button(role: blocked ? nil : .destructive) { Task { await model.setBlocked(p, !blocked) } } label: {
+                            Label(blocked ? "Разблокировать" : "Заблокировать", systemImage: blocked ? "lock.open" : "hand.raised")
+                        }
+                    }
+                    Button(role: .destructive) { report = ReportTarget(user: p, chat: c.id, message: nil) } label: {
+                        Label("Пожаловаться", systemImage: "exclamationmark.bubble")
+                    }
+                }
+                if !c.isPrivate {
+                    Button(role: .destructive) { report = ReportTarget(user: nil, chat: c.id, message: nil) } label: { Label("Пожаловаться", systemImage: "exclamationmark.bubble") }
+                }
+                Button(role: .destructive) { deleting = c } label: { Label(c.deleteTitle, systemImage: c.deleteIcon) }
+            }
+        } label: { Label("Управление чатом", systemImage: "shield") }
     }
 
     // Keep Menu's native label free of glass. Otherwise iOS may add a

@@ -1,6 +1,32 @@
 import SwiftUI
 import UIKit
 
+private struct ChatSearchTermKey: EnvironmentKey { static let defaultValue = "" }
+extension EnvironmentValues {
+    var chatSearchTerm: String {
+        get { self[ChatSearchTermKey.self] }
+        set { self[ChatSearchTermKey.self] = newValue }
+    }
+}
+private func searchMarked(_ input: AttributedString, _ query: String) -> AttributedString {
+    let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !q.isEmpty else { return input }
+    var a = input
+    let plain = String(a.characters) as NSString
+    var remaining = NSRange(location: 0, length: plain.length)
+    while remaining.length > 0 {
+        let match = plain.range(of: q, options: [.caseInsensitive], range: remaining)
+        guard match.location != NSNotFound, match.length > 0 else { break }
+        if let r = Range<AttributedString.Index>(match, in: a) {
+            a[r].backgroundColor = Color(hex: 0xEACB65)
+            a[r].foregroundColor = Color.black
+        }
+        let end = match.location + match.length
+        remaining = NSRange(location: end, length: plain.length - end)
+    }
+    return a
+}
+
 struct IdentifiedURL: Identifiable {
     let id = UUID()
     let url: URL
@@ -115,6 +141,7 @@ struct DayLabel: View {
 
 /// Одна строка ленты: сообщение с учётом группировки (как на сайте: «хвостик» у последнего, аватар в группах)
 struct MessageRow: View {
+    @Environment(\.chatSearchTerm) private var searchTerm
     @EnvironmentObject var model: AppModel
     @EnvironmentObject var look: Appearance
     @ObservedObject private var ex = ExtraStore.shared
@@ -533,7 +560,7 @@ struct MessageRow: View {
                         let isBot = (model.chat(m.chatId)?.peerBot == true) || (m.senderId.flatMap { model.profiles[$0]?.isBot } ?? false) || (model.chat(m.chatId)?.peerId.flatMap { model.profiles[$0]?.isBot } ?? false)
                         let segs = quoteSegments(b)
                         if segs.count == 1 && !segs[0].quote {
-                            (Text(richText(b, cmds: isBot, spoilerKey: "\(m.id)")).foregroundColor(mine ? .white : Theme.text)
+                            (Text(searchMarked(richText(b, cmds: isBot, spoilerKey: "\(m.id)"), searchTerm)).foregroundColor(mine ? .white : Theme.text)
                              + (timeInReacts ? Text("") : timeReserveText))
                                 .font(.system(size: look.fontSize))
                                 .tint(mine ? .white : Theme.a2)
@@ -542,7 +569,7 @@ struct MessageRow: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 ForEach(Array(segs.enumerated()), id: \.offset) { k, sg in
                                     let isLast = k == segs.count - 1
-                                    let t = (Text(richText(sg.text, cmds: isBot, spoilerKey: "\(m.id)")).foregroundColor(mine ? .white : Theme.text)
+                                    let t = (Text(searchMarked(richText(sg.text, cmds: isBot, spoilerKey: "\(m.id)"), searchTerm)).foregroundColor(mine ? .white : Theme.text)
                                              + (isLast && !timeInReacts ? timeReserveText : Text("")))
                                         .font(.system(size: look.fontSize))
                                         .tint(mine ? .white : Theme.a2)
@@ -669,7 +696,11 @@ struct MessageRow: View {
                 if m.pending { Image(systemName: "clock").font(.system(size: 10)) }
                 else {
                     let read = (chat?.othersReadAt ?? .distantPast) >= m.createdAt
-                    Image(systemName: read ? "checkmark.circle.fill" : "checkmark").font(.system(size: 10.5, weight: .bold))
+                    ZStack(alignment: .trailing) {
+                        Image(systemName: "checkmark").offset(x: read ? -4 : 0)
+                        Image(systemName: "checkmark").opacity(read ? 1 : 0).scaleEffect(read ? 1 : 0.5)
+                    }.font(.system(size: 10.5, weight: .bold)).frame(width: 16)
+                        .animation(.easeInOut(duration: 0.22), value: read)
                 }
             }
         }

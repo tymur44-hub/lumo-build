@@ -62,6 +62,15 @@ struct ChatView: View {
     @ObservedObject private var prot = ProtStore.shared
     private var isProt: Bool { prot.map[chatId] == true }
     @State private var showSearch = false
+    @State private var searchQuery = ""
+    @State private var searchHits: [Message] = []
+    @State private var searchIndex = 0
+    @State private var searchingHistory = false
+    @State private var jumpingSearch = false
+    @State private var searchJumpTask: Task<Void, Never>?
+    @FocusState private var searchFocus: Bool
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+
     @State private var confirmClear = false
     @State private var confirmLeave = false
     @State private var deleting: ChatItem?
@@ -152,7 +161,11 @@ struct ChatView: View {
     var body: some View {
         chatBody
             .toolbar(.hidden, for: .navigationBar)
-            .safeAreaInset(edge: .top, spacing: 0) { glassHeader }
+            .safeAreaInset(edge: .top, spacing: 0) { if showSearch { inlineSearchHeader } else { glassHeader } }
+            .onChange(of: showSearch) { open in
+                if open { searchFocus = true } else { searchFocus = false; searchJumpTask?.cancel(); jumpingSearch = false; searchQuery = ""; searchHits = []; highlight = nil }
+            }
+            .task(id: searchQuery) { await runInlineSearch() }
             .onAppear { if model.openInfoFor == chatId { model.openInfoFor = nil; showInfo = true } }
             .onChange(of: model.openInfoFor) { v in if v == chatId { model.openInfoFor = nil; showInfo = true } }
             // свайп вправо — назад (своя панель вместо системной, поэтому включаем его явно)
@@ -175,6 +188,7 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom) {
             // панель выбора лежит поверх поля ввода (оно остаётся на месте и невидимо),
             // чтобы высота снизу не менялась и лента не дёргалась
+            if showSearch { inlineSearchBar } else {
             VStack(spacing: 0) {
                 Group {
                     if isBotChat, let pid = chat?.peerId, let mb = model.botMenus[pid], mb.count == 2 {
@@ -196,6 +210,7 @@ struct ChatView: View {
             .opacity(selecting ? 0 : 1)
             .allowsHitTesting(!selecting)
             .overlay(alignment: .bottom) { if selecting { selectionBar } }
+            }
         }
         .overlay {
             if confirmDelete { deleteOverlay }
@@ -304,7 +319,7 @@ struct ChatView: View {
             ChatInfoView(chatId: chatId, onSearch: {
                 Task { try? await Task.sleep(nanoseconds: 450_000_000); showSearch = true }
             })
-            .profileDestination(profileSpace)
+            // Use one standard interactive pop for the profile, not a second zoom recognizer.
         }
         .sheet(item: $forwarding) { b in ForwardView(messages: b.messages).environmentObject(model) }
         .modifier(TranslateHost(text: $translateText))
@@ -340,9 +355,7 @@ struct ChatView: View {
             Button("Копировать") { UIPasteboard.general.string = transcript; model.say("Скопировано") }
             Button("Закрыть", role: .cancel) {}
         } message: { Text(transcript ?? "") }
-        .sheet(isPresented: $showSearch) {
-            ChatSearchView(chatId: chatId) { id in highlight = id }.environmentObject(model)
-        }
+
         .confirmationDialog("Очистить историю этого чата? Сообщения пропадут только у вас.", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Очистить", role: .destructive) { Task { await model.clearChat(chatId) } }
         }
@@ -737,6 +750,7 @@ struct ChatView: View {
                                            if (model.messages[chatId] ?? []).contains(where: { $0.id == id }) { highlight = id }
                                            else { model.say("Сообщение не найдено в загруженной истории") }
                                        })
+                                .environment(\.chatSearchTerm, showSearch ? searchQuery : "")
                                 .background(RoundedRectangle(cornerRadius: 12).fill(highlight == f.id ? Theme.a1.opacity(0.25) : Color.clear))
                         }
                         .rotationEffect(.degrees(180))
@@ -745,7 +759,7 @@ struct ChatView: View {
                         .onAppear { scrollInfo.appear(f.id, f.message.createdAt) }
                         .onDisappear { scrollInfo.disappear(f.id) }
                         // новое сообщение «выезжает» снизу, удалённое быстро сжимается
-                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
+                        .transition(.asymmetric(insertion: reducedMotion ? .opacity : .scale(scale: 0.38, anchor: f.message.senderId == model.myId ? .topTrailing : .topLeading).combined(with: .opacity),
                                                 removal: .opacity.combined(with: .scale(scale: 0.85))))
                     }
                     if model.hasMore[chatId] == true {
@@ -768,6 +782,7 @@ struct ChatView: View {
             .onChange(of: model.messages[chatId]?.count ?? 0) { _ in tryRestore(proxy) }
             .onChange(of: model.messages[chatId]?.last?.id) { _ in
                 refreshMentions()
+                if showSearch { return }
                 if model.messages[chatId]?.last?.senderId == model.myId {
                     withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .top) }
                 } else if !atBottom {
@@ -816,7 +831,7 @@ struct ChatView: View {
             .onChange(of: highlight) { id in
                 guard let id = id else { return }
                 withAnimation(Motion.snappy) { proxy.scrollTo(id, anchor: .center) }
-                Task { try? await Task.sleep(nanoseconds: 1_600_000_000); if highlight == id { highlight = nil } }
+                Task { try? await Task.sleep(nanoseconds: 1_600_000_000); if highlight == id && !showSearch { highlight = nil } }
             }
         }
     }
@@ -883,7 +898,7 @@ struct ChatView: View {
     }
 
     private func loadOlder() {
-        guard !loadingOlder else { return }
+        guard !loadingOlder, !jumpingSearch else { return }
         loadingOlder = true
         Task {
             await model.loadMessages(chatId, older: true)
@@ -895,6 +910,73 @@ struct ChatView: View {
 
     // MARK: верхняя панель «жидкое стекло», как в Telegram: «назад» с числом непрочитанных, имя по центру, аватар справа
     private var otherUnread: Int { model.chats.filter { !$0.muted && $0.id != chatId }.reduce(0) { $0 + $1.unread } }
+
+    private func openInlineSearch() {
+        guard !showSearch else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.22)) { showSearch = true }
+    }
+    private var inlineSearchHeader: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundColor(Theme.muted)
+                TextField("Поиск в чате", text: $searchQuery)
+                    .focused($searchFocus).submitLabel(.search).foregroundColor(Theme.text)
+                if !searchQuery.isEmpty {
+                    Button { searchQuery = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted).frame(width: 32, height: 36).contentShape(Rectangle()) }
+                        .accessibilityLabel("Очистить поиск")
+                }
+            }.padding(.horizontal, 14).frame(height: 46).lumoGlass(Capsule())
+            Button { withAnimation(.easeInOut(duration: 0.2)) { showSearch = false } } label: {
+                Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text)
+                    .frame(width: 46,height: 46).lumoGlass(Circle(), interactive: true)
+            }.buttonStyle(BouncyButtonStyle(glass: false)).accessibilityLabel("Закрыть поиск")
+        }.padding(.horizontal, 12).padding(.vertical, 5)
+    }
+    private var inlineSearchBar: some View {
+        HStack(spacing: 12) {
+            if searchingHistory || jumpingSearch { ProgressView() }
+            Text(searchingHistory ? "Поиск…" : searchQuery.isEmpty ? "Введите слово или фразу" : searchHits.isEmpty ? "Ничего не найдено" : "\(searchIndex + 1) из \(searchHits.count)")
+                .font(.subheadline).foregroundColor(Theme.muted).lineLimit(1)
+            Spacer()
+            ForEach([-1, 1], id: \.self) { step in
+                Button { searchIndex += step; jumpToSearchHit() } label: {
+                    Image(systemName: step < 0 ? "chevron.up" : "chevron.down").font(.system(size: 16, weight: .semibold))
+                        .frame(width: 42,height: 42).lumoGlass(Circle(), interactive: true)
+                }.disabled(searchingHistory || jumpingSearch || searchIndex + step < 0 || searchIndex + step >= searchHits.count)
+            }
+        }.padding(.horizontal, 14).padding(.vertical, 5).background(Theme.panel)
+    }
+    @MainActor private func runInlineSearch() async {
+        searchJumpTask?.cancel(); jumpingSearch = false
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        searchHits = []; searchIndex = 0; highlight = nil
+        guard showSearch, !q.isEmpty else { searchingHistory = false; return }
+        searchingHistory = true
+        do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+        let hits = await model.searchMessages(chatId, q)
+        guard !Task.isCancelled, showSearch, q == searchQuery.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
+        searchHits = hits; searchingHistory = false
+        jumpToSearchHit()
+    }
+    private func jumpToSearchHit() {
+        guard searchHits.indices.contains(searchIndex) else { return }
+        let id = searchHits[searchIndex].id
+        searchJumpTask?.cancel()
+        searchJumpTask = Task { @MainActor in
+            jumpingSearch = true
+            defer { if !Task.isCancelled { jumpingSearch = false } }
+            while showSearch && !Task.isCancelled && !(model.messages[chatId] ?? []).contains(where: { $0.id == id }) {
+                guard model.hasMore[chatId] == true else { break }
+                let before = model.messages[chatId]?.count ?? 0
+                await model.loadMessages(chatId, older: true)
+                if model.messages[chatId]?.count == before { break }
+            }
+            guard !Task.isCancelled, showSearch else { return }
+            if (model.messages[chatId] ?? []).contains(where: { $0.id == id }) { highlight = id }
+            else { model.say("Сообщение не удалось загрузить") }
+        }
+    }
 
     private var glassHeader: some View {
         let saved = chat?.isPrivate == true && chat?.peerId == model.myId
@@ -971,8 +1053,7 @@ struct ChatView: View {
                 .padding(.horizontal, 22).frame(height: 46)
                 .background(Theme.panel, in: Capsule())
         } else {
-            Button { showInfo = true } label: {
-                HStack(spacing: 9) {
+            HStack(spacing: 9) {
                     AvatarView(name: chat?.displayName ?? "", url: chat?.displayAvatar, color: chat?.displayColor ?? 0, size: 34,
                                online: chat?.isPrivate == true && !saved && model.isOnline(chat?.peerId),
                                icon: saved ? "bookmark.fill" : nil,
@@ -982,9 +1063,11 @@ struct ChatView: View {
                     .padding(.leading, 6).padding(.trailing, 14).frame(minHeight: 46)
                     .contentShape(Capsule())
                     .lumoGlass(Capsule(), interactive: true)
-            }
-            .buttonStyle(BouncyButtonStyle(glass: false))
-            .profileSource(profileSpace)
+            .onTapGesture { showInfo = true }
+            .onLongPressGesture(minimumDuration: 0.38) { openInlineSearch() }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: Text("Открыть профиль")) { showInfo = true }
+            .accessibilityAction(named: Text("Поиск по чату")) { openInlineSearch() }
         }
     }
     }
@@ -1072,7 +1155,7 @@ struct ChatView: View {
 
     private var menu: some View {
         Menu {
-            Button { showSearch = true } label: { Label("Поиск по чату", systemImage: "magnifyingglass") }
+            Button { openInlineSearch() } label: { Label("Поиск по чату", systemImage: "magnifyingglass") }
             if let c = chat {
                 Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
                     Label(c.muted ? "Включить уведомления" : "Без звука", systemImage: c.muted ? "bell" : "bell.slash")
@@ -1080,11 +1163,11 @@ struct ChatView: View {
                 Button { Task { await model.setPinned(c.id, !c.pinned) } } label: {
                     Label(c.pinned ? "Открепить чат" : "Закрепить чат", systemImage: c.pinned ? "pin.slash" : "pin")
                 }
-                Button { model.premium { showBubSheet = true } } label: { Label("Цвет сообщений ★", systemImage: "paintpalette") }
-                if !c.isChannel {
+                if model.isPremium { Button { model.premium { showBubSheet = true } } label: { Label("Цвет сообщений", systemImage: "paintpalette") } }
+                if model.isPremium && !c.isChannel {
                     Button { model.premium { showWall = true } } label: { Label("Изменить обои ★", systemImage: "photo.artframe") }
                 }
-                if !c.isChannel, c.isPrivate || c.isAdmin {
+                if model.isPremium, !c.isChannel, c.isPrivate || c.isAdmin {
                     let on = prot.map[c.id] == true
                     Button {
                         if on { Task { await prot.set(c.id, false) } } else { model.premium { Task { await prot.set(c.id, true) } } }

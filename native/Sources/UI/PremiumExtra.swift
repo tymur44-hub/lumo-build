@@ -365,10 +365,11 @@ struct ExtraProfileRow: View {
     @Binding var show: Bool
 
     var body: some View {
-        Button { model.premium { show = true } } label: {
-            TGIconRow(icon: "link", color: Color(hex: 0xffb020), title: "Расширенный профиль", value: "Ссылки · Premium")
+        if model.isPremium {
+            Button { model.premium { show = true } } label: {
+                TGIconRow(icon: "link", color: Color(hex: 0xffb020), title: "Расширенный профиль", value: "Ссылки")
+            }.buttonStyle(RowButtonStyle())
         }
-        .buttonStyle(RowButtonStyle())
     }
 }
 

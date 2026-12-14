@@ -639,9 +639,9 @@ extension View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             if let t = tint {
-                if interactive { self.glassEffect(.regular.tint(t).interactive(), in: shape) }
+                if interactive { self.contentShape(shape).glassEffect(.regular.tint(t).interactive(), in: shape).contentShape(shape) }
                 else { self.glassEffect(.regular.tint(t), in: shape) }
-            } else if interactive { self.glassEffect(.regular.interactive(), in: shape) }
+            } else if interactive { self.contentShape(shape).glassEffect(.regular.interactive(), in: shape).contentShape(shape) }
             else { self.glassEffect(.regular, in: shape) }
         } else {
             self.lumoMaterial(shape, tint: tint)
@@ -655,7 +655,8 @@ extension View {
         self.background { shape.fill(tint?.opacity(0.75) ?? .clear) }
             .background(.ultraThinMaterial, in: shape)
             .background(Theme.panel.opacity(0.4), in: shape)
-            .overlay(shape.stroke(Theme.line))
+            .overlay(shape.stroke(Theme.line).allowsHitTesting(false))
+            .contentShape(shape)
     }
 
     /// Фон верхней панели: на iOS 26 — прозрачный (система рисует стекло), раньше — сплошной

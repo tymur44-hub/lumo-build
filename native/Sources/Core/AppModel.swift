@@ -360,7 +360,8 @@ final class AppModel: ObservableObject {
     func switchAccount(_ id: String) async {
         guard let acc = Accounts.shared.list.first(where: { $0.id == id }) else { return }
         // снимок старого аккаунта — потом он «перелистнётся», как страница книги
-        AccountFlip.shared.capture()
+        guard id != myId, !AccountFlip.shared.switching else { return }
+        AccountFlip.shared.begin(name: acc.name, avatar: acc.avatar)
         if loggedIn { presence(false); resetAfterLogout() }
         API.shared.restore(acc.session)
         loggedIn = true
@@ -1132,7 +1133,7 @@ final class AppModel: ObservableObject {
             t.id = base + i
             temps.append(t)
         }
-        messages[chatId, default: []].append(contentsOf: temps)
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { messages[chatId, default: []].append(contentsOf: temps) }
         for (i, p) in parts.enumerated() { uploadProgress[temps[i].id] = 0; uploadBytes[temps[i].id] = p.data.count }
         Task {
             var urls = [String?](repeating: nil, count: parts.count)
@@ -1510,22 +1511,37 @@ final class AppModel: ObservableObject {
     }
 
     func searchMessages(_ chatId: String, _ q: String) async -> [Message] {
-        if chat(chatId)?.isPrivate == true {
-            // личные чаты зашифрованы: ищем на устройстве среди последних сообщений
-            await prep(chatId)
-            let all = (try? await API.shared.select("lm_messages", ["select": "*", "chat_id": "eq." + chatId, "deleted": "eq.false", "order": "id.desc", "limit": "600"])) ?? []
-            let needle = q.lowercased()
-            let found = all.map { dec(Message(json: $0)) }
-                .filter { $0.kind != "system" && $0.kind != "call" && ($0.body ?? "").lowercased().contains(needle) }
-                .prefix(60)
-            for m in found { replyCache[m.id] = m }
-            return Array(found)
+        guard let owner = myId else { return [] }
+        let needle = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return [] }
+        await prep(chatId)
+        if cleared[chatId] == nil {
+            let r = try? await API.shared.select("lm_members", ["select": "cleared_at", "chat_id": "eq." + chatId, "user_id": "eq." + owner]).first
+            cleared[chatId] = r?.date("cleared_at") ?? .distantPast
         }
-        let rows = (try? await API.shared.select("lm_messages", ["select": "*", "chat_id": "eq." + chatId, "deleted": "eq.false",
-                                                                 "body": "ilike.*" + q + "*", "order": "id.desc", "limit": "60"])) ?? []
-        let list = rows.map { Message(json: $0) }
-        for m in list { replyCache[m.id] = m }
-        return list
+        let hiddenRows = (try? await API.shared.select("lm_hidden", ["select": "message_id", "chat_id": "eq." + chatId])) ?? []
+        guard owner == myId, !Task.isCancelled else { return [] }
+        let excluded = Set(hiddenRows.compactMap { $0.int("message_id") }).union(hidden)
+        var found: [Message] = []
+        var cursor: Int?
+        // Search all message types locally, never transmit a private-chat query.
+        while !Task.isCancelled, owner == myId, found.count < 60 {
+            var params = ["select": "*", "chat_id": "eq." + chatId, "deleted": "eq.false", "order": "id.desc", "limit": "150"]
+            if let cursor = cursor { params["id"] = "lt.\(cursor)" }
+            if let since = cleared[chatId], since != .distantPast { params["created_at"] = "gt." + DateParser.string(since) }
+            guard let rows = try? await API.shared.select("lm_messages", params), owner == myId, !Task.isCancelled else { break }
+            let page = rows.map { dec(Message(json: $0)) }
+            found += page.filter { !excluded.contains($0.id) && $0.kind != "system" && $0.kind != "call" && ($0.body ?? "").localizedCaseInsensitiveContains(needle) }
+            guard rows.count == 150, let last = page.last?.id, last != cursor else { break }
+            cursor = last
+        }
+        guard !Task.isCancelled, owner == myId else { return [] }
+        if found.isEmpty {
+            found = (messages[chatId] ?? []).reversed().filter { !$0.deleted && !excluded.contains($0.id) && ($0.body ?? "").localizedCaseInsensitiveContains(needle) }
+        }
+        let result = Array(found.prefix(60))
+        for item in result { replyCache[item.id] = item }
+        return result
     }
 
     /// «Прочитать все»: сразу на экране, на сервер — по каждому чату
@@ -1595,7 +1611,7 @@ final class AppModel: ObservableObject {
         if let p = pendingId { pid = p } else {
             let temp = Message(pendingIn: chatId, sender: me, kind: kind, body: body, meta: meta, replyTo: replyTo)
             pid = temp.id
-            messages[chatId, default: []].append(temp)
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { messages[chatId, default: []].append(temp) }
         }
         func insertRow() async throws -> JSON? {
             var wire = body
@@ -1655,7 +1671,7 @@ final class AppModel: ObservableObject {
                    body: String? = nil, replyTo: Int? = nil, local: URL? = nil) {
         guard let me = myId else { return }
         let temp = Message(pendingIn: chatId, sender: me, kind: kind, body: body, meta: meta, replyTo: replyTo, local: local)
-        messages[chatId, default: []].append(temp)
+        withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { messages[chatId, default: []].append(temp) }
         Task {
             var data = data, ext = ext, contentType = contentType, meta = meta
             // видео с камеры сжимаем до 720p — меньше ждать отправки и меньше трафика у получателей
@@ -1993,7 +2009,7 @@ final class AppModel: ObservableObject {
                 list.remove(at: i)
             }
             list.append(m)
-            messages[m.chatId] = sorted(list)
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { messages[m.chatId] = sorted(list) }
         }
         if let s = m.senderId { typing[m.chatId]?[s] = nil }
         if m.kind == "call" { Task { await loadCalls() } }

@@ -140,7 +140,7 @@ struct PremiumChatRows: View {
     private var canTTL: Bool { !chat.isChannel && !(chat.isPrivate && (chat.peerId == model.myId || chat.peerBot)) }
 
     var body: some View {
-        if canTTL || (chat.isChannel && chat.isAdmin) {
+        if model.isPremium && (canTTL || (chat.isChannel && chat.isAdmin)) {
             SettingsGroup {
                 if canTTL {
                     Button { showTTL = true } label: {

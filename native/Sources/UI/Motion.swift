@@ -27,6 +27,7 @@ final class FullSwipeBack: NSObject, UIGestureRecognizerDelegate {
         pan.setValue(targets, forKey: "targets")
         pan.delegate = self
         pan.maximumNumberOfTouches = 1
+        pan.require(toFail: edge)
         nav.view.addGestureRecognizer(pan)
     }
 
@@ -40,6 +41,7 @@ final class FullSwipeBack: NSObject, UIGestureRecognizerDelegate {
             guard v.x > 0, abs(v.x) > abs(v.y) * 1.4, t.x >= 0 else { return false }
             // не трогаем горизонтальные ленты (альбомы, истории, ползунки)
             let p = pan.location(in: pan.view)
+            guard p.x > 28 else { return false }
             if let hit = pan.view?.hitTest(p, with: nil), blocksSwipe(hit) { return false }
         }
         return true
@@ -50,8 +52,7 @@ final class FullSwipeBack: NSObject, UIGestureRecognizerDelegate {
     /// жесты содержимого (нажатие и удержание на кружке, фото и т. п.) не мешают свайпу назад;
     /// с прокруткой списка — не одновременно, чтобы чат не ехал вбок и вниз сразу
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-        guard g is UIPanGestureRecognizer, !(g is UIScreenEdgePanGestureRecognizer) else { return false }
-        return !(other.view is UIScrollView)
+        return false
     }
 
     private func blocksSwipe(_ v: UIView) -> Bool {

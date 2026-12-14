@@ -25,6 +25,7 @@ struct ChatListView: View {
     @ObservedObject private var fstore = FolderStore.shared
     @State private var editFolder: FolderStore.Folder?
     @State private var newFolder = false
+    @State private var manageFolders = false
     @State private var showArchive = false
     @State private var showNew = false
     @State private var deleting: ChatItem?
@@ -331,6 +332,7 @@ struct ChatListView: View {
                             .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
                             .contextMenu {
                                 Button { editFolder = f } label: { Label("Изменить папку", systemImage: "pencil") }
+                                Button { manageFolders = true } label: { Label("Изменить порядок", systemImage: "arrow.left.arrow.right") }
                                 Button(role: .destructive) { if customFolder == f.id { customFolder = nil }; fstore.delete(f.id) } label: { Label("Удалить папку", systemImage: "trash") }
                             }
                         }
@@ -344,9 +346,12 @@ struct ChatListView: View {
         .padding(.horizontal, 14)
         .padding(.bottom, 6)
         .sheet(isPresented: $newFolder) {
-            FolderEditor(folder: .init(id: UUID().uuidString, name: "", icon: "folder.fill", chats: []), isNew: true).environmentObject(model)
+            FolderEditor(folder: .init(id: UUID().uuidString, name: "", icon: "folder.fill", chats: []), isNew: true, onSaved: { id in withAnimation(.spring(response: 0.3,dampingFraction: 0.8)) { customFolder = id } }).environmentObject(model)
         }
         .sheet(item: $editFolder) { f in FolderEditor(folder: f, isNew: false).environmentObject(model) }
+        .sheet(isPresented: $manageFolders) { FolderManagementView().environmentObject(model) }
+        .onChange(of: fstore.hiddenBuiltins) { _ in if !fstore.visible(folder) { folder = .all } }
+        .onChange(of: fstore.folders) { values in if let id = customFolder, !values.contains(where: { $0.id == id }) { customFolder = nil } }
     }
 
     private var addFolderChip: some View {
@@ -355,10 +360,12 @@ struct ChatListView: View {
                 .frame(width: 38, height: 38).contentShape(Circle())
         }
         .buttonStyle(BouncyButtonStyle())
+        .contextMenu { Button { manageFolders = true } label: { Label("Управление папками", systemImage: "folder") } }
+        .accessibilityLabel("Новая папка")
     }
 
     @ViewBuilder private var builtinChips: some View {
-        ForEach(ChatFolder.allCases, id: \.self) { f in
+        ForEach(ChatFolder.allCases.filter { fstore.visible($0) }, id: \.self) { f in
             Button {
                 withAnimation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77)) { folder = f; customFolder = nil }
             } label: {
@@ -484,7 +491,7 @@ struct ChatListView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { folderSwiping = false }
                     guard !SwipeEdge.isEdge(g.startLocation.x), swipeOpen == nil,
                           abs(g.translation.width) > 70, abs(g.translation.width) > abs(g.translation.height) * 1.6 else { return }
-                    let all = ChatFolder.allCases
+                    let all = ChatFolder.allCases.filter { fstore.visible($0) }
                     guard let i = all.firstIndex(of: folder) else { return }
                     let j = g.translation.width < 0 ? i + 1 : i - 1
                     guard all.indices.contains(j) else { return }
