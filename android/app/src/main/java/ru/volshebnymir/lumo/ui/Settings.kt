@@ -91,7 +91,7 @@ fun SettingsScreen() {
         }
     }
     val scroll=rememberScrollState()
-    val main=listOf(Triple(Icons.Filled.Palette,"Оформление",Screen.Appearance),Triple(Icons.Filled.Notifications,"Уведомления и звуки",Screen.Notifications),Triple(Icons.Filled.Lock,"Конфиденциальность",Screen.Privacy),Triple(Icons.Filled.Storage,"Данные и память",Screen.DataStorage),Triple(Icons.Filled.Devices,"Устройства",Screen.Devices),Triple(Icons.Filled.Language,"Язык",Screen.Language))
+    val main=listOf(Triple(Icons.Filled.Palette,"Оформление",Screen.Appearance),Triple(Icons.Filled.Notifications,"Уведомления и звуки",Screen.Notifications),Triple(Icons.Filled.Lock,"Конфиденциальность и безопасность",Screen.Privacy),Triple(Icons.Filled.Storage,"Данные и память",Screen.DataStorage),Triple(Icons.Filled.Devices,"Устройства",Screen.Devices),Triple(Icons.Filled.Language,"Язык",Screen.Language))
     val colors=listOf(0xFF9276E5,0xFFE48B95,0xFF649DE6,0xFF61BEA2,0xFFE9AD68,0xFFA08BDE)
     Box(Modifier.fillMaxSize().background(p.bg)){
         Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding(),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -352,7 +352,19 @@ fun PrivacyScreen() {
     val me = AppModel.me
     LaunchedEffect(Unit) { AppModel.loadBlocks(); AppModel.loadMe() }
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TopBar("Конфиденциальность")
+        TopBar("Lumo Security")
+        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(80.dp).clip(RoundedCornerShape(28.dp)).background(p.accent), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Shield, null, tint = Color.White, modifier = Modifier.size(42.dp))
+            }
+            Text("Lumo Security", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
+            Text("Защита аккаунта, переписки и устройств", color = p.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
+        Card {
+            SettingsRow(Icons.Filled.Shield, p.a1, "Защита входа", if (PhoneStore.tfa) "Двухэтапная" else "Настройте") { AppModel.push(Screen.TwoFa) }
+            SettingsRow(Icons.Filled.Devices, p.a1, "Активные сеансы", "Управление устройствами") { AppModel.push(Screen.Devices) }
+        }
+        Text("Статусы показывают текущие настройки, а не гарантируют отсутствие рисков.", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp))
         Card {
             SettingsRow(Icons.Filled.Block, p.danger, "Заблокированные", if (AppModel.blockedByMe.isEmpty()) "Никого" else "${AppModel.blockedByMe.size}") { AppModel.push(Screen.Blocked) }
         }

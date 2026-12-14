@@ -173,13 +173,13 @@ fun PhoneAuthScreen(bind: Boolean, required: Boolean = false, onClose: () -> Uni
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Spacer(Modifier.height(16.dp))
                 val ic: ImageVector = when (step) { PStep.Phone -> Icons.Filled.Phone; PStep.Code -> Icons.Filled.Sms; PStep.Name -> Icons.Filled.Person; PStep.Username -> Icons.Filled.AlternateEmail; else -> Icons.Filled.Lock }
-                Box(Modifier.size(84.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(ic, null, tint = Color.White, modifier = Modifier.size(38.dp)) }
+                Box(Modifier.size(92.dp).clip(RoundedCornerShape(29.dp)).background(p.accent), contentAlignment = Alignment.Center) { Icon(ic, null, tint = Color.White, modifier = Modifier.size(38.dp)) }
                 Text(when (step) {
                     PStep.Phone -> if (bind) "Привяжите номер телефона" else "Ваш номер телефона"
                     PStep.Code -> "Введите код"; PStep.Name -> "Как вас зовут?"; PStep.Username -> "Придумайте юзернейм"; else -> "Пароль защиты"
                 }, color = p.text, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
                 Text(when (step) {
-                    PStep.Phone -> if (bind) "Номер нужен для входа и защиты аккаунта. Видеть его можно ограничить в настройках." else "Мы отправим код в SMS или в Telegram. Если аккаунта с этим номером нет, он будет создан."
+                    PStep.Phone -> if (bind) "Номер нужен для входа и защиты аккаунта. Видеть его можно ограничить в настройках." else "Введите российский номер для входа или создания аккаунта."
                     PStep.Code -> if (chan == "telegram") (if (tgDirect) "Код отправлен вам в Telegram (бот Lumo)" else "Откройте бота Lumo в Telegram, нажмите «Старт» и поделитесь номером — код придёт в чат") else "Код отправлен на " + PhoneStore.pretty(full)
                     PStep.Name -> "Имя и фамилия по желанию — их увидят ваши контакты. Можно пропустить."
                     PStep.Username -> "По юзернейму вас смогут найти. Латиница, цифры и _, от 3 символов."
@@ -188,8 +188,14 @@ fun PhoneAuthScreen(bind: Boolean, required: Boolean = false, onClose: () -> Uni
                 Spacer(Modifier.height(4.dp))
                 when (step) {
                     PStep.Phone -> {
-                        Row(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(16.dp)).background(p.panel2).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("🇷🇺 +7", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(p.panel2).border(1.dp, p.a1.copy(alpha = 0.2f), RoundedCornerShape(24.dp))) {
+                        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("🇷🇺 Россия", color = p.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Icon(Icons.Filled.CheckCircle, null, tint = p.a1, modifier = Modifier.size(20.dp))
+                        }
+                        HorizontalDivider(color = p.line)
+                        Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("+7", color = p.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.width(10.dp))
                             Box(Modifier.weight(1f)) {
                                 if (digits.isEmpty()) Text("900 123-45-67", color = p.muted, fontSize = 20.sp)
@@ -203,6 +209,7 @@ fun PhoneAuthScreen(bind: Boolean, required: Boolean = false, onClose: () -> Uni
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                     visualTransformation = PhoneMask)
                             }
+                        }
                         }
                         GradientButton("Получить код", busy, digits.length == 10) { sendCode() }
                     }

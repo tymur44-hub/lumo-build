@@ -49,7 +49,7 @@ struct PhoneAuthView: View {
 
     var body: some View {
         ZStack {
-            AuroraBackground(intensity: 0.4, speed: 0.6, base: Theme.bg, dim: 0).ignoresSafeArea()
+            Theme.bg.ignoresSafeArea()
             if step == .done {
                 SuccessBurst(title: mode == .bind ? "Номер привязан" : "Готово")
                     .transition(.opacity)
@@ -68,7 +68,7 @@ struct PhoneAuthView: View {
                     ScrollView {
                         VStack(spacing: 14) {
                             Image(systemName: icon).font(.system(size: 34, weight: .semibold)).foregroundColor(.white)
-                                .frame(width: 84, height: 84).background(Circle().fill(Theme.accent))
+                                .frame(width: 92, height: 92).background(Theme.accent, in: RoundedRectangle(cornerRadius: 29))
                                 .shadow(color: Theme.a1.opacity(0.4), radius: 14, y: 6).padding(.top, 30)
                             Text(title).font(.system(size: 26, weight: .heavy)).foregroundColor(Theme.text).multilineTextAlignment(.center)
                             Text(subtitle).font(.system(size: 15)).foregroundColor(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 20)
@@ -106,7 +106,7 @@ struct PhoneAuthView: View {
     }
     private var subtitle: String {
         switch step {
-        case .phone: return mode == .bind ? "Номер нужен для входа и защиты аккаунта. Видеть его можно ограничить в настройках." : "Мы отправим код в SMS или в Telegram. Если аккаунта ещё нет — он создастся."
+        case .phone: return mode == .bind ? "Номер нужен для входа и защиты аккаунта. Видеть его можно ограничить в настройках." : "Введите российский номер для входа или создания аккаунта."
         case .code:
             if chan == "telegram" { return tgDirect ? "Код отправлен вам в Telegram (бот Lumo)" : "Откройте бота Lumo в Telegram, нажмите «Старт» и поделитесь номером — код придёт в чат" }
             return "Код отправлен на " + PhoneStore.pretty(full)
@@ -121,13 +121,19 @@ struct PhoneAuthView: View {
         switch step {
         case .phone:
             VStack(spacing: 14) {
+                VStack(spacing: 0) {
+                    HStack { Text("🇷🇺 Россия").font(.subheadline.weight(.semibold)); Spacer(); Image(systemName: "checkmark.circle.fill").foregroundColor(Theme.a1) }.padding(16)
+                    Divider()
                 HStack(spacing: 8) {
                     Text("+7").font(.system(size: 20, weight: .semibold)).foregroundColor(Theme.text)
                     PhoneDigitsField(digits: Binding(get: { digits }, set: { digits = $0; error = nil }))
                     .frame(height: 40)
                 }
                 .padding(.horizontal, 16).frame(height: 56)
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16))
+                }
+                .foregroundColor(Theme.text)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 24))
+                .overlay(RoundedRectangle(cornerRadius: 24).stroke(Theme.a1.opacity(0.2), lineWidth: 1))
                 GradientButton(title: "Получить код", loading: busy) { sendCode() }
                     .opacity(digits.count == 10 ? 1 : 0.5).disabled(digits.count != 10)
                 if mode == .bind && !required {

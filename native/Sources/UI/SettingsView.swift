@@ -55,7 +55,7 @@ struct SettingsView: View {
                             divider
                             NavigationLink(value: SettingsPage.notifications) { SettingsRow(icon: "bell.fill", color: Color(hex: 0xE48B95), title: "Уведомления и звуки") }
                             divider
-                            NavigationLink(value: SettingsPage.privacy) { SettingsRow(icon: "lock.fill", color: Color(hex: 0x649DE6), title: "Конфиденциальность") }
+                            NavigationLink(value: SettingsPage.privacy) { SettingsRow(icon: "lock.fill", color: Color(hex: 0x649DE6), title: "Конфиденциальность и безопасность") }
                             divider
                             NavigationLink(value: SettingsPage.dataStorage) { SettingsRow(icon: "internaldrive.fill", color: Color(hex: 0x61BEA2), title: "Данные и память") }
                             divider
@@ -1000,7 +1000,15 @@ struct PrivacyView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                FlowSettingsHero(icon: "shield.lefthalf.filled", title: "Ваше пространство", detail: "Контролируйте видимость данных и безопасность аккаунта.")
+                FlowSettingsHero(icon: "shield.lefthalf.filled", title: "Lumo Security", detail: "Защита аккаунта, переписки и устройств")
+                TGCard {
+                    TGIconRow(icon: "checkmark.shield.fill", color: Theme.a1, title: "Защита входа", value: store.tfa ? "Двухэтапная" : "Настройте")
+                    Divider().overlay(Theme.line).padding(.leading, 68)
+                    TGIconRow(icon: "lock.fill", color: Theme.a1, title: "Блокировка", value: ex.hasLock ? "Включена" : "Не настроена")
+                    Divider().overlay(Theme.line).padding(.leading, 68)
+                    TGIconRow(icon: "key.fill", color: Theme.a1, title: "Ключи на устройстве", value: e2e.status == .ready ? "Доступны" : "Проверьте")
+                }
+                TGHint(text: "Статусы показывают текущие настройки, а не гарантируют отсутствие рисков.")
                 SectionTitle(text: "Конфиденциальность")
                 TGCard {
                     ForEach(Array(privacyItems.enumerated()), id: \.offset) { i, it in
@@ -1047,7 +1055,7 @@ struct PrivacyView: View {
         .background(Theme.bg.ignoresSafeArea())
         .fullScreenCover(isPresented: $showLock) { LockSettingsSheet().environmentObject(model) }
         .sheet(isPresented: $showPolicy) { PolicyView() }
-        .navigationTitle("Конфиденциальность")
+        .navigationTitle("Lumo Security")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.loadBlocks(); await model.loadMe(); await store.load() }
     }
