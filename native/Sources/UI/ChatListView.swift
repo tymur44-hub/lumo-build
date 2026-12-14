@@ -456,6 +456,7 @@ struct ChatListView: View {
             .padding(.horizontal, 8)
         }
         .coordinateSpace(name: "clist")
+        .modifier(StoryScrollGate(enabled: rcfg.on("stories"), open: storiesOpen, spread: $spread, commit: setStories))
         .onPreferenceChange(ProfileScrollKey.self) { y in
             listTop = y
             if y < -40, !searchHidden { searchHidden = true }
@@ -465,20 +466,22 @@ struct ChatListView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 12, coordinateSpace: .global)
                 .onChanged { g in
-                    if !storyGestureStarted {
-                        storyGestureStarted = true
-                        storyDragFromTop = !storiesOpen && listTop >= -5 && g.translation.height > 0 && abs(g.translation.height) > abs(g.translation.width) * 1.2 && rcfg.on("stories")
-                    }
-                    if !folderSwiping, abs(g.translation.height) > abs(g.translation.width) * 1.2, rcfg.on("stories") {
-                        if storyDragFromTop, !storiesOpen { spread = min(1, max(0, g.translation.height / 74)) }
+                    if #unavailable(iOS 18.0) {
+                        if !storyGestureStarted {
+                            storyGestureStarted = true
+                            storyDragFromTop = !storiesOpen && listTop >= -1 && g.translation.height > 0 && abs(g.translation.height) > abs(g.translation.width) * 1.2 && rcfg.on("stories")
+                        }
+                        if storyDragFromTop, !folderSwiping, !storiesOpen { spread = min(1, max(0, g.translation.height / 74)) }
                     }
                     if !folderSwiping, !SwipeEdge.isEdge(g.startLocation.x),
                        abs(g.translation.width) > 12, abs(g.translation.width) > abs(g.translation.height) * 1.2 { folderSwiping = true }
                 }
                 .onEnded { g in
-                    storyGestureStarted = false
-                    if storyDragFromTop { storyDragFromTop = false; setStories(g.translation.height > 48) }
-                    else if storiesOpen, g.translation.height < -12, abs(g.translation.height) > abs(g.translation.width) { setStories(false) }
+                    if #unavailable(iOS 18.0) {
+                        storyGestureStarted = false
+                        if storyDragFromTop { storyDragFromTop = false; setStories(g.translation.height > 48) }
+                        else if storiesOpen, g.translation.height < -12, abs(g.translation.height) > abs(g.translation.width) { setStories(false) }
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { folderSwiping = false }
                     guard !SwipeEdge.isEdge(g.startLocation.x), swipeOpen == nil,
                           abs(g.translation.width) > 70, abs(g.translation.width) > abs(g.translation.height) * 1.6 else { return }
@@ -884,6 +887,61 @@ struct SkeletonChatRow: View {
         .opacity(on ? 0.45 : 1)
         .onAppear {
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true).delay(delay)) { on = true }
+        }
+    }
+}
+
+
+/// A fresh touch at rest at the actual top is required; returning to the top
+/// during an existing drag or deceleration must never arm the stories.
+private struct StoryScrollGate: ViewModifier {
+    let enabled: Bool
+    let open: Bool
+    @Binding var spread: CGFloat
+    let commit: (Bool) -> Void
+    @State private var armed = false
+    @State private var interacting = false
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollPhaseChange { old, new, context in
+                    switch new {
+                    case .tracking:
+                        let top = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+                        armed = enabled && !open && old == .idle && abs(top) <= 1
+                        interacting = false
+                    case .interacting:
+                        interacting = true
+                        if old != .tracking && old != .interacting { armed = false }
+                    default:
+                        let finish = interacting && armed
+                        armed = false
+                        interacting = false
+                        if finish && !open { commit(enabled && spread >= 0.6) }
+                        else if !open && spread > 0 { commit(false) }
+                    }
+                }
+                .onScrollGeometryChange(for: CGFloat.self, of: { g in
+                    g.contentOffset.y + g.contentInsets.top
+                }, action: { previous, offset in
+                    guard enabled, interacting else { return }
+                    if open {
+                        if offset > 2 && offset > previous { commit(false) }
+                    } else if armed {
+                        if offset > 2 {
+                            armed = false
+                            commit(false)
+                        } else {
+                            spread = min(1, max(0, -offset / 46))
+                        }
+                    }
+                })
+                .onChange(of: enabled) { value in
+                    if !value { armed = false; interacting = false; commit(false) }
+                }
+        } else {
+            content
         }
     }
 }
