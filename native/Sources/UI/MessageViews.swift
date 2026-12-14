@@ -467,52 +467,57 @@ struct VoicePlaybackBar: View {
     @ObservedObject private var audio = AudioPlayer.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var excludingChat: String? = nil
+    var inFolders = false
     private var visible: Bool { audio.currentId != nil && audio.chatId != nil && audio.chatId != excludingChat && model.loggedIn }
 
     var body: some View {
         VStack(spacing: 0) {
-        if visible, let id = audio.currentId, let chat = audio.chatId {
-            VStack(spacing: 4) {
-                HStack(spacing: 9) {
-                    Button {
-                        model.pendingJump = id
-                        model.open(chat)
-                    } label: {
-                        HStack(spacing: 9) {
-                            AvatarView(name: model.displayName(audio.senderId), url: audio.senderId.flatMap { model.profiles[$0]?.avatarURL }, color: audio.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 32)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(model.displayName(audio.senderId)).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
-                                HStack(spacing: 5) {
-                                    Image(systemName: "waveform").foregroundColor(Theme.a1)
-                                    Text("Голосовое · " + Fmt.duration(audio.position)).foregroundColor(Theme.muted)
-                                }.font(.system(size: 11)).lineLimit(1)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                    }.buttonStyle(.plain)
-                    Button { audio.cycleSpeed() } label: {
-                        Text(audio.speed == 1.5 ? "1.5×" : audio.speed == 2 ? "2×" : "1×").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.a1).frame(width: 35, height: 34)
-                    }.buttonStyle(.plain).accessibilityLabel("Скорость")
-                    Button { audio.playing ? audio.pause() : audio.resume() } label: {
-                        Image(systemName: audio.playing ? "pause.fill" : "play.fill").font(.system(size: 17, weight: .bold)).foregroundColor(Theme.a1).frame(width: 34, height: 34)
-                    }.buttonStyle(.plain).accessibilityLabel(audio.playing ? "Пауза" : "Продолжить")
-                    Button { audio.stop() } label: {
-                        Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.muted).frame(width: 28, height: 34)
-                    }.buttonStyle(.plain).accessibilityLabel("Закрыть голосовое")
+            if visible, let id = audio.currentId, let chat = audio.chatId {
+                VStack(spacing: 0) {
+                    if inFolders { Rectangle().fill(Theme.line).frame(height: 0.5) }
+                    ZStack(alignment: .bottomLeading) {
+                        HStack(spacing: 2) {
+                            Button { audio.playing ? audio.pause() : audio.resume() } label: {
+                                Image(systemName: audio.playing ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 19, weight: .bold)).foregroundColor(Theme.text)
+                                    .frame(width: 44, height: 44)
+                            }.buttonStyle(.plain).accessibilityLabel(audio.playing ? "Пауза" : "Продолжить")
+                            Button {
+                                model.pendingJump = id
+                                model.open(chat)
+                            } label: {
+                                VStack(spacing: 2) {
+                                    Text(model.displayName(audio.senderId)).font(.system(size: 14, weight: .medium)).foregroundColor(Theme.text).lineLimit(1)
+                                    Text("Голосовое сообщение").font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1)
+                                }.frame(maxWidth: .infinity).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            Button { audio.cycleSpeed() } label: {
+                                VStack(spacing: 2) {
+                                    HStack(spacing: 2) { ForEach(0..<3) { i in Capsule().frame(width: CGFloat(3+i*2), height: 1.5) } }
+                                    Text(audio.speed == 1.5 ? "1.5×" : audio.speed == 2 ? "2×" : "1×").font(.system(size: 13, weight: .medium))
+                                    HStack(spacing: 2) { ForEach(0..<3) { i in Capsule().frame(width: CGFloat(3+i*2), height: 1.5) } }
+                                }.foregroundColor(Theme.muted).frame(width: 38, height: 44)
+                            }.buttonStyle(.plain).accessibilityLabel("Скорость")
+                            Button { audio.stop() } label: {
+                                Image(systemName: "xmark").font(.system(size: 16, weight: .medium)).foregroundColor(Theme.text).frame(width: 38, height: 44)
+                            }.buttonStyle(.plain).accessibilityLabel("Закрыть голосовое")
+                        }.padding(.horizontal, 5).frame(height: 48)
+                        GeometryReader { g in
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(Color.clear)
+                                Rectangle().fill(Theme.text).frame(width: max(0, min(g.size.width, g.size.width * audio.progress)), height: 2)
+                            }.frame(maxHeight: .infinity, alignment: .bottom)
+                                .contentShape(Rectangle())
+                                .gesture(DragGesture(minimumDistance: 0).onEnded { v in audio.seek(Double(v.location.x / max(1, g.size.width))) })
+                        }.frame(height: 9)
+                    }
                 }
-                GeometryReader { g in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Theme.line)
-                        Capsule().fill(Theme.a1).frame(width: max(0, min(g.size.width, g.size.width * audio.progress)))
-                    }.frame(height: 3).frame(maxHeight: .infinity).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onEnded { v in audio.seek(Double(v.location.x / max(1, g.size.width))) })
-                }.frame(height: 12)
-            }.padding(.horizontal, 12).padding(.vertical, 5)
-                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 0.5))
-                .padding(.horizontal, 12).padding(.vertical, 4)
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-        }
+                .background { if !inFolders { Color.clear.lumoGlass(Capsule()) } }
+                .clipShape(RoundedRectangle(cornerRadius: inFolders ? 0 : 24))
+                .padding(.horizontal, inFolders ? 0 : 14)
+                .padding(.vertical, inFolders ? 0 : 4)
+                .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .top)))
+            }
         }
         .clipped()
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: visible)

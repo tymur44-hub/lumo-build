@@ -130,7 +130,7 @@ struct ChatListView: View {
                     MiniPlayerBar()
                     BirthdayBar().padding(.horizontal, 14).padding(.top, 8)
                 }
-                VoicePlaybackBar()
+                if model.chatSearchActive { VoicePlaybackBar() }
                 if !searchHidden || model.chatSearchActive {
                     HStack {
                         SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused)
@@ -293,6 +293,7 @@ struct ChatListView: View {
     }
 
     private var folders: some View {
+        VStack(spacing: 0) {
         Group {
             if fstore.folders.isEmpty {
                 HStack(spacing: 2) { builtinChips; addFolderChip }
@@ -333,7 +334,11 @@ struct ChatListView: View {
                 }
             }
         }
-        .background(Theme.panel, in: Capsule())
+        VoicePlaybackBar(inFolders: true)
+        }
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 24))
+        .overlay(RoundedRectangle(cornerRadius: 24).stroke(Theme.line, lineWidth: 0.6).allowsHitTesting(false))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
         .padding(.horizontal, 14)
         .padding(.bottom, 6)
         .sheet(isPresented: $newFolder) {
