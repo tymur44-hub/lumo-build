@@ -24,6 +24,8 @@ struct ChatView: View {
     var pushed = true
 
     @State private var text = ""
+    @State private var openingMention = false
+    @State private var sendingCommand = false
     @MainActor private func restoreCloudDraft() async {
         guard let owner = model.myId, !model.pendingDraft(chatId) else { return }
         let before = model.draft(chatId) ?? ""
@@ -268,7 +270,9 @@ struct ChatView: View {
         .onChange(of: model.messages[chatId]?.last?.id) { _ in model.markRead(chatId); Task { await model.loadViews(chatId) } }
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == "lumo", url.host == "user" {
-                Task { await model.openByUsername(url.lastPathComponent) }
+                guard !openingMention else { return .handled }
+                openingMention = true
+                Task { await model.openByUsername(url.lastPathComponent); openingMention = false }
                 return .handled
             }
             if url.scheme == "lumo", url.host == "spoiler" {
@@ -280,8 +284,12 @@ struct ChatView: View {
                 return .handled
             }
             if url.scheme == "lumo", url.host == "cmd" {
+                guard isBotChat, !sendingCommand else { return .handled }
                 let cmd = "/" + url.lastPathComponent
-                Task { _ = await model.send(chatId: chatId, kind: "text", body: cmd) }
+                guard cmd.range(of: "^/[A-Za-z][A-Za-z0-9_]{0,31}$", options: .regularExpression) != nil else { return .handled }
+                sendingCommand = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                Task { _ = await model.send(chatId: chatId, kind: "text", body: cmd); sendingCommand = false }
                 return .handled
             }
             if url.scheme == "http" || url.scheme == "https" {

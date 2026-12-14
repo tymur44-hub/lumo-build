@@ -39,16 +39,15 @@ func richText(_ s0: String, cmds: Bool = false, spoilerKey: String? = nil) -> At
             let name = ns.substring(with: m.range(at: 1))
             guard let r = Range<AttributedString.Index>(m.range, in: a), let u = URL(string: "lumo://user/" + name) else { continue }
             a[r].link = u
-            a[r].inlinePresentationIntent = .stronglyEmphasized
+            a[r].underlineStyle = .single
         }
     }
-    if cmds, let re = try? NSRegularExpression(pattern: "(?<![\\w/])/([A-Za-z][A-Za-z0-9_]{1,31})") {
+    if cmds, let re = try? NSRegularExpression(pattern: "(?<![\\w/])/([A-Za-z][A-Za-z0-9_]{0,31})(?![A-Za-z0-9_])") {
         for m in re.matches(in: plain, range: NSRange(location: 0, length: ns.length)) {
             let name = ns.substring(with: m.range(at: 1))
             guard let r = Range<AttributedString.Index>(m.range, in: a), let u = URL(string: "lumo://cmd/" + name) else { continue }
             a[r].link = u
-            a[r].underlineStyle = nil
-            a[r].inlinePresentationIntent = .stronglyEmphasized
+            a[r].underlineStyle = .single
         }
     }
     // дата — подчёркнута, по нажатию показывается полностью; скрытый текст — «шум», открывается по нажатию
@@ -531,7 +530,7 @@ struct MessageRow: View {
                     } else if let b = m.body, !b.isEmpty, m.kind != "call" {
                         media
                         // время — в одной строке с концом текста (как на сайте), без лишней строки снизу
-                        let isBot = !mine && (m.senderId.flatMap { model.profiles[$0]?.isBot } ?? false)
+                        let isBot = (model.chat(m.chatId)?.peerBot == true) || (m.senderId.flatMap { model.profiles[$0]?.isBot } ?? false) || (model.chat(m.chatId)?.peerId.flatMap { model.profiles[$0]?.isBot } ?? false)
                         let segs = quoteSegments(b)
                         if segs.count == 1 && !segs[0].quote {
                             (Text(richText(b, cmds: isBot, spoilerKey: "\(m.id)")).foregroundColor(mine ? .white : Theme.text)

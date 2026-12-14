@@ -687,7 +687,37 @@ final class AppModel: ObservableObject {
         }
         profiles[p.id] = p
         if p.id == myId { say("Это ваш профиль"); return }
-        await openDM(p.id)
+        await openMentionChat(p)
+    }
+
+    private func openMentionChat(_ person: Profile) async {
+        let owner = myId
+        do {
+            guard let cid = try await API.shared.rpc("lm_open_dm", ["p_other": person.id]) as? String else {
+                say("Не удалось открыть переписку"); return
+            }
+            if chat(cid) == nil {
+                await loadChats()
+                if chat(cid) == nil, owner == myId {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    await loadChats()
+                }
+            }
+            guard owner == myId else { return }
+            guard chat(cid) != nil else { say("Переписка не загрузилась. Попробуйте ещё раз"); return }
+            await loadMessages(cid)
+            guard owner == myId else { return }
+            withAnimation(.easeInOut(duration: 0.24)) {
+                if tab == .chats {
+                    if path.last == cid { return }
+                    if let i = path.firstIndex(of: cid) { path = Array(path.prefix(i + 1)) }
+                    else { path.append(cid) }
+                } else {
+                    path = [cid]
+                    tab = .chats
+                }
+            }
+        } catch { say(error.localizedDescription) }
     }
 
     private func loadExtras() async {

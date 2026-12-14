@@ -221,95 +221,128 @@ struct SendLumensSheet: View {
     private var amount: Int { Int(text) ?? 0 }
     private var owner: Bool { model.staffRole == "owner" }
 
+    @State private var reviewing = false
+    @State private var failure: String?
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    private var valid: Bool { amount > 0 && (owner || amount <= lumens.balance) }
+
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(hex: 0x1a1030), Color(hex: 0x0b0a18)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            Circle().fill(Color(hex: 0xff9a3d).opacity(0.5)).frame(width: 300).blur(radius: 70).offset(x: -110, y: -200)
-            Circle().fill(Color(hex: 0x7c5cff).opacity(0.55)).frame(width: 340).blur(radius: 80).offset(x: 120, y: 240)
-            VStack(spacing: 0) {
-                Spacer()
-                glass.padding(.horizontal, 20)
-                Spacer()
-            }
+        ScrollView {
+            VStack(spacing: 19) {
+                HStack {
+                    Button { if reviewing && !done { reviewing = false } else { dismiss() } } label: {
+                        Image(systemName: reviewing && !done ? "chevron.left" : "xmark")
+                            .font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text)
+                            .frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true)
+                    }.buttonStyle(BouncyButtonStyle(drop: true)).disabled(busy)
+                    Spacer()
+                    VStack(spacing: 3) {
+                        Text(done ? "Готово" : "Перевод люменов").font(.headline).foregroundColor(Theme.text)
+                        Text(done ? "Завершено" : reviewing ? "Подтверждение · 2 из 2" : "Сумма · 1 из 2").font(.caption).foregroundColor(Theme.muted)
+                    }
+                    Spacer()
+                    Color.clear.frame(width: 44, height: 44)
+                }
+                if done {
+                    ZStack {
+                        Circle().fill(Theme.a1.opacity(0.12)).frame(width: 142, height: 142)
+                        Circle().fill(Theme.a1.opacity(0.22)).frame(width: 110, height: 110)
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 76)).foregroundColor(Theme.a1)
+                    }.transition(.scale.combined(with: .opacity))
+                    Text("Люмены отправлены!").font(.title2.bold()).foregroundColor(Theme.text)
+                    Text("\(amount) \(lumenWord(amount)) · \(model.displayName(userId))").foregroundColor(Theme.muted)
+                    transferRow("Статус", "Успешно")
+                    transferRow("Получатель", model.displayName(userId))
+                    actionButton("Готово") { dismiss() }
+                } else {
+                    HStack(spacing: 12) {
+                        AvatarView(name: model.displayName(userId), url: model.profiles[userId]?.avatarURL, color: model.profiles[userId]?.color ?? 0, size: 52)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Получатель").font(.caption).foregroundColor(Theme.muted)
+                            Text(model.displayName(userId)).font(.headline).foregroundColor(Theme.text)
+                        }
+                        Spacer()
+                    }.padding(15).background(Theme.panel, in: RoundedRectangle(cornerRadius: 20))
+                    if reviewing {
+                        HStack(spacing: 19) {
+                            LumenGem(size: 48)
+                            Image(systemName: "arrow.right").font(.title2).foregroundColor(Theme.a1)
+                            AvatarView(name: model.displayName(userId), url: model.profiles[userId]?.avatarURL, color: model.profiles[userId]?.color ?? 0, size: 56)
+                        }.padding(.vertical, 8)
+                        Text("\(amount.formatted()) \(lumenWord(amount))").font(.system(size: 32, weight: .bold, design: .rounded)).foregroundColor(Theme.text)
+                        Text("Проверьте данные перед отправкой").font(.subheadline).foregroundColor(Theme.muted)
+                        transferRow("Сумма перевода", "\(amount) лм")
+                        transferRow("Остаток", owner ? "Без списания" : "\(max(0, lumens.balance - amount)) лм")
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Lumo Wallet", systemImage: "wallet.bifold.fill").font(.subheadline.weight(.semibold))
+                            Text("Доступный баланс").font(.caption).opacity(0.8)
+                            Text(lumens.balance.formatted() + " ✦").font(.system(size: 32, weight: .bold, design: .rounded))
+                        }.foregroundColor(.white).frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                            .background(LinearGradient(colors: [Color(hex: 0x514DE3), Color(hex: 0x8B6EEB)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 25))
+                        Text("СУММА ПЕРЕВОДА").font(.caption.weight(.semibold)).foregroundColor(Theme.muted)
+                        HStack {
+                            TextField("0", text: $text).keyboardType(.numberPad).focused($focused)
+                                .multilineTextAlignment(.center).font(.system(size: 44, weight: .bold, design: .rounded)).foregroundColor(Theme.text)
+                                .onChange(of: text) { t in
+                                    let f = String(t.filter { $0.isNumber }.prefix(owner ? 7 : 4))
+                                    if f != t { text = f }
+                                }
+                            LumenGem(size: 30)
+                        }.padding(12).background(Theme.panel, in: RoundedRectangle(cornerRadius: 20))
+                        HStack(spacing: 6) {
+                            ForEach([10, 50, 100, 250, 500], id: \.self) { n in
+                                Button { text = "\(n)"; focused = false } label: {
+                                    Text("\(n)").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text)
+                                        .frame(maxWidth: .infinity).frame(height: 37)
+                                        .lumoGlass(Capsule(), interactive: true, tint: amount == n ? Theme.a1.opacity(0.22) : nil)
+                                }.buttonStyle(BouncyButtonStyle(drop: true))
+                            }
+                        }
+                        transferRow("Останется в кошельке", owner ? "Без списания" : valid ? "\(lumens.balance - amount) лм" : "—")
+                        if !valid && amount > 0 { Text("Недостаточно люменов").font(.footnote).foregroundColor(Theme.danger) }
+                    }
+                    if let error = failure { Text(error).font(.footnote).foregroundColor(Theme.danger) }
+                    actionButton(reviewing ? "Подтвердить перевод" : "Продолжить") {
+                        focused = false
+                        if reviewing { send() } else { withAnimation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.85)) { reviewing = true } }
+                    }.disabled(!valid || busy)
+                }
+            }.padding(19)
         }
-        .preferredColorScheme(.dark)
+        .background(Theme.bg.ignoresSafeArea())
         .presentationDetents([.large])
+        .interactiveDismissDisabled(busy)
         .task { await lumens.load() }
     }
 
-    private var glass: some View {
-        VStack(spacing: 14) {
-            if done {
-                LumenLive(size: 100)
-                Text("Отправлено").font(.system(size: 26, weight: .black)).foregroundColor(.white)
-                Text("\(amount) \(lumenWord(amount)) для \(model.displayName(userId))").foregroundColor(.white.opacity(0.8))
-                Spacer().frame(height: 12)
-            } else {
-                LumenLive(size: 78).padding(.top, -10).padding(.bottom, -30)
-                HStack(spacing: 10) {
-                    AvatarView(name: model.displayName(userId), url: model.profiles[userId]?.avatarURL, color: model.profiles[userId]?.color ?? 0, size: 34)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Получатель").font(.system(size: 12)).foregroundColor(.white.opacity(0.7))
-                        Text(model.displayName(userId)).font(.system(size: 17, weight: .bold)).foregroundColor(.white)
-                    }
-                }
-                HStack(spacing: 8) {
-                    TextField("0", text: $text).keyboardType(.numberPad).focused($focused)
-                        .multilineTextAlignment(.center).font(.system(size: 44, weight: .black)).foregroundColor(.white)
-                        .frame(maxWidth: 200)
-                        .onChange(of: text) { t in
-                            let f = String(t.filter { $0.isNumber }.prefix(owner ? 7 : 4))
-                            if f != t { text = f }
-                        }
-                    LumenGem(size: 30)
-                }
-                .padding(.vertical, 10).frame(maxWidth: .infinity)
-                .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.12)))
-                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.3), lineWidth: 1))
-                HStack(spacing: 8) {
-                    ForEach([1, 5, 10, 50, 100, 500], id: \.self) { n in
-                        Button { text = "\(n)" } label: {
-                            Text("\(n)").font(.system(size: 14, weight: .bold)).foregroundColor(.white)
-                                .padding(.horizontal, 11).padding(.vertical, 8)
-                                .background(Capsule().fill(.white.opacity(amount == n ? 0.32 : 0.1)))
-                                .overlay(Capsule().stroke(.white.opacity(amount == n ? 0.7 : 0.25), lineWidth: 1))
-                        }
-                    }
-                }
-                Text(owner ? "Вы владелец: люмены начисляются без списания с вашего счёта" : "На вашем счёте: \(lumens.balance) \(lumenWord(lumens.balance))")
-                    .font(.system(size: 13)).foregroundColor(.white.opacity(0.75)).multilineTextAlignment(.center)
-                Button { send() } label: {
-                    ZStack {
-                        if busy { ProgressView().tint(.white) } else { Text("Отправить").font(.system(size: 17, weight: .bold)).foregroundColor(.white) }
-                    }
-                    .frame(maxWidth: .infinity).frame(height: 54)
-                    .background(amount > 0 ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.white.opacity(0.15)), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(.white.opacity(0.5), lineWidth: 1))
-                }
-                .disabled(amount <= 0 || busy)
-                Button("Закрыть") { dismiss() }.font(.system(size: 15)).foregroundColor(.white.opacity(0.7))
-            }
-        }
-        .padding(22)
-        .background(
-            RoundedRectangle(cornerRadius: 34, style: .continuous).fill(.ultraThinMaterial)
-                .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).fill(LinearGradient(colors: [.white.opacity(0.2), .white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-        )
-        .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous)
-            .stroke(LinearGradient(colors: [.white.opacity(0.65), .white.opacity(0.08), .white.opacity(0.35)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2))
+    private func transferRow(_ title: String, _ value: String) -> some View {
+        HStack { Text(title).font(.subheadline).foregroundColor(Theme.muted); Spacer(); Text(value).font(.subheadline.weight(.semibold)).foregroundColor(Theme.text) }
+            .padding(15).background(Theme.panel, in: RoundedRectangle(cornerRadius: 17))
+    }
+
+    private func actionButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            ZStack {
+                if busy { ProgressView().tint(.white) }
+                else { Text(title).font(.headline).foregroundColor(.white) }
+            }.frame(maxWidth: .infinity).frame(height: 52).lumoGlass(Capsule(), interactive: true, tint: Theme.a1)
+        }.buttonStyle(BouncyButtonStyle(drop: true))
     }
 
     private func send() {
-        guard amount > 0, !busy else { return }
+        guard valid, !busy, !done else { return }
+        failure = nil
         busy = true
         Task {
             defer { busy = false }
             do {
                 if let m = msgId { try await lumens.tip(m, amount) } else { try await lumens.send(userId, amount) }
-                withAnimation(.spring()) { done = true }
-                try? await Task.sleep(nanoseconds: 1_700_000_000)
-                dismiss()
-            } catch { model.say(error.localizedDescription) }
+                await lumens.load()
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                withAnimation(reduced ? nil : .spring(response: 0.4, dampingFraction: 0.7)) { done = true }
+            } catch { failure = error.localizedDescription }
         }
     }
 }

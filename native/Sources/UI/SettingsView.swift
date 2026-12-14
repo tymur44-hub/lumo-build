@@ -42,141 +42,44 @@ struct SettingsView: View {
                     if !settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         dashboardSearch
                     } else {
-                    SettingsGroup {
-                        ForEach(accounts.list.filter { $0.id != model.myId }) { a in
-                            Button { Task { await model.switchAccount(a.id) } } label: {
-                                HStack(spacing: 14) {
-                                    AvatarView(name: a.name.isEmpty ? a.username : a.name, url: a.avatar, color: 0, size: 40)
-                                    Text(a.name.isEmpty ? "Аккаунт" : a.name).font(.system(size: 17)).foregroundColor(Theme.text)
-                                    Spacer()
+                        if let r = model.staffRole {
+                            SettingsGroup {
+                                Button { if let u = URL(string: "https://lumomess.ru/") { UIApplication.shared.open(u) } } label: {
+                                    SettingsRow(icon: "shield.fill", color: Color(hex: 0xff8a3d), title: "Админ-панель")
                                 }
-                                .padding(.vertical, 6).padding(.horizontal, 4).contentShape(Rectangle())
                             }
-                            .buttonStyle(BouncyButtonStyle())
-                            divider
                         }
-                        Button { if !model.addAccount() { limitSheet = true } } label: {
-                            HStack(spacing: 14) {
-                                Image(systemName: "plus").font(.system(size: 22, weight: .regular)).foregroundColor(Theme.a1).frame(width: 40)
-                                Text("Добавить аккаунт").font(.system(size: 17)).foregroundColor(Theme.a1)
-                                Spacer()
-                            }
-                            .padding(.vertical, 10).padding(.horizontal, 4).contentShape(Rectangle())
-                        }
-                        .buttonStyle(BouncyButtonStyle())
-                    }
-                    if let r = model.staffRole {
+                        SectionTitle(text: "Основное")
                         SettingsGroup {
-                            Button {
-                                if let u = URL(string: "https://lumomess.ru/") { UIApplication.shared.open(u) }
-                            } label: {
-                                SettingsRow(icon: "shield.fill", color: Color(hex: 0xff8a3d), title: "Админ-панель",
-                                            subtitle: (r == "owner" ? "Вы владелец Lumo" : "Вы администратор Lumo") + " · открывается на сайте")
+                            NavigationLink(value: SettingsPage.look) { SettingsRow(icon: "paintpalette.fill", color: Color(hex: 0x9276E5), title: "Оформление") }
+                            divider
+                            NavigationLink(value: SettingsPage.notifications) { SettingsRow(icon: "bell.fill", color: Color(hex: 0xE48B95), title: "Уведомления и звуки") }
+                            divider
+                            NavigationLink(value: SettingsPage.privacy) { SettingsRow(icon: "lock.fill", color: Color(hex: 0x649DE6), title: "Конфиденциальность") }
+                            divider
+                            NavigationLink(value: SettingsPage.dataStorage) { SettingsRow(icon: "internaldrive.fill", color: Color(hex: 0x61BEA2), title: "Данные и память") }
+                            divider
+                            NavigationLink(value: SettingsPage.devices) { SettingsRow(icon: "laptopcomputer.and.iphone", color: Color(hex: 0xE9AD68), title: "Устройства") }
+                            divider
+                            NavigationLink(value: SettingsPage.language) { SettingsRow(icon: "globe", color: Color(hex: 0xA08BDE), title: "Язык") }
+                        }
+                        SectionTitle(text: "Возможности Lumo")
+                        SettingsGroup {
+                            Button { Task { await model.openSaved() } } label: { SettingsRow(icon: "bookmark.fill", color: Color(hex: 0x729BE5), title: "Избранное") }
+                            if RemoteConfig.shared.on("gifts") {
+                                divider
+                                NavigationLink(value: SettingsPage.gifts) { SettingsRow(icon: "gift.fill", color: Color(hex: 0xB185EA), title: "Мои подарки") }
                             }
+                            divider
+                            NavigationLink(value: SettingsPage.streaks) { SettingsRow(icon: "flame.fill", color: Color(hex: 0xEE9D64), title: "Огоньки") }
+                            divider
+                            NavigationLink(value: SettingsPage.capsules) { SettingsRow(icon: "hourglass", color: Color(hex: 0x86B8C2), title: "Капсулы времени") }
                         }
-                    }
-                    SettingsGroup {
-                        NavigationLink(value: SettingsPage.profile) {
-                            SettingsRow(icon: "person.fill", color: Theme.a1, title: "Мой профиль", subtitle: "Имя, юзернейм, о себе, номер телефона")
-                        }
-                    }
-                    SettingsGroup {
-                        Button { Task { await model.openSaved() } } label: {
-                            SettingsRow(icon: "bookmark.fill", color: Color(hex: 0x3a7bff), title: "Избранное", subtitle: "Заметки и сохранённые сообщения")
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.calls) {
-                            SettingsRow(icon: "phone.fill", color: Color(hex: 0x2bd67b), title: "Недавние звонки", subtitle: "Недавние и пропущенные")
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.devices) {
-                            SettingsRow(icon: "laptopcomputer.and.iphone", color: Color(hex: 0xff9f1a), title: "Устройства", subtitle: "Активные сеансы")
-                        }
-                    }
-                    SettingsGroup {
-                        NavigationLink(value: SettingsPage.dnd) {
-                            DNDSettingsRow()
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.notifications) {
-                            SettingsRow(icon: "bell.fill", color: Color(hex: 0xff5b5b), title: "Уведомления и звуки",
-                                        subtitle: model.tgLinked ? "Telegram подключён" : "Telegram не подключён")
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.privacy) {
-                            SettingsRow(icon: "lock.fill", color: Color(hex: 0x8e8ea8), title: "Конфиденциальность", subtitle: "Время захода, звонки, блокировки")
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.dataStorage) {
-                            SettingsRow(icon: "cylinder.split.1x2.fill", color: Color(hex: 0x4cc764), title: "Данные и память", subtitle: "Кэш, трафик, автозагрузка медиа")
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.look) {
-                            SettingsRow(icon: "paintpalette.fill", color: Color(hex: 0x22a6ff), title: "Оформление",
-                                        subtitle: lookSubtitle)
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.language) {
-                            SettingsRow(icon: "globe", color: Color(hex: 0xa35bff), title: "Язык", subtitle: Lang.all.first { $0.code == Lang.current }?.title ?? "Русский")
-                        }
-                    }
-                    SettingsGroup {
-                        NavigationLink(value: SettingsPage.premium) {
-                            HStack(spacing: 14) {
-                                PremiumStarView(size: 34).frame(width: 34, height: 34)
-                                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(hex: 0x2a1b5e)))
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Lumo Premium").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
-                                    Text("Дополнительные возможности и боты").font(.system(size: 12.5)).foregroundColor(Theme.muted).lineLimit(2)
-                                }
-                                Spacer(minLength: 6)
-                                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundColor(Theme.muted)
-                            }
-                            .padding(.vertical, 9).padding(.horizontal, 4).contentShape(Rectangle())
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.wallet) {
-                            HStack(spacing: 14) {
-                                LumenGem(size: 30).frame(width: 34, height: 34)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Мои люмены").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
-                                    Text("\(Lumens.shared.balance) \(lumenWord(Lumens.shared.balance))").font(.system(size: 12.5)).foregroundColor(Theme.muted)
-                                }
-                                Spacer(minLength: 6)
-                                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundColor(Theme.muted.opacity(0.6))
-                            }
-                            .padding(.vertical, 9).padding(.horizontal, 4).contentShape(Rectangle())
-                        }
-                        if RemoteConfig.shared.on("gifts") {
-                        divider
-                        NavigationLink(value: SettingsPage.gifts) {
-                            SettingsRow(icon: "gift.fill", color: Color(hex: 0x2bc4a8), title: "Подарки", subtitle: "Коллекционные подарки за люмены")
-                        }
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.capsules) {
-                            SettingsRow(icon: "hourglass", color: Color(hex: 0xff8a3d), title: "Капсулы времени", subtitle: "Запечатанные и открытые послания")
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.streaks) {
-                            SettingsRow(icon: "flame.fill", color: Color(hex: 0xff6a00), title: "Огоньки", subtitle: "Серии общения и серийчик")
-                        }
-                    }
-                    SettingsGroup {
-                        Button { share = true } label: {
-                            SettingsRow(icon: "person.badge.plus", color: Color(hex: 0xff5b8a), title: "Пригласить друзей", subtitle: "Вам и другу — по 25 люменов")
-                        }
-                        divider
-                        NavigationLink(value: SettingsPage.about) {
-                            SettingsRow(icon: "info.circle.fill", color: Color(hex: 0x8e8ea8), title: "О Lumo")
-                        }
-                    }
-                    SettingsGroup {
-                        Button { confirmLogout = true } label: {
-                            SettingsRow(icon: "rectangle.portrait.and.arrow.right", color: Color(hex: 0xff3b5c), title: "Выйти из аккаунта",
-                                        titleColor: Theme.danger, chevron: false)
-                        }
-                    }
+                        HStack(spacing: 18) {
+                            Button("Пригласить друзей") { share = true }
+                            Text("·").foregroundColor(Theme.muted)
+                            NavigationLink("О Lumo", value: SettingsPage.about)
+                        }.font(.footnote.weight(.medium)).foregroundColor(Theme.a1).padding(.vertical, 8)
                     }
                     Text("Lumo · " + Config.versionLabel.lowercased()).font(.footnote).foregroundColor(Theme.muted).padding(.top, 4)
                     Color.clear.frame(height: 100)
@@ -249,13 +152,20 @@ struct SettingsView: View {
             .sheet(isPresented: $share) { InviteView().environmentObject(model) }
             .sheet(isPresented: $showAccounts) {
                 VStack(spacing: 14) {
-                    Text("Аккаунты").font(.title2.bold()).padding(.top, 20)
+                    Text("Мои аккаунты").font(.title2.bold()).padding(.top, 20)
+                    HStack {
+                        AvatarView(name: model.me?.name ?? "", url: model.me?.avatarURL, color: model.me?.color ?? 0, size: 44)
+                        VStack(alignment: .leading) { Text(model.me?.name ?? "").font(.headline); Text("@" + (model.me?.username ?? "")).font(.caption).foregroundColor(Theme.muted) }
+                        Spacer(); Image(systemName: "checkmark.circle.fill").foregroundColor(Theme.a1)
+                    }.padding(12).background(Theme.panel, in: RoundedRectangle(cornerRadius: 16))
                     ForEach(accounts.list.filter { $0.id != model.myId }) { account in
                         Button { showAccounts = false; Task { await model.switchAccount(account.id) } } label: {
                             HStack { AvatarView(name: account.name, url: account.avatar, color: 0, size: 44); Text(account.name.isEmpty ? account.username : account.name); Spacer() }.padding(12)
                         }.buttonStyle(BouncyButtonStyle())
                     }
                     Button { showAccounts = false; if !model.addAccount() { limitSheet = true } } label: { Label("Добавить аккаунт", systemImage: "plus").padding(12).lumoGlass(Capsule(), interactive: true) }
+                    Divider()
+                    Button(role: .destructive) { showAccounts = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { confirmLogout = true } } label: { Label("Выйти из аккаунта", systemImage: "rectangle.portrait.and.arrow.right").foregroundColor(Theme.danger) }
                     Spacer(minLength: 0)
                 }.padding(18).foregroundColor(Theme.text).presentationDetents([.medium, .large])
             }
@@ -357,15 +267,6 @@ struct SettingsView: View {
                     dashboardTile("ПОДПИСКА", "Premium", me?.premium == true ? "Активна" : "Подробнее", "star.fill", primary: false)
                 }.buttonStyle(BouncyButtonStyle(drop: true))
             }.padding(.horizontal, 14)
-            SettingsGroup {
-                Button { if me?.premium == true { showEmoji = true } else { path.append(.premium) } } label: {
-                    heroAction("face.smiling", (me?.emojiStatus ?? "").isEmpty ? "Установить эмодзи-статус" : "Изменить эмодзи-статус")
-                }.buttonStyle(BouncyButtonStyle())
-                Divider().overlay(Theme.line).padding(.leading, 48)
-                Button { path.append(.profileStyle) } label: { heroAction("paintpalette", "Изменить цвет профиля") }.buttonStyle(BouncyButtonStyle())
-                Divider().overlay(Theme.line).padding(.leading, 48)
-                Button { showAvatarPicker = true } label: { heroAction("camera", "Изменить фотографию") }.buttonStyle(BouncyButtonStyle())
-            }
         }
     }
 
@@ -646,6 +547,7 @@ struct ProfileEditView: View {
     @State private var birthday: String?
     @State private var saving = false
     @State private var photoMenu = false
+    @State private var editEmojiStatus = false
     @State private var showPicker = false
     @State private var avatarPick: PhotosPickerItem?
     @State private var dateSheet = false
@@ -741,6 +643,9 @@ struct ProfileEditView: View {
                         TGIconRow(icon: "paintpalette.fill", color: Color(hex: 0xff6fae), title: "Оформление профиля", value: model.me?.profileBg != nil || model.me?.profilePattern != nil ? "Своё" : "Стандартное")
                     }
                     .buttonStyle(RowButtonStyle())
+                    Divider().overlay(Theme.line).padding(.leading, 68)
+                    Button { if model.isPremium { editEmojiStatus = true } else { model.askPremium() } } label: { TGIconRow(icon: "face.smiling", color: Theme.a1, title: "Эмодзи-статус") }
+                    .sheet(isPresented: $editEmojiStatus) { EmojiStatusSheet().environmentObject(model) }
                     Divider().overlay(Theme.line).padding(.leading, 68)
                     ExtraProfileRow(show: $showExtra)
                     Divider().overlay(Theme.line).padding(.leading, 68)
@@ -1025,6 +930,9 @@ struct NotificationsView: View {
                 Text("Если смахнуть Lumo из списка открытых приложений, iOS его закроет — тогда уведомления придут только через Telegram-бота.")
                     .font(.footnote).foregroundColor(Theme.muted).padding(.horizontal, 24)
 
+                SettingsGroup {
+                    NavigationLink(value: SettingsPage.dnd) { DNDSettingsRow() }
+                }
                 SectionTitle(text: "Telegram")
                 SettingsGroup {
                     if model.tgLinked {

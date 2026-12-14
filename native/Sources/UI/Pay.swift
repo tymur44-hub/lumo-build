@@ -628,60 +628,92 @@ struct PremiumPlansSheet: View {
     var to: String? = nil
     @State var sel = 12
     @State private var busy = false
+    @State private var giftReview = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Namespace private var giftPlanSpace
     static let plans: [(m: Int, price: Int, title: String, badge: String?)] = [
         (12, 2490, "Год", "−58%"), (6, 1490, "Полгода", "−38%"), (1, 199, "Месяц", nil),
     ]
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundColor(Theme.text)
-                        .frame(width: 36, height: 36).background(Circle().fill(Theme.panel2))
-                }.buttonStyle(BouncyButtonStyle())
-                Spacer()
-            }
-            PremiumStar(size: 74).frame(height: 96)
-            Text(to != nil ? "Premium в подарок" : model.isPremium ? "Продлить Lumo Premium" : "Lumo Premium").font(.system(size: 24, weight: .heavy)).foregroundColor(Theme.text)
-            Text(to.map { "Для \(model.displayName($0)) · выберите срок" } ?? "Выберите срок подписки").font(.system(size: 15)).foregroundColor(Theme.muted)
-            VStack(spacing: 0) {
-                ForEach(Array(Self.plans.enumerated()), id: \.offset) { i, p in
-                    if i > 0 { Divider().overlay(Theme.line).padding(.leading, 54) }
-                    Button { withAnimation(.spring(response: 0.3)) { sel = p.m } } label: {
-                        HStack(spacing: 14) {
-                            Image(systemName: sel == p.m ? "checkmark.circle.fill" : "circle").font(.system(size: 22))
-                                .foregroundColor(sel == p.m ? Theme.a1 : Theme.muted.opacity(0.6))
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 6) {
-                                    Text(p.title).font(.system(size: 16.5, weight: .semibold)).foregroundColor(Theme.text)
-                                    if let b = p.badge {
-                                        Text(b).font(.system(size: 11.5, weight: .heavy)).foregroundColor(.white)
-                                            .padding(.horizontal, 6).padding(.vertical, 2).background(Theme.accent, in: RoundedRectangle(cornerRadius: 6))
-                                    }
-                                }
-                                if p.m > 1 { Text("\(rub(Double(p.price) / Double(p.m)))/мес").font(.system(size: 13)).foregroundColor(Theme.muted) }
-                            }
-                            Spacer()
-                            Text(rub(Double(p.price))).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
-                        }
-                        .padding(.horizontal, 16).padding(.vertical, 13).contentShape(Rectangle())
-                    }
-                    .buttonStyle(BouncyButtonStyle())
+        ScrollView {
+            VStack(spacing: 18) {
+                HStack {
+                    Button { if giftReview { giftReview = false } else { dismiss() } } label: {
+                        Image(systemName: giftReview ? "chevron.left" : "xmark").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
+                            .frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true)
+                    }.buttonStyle(BouncyButtonStyle(drop: true)).disabled(busy)
+                    Spacer()
+                    Text(to != nil ? "Подарить Premium" : "Lumo Premium").font(.headline).foregroundColor(Theme.text)
+                    Spacer(); Color.clear.frame(width: 44, height: 44)
                 }
-            }
-            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            Spacer(minLength: 4)
-            let price = Self.plans.first { $0.m == sel }?.price ?? 0
-            GradientButton(title: "Оплатить \(rub(Double(price)))", loading: busy) {
-                busy = true
-                Task { await Pay.shared.buy(kind: "prem", qty: sel, to: to); busy = false }
-            }
-            Text(to != nil ? "Оплата картой через ЮMoney прямо в Lumo. Premium включится у получателя сразу после оплаты, он получит уведомление." : "Оплата картой через ЮMoney прямо в Lumo. Premium включается автоматически сразу после оплаты.")
-                .font(.system(size: 12.5)).foregroundColor(Theme.muted).multilineTextAlignment(.center)
-        }
-        .padding(16)
-        .background(Theme.bg.ignoresSafeArea())
-        .presentationDetents([.large])
+                if let id = to {
+                    HStack(spacing: 12) {
+                        AvatarView(name: model.displayName(id), url: model.profiles[id]?.avatarURL, color: model.profiles[id]?.color ?? 0, size: 52)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Получатель").font(.caption).foregroundColor(Theme.muted)
+                            Text(model.displayName(id)).font(.headline).foregroundColor(Theme.text)
+                        }
+                        Spacer()
+                    }.padding(15).background(Theme.panel, in: RoundedRectangle(cornerRadius: 20))
+                }
+                HStack {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text(to != nil ? "LUMO GIFT PASS" : "LUMO PREMIUM").font(.caption.weight(.semibold)).opacity(0.8)
+                        Text("Premium").font(.system(size: 29, weight: .bold))
+                        Text(to.map { "Для " + model.displayName($0) } ?? "Больше свободы в общении").font(.subheadline).lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: "crown.fill").font(.system(size: 62)).foregroundStyle(LinearGradient(colors: [.white, Color(hex: 0xD4B5FF), Color(hex: 0x9C83FF)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                }.foregroundColor(.white).padding(21).frame(height: 150)
+                    .background(LinearGradient(colors: [Color(hex: 0x30214F), Color(hex: 0x7955D5)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 26))
+                let price = Self.plans.first { $0.m == sel }?.price ?? 0
+                if giftReview {
+                    Text("Проверьте данные").font(.title2.bold()).foregroundColor(Theme.text)
+                    Text(rub(Double(price))).font(.system(size: 34, weight: .bold)).foregroundColor(Theme.text)
+                    giftRow("Подарок", "Lumo Premium")
+                    giftRow("Срок", "\(sel) мес.")
+                    giftRow("Способ оплаты", "Банковская карта")
+                } else {
+                    Text("Выберите срок").font(.title3.bold()).foregroundColor(Theme.text).frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(spacing: 8) {
+                        ForEach(Array(Self.plans.reversed()), id: \.m) { plan in
+                            Button { withAnimation(reduced ? nil : .spring(response: 0.32, dampingFraction: 0.82)) { sel = plan.m } } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("\(plan.m) мес.").font(.subheadline.weight(.semibold))
+                                    Text(rub(Double(plan.price))).font(.headline).lineLimit(1).minimumScaleFactor(0.65)
+                                    Image(systemName: sel == plan.m ? "checkmark.circle.fill" : "circle").foregroundColor(sel == plan.m ? Theme.a1 : Theme.muted)
+                                }.foregroundColor(Theme.text).frame(maxWidth: .infinity, alignment: .leading).padding(13)
+                                    .background {
+                                        RoundedRectangle(cornerRadius: 19).fill(Theme.panel)
+                                        if sel == plan.m { Color.clear.lumoGlass(RoundedRectangle(cornerRadius: 19), tint: Theme.a1.opacity(0.17)).matchedGeometryEffect(id: "giftPlan", in: giftPlanSpace) }
+                                    }
+                                    .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(sel == plan.m ? Theme.a1 : Theme.line, lineWidth: 1))
+                            }.buttonStyle(BouncyButtonStyle(drop: true))
+                        }
+                    }
+                }
+                Button {
+                    if to != nil && !giftReview {
+                        withAnimation(reduced ? nil : .spring(response: 0.3, dampingFraction: 0.85)) { giftReview = true }
+                    } else {
+                        busy = true
+                        Task { await Pay.shared.buy(kind: "prem", qty: sel, to: to); busy = false }
+                    }
+                } label: {
+                    ZStack {
+                        if busy { ProgressView().tint(.white) }
+                        else { Text(to != nil && !giftReview ? "Продолжить" : "Оплатить " + rub(Double(price))).font(.headline).foregroundColor(.white) }
+                    }.frame(maxWidth: .infinity).frame(height: 52).lumoGlass(Capsule(), interactive: true, tint: Theme.a1)
+                }.buttonStyle(BouncyButtonStyle(drop: true)).disabled(busy)
+                Text(to != nil ? "Premium активируется у получателя только после подтверждения оплаты." : "Подписка активируется после подтверждения оплаты.").font(.footnote).foregroundColor(Theme.muted).multilineTextAlignment(.center)
+            }.padding(18)
+        }.background(Theme.bg.ignoresSafeArea()).presentationDetents([.large]).interactiveDismissDisabled(busy)
+    }
+
+    private func giftRow(_ title: String, _ value: String) -> some View {
+        HStack { Text(title).foregroundColor(Theme.muted); Spacer(); Text(value).fontWeight(.semibold).foregroundColor(Theme.text) }
+            .font(.subheadline).padding(15).background(Theme.panel, in: RoundedRectangle(cornerRadius: 17))
     }
 }
 
