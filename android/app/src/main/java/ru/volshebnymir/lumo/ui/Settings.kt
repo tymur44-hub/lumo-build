@@ -82,8 +82,8 @@ fun SettingsScreen() {
     LaunchedEffect(Unit){AppModel.loadExtras();Lumens.load()}
     if(invite)InviteDialog{invite=false}
     if(logout)AlertDialog(onDismissRequest={logout=false},title={Text("Выйти из аккаунта?")},confirmButton={TextButton({logout=false;AppModel.logout()}){Text("Выйти",color=p.danger)}},dismissButton={TextButton({logout=false}){Text("Отмена")}})
-    if(accounts)SheetDialog({accounts=false}){
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)){
+    if(accounts)androidx.compose.ui.window.Dialog(onDismissRequest={accounts=false},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        Column(Modifier.fillMaxWidth().padding(20.dp).clip(RoundedCornerShape(26.dp)).background(p.panel).heightIn(max=540.dp).verticalScroll(rememberScrollState()).padding(16.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){Text("Аккаунты",fontSize=22.sp,fontWeight=FontWeight.Bold,color=p.text,modifier=Modifier.weight(1f));RoundIcon(Icons.Filled.Close){accounts=false}}
             ru.volshebnymir.lumo.core.Accounts.list.forEach{a->Row(Modifier.fillMaxWidth().bouncy{accounts=false;AppModel.switchAccount(a.id)}.padding(9.dp),verticalAlignment=Alignment.CenterVertically){Avatar(a.name,a.avatar,0,44.dp);Text(a.name,Modifier.weight(1f).padding(start=12.dp),color=p.text);if(a.id==AppModel.myId)Icon(Icons.Filled.Check,null,tint=p.a1)}}
             SettingsRow(Icons.Filled.Add,p.a1,"Добавить аккаунт"){accounts=false;if(!AppModel.addAccount())AppModel.say("Достигнут лимит аккаунтов")}
