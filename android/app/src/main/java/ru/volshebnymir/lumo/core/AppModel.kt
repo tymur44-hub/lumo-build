@@ -1,5 +1,7 @@
 package ru.volshebnymir.lumo.core
 
+import kotlinx.coroutines.ensureActive
+
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -130,6 +132,8 @@ object AppModel {
     var toast by mutableStateOf<String?>(null)
     var netStatus by mutableStateOf<String?>(null)
     var botName by mutableStateOf<String?>(null)
+    var peekChatId: String? = null
+    var inlineSearchFor by mutableStateOf<String?>(null)
     var openChatId: String? = null
         set(v) { if (field != v) { field = v; syncTyping() } }
     /** непросмотренные реакции на мои сообщения по чатам: «Реакция ... на Ваше сообщение» и сердечко в списке */
@@ -415,7 +419,8 @@ object AppModel {
     fun switchAccount(id: String) {
         val acc = Accounts.list.firstOrNull { it.id == id } ?: return
         // снимок старого аккаунта — потом он «перелистнётся», как страница книги
-        ru.volshebnymir.lumo.ui.AccountFlip.capture()
+        if (id == myId || ru.volshebnymir.lumo.ui.AccountFlip.page != null) return
+        ru.volshebnymir.lumo.ui.AccountFlip.capture(acc.name, acc.avatar)
         scope.launch {
             if (loggedIn) { presence(false); resetAfterLogout() }
             Api.restore(acc)
@@ -462,6 +467,7 @@ object AppModel {
     suspend fun endSession(id: String) { runCatching { Api.rpc("lm_session_kill", jsonOf("p_id" to id)) } }
 
     fun resetAfterLogout() {
+        peekChatId = null; inlineSearchFor = null
         banJob?.cancel(); banJob = null; myBan = null
         PhoneStore.reset()
         Lumens.reset()
@@ -841,6 +847,7 @@ object AppModel {
     fun findMessage(id: Int, chatId: String): Message? = messages[chatId]?.firstOrNull { it.id == id } ?: replyCache[id]
 
     fun markRead(chatId: String) {
+        if (peekChatId == chatId) return
         if (unseenReact.containsKey(chatId)) scope.launch { seenReactions(chatId) }
         val me = myId ?: return
         if (!isActive) return
@@ -1148,6 +1155,7 @@ object AppModel {
 
     /** Сообщить собеседникам: печатаю («typing»), записываю голосовое («voice») или кружок («video»), закончил («stop») */
     fun userTyping(chatId: String, act: String = "typing") {
+        if (peekChatId == chatId) return
         val m = me ?: return
         val ch = typingChannels[chatId] ?: makeTyping(chatId).also { typingChannels[chatId] = it }
         if (act == lastTypingAct && act != "stop" && System.currentTimeMillis() - lastTypingSent < 2500) return
@@ -1220,7 +1228,7 @@ object AppModel {
         val urgent = m.meta.bool("urgent")
         val quiet = ru.volshebnymir.lumo.ui.Dnd.active && !urgent
         scope.launch { m.senderId?.let { loadProfiles(listOf(it)) } }
-        val visible = isActive && openChatId == m.chatId
+        val visible = isActive && openChatId == m.chatId && peekChatId != m.chatId
         val c = chat(m.chatId)
         if (isActive && m.kind != "call" && c?.muted != true && !quiet) { Notifier.beep(); if (urgent) Notifier.urgentBuzz(ctx) }
         if (visible) { scope.launch { delay(300); markRead(m.chatId) }; return }
@@ -1428,17 +1436,33 @@ object AppModel {
     }
 
     suspend fun searchMessages(chatId: String, q: String): List<Message> {
-        if (chat(chatId)?.isPrivate == true) {
-            // личные чаты зашифрованы: ищем на устройстве среди последних сообщений
-            prep(chatId)
-            val all = runCatching { Api.select("lm_messages", mapOf("select" to "*", "chat_id" to "eq.$chatId", "deleted" to "eq.false", "order" to "id.desc", "limit" to "600")) }.getOrNull() ?: emptyList()
-            val needle = q.lowercase()
-            return all.map { dec(Message.from(it)) }.filter { it.kind != "system" && it.kind != "call" && (it.body ?: "").lowercase().contains(needle) }
-                .take(60).onEach { replyCache[it.id] = it }
+        val owner = myId ?: return emptyList()
+        val needle = q.trim()
+        if (needle.isEmpty()) return emptyList()
+        prep(chatId)
+        if (!cleared.containsKey(chatId)) {
+            val r = runCatching { Api.select("lm_members",mapOf("select" to "cleared_at","chat_id" to "eq.$chatId","user_id" to "eq.$owner")).firstOrNull() }.getOrNull()
+            cleared[chatId] = r?.date("cleared_at") ?: Date(0)
         }
-        val rows = runCatching { Api.select("lm_messages", mapOf("select" to "*", "chat_id" to "eq.$chatId", "deleted" to "eq.false",
-            "body" to "ilike.*$q*", "order" to "id.desc", "limit" to "60")) }.getOrNull() ?: emptyList()
-        return rows.map { Message.from(it) }.onEach { replyCache[it.id] = it }
+        val blockedIds = (runCatching { Api.select("lm_hidden",mapOf("select" to "message_id","chat_id" to "eq.$chatId")) }.getOrNull() ?: emptyList()).mapNotNull { it.int("message_id") }.toSet() + hidden
+        val result = mutableListOf<Message>()
+        var cursor: Int? = null
+        while (result.size < 60 && myId == owner) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val params = mutableMapOf("select" to "*","chat_id" to "eq.$chatId","deleted" to "eq.false","order" to "id.desc","limit" to "150")
+            cursor?.let { params["id"] = "lt.$it" }
+            cleared[chatId]?.takeIf { it.time > 0 }?.let { params["created_at"] = "gt." + Dates.string(it) }
+            val raw = runCatching { Api.select("lm_messages",params) }.getOrNull() ?: break
+            if (myId != owner) return emptyList()
+            val page = raw.map { dec(Message.from(it)) }
+            result += page.filter { it.id !in blockedIds && it.kind !in listOf("system","call") && it.body.orEmpty().contains(needle,ignoreCase = true) }
+            val last = page.lastOrNull()?.id
+            if (raw.size != 150 || last == null || last == cursor) break
+            cursor = last
+        }
+        if (myId != owner) return emptyList()
+        if (result.isEmpty()) result += messages[chatId].orEmpty().asReversed().filter { !it.deleted && it.id !in blockedIds && it.body.orEmpty().contains(needle,ignoreCase = true) }
+        return result.take(60).onEach { replyCache[it.id] = it }
     }
 
     private var storyJob: Job? = null

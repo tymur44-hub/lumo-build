@@ -429,6 +429,9 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
     val p = P
     var q by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf("all") }
+    var folderEditor by remember { mutableStateOf(false) }
+    FlowFolders.sync()
+    if (folderEditor) FlowFolderEditor(onClose = { folderEditor = false },onSelect = { folder = it; folderEditor = false })
     LaunchedEffect(AppModel.chats.size) { Streaks.load(force = false) }
     val results = remember { mutableStateListOf<SearchResult>() }
     LaunchedEffect(q) {
@@ -537,15 +540,16 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
         if (!searching) {
             val unreadOf = { f: (ChatItem) -> Boolean -> AppModel.chats.count { it.unread > 0 && !it.muted && f(it) } }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((k, t) in listOf("all" to "Все", "private" to "Чаты", "group" to "Группы", "channel" to "Каналы", "unread" to "Непрочитанные")) {
+                for ((k, t) in (listOf("all" to "Все", "private" to "Чаты", "group" to "Группы", "channel" to "Каналы", "unread" to "Непрочитанные").filter { FlowFolders.visible(it.first) } + FlowFolders.items.map { it.id to it.name })) {
                     val n = when (k) { "private" -> unreadOf { it.isPrivate }; "group" -> unreadOf { it.type == "group" }; "channel" -> unreadOf { it.isChannel }; "unread" -> unreadOf { true }; else -> 0 }
                     if (Vice.on) VicePill(if (n > 0) "$t  $n" else t, folder == k) { folder = k }
                     else Pill(if (n > 0) "$t  $n" else t, folder == k) { folder = k }
                 }
+                RoundIcon(Icons.Filled.Add,36.dp) { folderEditor = true }
             }
             val archivedList = AppModel.chats.filter { ChatArchive.has(it.id) }
             val list = AppModel.chats.filter { !ChatArchive.has(it.id) }.filter {
-                when (folder) { "private" -> it.isPrivate; "group" -> it.type == "group"; "channel" -> it.isChannel; "unread" -> it.unread > 0; else -> true }
+                FlowFolders.includes(folder,it.id) && when (folder) { "private" -> it.isPrivate; "group" -> it.type == "group"; "channel" -> it.isChannel; "unread" -> it.unread > 0; else -> true }
             }
             if (folder == "all") AnnounceCard()
             val pinnedList = AppModel.chats.filter { it.pinned && !ChatArchive.has(it.id) }
@@ -557,7 +561,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
                 if (folder == "all" && archivedList.isNotEmpty()) item(key = "archive") { ArchiveRow(archivedList) }
                 if (pinRow) item(key = "pinned") { PinnedRow(pinnedList) }
                 if (!AppModel.chatsLoaded) items(8) { i -> SkeletonChatRow(i) }
-                items(if (pinRow) list.filter { !it.pinned } else list, key = { it.id }) { c -> ChatRow(c, Modifier) }
+                items(if (pinRow) list.filter { !it.pinned } else list, key = { it.id }) { c -> ChatRow(c, Modifier,folder = folder) }
                 if (AppModel.chatsLoaded && list.isEmpty()) item {
                     Text(if (folder == "all") "Пока нет чатов.\nНайдите людей через поиск или нажмите карандаш" else "Здесь пусто",
                         color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp))
@@ -588,7 +592,7 @@ fun ResultRow(r: SearchResult, onChosen: () -> Unit = {}) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ChatRow(c: ChatItem, modifier: Modifier = Modifier) {
+fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all") {
     val p = P
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
@@ -648,16 +652,19 @@ fun ChatRow(c: ChatItem, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (menu) ChatPreviewMenu(c) { menu = false }
+        if (menu) ChatPreviewMenu(c,folder = folder) { menu = false }
     }
 }
 
 /** Меню по долгому нажатию на чат: превью последних сообщений и действия под ним */
 @Composable
-fun ChatPreviewMenu(c: ChatItem, onClose: () -> Unit) {
+fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = false, onClose: () -> Unit) {
     val p = P
     val scope = rememberCoroutineScope()
-    LaunchedEffect(c.id) { AppModel.loadMessages(c.id) }
+    DisposableEffect(c.id) { AppModel.peekChatId = c.id; onDispose { if (AppModel.peekChatId == c.id) AppModel.peekChatId = null } }
+    var expanded by remember { mutableStateOf(false) }
+    val grow by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else 0.57f,spring(dampingRatio = 0.86f,stiffness = 420f),label = "peek")
+    fun expand() { expanded = true; AppModel.scope.launch { delay(330); AppModel.peekChatId = null; onClose(); AppModel.open(c.id) } }
     var deleteTarget by remember { mutableStateOf<ChatItem?>(null) }
     deleteTarget?.let { t -> ChatDeleteFlow(t) { deleteTarget = null; onClose() } }
     val msgs = (AppModel.messages[c.id] ?: emptyList()).filter { !it.deleted && it.kind != "system" }.takeLast(6)
@@ -674,23 +681,10 @@ fun ChatPreviewMenu(c: ChatItem, onClose: () -> Unit) {
         }
         Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClose() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             Column(Modifier.statusBarsPadding().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.fillMaxWidth().heightIn(max = 430.dp).clip(RoundedCornerShape(30.dp)).background(p.chatBg).padding(12.dp)) {
-                    Column(Modifier.align(Alignment.CenterHorizontally).clip(RoundedCornerShape(22.dp)).background(p.panel.copy(alpha = 0.9f)).padding(horizontal = 22.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(c.displayName, color = p.text, fontWeight = FontWeight.Black, fontSize = 17.sp, maxLines = 1)
-                        Text(if (c.isPrivate) (if (c.peerBot) "бот" else AppModel.lastSeenText(c.peerId, c.peerLastSeen)) else plural(c.membersCount, "участник", "участника", "участников"), color = p.muted, fontSize = 12.sp)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        msgs.forEach { m ->
-                            val mine = m.senderId == AppModel.myId
-                            Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
-                                Text(if (m.body.isNullOrEmpty()) Message.previewText(m.kind, m.body) else m.body!!.take(160), color = if (mine) Color.White else p.text, fontSize = 15.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(18.dp)).background(if (mine) p.accent else SolidColor(p.bubble)).padding(horizontal = 12.dp, vertical = 7.dp))
-                            }
-                        }
-                    }
+                Box(Modifier.fillMaxWidth().fillMaxHeight(grow).clip(RoundedCornerShape(if (expanded) 0.dp else 30.dp)).background(p.chatBg)) {
+                    ChatScreen(c.id,preview = true,onPreviewClose = onClose,onPreviewExpand = { expand() })
                 }
-                Column(Modifier.width(270.dp).align(Alignment.End).clip(RoundedCornerShape(26.dp)).background(p.panel2.copy(alpha = 0.97f)).padding(6.dp)) {
+                if (!expanded && !fromBanner)                 Column(Modifier.width(270.dp).align(Alignment.End).clip(RoundedCornerShape(26.dp)).background(p.panel2.copy(alpha = 0.97f)).padding(6.dp)) {
                     @Composable fun row(icon: ImageVector, t: String, danger: Boolean = false, close: Boolean = true, f: () -> Unit) {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).bouncy { if (close) onClose(); f() }.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(icon, null, tint = if (danger) p.danger else p.text, modifier = Modifier.size(22.dp))
@@ -698,12 +692,10 @@ fun ChatPreviewMenu(c: ChatItem, onClose: () -> Unit) {
                             Text(t, color = if (danger) p.danger else p.text, fontSize = 16.sp)
                         }
                     }
-                    if (c.unread > 0) row(Icons.Filled.MarkChatRead, "Прочитано") { scope.launch { AppModel.loadMessages(c.id); AppModel.markRead(c.id) } }
-                    row(Icons.Filled.PushPin, if (c.pinned) "Открепить" else "Закрепить") { scope.launch { AppModel.setPinned(c.id, !c.pinned) } }
-                    val arch = ChatArchive.has(c.id)
-                    row(if (arch) Icons.Filled.Archive else Icons.Filled.Archive, if (arch) "Вернуть из архива" else "В архив") { ChatArchive.set(c.id, !arch) }
-                    row(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Выключить уведомления") { scope.launch { AppModel.setMuted(c.id, !c.muted) } }
-                    if (c.isPrivate) row(Icons.Filled.Delete, "Очистить историю") { scope.launch { AppModel.clearChat(c.id) } }
+                    row(Icons.Filled.MarkChatRead, "Отметить прочитанным") { AppModel.peekChatId = null; AppModel.scope.launch { AppModel.loadMessages(c.id); AppModel.markRead(c.id) } }
+                    row(Icons.Filled.PushPin, if (c.pinned) "Открепить" else "Закрепить") { AppModel.scope.launch { AppModel.setPinned(c.id, !c.pinned) } }
+                    row(Icons.Filled.Folder, if (folder == "all") "Добавить в папку" else "Убрать из папки") { if (folder != "all") FlowFolders.remove(folder,c.id) else AppModel.say("Выберите папку в редакторе папок") }
+                    row(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Выключить уведомления") { AppModel.scope.launch { AppModel.setMuted(c.id, !c.muted) } }
                     row(if (c.isPrivate || c.role == "owner") Icons.Filled.Delete else Icons.AutoMirrored.Filled.ExitToApp, chatDeleteTitle(c), danger = true, close = false) { deleteTarget = c }
                 }
             }

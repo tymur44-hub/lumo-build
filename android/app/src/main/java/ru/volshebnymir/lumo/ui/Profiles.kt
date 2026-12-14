@@ -307,7 +307,7 @@ fun PersonScreen(userId: String) {
                         androidx.compose.material3.DropdownMenuItem(text = { Text("Скопировать @" + (pr?.username ?: "")) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                             onClick = { menu = false; copy(ctx, "@" + (pr?.username ?: "")) })
                         if (dm != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Поиск в чате") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
-                            onClick = { menu = false; AppModel.push(Screen.ChatSearch(dm.id)) })
+                            onClick = { menu = false; AppModel.inlineSearchFor = dm.id; AppModel.open(dm.id) })
                         if (dm != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Очистить историю") }, leadingIcon = { Icon(Icons.Filled.CleaningServices, null) },
                             onClick = { menu = false; scope.launch { AppModel.clearChat(dm.id) } })
                         if (isBot) androidx.compose.material3.DropdownMenuItem(text = { Text(if (blocked) "Перезапустить бота" else "Остановить бота", color = p.danger) }, leadingIcon = { Icon(if (blocked) Icons.Filled.PlayArrow else Icons.Filled.Stop, null, tint = p.danger) },
@@ -333,7 +333,7 @@ fun PersonScreen(userId: String) {
                     if (dm != null) GlassTile(if (dm.muted) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff, if (dm.muted) "Звук" else "Без звука", light, Modifier.weight(1f)) {
                         scope.launch { AppModel.setMuted(dm.id, !dm.muted) }
                     }
-                    if (dm != null) GlassTile(Icons.Filled.Search, "Поиск", light, Modifier.weight(1f)) { AppModel.push(Screen.ChatSearch(dm.id)) }
+                    if (dm != null) GlassTile(Icons.Filled.Search, "Поиск", light, Modifier.weight(1f)) { AppModel.inlineSearchFor = dm.id; AppModel.open(dm.id) }
                     Box(Modifier.weight(1f)) {
                         GlassTile(Icons.Filled.MoreHoriz, "Ещё", light, Modifier.fillMaxWidth()) { more = true }
                         androidx.compose.material3.DropdownMenu(more, { more = false }) {
@@ -399,7 +399,7 @@ fun PersonScreen(userId: String) {
                 }
             }
             Spacer(Modifier.height(14.dp))
-            if (dm != null && pr?.isBot != true) PremiumChatCard(dm)
+            if (AppModel.isPremium && dm != null && pr?.isBot != true) PremiumChatCard(dm)
             PersonTabs(userId, pr?.isBot != true, dm?.id)
             Spacer(Modifier.height(30.dp))
         }

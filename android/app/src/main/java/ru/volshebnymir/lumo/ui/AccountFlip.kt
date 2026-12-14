@@ -9,6 +9,17 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import android.os.VibrationEffect
+import android.os.Vibrator
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +43,10 @@ object AccountFlip {
     /** номер «поворота страницы»: меняется — запускается анимация */
     var turnTick by mutableIntStateOf(0)
 
-    fun capture() {
+    var targetName by mutableStateOf("")
+    var targetAvatar by mutableStateOf<String?>(null)
+    fun capture(name: String = "", avatar: String? = null) {
+        targetName = name; targetAvatar = avatar
         val v = root?.get() ?: return
         if (v.width <= 0 || v.height <= 0) return
         page = runCatching {
@@ -45,23 +59,27 @@ object AccountFlip {
     @Composable
     fun Overlay() {
         val bm = page ?: return
-        val angle = remember(bm) { Animatable(0f) }
+        val progress = remember(bm) { Animatable(0f) }
+        val context = LocalContext.current
         LaunchedEffect(bm, turnTick) {
             if (turnTick == 0) return@LaunchedEffect
-            angle.animateTo(-100f, tween(750, easing = CubicBezierEasing(0.45f, 0.05f, 0.25f, 1f)))
-            page = null
-            turnTick = 0
+            runCatching {
+                val vibrator = context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as Vibrator
+                if (android.os.Build.VERSION.SDK_INT >= 26 && vibrator.hasVibrator()) {
+                    vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0,80,100,120,110,100),intArrayOf(0,35,75,125,180,35),-1))
+                }
+            }
+            progress.animateTo(1f, tween(760,easing = CubicBezierEasing(0.25f,0.0f,0.20f,1f)))
+            page = null; turnTick = 0
         }
-        val p = (kotlin.math.abs(angle.value) / 90f).coerceIn(0f, 1f)
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f * (1 - p)))) {
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                rotationY = angle.value
-                transformOrigin = TransformOrigin(0f, 0.5f)
-                cameraDistance = 9f * density
-            }) {
-                Image(bm.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(
-                    Color.Black.copy(alpha = 0.05f + 0.45f * p), Color.Black.copy(alpha = 0.25f * p), Color.White.copy(alpha = 0.12f * p)))))
+        val t = progress.value
+        val scale = if (t < 0.23f) 0.78f + t * 1.8f else 1.19f + ((t-0.23f)/0.77f)*17f
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() },null) {},contentAlignment = Alignment.Center) {
+            Image(bm.asImageBitmap(),null,Modifier.fillMaxSize().graphicsLayer { alpha = (1f - (t-0.60f).coerceAtLeast(0f)/0.35f).coerceIn(0f,1f) },contentScale = ContentScale.FillBounds)
+            Box(Modifier.size(86.dp).graphicsLayer {
+                scaleX = scale; scaleY = scale; alpha = if(t < 0.72f) 1f else ((1f-t)/0.28f).coerceIn(0f,1f)
+            }.clip(CircleShape).background(Brush.radialGradient(listOf(Color(0xFFE1D3FF),Color(0xFF9B80D4),Color(0xFF554078)))),contentAlignment = Alignment.Center) {
+                if(t<0.24f) Avatar(targetName,targetAvatar,0,66.dp)
             }
         }
     }

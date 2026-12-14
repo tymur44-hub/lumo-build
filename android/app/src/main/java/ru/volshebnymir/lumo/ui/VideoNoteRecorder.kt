@@ -80,7 +80,7 @@ fun VideoNoteRecorder(chatId: String, session: NoteSession, replyTo: () -> Int?,
     val maxZoom = camera?.cameraInfo?.zoomState?.value?.maxZoomRatio?.coerceAtMost(8f) ?: 1f
     fun setZoom(z: Float) { zoom = z.coerceIn(1f, maxOf(1f, maxZoom)); runCatching { camera?.cameraControl?.setZoomRatio(zoom) } }
     val previewView = remember { PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
-    val grow by animateFloatAsState(if (capture != null) 1f else 0.6f, tween(350), label = "g")
+    val grow = if (session.locked) 1f else (0.20f + session.pull*0.80f).coerceIn(0.20f,1f)
     BackHandler { recording?.stop(); send = false; onClose() }
 
     fun startRecording(vc: VideoCapture<Recorder>) {

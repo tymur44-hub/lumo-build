@@ -108,6 +108,9 @@ import ru.volshebnymir.lumo.core.Message
 import ru.volshebnymir.lumo.core.Screen
 import ru.volshebnymir.lumo.core.jsonOf
 import ru.volshebnymir.lumo.core.premium
+import ru.volshebnymir.lumo.core.isPremium
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import ru.volshebnymir.lumo.core.scheduleMessage
 import java.util.Date
 import kotlin.math.roundToInt
@@ -122,7 +125,7 @@ val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🔥", "🙏", "�
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ChatScreen(chatId: String) {
+fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> Unit = {}, onPreviewExpand: () -> Unit = {}) {
     val p = P
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -131,6 +134,29 @@ fun ChatScreen(chatId: String) {
     var text by rememberSaveable(chatId) { mutableStateOf(AppModel.draft(chatId) ?: "") }
     var reply by remember { mutableStateOf<Message?>(null) }
     var editing by remember { mutableStateOf<Message?>(null) }
+    var searching by remember(chatId) { mutableStateOf(false) }
+    var searchText by remember(chatId) { mutableStateOf("") }
+    var searchHits by remember(chatId) { mutableStateOf<List<Message>>(emptyList()) }
+    var searchIndex by remember(chatId) { mutableIntStateOf(0) }
+    var searchBusy by remember(chatId) { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(AppModel.inlineSearchFor) {
+        if (AppModel.inlineSearchFor == chatId && !preview) { AppModel.inlineSearchFor = null; searching = true }
+    }
+    LaunchedEffect(searching) {
+        if (searching) { delay(80); searchFocus.requestFocus(); keyboard?.show() }
+        else { searchText = ""; searchHits = emptyList(); keyboard?.hide() }
+    }
+    LaunchedEffect(searchText,searching) {
+        searchHits = emptyList(); searchIndex = 0
+        if (!searching || searchText.isBlank()) { searchBusy = false; return@LaunchedEffect }
+        searchBusy = true; delay(300)
+        val hits = AppModel.searchMessages(chatId,searchText)
+        searchHits = hits; searchBusy = false
+        if (hits.isNotEmpty()) AppModel.pendingJump = hits[0].id
+    }
+    BackHandler(searching) { searching = false }
     LaunchedEffect(chatId) {
         val owner = AppModel.myId ?: return@LaunchedEffect
         if (AppModel.pendingDraft(chatId)) return@LaunchedEffect
@@ -210,12 +236,11 @@ fun ChatScreen(chatId: String) {
 
     LaunchedEffect(chatId) {
         if (ru.volshebnymir.lumo.core.Demo.openMenu) { ru.volshebnymir.lumo.core.Demo.openMenu = false; delay(600); menuFor = AppModel.messages[chatId]?.firstOrNull { it.id == 2 } }
-        AppModel.openChatId = chatId
+        if (!preview) AppModel.openChatId = chatId else AppModel.peekChatId = chatId
         AppModel.loadMessages(chatId); loaded = true
-        AppModel.markRead(chatId)
-        AppModel.loadViews(chatId)
+        if (!preview) { AppModel.markRead(chatId); AppModel.loadViews(chatId) }
     }
-    DisposableEffect(chatId) { onDispose { if (AppModel.openChatId == chatId) AppModel.openChatId = null; Voice.stop() } }
+    DisposableEffect(chatId) { onDispose { if (!preview && AppModel.openChatId == chatId) AppModel.openChatId = null; if (preview && AppModel.peekChatId == chatId) AppModel.peekChatId = null; Voice.stop() } }
 
     val rows = remember(msgs) {
         val raw = msgs.distinctBy { it.id }.filter { !it.deleted }
@@ -250,7 +275,8 @@ fun ChatScreen(chatId: String) {
     // новое сообщение: прочитать и прокрутить вниз, если мы внизу
     val newest = msgs.lastOrNull()?.id
     LaunchedEffect(newest) {
-        AppModel.markRead(chatId)
+        if (!preview) AppModel.markRead(chatId)
+        if (searching) return@LaunchedEffect
         if (restore == null && (list.firstVisibleItemIndex <= 2 || msgs.lastOrNull()?.senderId == AppModel.myId)) list.animateScrollToItem(0)
     }
     LaunchedEffect(rows.size, restore) {
@@ -267,7 +293,8 @@ fun ChatScreen(chatId: String) {
         }
     }
 
-    LaunchedEffect(rows.size) {
+    LaunchedEffect(rows.size,AppModel.pendingJump) {
+        if (preview) return@LaunchedEffect
         val j = AppModel.pendingJump ?: return@LaunchedEffect
         val i = rows.indexOfFirst { it is Row2.Msg && it.m.id == j }
         if (i >= 0) { AppModel.pendingJump = null; list.animateScrollToItem(i); flash = j; delay(1200); flash = null }
@@ -285,8 +312,16 @@ fun ChatScreen(chatId: String) {
     Box(Modifier.fillMaxSize().background(p.chatBg)) {
         ChatWallBackground(chatId)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.a1.copy(alpha = 0.07f), Color.Transparent, p.a2.copy(alpha = 0.06f)))))
-        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            if (selecting) SelectHeader(selected.size, onClose = { selected.clear() },
+        Column(Modifier.fillMaxSize().then(if (preview) Modifier else Modifier.statusBarsPadding()).imePadding()) {
+            if (searching) {
+                Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).glassChip(RoundedCornerShape(24.dp)).padding(12.dp)) {
+                        if (searchText.isEmpty()) Text("Поиск в чате",color = p.muted)
+                        BasicTextField(searchText,{ searchText = it },singleLine = true,textStyle = TextStyle(color = p.text,fontSize = 16.sp),cursorBrush = SolidColor(p.a1),modifier = Modifier.fillMaxWidth().focusRequester(searchFocus))
+                    }
+                    RoundIcon(Icons.Filled.Close) { searching = false }
+                }
+            } else if (selecting) SelectHeader(selected.size, onClose = { selected.clear() },
                 onCopy = {
                     if (prot) AppModel.say("В защищённом чате копирование запрещено") else {
                         val t = msgs.filter { it.id in selected }.joinToString("\n") { it.body ?: "" }.trim()
@@ -296,7 +331,7 @@ fun ChatScreen(chatId: String) {
                 },
                 onForward = { if (prot) { AppModel.say("В защищённом чате пересылка запрещена"); selected.clear() } else forwarding = msgs.filter { it.id in selected } },
                 onDelete = { deleting = msgs.filter { it.id in selected }.takeIf { it.isNotEmpty() } },
-            ) else ChatHeader(chatId, chat)
+            ) else ChatHeader(chatId, chat,onSearch = { if (!preview) searching = true },preview = preview,onPreviewClose = onPreviewClose,onPreviewExpand = onPreviewExpand)
             NetStatusBar()
             MiniPlayerBar(compact = true)
             if (chat?.type == "group") { val gstart = rememberGroupCallStarter(chatId, chat.displayName); GroupCallBanner(chatId) { gstart(false) } }
@@ -304,11 +339,12 @@ fun ChatScreen(chatId: String) {
             PaidBar(chat, chatId)
             Box(Modifier.weight(1f)) {
                 LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+                    if (preview) item(key = "peek-space") { Spacer(Modifier.fillMaxWidth().height(24.dp).clickable { onPreviewExpand() }) }
                     items(rows, key = { it.key }) { r ->
                         when (r) {
                             is Row2.Day -> Box { DayChip(r.d) }
                             is Row2.Msg -> MessageRow(modifier = Modifier,
-                                m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id,
+                                m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
                                     if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }
                                     else if (m.parts.isNotEmpty()) scope.launch {
@@ -398,6 +434,13 @@ fun ChatScreen(chatId: String) {
                     }
                 }
             }
+            if (searching) {
+                Row(Modifier.fillMaxWidth().background(p.panel).padding(10.dp).navigationBarsPadding(),verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (searchBusy) "Поиск…" else if (searchText.isBlank()) "Введите слово" else if (searchHits.isEmpty()) "Ничего не найдено" else "${searchIndex+1} из ${searchHits.size}",color = p.muted,modifier = Modifier.weight(1f))
+                    if (searchIndex > 0) RoundIcon(Icons.Filled.KeyboardArrowUp) { searchIndex--; AppModel.pendingJump = searchHits[searchIndex].id }
+                    if (searchIndex+1 < searchHits.size) RoundIcon(Icons.Filled.KeyboardArrowDown) { searchIndex++; AppModel.pendingJump = searchHits[searchIndex].id }
+                }
+            } else {
             val blockedText = if (chat?.isPrivate == true) AppModel.peerBlockText(chat.peerId) else null
             if (peerDnd != null && blockedText == null) UrgentStrip(chat?.displayName ?: "", peerDnd, urgentOn) { urgentOn = !urgentOn }
             val stoppedBot = chat?.takeIf { it.isPrivate }?.peerId?.takeIf { AppModel.isBotUser(it) && it in AppModel.blockedByMe }
@@ -472,6 +515,7 @@ fun ChatScreen(chatId: String) {
                 onCapsule = { capsuleReply = reply?.id; reply = null; capsuleOpen = true },
                 onGames = { gamesOpen = true },
             )
+            }
         }
 
         if (showScheduled) ScheduledDialog(chatId) { showScheduled = false }
@@ -556,7 +600,7 @@ fun copy(ctx: Context, t: String) {
 }
 
 @Composable
-private fun ChatHeader(chatId: String, chat: ChatItem?) {
+private fun ChatHeader(chatId: String, chat: ChatItem?, onSearch: () -> Unit = {}, preview: Boolean = false, onPreviewClose: () -> Unit = {}, onPreviewExpand: () -> Unit = {}) {
     val p = P
     val saved = chat?.isPrivate == true && chat.peerId == AppModel.myId
     var streakOpen by remember { mutableStateOf(false) }
@@ -564,13 +608,13 @@ private fun ChatHeader(chatId: String, chat: ChatItem?) {
     LaunchedEffect(chatId) { if (chat?.isPrivate == true) Streaks.load(force = false) }
     // шапка «жидкое стекло», как на iPhone: круглая «назад», капсула с аватаркой и именем, капсула звонков
     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(52.dp).glassChip(CircleShape).bouncy { AppModel.pop() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(52.dp) .glassChip(CircleShape).bouncy { if (preview) onPreviewClose() else AppModel.pop() }, contentAlignment = Alignment.Center) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = p.text, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f).height(56.dp).glassChip(RoundedCornerShape(28.dp)).bouncy {
-            if (chat != null && !saved) AppModel.push(if (chat.isPrivate && chat.peerId != null) Screen.Person(chat.peerId) else Screen.Info(chatId))
-        }, contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.weight(1f).height(56.dp).glassChip(RoundedCornerShape(28.dp)).combinedClickable(onClick = {
+            if (preview) onPreviewExpand() else if (chat != null && !saved) AppModel.push(if (chat.isPrivate && chat.peerId != null) Screen.Person(chat.peerId) else Screen.Info(chatId))
+        },onLongClick = onSearch), contentAlignment = Alignment.CenterStart) {
             Box(Modifier.padding(start = 6.dp)) {
                 if (saved) Box(Modifier.size(44.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
                 else Avatar(chat?.displayName ?: "", chat?.displayAvatar, chat?.displayColor ?: 0, 44.dp, online = chat?.isPrivate == true && AppModel.isOnline(chat.peerId), storyUid = if (chat?.isPrivate == true) chat.peerId else null)
@@ -648,12 +692,12 @@ fun ChatMenu(c: ChatItem) {
         androidx.compose.material3.DropdownMenu(open, { open = false }) {
             @Composable fun item(icon: androidx.compose.ui.graphics.vector.ImageVector, t: String, danger: Boolean = false, f: () -> Unit) =
                 androidx.compose.material3.DropdownMenuItem(text = { Text(t, color = if (danger) p.danger else p.text) }, leadingIcon = { Icon(icon, null, tint = if (danger) p.danger else p.text) }, onClick = { open = false; f() })
-            item(Icons.Filled.Search, "Поиск по чату") { AppModel.push(Screen.ChatSearch(c.id)) }
+            item(Icons.Filled.Search, "Поиск по чату") { AppModel.inlineSearchFor = c.id; AppModel.open(c.id) }
             item(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Без звука") { scope.launch { AppModel.setMuted(c.id, !c.muted) } }
             item(Icons.Filled.PushPin, if (c.pinned) "Открепить чат" else "Закрепить чат") { scope.launch { AppModel.setPinned(c.id, !c.pinned) } }
-            item(Icons.Filled.Palette, "Цвет сообщений ★") { AppModel.premium { bubDlg = true } }
-            if (!c.isChannel) item(Icons.Filled.Wallpaper, "Изменить обои ★") { AppModel.premium { wallDlg = true } }
-            if (!c.isChannel && (c.isPrivate || c.isAdmin)) {
+            if (AppModel.isPremium) item(Icons.Filled.Palette, "Цвет сообщений") { AppModel.premium { bubDlg = true } }
+            if (AppModel.isPremium && !c.isChannel) item(Icons.Filled.Wallpaper, "Изменить обои") { AppModel.premium { wallDlg = true } }
+            if (AppModel.isPremium && !c.isChannel && (c.isPrivate || c.isAdmin)) {
                 val on = ru.volshebnymir.lumo.core.Prot.on(c.id)
                 item(Icons.Filled.Shield, if (on) "Разрешить пересылку и скриншоты" else "Запретить пересылку и скриншоты ★") {
                     if (on) scope.launch { ru.volshebnymir.lumo.core.Prot.set(c.id, false) } else AppModel.premium { scope.launch { ru.volshebnymir.lumo.core.Prot.set(c.id, true) } }
@@ -1289,6 +1333,7 @@ private fun Composer(
     val chat = AppModel.chat(chatId)
     var recording by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
+    var dragY by remember { mutableFloatStateOf(0f) }
     var dragX by remember { mutableFloatStateOf(0f) }
     var recSec by remember { mutableIntStateOf(0) }
     var videoMode by remember { mutableStateOf(false) }
@@ -1374,24 +1419,22 @@ private fun Composer(
                 if (locked) RoundIcon(Icons.Filled.Delete, 48.dp, tint = p.danger) { cancelRec() }
                 val inf = rememberInfiniteTransition(label = "rec")
                 val a by inf.animateFloat(1f, 0.2f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a")
-                Row(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(22.dp)).background(p.panel2).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).alpha(a).clip(CircleShape).background(Color(0xFFFF3B5C)))
-                    Spacer(Modifier.width(10.dp))
-                    Text(Fmt.duration(recSec.toDouble()), color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Spacer(Modifier.width(8.dp))
-                    // живая волна звука
-                    @Suppress("UNUSED_VARIABLE") val tick = level
-                    Row(Modifier.height(24.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        recorder.levels.takeLast(24).forEach { l ->
-                            Box(Modifier.width(2.5.dp).height((3 + 21 * (l / 31f).coerceIn(0f, 1f)).dp).clip(CircleShape).background(p.a1.copy(alpha = 0.85f)))
+                Column(Modifier.weight(1f).height(58.dp).clip(RoundedCornerShape(22.dp)).background(p.panel2).padding(horizontal = 10.dp,vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).alpha(a).clip(CircleShape).background(Color(0xFFFF3B5C)))
+                        Spacer(Modifier.width(7.dp))
+                        Text(Fmt.duration(recSec.toDouble()),color = p.text,fontWeight = FontWeight.Bold,fontSize = 15.sp,maxLines = 1)
+                        Spacer(Modifier.width(8.dp))
+                        BoxWithConstraints(Modifier.weight(1f).height(24.dp),contentAlignment = Alignment.CenterEnd) {
+                            val count = (maxWidth.value/4.5f).toInt().coerceIn(1,24)
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp),verticalAlignment = Alignment.CenterVertically) {
+                                recorder.levels.takeLast(count).forEach { l ->
+                                    Box(Modifier.width(2.5.dp).height((3 + 21*(l/31f).coerceIn(0f,1f)).dp).clip(CircleShape).background(p.a1.copy(alpha = 0.85f)))
+                                }
+                            }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    if (locked) Text("Запись без удержания", color = p.muted, fontSize = 14.sp)
-                    else Row(Modifier.offset { IntOffset(dragX.coerceIn(-limit, 0f).roundToInt(), 0) }, verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (dragX < -limit * 0.75f) "Отпустите для отмены" else "‹ Влево — отмена", color = if (dragX < -limit * 0.75f) p.danger else p.muted, fontSize = 14.sp)
-                        if (dragX > -limit * 0.75f) Icon(Icons.Filled.Lock, null, tint = p.muted, modifier = Modifier.padding(start = 4.dp).size(14.dp))
-                    }
+                    Text(if (locked) "Запись без удержания" else if (dragX < -limit*0.75f) "Отпустите для отмены" else "‹ Влево — отмена",color = p.muted,fontSize = 12.sp,maxLines = 1,softWrap = false,overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.width(6.dp))
             } else {
@@ -1441,8 +1484,8 @@ private fun Composer(
                 }
             } else {
                 // нажатие — переключить голосовое/кружок; удержание — запись (вверх — без удержания, влево — отмена)
-                val size by androidx.compose.animation.core.animateDpAsState(if (recording) 56.dp else 48.dp, label = "rb")
-                Box(Modifier.size(size).scale(1f + level * 0.25f).clip(CircleShape).background(if (recording) SolidColor(p.danger) else p.accent)
+                val stretch = (-dragY/limit).coerceIn(0f,1f)
+                Box(Modifier.size(48.dp).graphicsLayer { scaleX = 1f + level*0.12f - stretch*0.1f; scaleY = 1f + level*0.22f + stretch*1.1f; translationY = -stretch*limit*0.55f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f,1f) }.clip(CircleShape).background(if (recording) SolidColor(p.danger) else p.accent)
                     .pointerInput(videoMode) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
@@ -1463,14 +1506,15 @@ private fun Composer(
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                 dx = ch.position.x - down.position.x; dy = ch.position.y - down.position.y
-                                dragX = dx
+                                dragX = dx; dragY = dy
+                                session?.pull = (-dy/limit).coerceIn(0f,1f)
                                 if (dy < -limit) {
                                     if (voice && !locked) { locked = true; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
                                     if (session != null && !session.locked) session.locked = true
                                 }
                                 if (!ch.pressed) break
                             }
-                            dragX = 0f
+                            dragX = 0f; dragY = 0f
                             if (session != null) { if (!session.locked) session.command = if (dx < -limit) "cancel" else "send" }
                             else if (voice && !locked) { if (dx < -limit) cancelRec() else finishRec() }
                         }
@@ -1547,6 +1591,7 @@ private fun StickerPanel(onEmoji: (String) -> Unit, onSticker: (String) -> Unit,
 
 /** Запись кружка: удержание кнопки или «без удержания» */
 class NoteSession(locked: Boolean) {
+    var pull by mutableFloatStateOf(if (locked) 1f else 0f)
     var locked by mutableStateOf(locked)
     var command by mutableStateOf<String?>(null)
 }

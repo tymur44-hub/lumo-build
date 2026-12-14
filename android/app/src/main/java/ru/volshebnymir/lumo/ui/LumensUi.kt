@@ -90,13 +90,15 @@ fun WalletScreen() {
     var loaded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
+    var allHistory by remember { mutableStateOf(false) }
     suspend fun reload() {
         Lumens.load(); val a = Lumens.history()
         AppModel.loadProfiles(a.mapNotNull { it.refUser })
         rows = a; loaded = true
     }
     LaunchedEffect(Pay.paidTick) { reload() }
-    val shown = when (tab) { 1 -> rows.filter { it.delta > 0 }; 2 -> rows.filter { it.delta < 0 }; else -> rows }
+    val filtered = when (tab) { 1 -> rows.filter { it.delta > 0 }; 2 -> rows.filter { it.delta < 0 }; else -> rows }
+    val shown = if (allHistory) filtered else filtered.take(3)
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState())) {
         TopBar("")
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -210,6 +212,7 @@ fun WalletScreen() {
                 }
             }
         }
+        if (filtered.size > 3) Box(Modifier.fillMaxWidth().padding(16.dp).height(48.dp).glassChip(RoundedCornerShape(24.dp)).bouncy { allHistory = !allHistory },contentAlignment = Alignment.Center) { Text(if (allHistory) "Свернуть историю" else "Показать все операции",color = p.a1,fontWeight = FontWeight.SemiBold) }
         Spacer(Modifier.height(30.dp).navigationBarsPadding())
     }
 }
