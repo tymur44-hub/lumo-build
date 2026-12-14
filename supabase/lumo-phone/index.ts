@@ -4,7 +4,7 @@ const URL_ = Deno.env.get("SUPABASE_URL")!;
 const SVC = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const sb = createClient(URL_, SVC, { auth: { persistSession: false } });
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
-const J = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
+const J = (o: unknown, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...CORS, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
 async function secret(k: string): Promise<string | null> {
   const { data } = await sb.from("lm_secrets").select("value").eq("key", k).maybeSingle();
@@ -98,6 +98,47 @@ async function magic(uid: string) {
   return data?.properties?.hashed_token ?? null;
 }
 
+// Code is encrypted at rest; the key never leaves the Edge Function.
+async function codeKey() {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("lumo-system-code-v1:" + SVC));
+  return crypto.subtle.importKey("raw", digest, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+}
+async function sealCode(code: string) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await codeKey(), new TextEncoder().encode(code)));
+  return btoa(String.fromCharCode(...iv, ...ct));
+}
+async function openCode(cipher: string) {
+  const raw = Uint8Array.from(atob(cipher), c => c.charCodeAt(0));
+  return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0,12) }, await codeKey(), raw.slice(12)));
+}
+function newCode() {
+  const r = new Uint32Array(1);
+  do { crypto.getRandomValues(r); } while (r[0] >= Math.floor(4294967296 / 100000) * 100000);
+  return String(r[0] % 100000).padStart(5,"0");
+}
+// Informational only: never use client-supplied geography to permit access.
+function approximateRegion(req: Request) {
+  const country = (req.headers.get("cf-ipcountry") || "").toUpperCase();
+  if (!/^[A-Z]{2}$/.test(country) || ["XX","T1"].includes(country)) return "Не определён";
+  try { return (new Intl.DisplayNames(["ru"], { type:"region" }).of(country) || country) + " (по сети, приблизительно)"; }
+  catch { return country + " (по сети, приблизительно)"; }
+}
+async function reveal(req: Request) {
+  const u = await userByJwt(req);
+  if (!u) return J({error:"auth"},401);
+  const token = (req.headers.get("authorization") || "").replace(/^Bearer /i,"");
+  let session = "";
+  try {
+    const part = token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/");
+    session = JSON.parse(atob(part.padEnd(Math.ceil(part.length/4)*4,"="))).session_id || "";
+  } catch { return J({error:"auth"},401); }
+  if (!/^[0-9a-f-]{36}$/i.test(session)) return J({error:"auth"},401);
+  const {data,error} = await sb.rpc("lm_security_read_code",{p_user:u.id,p_session:session});
+  if (error || !data?.cipher) return J({error:"expired"});
+  const code = await openCode(data.cipher);
+  return J({code,expires_at:data.expires_at,region:data.region});
+}
 async function send(b: any, req: Request) {
   const phone = normPhone(b.phone);
   if (!phone) return J({ error: "bad_phone" });
@@ -112,21 +153,26 @@ async function send(b: any, req: Request) {
     const { data: taken } = await sb.from("lm_phones").select("user_id").eq("phone", phone).maybeSingle();
     if (taken && taken.user_id !== uid) return J({ error: "phone_taken" });
   }
-  const since = new Date(Date.now() - 3600_000).toISOString();
-  const { data: recent } = await sb.from("lm_phone_codes").select("created_at").eq("phone", phone).gte("created_at", since).order("created_at", { ascending: false });
-  if ((recent?.length ?? 0) >= 5) return J({ error: "too_many" });
-  if (recent?.[0] && Date.now() - new Date(recent[0].created_at).getTime() < 40_000) return J({ error: "wait", seconds: 40 });
-  const day = new Date(Date.now() - 86400_000).toISOString();
-  const { count } = await sb.from("lm_phone_codes").select("id", { count: "exact", head: true }).gte("created_at", day);
-  if ((count ?? 0) > 400) return J({ error: "busy" });
-  const code = String(Math.floor(10000 + Math.random() * 90000));
+  const code = newCode();
+  const region = approximateRegion(req);
+  const {data: reservation,error: reserveError} = await sb.rpc("lm_security_reserve_code",{
+    p_phone:phone,p_purpose:purpose,p_hash:await codeHash(phone,code),p_cipher:await sealCode(code),p_region:region
+  });
+  if (reserveError || !reservation) return J({error:"server"});
+  if (reservation.error) return J(reservation);
+  const requestId = reservation.id;
+  const {data: notice} = await sb.rpc("lm_security_code_notice",{p_id:requestId});
+  const inLumo = notice === true;
   const forceTg = b.channel === "telegram";
   let channel: "sms" | "telegram" = "telegram";
   let link: string | null = null;
   let direct = false;
-  if (!forceTg && smsOperator(phone)) {
+  if (!forceTg) {
     const err = await sendSms(phone, `Lumo: код ${code}. Никому его не сообщайте.`);
     if (!err) channel = "sms";
+  }
+  if (channel === "telegram" && inLumo && !forceTg) {
+    return J({ok:true,channel:"lumo",direct:true,in_lumo:true});
   }
   if (channel === "telegram") {
     if ((await smscTelegram(phone, code)) === null || (await gatewaySend(phone, code))) {
@@ -144,22 +190,13 @@ async function send(b: any, req: Request) {
       }
     }
   }
-  await sb.from("lm_phone_codes").insert({ phone, purpose, code_hash: await codeHash(phone, code), expires_at: new Date(Date.now() + 10 * 60_000).toISOString() });
-  const { data: ex } = await sb.from("lm_phones").select("user_id").eq("phone", phone).maybeSingle();
-  return J({ ok: true, exists: !!ex, channel, direct, link });
+  return J({ ok: true, channel, direct, link, in_lumo: inLumo });
 }
 
 async function checkCode(phone: string, purpose: string, code: string, consume: boolean): Promise<Response | null> {
-  const { data: rows } = await sb.from("lm_phone_codes").select("*").eq("phone", phone).eq("purpose", purpose).eq("used", false).gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1);
-  const row = rows?.[0];
-  if (!row) return J({ error: "expired" });
-  if (row.attempts >= 5) return J({ error: "locked" });
-  if (row.code_hash !== (await codeHash(phone, String(code || "").trim()))) {
-    await sb.from("lm_phone_codes").update({ attempts: row.attempts + 1 }).eq("id", row.id);
-    return J({ error: "bad_code", left: 4 - row.attempts });
-  }
-  if (consume) await sb.from("lm_phone_codes").update({ used: true }).eq("id", row.id);
-  return null;
+  const {data,error} = await sb.rpc("lm_security_check_code",{p_phone:phone,p_purpose:purpose,p_hash:await codeHash(phone,String(code||"").trim()),p_consume:consume});
+  if (error || !data) return J({error:"server"});
+  return data.ok ? null : J(data);
 }
 
 async function verify(b: any, req: Request) {
@@ -249,6 +286,7 @@ Deno.serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     if (path === "send") return await send(b, req);
     if (path === "verify") return await verify(b, req);
+    if (path === "reveal") return await reveal(req);
     if (path === "username") {
       const u = String(b.username || "").trim().toLowerCase().replace(/^@/, "");
       if (!/^[a-z0-9_]{3,32}$/.test(u)) return J({ free: false, error: "bad_username" });
