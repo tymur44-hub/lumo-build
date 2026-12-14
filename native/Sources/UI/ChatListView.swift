@@ -46,6 +46,7 @@ struct ChatListView: View {
     @State private var archiveMode: String?
     @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
     @Namespace private var foldNS
+    @Namespace private var searchCategorySpace
     /// поиск уезжает, когда листаешь список вниз, и возвращается, когда тянешь к началу
     @State private var searchHidden = false
     @FocusState private var searchFocused: Bool
@@ -565,10 +566,11 @@ struct ChatListView: View {
                 Button { category = item } label: {
                     Text(item).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
                         .padding(.horizontal, 9).frame(height: 40)
-                        .background(category == item ? Theme.panel2 : Color.clear, in: Capsule())
+                        .background { if category == item { Color.clear.lumoGlass(Capsule(), tint: Theme.a1.opacity(0.17)).matchedGeometryEffect(id: "searchCategory", in: searchCategorySpace) } }
                 }.foregroundColor(Theme.text)
             }
         }.padding(4).lumoGlass(Capsule()).padding(.bottom, 6)
+            .animation(reduceDropMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: category)
     }
 
     private func matches(_ c: ChatItem) -> Bool {
@@ -586,6 +588,7 @@ struct ChatListView: View {
         let history = recents.compactMap { id in model.chats.first { $0.id == id || $0.peerId == id } }
         return VStack(spacing: 0) {
             if category == "Чаты" && !people.isEmpty {
+                SectionTitle(text: "Частые контакты")
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 4) {
                         ForEach(Array(people.prefix(20))) { chat in

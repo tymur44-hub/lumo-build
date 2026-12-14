@@ -369,10 +369,11 @@ struct OwnedGrid: View {
 private struct CatalogGrid: View {
     @ObservedObject var store = GiftStore.shared
     var onlyRare = false
+    var rarityFilter = "all"
     let onPick: (Gift) -> Void
     var body: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            ForEach(store.catalog.filter { !onlyRare || $0.rarity != "common" }) { g in
+            ForEach(store.catalog.filter { (!onlyRare || $0.rarity != "common") && (rarityFilter == "all" || $0.rarity == rarityFilter) }) { g in
                 Button { onPick(g) } label: {
                     VStack(spacing: 6) {
                         GiftThumb(id: g.id)
@@ -385,8 +386,9 @@ private struct CatalogGrid: View {
                         Text("\(g.left) из \(g.supply)").font(.system(size: 12)).foregroundColor(Theme.muted)
                     }
                     .padding(10).frame(maxWidth: .infinity)
-                    .background(Theme.panel, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                }.buttonStyle(BouncyButtonStyle())
+                    .background(LinearGradient(colors: [Theme.a1.opacity(g.rarity == "common" ? 0.05 : 0.16), Theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.line, lineWidth: 0.8))
+                }.buttonStyle(BouncyButtonStyle(drop: true))
             }
         }
         .padding(.horizontal, 14)
@@ -400,6 +402,8 @@ struct GiftsView: View {
     @ObservedObject private var lumens = Lumens.shared
     @State private var pick: Gift?
     @State private var view: OwnedGift?
+    @State private var catalogFilter = "all"
+    @Namespace private var giftFilterSpace
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -409,7 +413,17 @@ struct GiftsView: View {
                 }.padding(.horizontal, 18)
                 Text("Редкие подарки с ограниченным тиражом. Купите себе или подарите другу из его профиля.")
                     .font(.system(size: 14)).foregroundColor(Theme.muted).padding(.horizontal, 18)
-                CatalogGrid { pick = $0 }
+                HStack(spacing: 4) {
+                    ForEach(["all", "rare", "legendary"], id: \.self) { key in
+                        Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { catalogFilter = key } } label: {
+                            Text(key == "all" ? "Все" : key == "rare" ? "Редкие" : "Легендарные")
+                                .font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                .foregroundColor(Theme.text).frame(maxWidth: .infinity).frame(height: 36)
+                                .background { if catalogFilter == key { Color.clear.lumoGlass(Capsule(), tint: Theme.a1.opacity(0.17)).matchedGeometryEffect(id: "giftFilter", in: giftFilterSpace) } }
+                        }.buttonStyle(BouncyButtonStyle(drop: true))
+                    }
+                }.padding(4).lumoGlass(Capsule()).padding(.horizontal, 14)
+                CatalogGrid(rarityFilter: catalogFilter) { pick = $0 }
                 if !store.mine.isEmpty {
                     Text("МОИ ПОДАРКИ").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.muted).padding(.horizontal, 20).padding(.top, 10)
                     OwnedGrid(list: store.mine) { view = $0 }
@@ -489,7 +503,7 @@ struct GiftShopSheet: View {
             HStack {
                 Button { dismiss() } label: {
                     Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text)
-                        .frame(width: 44, height: 44).background(Theme.panel, in: Circle())
+                        .frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true)
                 }.buttonStyle(BouncyButtonStyle())
                 Spacer()
                 // баланс — кнопка: открывает люмены
@@ -523,7 +537,7 @@ struct GiftShopSheet: View {
         Button(action: a) {
             Text(t).font(.system(size: 15, weight: .semibold)).foregroundColor(on ? Theme.text : Theme.muted)
                 .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(on ? Theme.line : Color.clear, in: Capsule())
+                .lumoGlass(Capsule(), interactive: true, tint: on ? Theme.a1.opacity(0.18) : nil)
         }.buttonStyle(BouncyButtonStyle()).animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
     }
 }

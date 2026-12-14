@@ -28,6 +28,9 @@ struct SettingsView: View {
     @State private var share = false
     @State private var limitSheet = false
     @ObservedObject private var accounts = Accounts.shared
+    @ObservedObject private var dashboardLumens = Lumens.shared
+    @State private var settingsQuery = ""
+    @State private var showAccounts = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -35,6 +38,10 @@ struct SettingsView: View {
                 VStack(spacing: 12) {
                     GeometryReader { g in Color.clear.preference(key: ProfileScrollKey.self, value: g.frame(in: .named("setscroll")).minY) }.frame(height: 0)
                     hero
+                    SearchField(placeholder: "Поиск по настройкам", text: $settingsQuery).padding(.horizontal, 14)
+                    if !settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        dashboardSearch
+                    } else {
                     SettingsGroup {
                         ForEach(accounts.list.filter { $0.id != model.myId }) { a in
                             Button { Task { await model.switchAccount(a.id) } } label: {
@@ -170,20 +177,17 @@ struct SettingsView: View {
                                         titleColor: Theme.danger, chevron: false)
                         }
                     }
+                    }
                     Text("Lumo · " + Config.versionLabel.lowercased()).font(.footnote).foregroundColor(Theme.muted).padding(.top, 4)
                     Color.clear.frame(height: 100)
                 }
                 .padding(.top, 8)
             }
-            .islandPortraitOverlay()
-            .ignoresSafeArea(.container, edges: heroExpanded ? .top : [])
             .overlay(alignment: .top) { pinnedHeader }
+            .task { await dashboardLumens.load() }
             .coordinateSpace(name: "setscroll")
             .onPull { y in
-                headerBlend = min(1, max(0, (-y - 112) / 58))
-                portraitPull.update(y)
-                if y > 90, !heroExpanded, model.me?.avatarURL != nil { heroExpanded = true }
-                else if y < -40, heroExpanded { heroExpanded = false }
+                headerBlend = min(1, max(0, (-y - 70) / 70))
             }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -243,6 +247,18 @@ struct SettingsView: View {
             .sheet(isPresented: $limitSheet) { AccountLimitSheet(onPremium: { path.append(.premium) }).environmentObject(model) }
             .fullScreenCover(isPresented: $showScan) { QRScanScreen().environmentObject(model) }
             .sheet(isPresented: $share) { InviteView().environmentObject(model) }
+            .sheet(isPresented: $showAccounts) {
+                VStack(spacing: 14) {
+                    Text("Аккаунты").font(.title2.bold()).padding(.top, 20)
+                    ForEach(accounts.list.filter { $0.id != model.myId }) { account in
+                        Button { showAccounts = false; Task { await model.switchAccount(account.id) } } label: {
+                            HStack { AvatarView(name: account.name, url: account.avatar, color: 0, size: 44); Text(account.name.isEmpty ? account.username : account.name); Spacer() }.padding(12)
+                        }.buttonStyle(BouncyButtonStyle())
+                    }
+                    Button { showAccounts = false; if !model.addAccount() { limitSheet = true } } label: { Label("Добавить аккаунт", systemImage: "plus").padding(12).lumoGlass(Capsule(), interactive: true) }
+                    Spacer(minLength: 0)
+                }.padding(18).foregroundColor(Theme.text).presentationDetents([.medium, .large])
+            }
         }
     }
 
@@ -254,7 +270,7 @@ struct SettingsView: View {
     }
 
     private var pinnedHeader: some View {
-        let light = model.me?.profileBg != nil && !heroExpanded && headerBlend < 0.5
+        let light = false
         return HStack {
             Button { showQR = true } label: {
                 Image(systemName: "qrcode").font(.system(size: 19, weight: .semibold))
@@ -270,41 +286,111 @@ struct SettingsView: View {
             HeroGlassButton(icon: nil, text: "Изм.", light: light) { path.append(.profileEdit) }
         }
         .overlay {
-            Text(model.me?.name ?? "").font(.headline).foregroundColor(Theme.text)
+            Text(headerBlend > 0.6 ? (model.me?.name ?? "") : "Настройки").font(.headline).foregroundColor(Theme.text)
                 .lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 84)
-                .opacity(headerBlend).offset(y: 8 * (1 - headerBlend))
+                .opacity(1)
                 .allowsHitTesting(false)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .zIndex(1)
-        .background(Theme.bg.opacity(headerBlend).ignoresSafeArea(edges: .top))
+        .background(Theme.bg.opacity(0.94).ignoresSafeArea(edges: .top))
+    }
+
+    private var dashboardSearch: some View {
+        let entries: [(SettingsPage, String, String)] = [
+            (.profile, "Мой профиль", "person.crop.circle"), (.profileEdit, "Редактировать профиль", "pencil"),
+            (.premium, "Lumo Premium", "star.fill"), (.wallet, "Кошелёк и люмены", "sparkle"),
+            (.calls, "Недавние звонки", "phone"), (.devices, "Устройства", "laptopcomputer.and.iphone"),
+            (.notifications, "Уведомления и звуки", "bell"), (.privacy, "Конфиденциальность и безопасность", "lock"),
+            (.dataStorage, "Данные и память", "internaldrive"), (.look, "Оформление, темы, обои и цвета", "paintpalette"),
+            (.language, "Язык", "globe"), (.dnd, "Не беспокоить", "moon"),
+            (.profileStyle, "Цвет профиля", "paintbrush"), (.phone, "Номер телефона", "phone"),
+            (.twofa, "Двухфакторная защита", "lock.shield"), (.blocked, "Заблокированные", "hand.raised"),
+            (.gifts, "Подарки", "gift"), (.capsules, "Капсулы времени", "hourglass"), (.streaks, "Огоньки", "flame"),
+            (.about, "О Lumo", "info.circle")
+        ]
+        let filtered = entries.filter { $0.1.localizedCaseInsensitiveContains(settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines)) && ($0.0 != .gifts || RemoteConfig.shared.on("gifts")) }
+        return SettingsGroup {
+            if filtered.isEmpty {
+                Text("Ничего не найдено").foregroundColor(Theme.muted).padding(20)
+            }
+            ForEach(filtered, id: \.0) { item in
+                NavigationLink(value: item.0) {
+                    SettingsRow(icon: item.2, color: Theme.a1, title: item.1)
+                }
+            }
+        }
     }
 
     private var hero: some View {
         let me = model.me
-        let phone = MyProfileView.fmtPhone(PhoneStore.shared.phone)
         return VStack(spacing: 12) {
-            ProfileTopHero(name: me?.name ?? "", avatarURL: me?.avatarURL, color: me?.color ?? 0,
-                           status: me?.premium == true ? me?.emojiStatus : nil, premiumStar: me?.premium == true, verified: me?.verified == true,
-                           subtitle: [phone, "@" + (me?.username ?? "")].compactMap { $0 }.joined(separator: " • "),
-                           bg: me?.profileBg, pattern: me?.profilePattern,
-                           expanded: $heroExpanded, pull: portraitPull,
-                           onAvatar: { if me?.avatarURL != nil { path.append(.profile) } },
-                           onStatus: { if me?.premium == true { showEmoji = true } else { path.append(.premium) } },
-                           top: { Color.clear.frame(height: 44).allowsHitTesting(false) }, bottom: { EmptyView() })
+            Color.clear.frame(height: 52)
+            VStack(spacing: 14) {
+                HStack(spacing: 15) {
+                    Button { path.append(.profile) } label: {
+                        AvatarView(name: me?.name ?? "", url: me?.avatarURL, color: me?.color ?? 0, size: 74)
+                    }.buttonStyle(BouncyButtonStyle(drop: true))
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 4) {
+                            Text(me?.name ?? "").font(.system(size: 24, weight: .bold)).foregroundColor(Theme.text).lineLimit(1).minimumScaleFactor(0.7)
+                            if me?.premium == true { Image(systemName: "sparkle").foregroundColor(Theme.a1) }
+                        }
+                        Text("@" + (me?.username ?? "")).font(.subheadline).foregroundColor(Theme.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                HStack(spacing: 8) {
+                    dashboardAction("person.crop.circle", "Мой профиль") { path.append(.profile) }
+                    dashboardAction("qrcode", "QR-код") { showQR = true }
+                    dashboardAction("person.2", "Аккаунты") { showAccounts = true }
+                }
+            }
+            .padding(16)
+            .background(LinearGradient(colors: [Theme.a1.opacity(0.18), Theme.a2.opacity(0.09), Theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 24))
+            .padding(.horizontal, 14)
+            HStack(spacing: 10) {
+                NavigationLink(value: SettingsPage.wallet) {
+                    dashboardTile("КОШЕЛЁК", "\(dashboardLumens.balance)", "люмены", "sparkle", primary: true)
+                }.buttonStyle(BouncyButtonStyle(drop: true))
+                NavigationLink(value: SettingsPage.premium) {
+                    dashboardTile("ПОДПИСКА", "Premium", me?.premium == true ? "Активна" : "Подробнее", "star.fill", primary: false)
+                }.buttonStyle(BouncyButtonStyle(drop: true))
+            }.padding(.horizontal, 14)
             SettingsGroup {
                 Button { if me?.premium == true { showEmoji = true } else { path.append(.premium) } } label: {
                     heroAction("face.smiling", (me?.emojiStatus ?? "").isEmpty ? "Установить эмодзи-статус" : "Изменить эмодзи-статус")
-                }
-                .buttonStyle(BouncyButtonStyle())
+                }.buttonStyle(BouncyButtonStyle())
                 Divider().overlay(Theme.line).padding(.leading, 48)
-                Button { path.append(.profileStyle) } label: { heroAction("paintpalette", "Изменить цвет профиля") }
-                    .buttonStyle(BouncyButtonStyle())
+                Button { path.append(.profileStyle) } label: { heroAction("paintpalette", "Изменить цвет профиля") }.buttonStyle(BouncyButtonStyle())
                 Divider().overlay(Theme.line).padding(.leading, 48)
-                Button { showAvatarPicker = true } label: { heroAction("camera", "Изменить фотографию") }
-                    .buttonStyle(BouncyButtonStyle())
+                Button { showAvatarPicker = true } label: { heroAction("camera", "Изменить фотографию") }.buttonStyle(BouncyButtonStyle())
             }
         }
+    }
+
+    private func dashboardAction(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 18, weight: .semibold))
+                Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.75)
+            }.foregroundColor(Theme.text).frame(maxWidth: .infinity).frame(height: 52)
+                .lumoGlass(RoundedRectangle(cornerRadius: 17), interactive: true)
+        }.buttonStyle(BouncyButtonStyle(drop: true))
+    }
+
+    private func dashboardTile(_ title: String, _ value: String, _ detail: String, _ icon: String, primary: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).font(.system(size: 10, weight: .semibold))
+                Spacer(minLength: 0)
+                Image(systemName: icon).font(.system(size: 15, weight: .semibold))
+            }
+            Text(value).font(.system(size: 23, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(detail).font(.caption)
+        }.foregroundColor(primary ? .white : Theme.text)
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 20).fill(primary ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.a1.opacity(0.13))))
     }
 
     private func heroAction(_ icon: String, _ t: String) -> some View {

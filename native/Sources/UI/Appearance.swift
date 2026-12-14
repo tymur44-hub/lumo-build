@@ -81,10 +81,13 @@ struct AppearanceView: View {
     @EnvironmentObject var look: Appearance
     @EnvironmentObject var model: AppModel
     @State private var showIcons = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var themeSpace
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
+                SectionTitle(text: "Предпросмотр переписки")
                 ZStack {
                     ChatWallpaper(index: look.wall)
                     VStack(spacing: 8) {
@@ -101,7 +104,10 @@ struct AppearanceView: View {
                     }
                     .padding(14)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.line, lineWidth: 1))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: look.wall)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: look.accent)
                 .padding(.horizontal, 14)
 
                 SectionTitle(text: "Тема")
@@ -111,7 +117,7 @@ struct AppearanceView: View {
                     themeButton("auto", "Как в системе", "gearshape.fill")
                 }
                 .padding(4)
-                .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 18))
+                .lumoGlass(RoundedRectangle(cornerRadius: 22))
                 .padding(.horizontal, 14)
 
                 SectionTitle(text: "Иконка приложения")
@@ -131,7 +137,8 @@ struct AppearanceView: View {
                             Circle()
                                 .fill(LinearGradient(colors: [Color(hex: p.0), Color(hex: p.1)], startPoint: .topLeading, endPoint: .bottomTrailing))
                                 .frame(width: 40, height: 40)
-                                .overlay(Circle().stroke(Theme.text, lineWidth: look.accent == i ? 3 : 0).padding(-4))
+                                .overlay(Circle().stroke(Theme.text, lineWidth: look.accent == i ? 2 : 0).padding(-3))
+                                .overlay { if look.accent == i { Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundColor(.white) } }
                                 .onTapGesture { if Appearance.accentPremium(i) && !model.isPremium { model.askPremium() } else { look.accent = i } }
                         }
                     }
@@ -184,8 +191,9 @@ struct AppearanceView: View {
                 Text(title).font(.system(size: 12.5, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 10)
-            .foregroundColor(look.theme == v ? .white : Theme.text)
-            .background(RoundedRectangle(cornerRadius: 14).fill(look.theme == v ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Color.clear)))
+            .foregroundColor(Theme.text)
+            .background { if look.theme == v { Color.clear.lumoGlass(RoundedRectangle(cornerRadius: 15), tint: Theme.a1.opacity(0.22)).matchedGeometryEffect(id: "appearanceTheme", in: themeSpace) } }
+            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.8), value: look.theme)
         }
         .buttonStyle(BouncyButtonStyle())
     }

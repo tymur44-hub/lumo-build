@@ -61,17 +61,21 @@ struct DocumentPreviewScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Button("Готово") { dismiss() }
-                    .font(.system(size: 16, weight: .semibold))
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true)
+                }.buttonStyle(BouncyButtonStyle(drop: true)).accessibilityLabel("Закрыть документ")
                 Spacer(minLength: 4)
-                Text(item.name).font(.system(size: 16, weight: .semibold))
-                    .lineLimit(1).truncationMode(.middle)
-                    .accessibilityAddTraits(.isHeader)
+                VStack(spacing: 3) {
+                    Text(item.name).font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
+                        .lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                    Text(item.url.pathExtension.uppercased().isEmpty ? "Документ" : item.url.pathExtension.uppercased())
+                        .font(.caption2.weight(.semibold)).foregroundColor(Theme.muted)
+                }
                 Spacer(minLength: 4)
                 Button { share = true } label: {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 20))
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 20)).frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true)
                 }
-                .accessibilityLabel("Поделиться файлом")
+                .buttonStyle(BouncyButtonStyle(drop: true)).accessibilityLabel("Поделиться файлом")
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .foregroundColor(Theme.a1)

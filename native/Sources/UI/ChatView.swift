@@ -1141,6 +1141,7 @@ struct ComposerView: View {
     @State private var showPhotos = false
     @State private var showAttach = false
     @State private var sendLumensTo: LumenTarget?
+    @State private var flowGiftTarget: GiftTarget?
     @State private var urgentOn = false
     @State private var showCapsule = false
     @State private var showGames = false
@@ -1239,6 +1240,7 @@ struct ComposerView: View {
                         }
                         .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
                         .sheet(item: $sendLumensTo) { t in SendLumensSheet(userId: t.id).environmentObject(model) }
+                        .sheet(item: $flowGiftTarget) { t in GiftShopSheet(user: t.id).environmentObject(model) }
                         .sheet(isPresented: $showAttach) {
                             AttachSheet(canLumens: lumensPeer != nil,
                                         onSend: { parts, cap in
@@ -1261,6 +1263,7 @@ struct ComposerView: View {
                                             case "camera": showCamera = true
                                             case "note": startNote(locked: true)
                                             case "lumens": if let p = lumensPeer { sendLumensTo = LumenTarget(id: p) }
+                                            case "gifts": if let p = lumensPeer { flowGiftTarget = GiftTarget(id: p) }
                                             case "capsule": showCapsule = true
                                             case "games":
                                                 if model.chat(chatId)?.type == "channel" { model.say("Игры доступны в личных чатах и группах") } else { showGames = true }

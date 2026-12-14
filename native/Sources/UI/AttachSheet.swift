@@ -99,14 +99,14 @@ struct AttachSheet: View {
                  ("Опрос", "chart.bar.fill"), ("Звук", "play.circle.fill"), ("Контакт", "person.crop.circle.fill"),
                  ("Камера", "camera.fill"), ("Кружок", "video.circle.fill"), ("Капсула", "hourglass")]
         if RemoteConfig.shared.on("games") { t.append(("Игры", "gamecontroller.fill")) }
-        if canLumens { t.append(("Люмены", "sparkle")) }
+        if canLumens { t.append(("Люмены", "sparkle")); if RemoteConfig.shared.on("gifts") { t.append(("Подарки", "gift.fill")) } }
         return t
     }
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
-                Text(picked.isEmpty ? (tab == "Галерея" ? "Недавние" : tab == "Контакт" ? "Контакты" : tab) : "Выбрано: \(picked.count)").font(.system(size: 19, weight: .bold)).foregroundColor(Theme.text)
+                Text(picked.isEmpty ? (tab == "Галерея" ? "Вложения" : tab == "Контакт" ? "Контакты" : tab) : "Выбрано: \(picked.count)").font(.system(size: 19, weight: .bold)).foregroundColor(Theme.text)
                 HStack {
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.system(size: 17, weight: .bold)).foregroundColor(Theme.text)
@@ -116,7 +116,20 @@ struct AttachSheet: View {
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
-
+            if picked.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach([("Галерея","photo.on.rectangle"), ("Файл","doc"), ("Камера","camera"), ("Геопозиция","location")], id: \.0) { t in
+                        Button { tap(t.0) } label: {
+                            VStack(spacing: 5) {
+                                Image(systemName: t.1).font(.system(size: 20, weight: .semibold))
+                                Text(t.0).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                            }.frame(maxWidth: .infinity).frame(height: 57)
+                                .foregroundColor(Theme.a1)
+                                .lumoGlass(RoundedRectangle(cornerRadius: 18), interactive: true, tint: tab == t.0 ? Theme.a1.opacity(0.15) : nil)
+                        }.buttonStyle(BouncyButtonStyle(drop: true))
+                    }
+                }.padding(.horizontal, 14).padding(.bottom, 12)
+            }
             if tab == "Файл" {
                 FilesPanel(audio: false, onGallery: { tab = "Галерея" }, onPickFile: { importFile = true }, onScan: { scanning = true },
                            onResend: { resend($0) })
@@ -223,7 +236,7 @@ struct AttachSheet: View {
                             .frame(width: 84, height: 62)
                             .background {
                                 if t.0 == tab {
-                                    DropPill(tint: Theme.a1.opacity(0.14))
+                                    Color.clear.lumoGlass(Capsule(), tint: Theme.a1.opacity(0.14))
                                         .matchedGeometryEffect(id: "attachment", in: attachmentNS)
                                 }
                             }
@@ -235,7 +248,7 @@ struct AttachSheet: View {
                 .padding(.horizontal, 8).padding(.vertical, 6)
                 .animation(reduceDropMotion ? nil : .interactiveSpring(response: 0.27, dampingFraction: 0.77), value: tab)
             }
-            .background(Theme.panel, in: Capsule())
+            .lumoGlass(Capsule())
             .padding(.horizontal, 10).padding(.bottom, 8)
         } else {
             HStack(alignment: .bottom, spacing: 8) {
@@ -272,6 +285,7 @@ struct AttachSheet: View {
         case "Камера": close(); after { onAction("camera") }
         case "Кружок": close(); after { onAction("note") }
         case "Люмены": close(); after { onAction("lumens") }
+        case "Подарки": close(); after { onAction("gifts") }
         case "Капсула": close(); after { onAction("capsule") }
         case "Игры": close(); after { onAction("games") }
         default: break

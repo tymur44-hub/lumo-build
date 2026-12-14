@@ -195,7 +195,7 @@ struct SearchField: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted) }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted).frame(width: 32, height: 32).lumoGlass(Circle(), interactive: true) }.buttonStyle(BouncyButtonStyle(drop: true))
             }
         }
         .padding(.horizontal, 16)
@@ -281,7 +281,7 @@ struct FloatingTabBar: View {
     let settingsBadge: Int
     @EnvironmentObject var model: AppModel
 
-    private let tabs: [AppTab] = [.contacts, .calls, .chats, .settings]
+    private let tabs: [AppTab] = [.chats, .contacts, .calls, .settings]
     @State private var width: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduced
     @GestureState private var touch: CGPoint? = nil
@@ -307,8 +307,10 @@ struct FloatingTabBar: View {
         let active = touch != nil && !reduced
         let travel = abs(indicatorX - center(lit)) / itemW
         let lift = active ? min(6, max(-8, ((touch?.y ?? height / 2) - height / 2) * 0.18)) : 0
-        return DropPill(tint: Theme.active)
+        return Color.clear
             .frame(width: itemW, height: height - pad * 2)
+            .lumoGlass(Capsule(), tint: Theme.a1.opacity(0.18))
+            .allowsHitTesting(false)
             .scaleEffect(x: active ? 1.04 + travel * 0.36 : 1,
                          y: active ? 1.13 - travel * 0.22 : 1)
             .shadow(color: Theme.a1.opacity(active ? 0.18 : 0), radius: 5, y: 3)
@@ -326,7 +328,7 @@ struct FloatingTabBar: View {
         // панель всегда на всю ширину (иначе ширина считалась нулевой и всё сжималось в точку)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
         .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { width = $0 } })
-        .background(Theme.panel, in: Capsule())
+         .lumoGlass(Capsule())
         .shadow(color: .black.opacity(0.16), radius: 10, y: 6)
         .contentShape(Capsule())
         .gesture(
@@ -431,7 +433,7 @@ struct TabBarItem: View {
     }
 
     private var label: String {
-        switch t { case .settings: return Lang.tr("Настройки"); case .chats: return Lang.tr("Чаты"); case .contacts: return Lang.tr("Контакты"); case .calls: return Lang.tr("Звонки") }
+        switch t { case .settings: return Lang.tr("Профиль"); case .chats: return Lang.tr("Чаты"); case .contacts: return Lang.tr("Контакты"); case .calls: return Lang.tr("Звонки") }
     }
 
     private func animate() {

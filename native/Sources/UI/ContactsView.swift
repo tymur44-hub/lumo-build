@@ -39,10 +39,29 @@ struct ContactsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             VStack(spacing: 0) {
-                ScreenTitle(text: "Контакты")
+                HStack {
+                    Text("Контакты").font(.system(size: 30, weight: .bold)).foregroundColor(Theme.text)
+                    Spacer()
+                    Button { share = true } label: { Image(systemName: "person.badge.plus").font(.system(size: 19, weight: .semibold)).foregroundColor(Theme.a1).frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true) }.buttonStyle(BouncyButtonStyle(drop: true))
+                }.padding(.horizontal, 16).padding(.top, 8)
                 SearchField(placeholder: "Поиск людей", text: $q).padding(.horizontal, 14).padding(.vertical, 8)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        if q.isEmpty && !list.isEmpty {
+                            SectionTitle(text: "Быстрый доступ")
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(alignment: .top, spacing: 12) {
+                                    ForEach(Array(list.prefix(10)), id: \.self) { id in
+                                        Button { person = IdentifiedString(value: id) } label: {
+                                            VStack(spacing: 5) {
+                                                AvatarView(name: model.displayName(id), url: model.profiles[id]?.avatarURL, color: model.profiles[id]?.color ?? 0, size: 54, online: model.isOnline(id))
+                                                Text(model.displayName(id)).font(.caption).lineLimit(1).foregroundColor(Theme.text)
+                                            }.frame(width: 74)
+                                        }.buttonStyle(BouncyButtonStyle(drop: true))
+                                    }
+                                }.padding(.horizontal, 10).padding(.vertical, 8)
+                            }
+                        }
                         if q.isEmpty {
                             Button { share = true } label: {
                                 HStack(spacing: 12) {
@@ -146,9 +165,9 @@ struct ContactsView: View {
             } label: {
                 Image(systemName: contact ? "bubble.left.fill" : "person.badge.plus")
                     .font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.a1)
-                    .frame(width: 40, height: 40).background(Circle().fill(Theme.panel2))
+                    .frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true)
             }
-            .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
+            .buttonStyle(BouncyButtonStyle(drop: true))
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .contentShape(Rectangle())
