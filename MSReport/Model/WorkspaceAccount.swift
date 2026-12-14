@@ -109,8 +109,15 @@ final class WorkspaceAccount {
     func restore() async {
         guard !restored else { return }
         cached = load()
+        // Existing app PIN is the single local gate; restore the server session silently.
+        if let old = cached, MSAppPIN.record(for: old.userID) != nil {
+            do {
+                let r = try await request(["action":"refresh","refreshToken":old.refreshToken])
+                guard let next = r.session, next.userID == old.userID else { throw Failure(message:"Войдите заново.") }
+                try await completeLogin(next)
+            } catch { session=nil; record=nil; self.error=error.localizedDescription }
+        }
         restored = true
-        // A saved account always receives its own password/biometric unlock screen.
     }
     func unlock() async {
         guard let old=cached, !busy else { return }
