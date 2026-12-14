@@ -285,6 +285,12 @@ struct ChatView: View {
             let remembered = !peek && (reopeningHistory || ChatScrollMemory.recent(model.myId, chatId) != nil)
             await model.loadMessages(chatId, preserveHistory: remembered)
             if !peek { model.markRead(chatId); applyPending() }
+            // Сдерживаем автоматическую прокрутку только на время восстановления, а не навсегда.
+            if reopeningHistory {
+                await Task.yield()
+                reopeningHistory = false
+                if let id = restoreSpot?.id, !feed.contains(where: { $0.id == id }) { restoreSpot = nil }
+            }
             if let p = chat?.peerId, chat?.isPrivate == true { await dnd.loadPeers([p]) }
             if !peek { await model.loadViews(chatId) }
             if let p = chat?.peerId { await model.refreshProfile(p) }
