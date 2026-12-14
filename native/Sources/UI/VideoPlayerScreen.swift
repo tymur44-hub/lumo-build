@@ -231,6 +231,8 @@ struct VideoScreenInner: View {
     @State private var fillVideo = false
     @State private var zoom: CGFloat = 1
     @State private var lockedControls = false
+    @State private var loop = false
+    private var resumeKey: String { "lm.video.resume." + url.absoluteString }
     @State private var shown = false
     @State private var flash = 0
     @State private var hideTask: Task<Void, Never>?
@@ -305,6 +307,7 @@ struct VideoScreenInner: View {
                 if lockedControls { VStack { HStack { Spacer(); circle("lock.open") { lockedControls = false; visible = true } }; Spacer() }.padding(16) }
             }
         }
+        .onChange(of:vm.ended) { ended in if ended && loop { vm.seek(to:0);vm.play() } }
         .statusBarHidden(!visible)
         .onAppear {
             withAnimation(.spring(response:0.42,dampingFraction:0.86)) { shown = true }
@@ -312,12 +315,15 @@ struct VideoScreenInner: View {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
             try? AVAudioSession.sharedInstance().setActive(true)
             UIApplication.shared.isIdleTimerDisabled = true
+            let previous=UserDefaults.standard.double(forKey:resumeKey)
+            if previous>0 { vm.seek(to:previous) }
             vm.play()
             poke()
         }
         .onDisappear {
             hideTask?.cancel()
             flashTask?.cancel()
+            UserDefaults.standard.set(vm.ended ? 0 : vm.time,forKey:resumeKey)
             vm.teardown()
             UIApplication.shared.isIdleTimerDisabled = false
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
@@ -378,6 +384,7 @@ struct VideoScreenInner: View {
             Menu {
                 Button { fillVideo.toggle(); zoom = 1 } label: { Label(fillVideo ? "Исходные пропорции" : "Заполнить экран",systemImage:"arrow.up.left.and.arrow.down.right") }
                 Button { zoom = zoom > 1 ? 1 : 1.6 } label: { Label("Масштаб",systemImage:"plus.magnifyingglass") }
+                Button { loop.toggle() } label: { Label(loop ? "Выключить повтор" : "Повтор видео",systemImage:"repeat") }
                 Button { lockedControls = true; visible = false } label: { Label("Заблокировать управление",systemImage:"lock") }
                 Button { Task { await Gallery.saveVideo(url) } } label: { Label("Сохранить видео",systemImage:"arrow.down.to.line") }
             } label: { Image(systemName:"ellipsis").foregroundColor(.white).frame(width:40,height:40).lumoGlass(Circle(),interactive:true) }

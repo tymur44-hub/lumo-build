@@ -121,6 +121,7 @@ fun SettingsScreen() {
             }
             if(query.isBlank()){
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){TextButton({invite=true}){Text("Пригласить друзей")};TextButton({AppModel.push(Screen.About)}){Text("О Lumo")}}
+                TextButton({AppModel.push(Screen.Reminders)},modifier=Modifier.fillMaxWidth()){Text("Ждут ответа")}
                 Text("Проверить обновления",color=p.a1,modifier=Modifier.fillMaxWidth().bouncy{scope.launch{val updater=ru.volshebnymir.lumo.core.AndroidUpdater;updater.check(force=true);if(updater.available)updater.install(ctx)else AppModel.say("Установлена последняя версия Lumo")}}.padding(10.dp),textAlign=TextAlign.Center)
                 Text("Lumo · Android",color=p.muted,fontSize=12.sp,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.Center)
             }

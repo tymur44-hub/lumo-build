@@ -479,10 +479,10 @@ struct MessageRow: View {
                     ReactionChip(mid: m.id, emoji: e, count: rs.count, mine: rs.contains { $0.userId == model.myId }, onAccent: mine && reactionsInBubble, ghost: ghost) {
                         Task { await model.react(m, e) }
                     }
-                    .transition(.scale(scale: 0.2).combined(with: .opacity))
+                    .transition(chat?.isChannel == true ? .opacity : .scale(scale:0.2).combined(with:.opacity))
                 }
             }
-            .animation(.spring(response: 0.36, dampingFraction: 0.58), value: groups.map { "\($0.key)\($0.value.count)" })
+            .animation(chat?.isChannel == true ? .easeOut(duration:0.18) : .spring(response: 0.36, dampingFraction: 0.58), value: groups.map { "\($0.key)\($0.value.count)" })
         }
     }
 

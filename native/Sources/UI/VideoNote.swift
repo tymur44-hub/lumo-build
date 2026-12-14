@@ -272,9 +272,10 @@ final class NoteRec: ObservableObject {
         session = e.session
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let withMic = mic
+        let startNow = self.locked
         e.q.async {
             e.configure(mic: withMic)
-            e.startWriting()
+            if startNow { e.startWriting() }
         }
     }
 
@@ -288,6 +289,7 @@ final class NoteRec: ObservableObject {
     func lock() {
         guard active, !locked else { return }
         locked = true
+        if let e=engine { e.q.async { e.startWriting() } }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 

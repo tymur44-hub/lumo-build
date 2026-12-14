@@ -1599,7 +1599,7 @@ struct ComposerView: View {
                         let note = NoteRec.shared
                         if note.active {
                             if note.locked { return }
-                            if v.translation.width < -80 { note.cancel() } else { note.finish() }
+                            note.cancel()
                             return
                         }
                         if !rec.recording {
@@ -1624,7 +1624,7 @@ struct ComposerView: View {
         showStickers = false
         let r = reply?.id
         reply = nil
-        Task { await NoteRec.shared.begin(chatId: chatId, replyTo: r, locked: locked, initialDragY: dragY) }
+        Task { await NoteRec.shared.begin(chatId: chatId, replyTo: r, locked: locked || dragY < -120, initialDragY: dragY) }
     }
 
     private func finishVoice() {

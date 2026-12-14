@@ -100,7 +100,7 @@ fun WalletScreen() {
     val filtered = when (tab) { 1 -> rows.filter { it.delta > 0 }; 2 -> rows.filter { it.delta < 0 }; else -> rows }
     val shown = rows.take(3)
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState())) {
-        TopBar("")
+        TopBar("Кошелёк")
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             FlowWalletCard()
             Row(Modifier.fillMaxWidth().padding(vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -117,31 +117,6 @@ fun WalletScreen() {
             }
         }
         Text("Последние операции",color=p.text,fontSize=21.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(16.dp))
-        Text("ЗАРАБОТАТЬ ЛЮМЕНЫ", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 30.dp, bottom = 6.dp))
-        Card {
-            SettingsRow(Icons.Filled.CalendarMonth, Color(0xFFFF9A3D), "Ежедневный бонус",
-                if (Lumens.streak > 0) "Серия ${Lumens.streak} ${plr(Lumens.streak.toLong(), "день", "дня", "дней")} подряд — завтра +${minOf(3 + Lumens.streak, 10)}" else "Заходите каждый день — до 10 люменов в день") {}
-            Divider()
-            SettingsRow(Icons.Filled.Favorite, Color(0xFFFF5E8A), "Поддержка от читателей", "Люмены за ваши сообщения и посты в каналах") {}
-            Divider()
-            SettingsRow(Icons.Filled.SportsEsports, Color(0xFF7C5CFF), "Игры с друзьями", "Ставки и выигрыши в играх Lumo") {}
-            if (RemoteConfig.on("gifts")) {
-                Divider()
-                SettingsRow(Icons.Filled.Redeem, Color(0xFFC65CFF), "Подарки", "Подарки за люмены — дарите и храните в профиле") { AppModel.push(Screen.Gifts) }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Card {
-            SettingsRow(Icons.Filled.VerifiedUser, Color(0xFF2BD67B), "Оплата работает", "Банковской картой через ЮMoney. Люмены и Premium зачисляются автоматически, обычно за минуту.") { Pay.buy = true }
-        }
-        // вкладки операций
-        Row(Modifier.padding(horizontal = 16.dp).padding(top = 18.dp, bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(p.panel2).padding(3.dp)) {
-            listOf("Все операции", "Зачисления", "Списания").forEachIndexed { i, t ->
-                Box(Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(50)).background(if (tab == i) p.panel else Color.Transparent).clickable { tab = i }, contentAlignment = Alignment.Center) {
-                    Text(t, color = if (tab == i) p.text else p.muted, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
-                }
-            }
-        }
         if (shown.isEmpty()) {
             Column(Modifier.fillMaxWidth().padding(vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Filled.History, null, tint = p.muted.copy(alpha = 0.6f), modifier = Modifier.size(30.dp))
@@ -186,6 +161,25 @@ fun WalletScreen() {
             }
         }
         Box(Modifier.fillMaxWidth().padding(16.dp).height(48.dp).glassChip(RoundedCornerShape(24.dp)).bouncy { tab=0;allHistory=true },contentAlignment = Alignment.Center) { Text("Показать все операции",color = p.a1,fontWeight = FontWeight.SemiBold) }
+        Text("На что потратить",color=p.text,fontSize=20.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(16.dp))
+        if(RemoteConfig.on("gifts")) Card { SettingsRow(Icons.Filled.CardGiftcard,p.a1,"Подарки","Порадовать друзей"){AppModel.push(Screen.Gifts)};Divider();SettingsRow(Icons.Filled.Redeem,p.a1,"Коллекции","Редкие подарки"){AppModel.push(Screen.Gifts)} }
+        Text("ЗАРАБОТАТЬ ЛЮМЕНЫ", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 30.dp, bottom = 6.dp))
+        Card {
+            SettingsRow(Icons.Filled.CalendarMonth, Color(0xFFFF9A3D), "Ежедневный бонус",
+                if (Lumens.streak > 0) "Серия ${Lumens.streak} ${plr(Lumens.streak.toLong(), "день", "дня", "дней")} подряд — завтра +${minOf(3 + Lumens.streak, 10)}" else "Заходите каждый день — до 10 люменов в день") {}
+            Divider()
+            SettingsRow(Icons.Filled.Favorite, Color(0xFFFF5E8A), "Поддержка от читателей", "Люмены за ваши сообщения и посты в каналах") {}
+            Divider()
+            SettingsRow(Icons.Filled.SportsEsports, Color(0xFF7C5CFF), "Игры с друзьями", "Ставки и выигрыши в играх Lumo") {}
+            if (RemoteConfig.on("gifts")) {
+                Divider()
+                SettingsRow(Icons.Filled.Redeem, Color(0xFFC65CFF), "Подарки", "Подарки за люмены — дарите и храните в профиле") { AppModel.push(Screen.Gifts) }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Card {
+            SettingsRow(Icons.Filled.VerifiedUser, Color(0xFF2BD67B), "Оплата работает", "Банковской картой через ЮMoney. Люмены и Premium зачисляются автоматически, обычно за минуту.") { Pay.buy = true }
+        }
         Box(Modifier.fillMaxWidth().padding(16.dp).height(50.dp).glassChip(RoundedCornerShape(25.dp)).bouncy { if(Lumens.canClaim&&!busy){busy=true;scope.launch{runCatching{Lumens.claim();reload()}.onFailure{AppModel.say(it.message?:"Ошибка")};busy=false}} },contentAlignment=Alignment.Center){Text(if(Lumens.canClaim)"Получить бонус дня" else "Бонус получен",color=p.a1,fontWeight=FontWeight.SemiBold)}
         Spacer(Modifier.height(30.dp).navigationBarsPadding())
     }

@@ -120,7 +120,7 @@ struct ScheduledListSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
             .task { items = await model.scheduledList(chatId: chatId); loaded = true }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 }
 
@@ -173,31 +173,43 @@ struct PremiumChatRows: View {
 struct ChannelStatsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let stats: JSON
+    @State private var period = 14
+    @State private var selected: Int? = nil
 
     private func n(_ k: String) -> Int { (stats[k] as? Int) ?? Int((stats[k] as? Double) ?? 0) }
     private var days: [(Int, Int)] {
-        ((stats["days"] as? [[String: Any]]) ?? []).map { (($0["joined"] as? Int) ?? 0, ($0["posts"] as? Int) ?? 0) }
+        Array(((stats["days"] as? [[String: Any]]) ?? []).suffix(period)).map { (($0["joined"] as? Int) ?? 0, ($0["posts"] as? Int) ?? 0) }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
+                    Picker("Период",selection:$period) { Text("7 дней").tag(7);Text("14 дней").tag(14) }.pickerStyle(.segmented).onChange(of:period) { _ in selected=nil }
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         tile("Подписчиков", n("subscribers")); tile("Новых за 7 дней", n("joined_7d")); tile("Новых за 30 дней", n("joined_30d"))
-                        tile("Постов всего", n("posts")); tile("Постов за 7 дней", n("posts_7d"))
+                        tile("Постов всего", n("posts")); tile("Новых за период", days.reduce(0){$0+$1.0}); tile("Постов за период",days.reduce(0){$0+$1.1})
                     }
-                    Text("Последние 14 дней: новые подписчики и посты").font(.footnote).foregroundColor(Theme.muted)
+                    Text("Динамика за \(days.count) дней").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
+                    HStack { Label("Подписчики",systemImage:"person.fill").foregroundColor(Theme.a1);Label("Публикации",systemImage:"doc.fill").foregroundColor(Color(hex:0x2bd67b)) }.font(.caption)
                     let mx = max(1, days.map { max($0.0, $0.1) }.max() ?? 1)
                     HStack(alignment: .bottom, spacing: 4) {
-                        ForEach(Array(days.enumerated()), id: \.offset) { _, d in
+                        ForEach(Array(days.enumerated()), id: \.offset) { i, d in
                             HStack(alignment: .bottom, spacing: 1) {
-                                RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(height: max(2, CGFloat(d.0) / CGFloat(mx) * 80))
-                                RoundedRectangle(cornerRadius: 2).fill(Color(hex: 0x2bd67b)).frame(height: max(2, CGFloat(d.1) / CGFloat(mx) * 80))
-                            }
+                                RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(height: max(2, CGFloat(d.0) / CGFloat(mx) * 128))
+                                RoundedRectangle(cornerRadius: 2).fill(Color(hex: 0x2bd67b)).frame(height: max(2, CGFloat(d.1) / CGFloat(mx) * 128))
+                            }.contentShape(Rectangle()).onTapGesture { selected=i }.opacity(selected == nil || selected == i ? 1 : 0.4)
                         }
                     }
-                    .frame(height: 84)
+                    .frame(height: 132)
+                    .animation(.easeInOut(duration:0.22),value:period)
+                    if let i=selected,days.indices.contains(i) { Text("День \(i+1) · +\(days[i].0) подписчиков · \(days[i].1) постов").font(.subheadline).foregroundColor(Theme.a1) }
+                    VStack(alignment:.leading,spacing:10) {
+                        Text("Таблица по дням").font(.headline)
+                        HStack { Text("День");Spacer();Text("Подписки");Text("Посты") }.font(.caption).foregroundColor(Theme.muted)
+                        ForEach(Array(days.enumerated()),id:\.offset){ i,d in HStack { Text("\(i+1)");Spacer();Text("+\(d.0)").foregroundColor(Theme.a1);Text("\(d.1)").frame(width:48,alignment:.trailing) }.font(.subheadline.monospacedDigit());Divider() }
+                    }.padding(14).background(Theme.panel,in:RoundedRectangle(cornerRadius:20))
+                    Text("Охват, источники, отписки и история реакций пока не доступны на сервере.").font(.caption).foregroundColor(Theme.muted)
                 }
                 .padding(16)
             }
