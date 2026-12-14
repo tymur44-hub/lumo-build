@@ -56,7 +56,7 @@ struct EmojiStatusSheet: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Смайлик-статус").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
         }
         .presentationDetents([.large])
     }
@@ -205,8 +205,7 @@ struct PremiumPageView: View {
         .navigationTitle("Premium").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showEmoji) { EmojiStatusSheet().environmentObject(model) }
         .sheet(isPresented: $giftFriend) {
-            PeoplePicker(title: "Кому подарить Premium", buttonTitle: "Далее") { ids in
-                guard let id = ids.first else { return }
+            WalletRecipientPicker(premium: true) { id in
                 giftFriend = false
                 Task { try? await Task.sleep(nanoseconds: 450_000_000); giftRecipient = IdentifiedString(value: id) }
             }.environmentObject(model)
@@ -486,7 +485,7 @@ struct AppIconSheet: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Иконка приложения").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
     }

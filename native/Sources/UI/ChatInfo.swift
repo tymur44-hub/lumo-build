@@ -1028,7 +1028,7 @@ struct ReportView: View {
             .navigationTitle(target.message != nil ? "Жалоба на сообщение" : "Пожаловаться")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Отправить") {
                         busy = true
@@ -1114,7 +1114,7 @@ struct ForwardView: View {
             .animation(.spring(response: 0.32, dampingFraction: 0.85), value: picked.isEmpty)
             .navigationTitle(picked.isEmpty ? "Переслать" : "Выбрано: \(picked.count)")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } } }
         }
     }
 
@@ -1171,7 +1171,7 @@ struct ChatSearchView: View {
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Поиск по чату")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
             .onChange(of: q) { t in
                 let s = t.trimmingCharacters(in: .whitespaces)
                 guard s.count >= 2 else { results = []; return }
@@ -1240,7 +1240,7 @@ struct PeoplePicker: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(buttonTitle + (picked.isEmpty ? "" : " (\(picked.count))")) { done(picked); dismiss() }.disabled(picked.isEmpty)
                 }
@@ -1255,6 +1255,148 @@ struct PeoplePicker: View {
                 }
             }
         }
+    }
+}
+
+/// Single recipient for wallet and Premium; group selection stays unchanged.
+struct WalletRecipientPicker: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let premium: Bool
+    let done: (String) -> Void
+    @State private var query = ""
+    @State private var selected: String?
+    @State private var found: [SearchResult] = []
+    @State private var remembered: [String: SearchResult] = [:]
+    @State private var searching = false
+    private var accent: Color { premium ? Color(hex: 0xC89A53) : Theme.a1 }
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "@", with: "") }
+    private func eligible(_ id: String) -> Bool { id != model.myId && model.profiles[id]?.isBot != true }
+    private var contacts: [String] {
+        var seen = Set<String>()
+        return model.contacts.filter { eligible($0) && seen.insert($0).inserted }
+    }
+    private var frequent: [String] {
+        var seen = Set<String>()
+        let chats = model.chats.filter { $0.isPrivate && !$0.peerBot && $0.lastId != nil }.sorted {
+            let ac = model.messages[$0.id]?.count ?? 0, bc = model.messages[$1.id]?.count ?? 0
+            return ac != bc ? ac > bc : ($0.lastAt ?? .distantPast) > ($1.lastAt ?? .distantPast)
+        }
+        return Array(chats.compactMap { $0.peerId }.filter { eligible($0) && seen.insert($0).inserted }.prefix(8))
+    }
+    private func name(_ id: String) -> String { model.profiles[id] != nil ? model.displayName(id) : remembered[id]?.name ?? model.displayName(id) }
+    private func username(_ id: String) -> String { model.profiles[id]?.username ?? remembered[id]?.username ?? "" }
+    private func avatar(_ id: String, size: CGFloat) -> some View {
+        AvatarView(name: name(id), url: model.profiles[id]?.avatarURL ?? remembered[id]?.avatarURL, color: model.profiles[id]?.color ?? remembered[id]?.color ?? 0, size: size)
+    }
+    private var results: [String] {
+        if term.isEmpty { return contacts }
+        let local = (contacts + frequent).filter { (name($0) + " " + username($0)).localizedCaseInsensitiveContains(term) }
+        var seen = Set<String>()
+        return (local + found.filter { $0.kind == "user" }.map { $0.id }).filter { eligible($0) && seen.insert($0).inserted }
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 15) {
+                    if premium {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("Подарите Lumo Premium").font(.headline)
+                                Text("Особый подарок для близкого человека").font(.caption).opacity(0.82)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "crown.fill").font(.system(size: 42, weight: .semibold)).foregroundColor(Color(hex: 0xFFE0A6))
+                        }.foregroundColor(.white).padding(16)
+                            .background(LinearGradient(colors: [Color(hex: 0x493269),Color(hex: 0x9E7656)],startPoint: .topLeading,endPoint: .bottomTrailing),in: RoundedRectangle(cornerRadius: 21))
+                    }
+                    SearchField(placeholder: "Поиск по имени или @username", text: $query)
+                    if term.isEmpty && !frequent.isEmpty {
+                        Text("Частые контакты").font(.subheadline.weight(.semibold)).foregroundColor(Theme.text)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(frequent,id: \.self) { id in
+                                    Button { choose(id) } label: {
+                                        VStack(spacing: 7) {
+                                            avatar(id,size: 55).overlay(Circle().strokeBorder(selected == id ? accent : .clear,lineWidth: 2.5).padding(-3))
+                                            Text(name(id)).font(.caption).foregroundColor(Theme.text).lineLimit(1)
+                                        }.frame(width: 76)
+                                    }.buttonStyle(BouncyButtonStyle(drop: true))
+                                }
+                            }.padding(4)
+                        }
+                    }
+                    Text(term.isEmpty ? "Все контакты" : "Результаты поиска").font(.subheadline.weight(.semibold)).foregroundColor(Theme.text)
+                    if results.isEmpty {
+                        VStack(spacing: 9) {
+                            if searching { ProgressView() }
+                            Text(searching ? "Поиск…" : term.isEmpty ? "Найдите пользователя через поиск" : "Никого не найдено").font(.subheadline).foregroundColor(Theme.muted)
+                        }.frame(maxWidth: .infinity).padding(25)
+                    } else {
+                        LazyVStack(spacing: 3) {
+                            ForEach(results,id: \.self) { id in
+                                Button { choose(id) } label: {
+                                    HStack(spacing: 12) {
+                                        avatar(id,size: 45)
+                                        VStack(alignment: .leading,spacing: 3) {
+                                            Text(name(id)).font(.system(size: 16,weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
+                                            if !username(id).isEmpty { Text("@" + username(id)).font(.caption).foregroundColor(Theme.muted).lineLimit(1) }
+                                        }
+                                        Spacer(minLength: 4)
+                                        Image(systemName: selected == id ? "checkmark.circle.fill" : "circle").font(.system(size: 23)).foregroundColor(selected == id ? accent : Theme.muted)
+                                    }.padding(10).contentShape(Rectangle())
+                                        .background(selected == id ? accent.opacity(0.12) : .clear,in: RoundedRectangle(cornerRadius: 16))
+                                        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(selected == id ? accent.opacity(0.7) : .clear,lineWidth: 1))
+                                }.buttonStyle(RowButtonStyle()).accessibilityAddTraits(selected == id ? .isSelected : [])
+                            }
+                        }.padding(4).background(Theme.panel,in: RoundedRectangle(cornerRadius: 20))
+                    }
+                }.padding(16)
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 11) {
+                    if let id = selected {
+                        HStack(spacing: 10) {
+                            avatar(id,size: 36)
+                            VStack(alignment: .leading,spacing: 2) {
+                                Text(name(id)).font(.subheadline.weight(.semibold)).foregroundColor(Theme.text).lineLimit(1)
+                                Text("Получатель").font(.caption).foregroundColor(Theme.muted)
+                            }
+                            Spacer()
+                            Button { selected = nil } label: { Image(systemName: "xmark").font(.system(size: 13,weight: .semibold)).frame(width: 34,height: 34).lumoGlass(Circle(),interactive: true) }.accessibilityLabel("Снять выбор")
+                        }
+                    } else { Text("Выберите одного получателя").font(.caption).foregroundColor(Theme.muted) }
+                    Button {
+                        guard let id = selected, eligible(id) else { return }
+                        done(id); dismiss()
+                    } label: {
+                        Text(premium ? "Выбрать тариф" : "Продолжить").font(.headline).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity).frame(minHeight: 52).lumoGlass(Capsule(),interactive: true,tint: accent)
+                    }.buttonStyle(BouncyButtonStyle(drop: true)).disabled(selected == nil)
+                }.padding(16).background(Theme.bg.ignoresSafeArea(edges: .bottom))
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle(premium ? "Кому подарить Premium" : "Кому отправить люмены")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark",label: "Закрыть") { dismiss() } } }
+            .task(id: term) {
+                let q = term
+                found = []
+                guard !q.isEmpty else { searching = false; return }
+                searching = true
+                do { try await Task.sleep(nanoseconds: 280_000_000) } catch { return }
+                let matches = await model.search(q)
+                guard !Task.isCancelled, q == term else { return }
+                found = matches
+                for item in matches where item.kind == "user" { remembered[item.id] = item }
+                searching = false
+            }
+        }
+    }
+    private func choose(_ id: String) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(reduced ? nil : .spring(response: 0.3,dampingFraction: 0.85)) { selected = id }
     }
 }
 
@@ -1346,7 +1488,7 @@ struct NewChatView: View {
                 Text("Новый чат").font(.system(size: 17, weight: .bold)).foregroundColor(Theme.text)
             }
             .frame(maxWidth: .infinity).overlay(alignment: .leading) {
-                Button("Закрыть") { dismiss() }.foregroundColor(Theme.a1)
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.a1).frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true) }.accessibilityLabel("Закрыть")
             }
             .padding(.horizontal, 16).padding(.vertical, 16)
             ScrollView {
@@ -1894,7 +2036,7 @@ struct JoinRequestsSheet: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Заявки").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
             .task { await load() }
         }
     }

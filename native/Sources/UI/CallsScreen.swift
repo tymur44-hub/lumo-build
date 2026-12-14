@@ -295,7 +295,7 @@ struct NewCallSheet: View {
             .searchable(text: $q, prompt: "Поиск")
             .background(Theme.bg)
             .navigationTitle("Новый звонок").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } } }
         }
     }
 

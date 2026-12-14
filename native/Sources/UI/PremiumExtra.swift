@@ -116,7 +116,7 @@ struct BubbleColorSheet: View {
             .padding(16)
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Цвет сообщений").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
         }
         .presentationDetents([.medium])
     }
@@ -268,7 +268,7 @@ struct LockSettingsSheet: View {
             .padding(24)
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Блокировка").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
         }
         .presentationDetents([.large])
     }
@@ -298,7 +298,7 @@ struct ProfileExtraSheet: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Расширенный профиль").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } } }
             .task { await load() }
         }
     }

@@ -89,7 +89,7 @@ struct FolderEditor: View {
             }
             .navigationTitle(isNew ? "Новая папка" : "Папка").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Готово") {
                         var f = folder
@@ -137,7 +137,7 @@ struct ArchiveView: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Архив").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
         }
     }
 }

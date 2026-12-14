@@ -749,7 +749,7 @@ struct AudiencePicker: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
         }
     }
 }

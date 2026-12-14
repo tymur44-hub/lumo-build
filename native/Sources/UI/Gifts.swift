@@ -528,7 +528,7 @@ struct GiftShopSheet: View {
         .sheet(isPresented: $wallet, onDismiss: { Task { await Lumens.shared.load() } }) {
             NavigationStack {
                 WalletView().environmentObject(model)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { wallet = false } } }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { wallet = false } } }
             }
         }
     }

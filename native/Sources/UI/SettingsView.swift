@@ -724,7 +724,7 @@ struct ProfileEditView: View {
                             if birthday != nil { Button("Удалить", role: .destructive) { birthday = nil; dateSheet = false }.foregroundColor(Theme.danger) }
                             else { Button("Отмена") { dateSheet = false } }
                         }
-                        ToolbarItem(placement: .confirmationAction) { Button("Готово") { birthday = Birthday.string(datePick); dateSheet = false } }
+                        ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "checkmark", label: "Сохранить дату") { birthday = Birthday.string(datePick); dateSheet = false } }
                     }
             }
             .presentationDetents([.height(340)])
@@ -781,7 +781,7 @@ struct ChannelPickSheet: View {
                 }
             }
             .navigationTitle("Канал в профиле").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
         }
     }
 }
@@ -801,9 +801,9 @@ struct PasswordSheet: View {
             .padding(16)
             .navigationTitle("Пароль").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") {
+                    LumoToolbarIcon(symbol: "checkmark", label: "Сохранить пароль") {
                         guard pw1.count >= 6 else { model.say("Пароль — минимум 6 символов"); return }
                         guard pw1 == pw2 else { model.say("Пароли не совпадают"); return }
                         Task {
@@ -841,7 +841,7 @@ struct UsernameEditView: View {
         .navigationTitle("Имя пользователя").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Готово") {
+                LumoToolbarIcon(symbol: "checkmark", label: "Сохранить") {
                     busy = true
                     Task {
                         do { try await model.setUsername(u); model.say("Сохранено"); dismiss() } catch { model.say(error.localizedDescription) }
@@ -901,7 +901,7 @@ struct ColorsEditView: View {
         .navigationTitle("Персональные цвета").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Готово") { Task { await model.setColor(sel); model.say("Цвет сохранён"); dismiss() } }
+                LumoToolbarIcon(symbol: "checkmark", label: "Сохранить цвет") { Task { await model.setColor(sel); model.say("Цвет сохранён"); dismiss() } }
             }
         }
     }

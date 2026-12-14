@@ -2,6 +2,18 @@ import SwiftUI
 import UIKit
 import CoreImage.CIFilterBuiltins
 
+/// Compact toolbar controls do not squeeze text into circular glass.
+struct LumoToolbarIcon: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17,weight: .semibold)).frame(minWidth: 28,minHeight: 28)
+        }.accessibilityLabel(label)
+    }
+}
+
 /// Аватар: фото или инициалы на цветном фоне (те же цвета, что на сайте), с точкой «в сети»
 struct AvatarView: View {
     let name: String

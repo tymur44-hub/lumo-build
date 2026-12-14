@@ -69,7 +69,7 @@ struct InviteView: View {
                                     .padding(.horizontal, 14).frame(height: 46)
                                     .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 Button { Task { await claim() } } label: {
-                                    Group { if busy { ProgressView().tint(.white) } else { Text("Готово") } }
+                                    Group { if busy { ProgressView().tint(.white) } else { Image(systemName: "checkmark").accessibilityLabel("Подтвердить") } }
                                         .font(.system(size: 16, weight: .semibold)).foregroundColor(.white)
                                         .frame(width: 92, height: 46).background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                                 }
@@ -85,7 +85,7 @@ struct InviteView: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Пригласить друзей").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
             .sheet(isPresented: $shareOpen) { ShareSheet(items: [shareText]) }
             .task { await load() }
         }

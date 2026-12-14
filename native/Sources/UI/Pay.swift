@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import CoreMotion
+import simd
 
 // MARK: - Оплата внутри Lumo
 // Окно оплаты открывается поверх любого экрана, без адресной строки и кнопок браузера — только крестик.
@@ -217,6 +218,7 @@ struct WalletView: View {
     @State private var showGifts = false
     @State private var showInfo = false
     @State private var showHistory = false
+    @State private var cardDragging = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Namespace private var walletFilter
@@ -226,7 +228,7 @@ struct WalletView: View {
     var body: some View {
         ScrollView {
                 VStack(spacing: 16) {
-                    LiveWalletCard(motionAllowed: !showHistory && !showGifts && !showInfo && !buy && !pickFriend && sendTo == nil, owner: model.me?.name ?? "", username: model.me?.username ?? "", front: { balanceCard })
+                    LiveWalletCard(motionAllowed: !showHistory && !showGifts && !showInfo && !buy && !pickFriend && sendTo == nil, owner: model.me?.name ?? "", accountID: model.myId ?? "", dragging: $cardDragging, front: { balanceCard })
                     HStack(spacing: 8) {
                         quickAction("plus", "Пополнить") { buy = true }
                         quickAction("paperplane.fill", "Отправить") { pickFriend = true }
@@ -271,6 +273,7 @@ struct WalletView: View {
                     Color.clear.frame(height: 90)
                 }.padding(.horizontal, 16).padding(.top, 12)
         }
+        .scrollDisabled(cardDragging)
         .refreshable { await lumens.load(); await reload() }
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("Кошелёк").navigationBarTitleDisplayMode(.inline)
@@ -297,7 +300,7 @@ struct WalletView: View {
                 .refreshable { await reload() }
                 .background(Theme.bg.ignoresSafeArea())
                 .navigationTitle("История операций").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Готово") { showHistory = false } } }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { showHistory = false } } }
             }.presentationDetents([.large])
         }
         .sheet(isPresented: $showInfo) { LumenInfoSheet().presentationDetents([.large]) }
@@ -305,8 +308,7 @@ struct WalletView: View {
             NavigationStack { GiftsView().environmentObject(model) }
         }
         .sheet(isPresented: $pickFriend) {
-            PeoplePicker(title: "Кому отправить люмены", buttonTitle: "Далее") { ids in
-                guard let id = ids.first else { return }
+            WalletRecipientPicker(premium: false) { id in
                 pickFriend = false
                 Task { try? await Task.sleep(nanoseconds: 450_000_000); sendTo = LumenTarget(id: id) }
             }
@@ -521,142 +523,164 @@ struct WalletView: View {
 
 // MARK: - Физическая карта внутреннего кошелька
 // Данные Core Motion остаются на устройстве; обновляется только эта маленькая View.
-private struct WalletCardFace: AnimatableModifier {
-    var angle: Double
-    var animatableData: Double {
-        get { angle }
-        set { angle = newValue }
-    }
-    func body(content: Content) -> some View {
-        content
-            .opacity(cos(angle * .pi / 180) > 0 ? 1 : 0)
-            .rotation3DEffect(.degrees(angle), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
-    }
-}
-
 private struct LiveWalletCard<Front: View>: View {
     let motionAllowed: Bool
     let owner: String
-    let username: String
+    let accountID: String
+    @Binding var dragging: Bool
     @ViewBuilder var front: () -> Front
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
-    @AppStorage("lumo.wallet.motion") private var motionEnabled = true
     @State private var manager = CMMotionManager()
     @State private var pitch: Double = 0
     @State private var roll: Double = 0
-    @State private var turn: Double = 0
-    @GestureState private var drag: CGFloat = 0
-
-    private var running: Bool { motionAllowed && motionEnabled && !reduced && phase == .active }
-    private var backVisible: Bool { cos(turn * .pi / 180) < 0 }
-    private var angle: Double { turn + (reduced ? 0 : Double(drag) * 0.7) }
-    private var lightCenter: UnitPoint {
-        UnitPoint(x: 0.5 + roll / 45, y: 0.5 - pitch / 45)
+    @State private var pose = simd_quatd(angle: 0, axis: SIMD3<Double>(0,1,0))
+    @State private var previous: CGSize = .zero
+    @State private var returnTask: Task<Void, Never>?
+    private let rest = simd_quatd(angle: 0, axis: SIMD3<Double>(0,1,0))
+    private var running: Bool { motionAllowed && !reduced && phase == .active }
+    private var displayed: simd_quatd {
+        simd_normalize(simd_quatd(angle: pitch * .pi / 180, axis: SIMD3<Double>(1,0,0)) *
+                       simd_quatd(angle: roll * .pi / 180, axis: SIMD3<Double>(0,1,0)) * pose)
     }
-
-    var body: some View {
-        VStack(spacing: 7) {
-            ZStack {
-                front().overlay { reflection }
-                    .modifier(WalletCardFace(angle: angle))
-                    .accessibilityHidden(backVisible)
-                back.overlay { reflection }
-                    .modifier(WalletCardFace(angle: angle + 180))
-                    .accessibilityHidden(!backVisible)
+    private var normal: SIMD3<Double> { displayed.act(SIMD3<Double>(0,0,1)) }
+    private var backVisible: Bool { normal.z < 0 }
+    private var cardNumber: String {
+        guard let uuid = UUID(uuidString: accountID) else { return "—" }
+        var raw = uuid.uuid
+        let bytes = withUnsafeBytes(of: &raw) { Array($0) }
+        var digits = [0]
+        for byte in bytes {
+            var carry = Int(byte)
+            for i in digits.indices {
+                let v = digits[i] * 256 + carry
+                digits[i] = v % 36; carry = v / 36
             }
-            .frame(height: 195)
-            .rotation3DEffect(.degrees(reduced ? 0 : pitch), axis: (x: 1, y: 0, z: 0), perspective: 0.35)
-            .rotation3DEffect(.degrees(reduced ? 0 : roll), axis: (x: 0, y: 1, z: 0), perspective: 0.35)
-            .contentShape(RoundedRectangle(cornerRadius: 28))
-            .onTapGesture { flip() }
-            .simultaneousGesture(DragGesture(minimumDistance: 12)
-                .updating($drag) { value, state, _ in
-                    guard !reduced, abs(value.translation.width) > abs(value.translation.height) else { return }
-                    state = min(220, max(-220, value.translation.width))
-                }
-                .onEnded { value in
-                    guard abs(value.translation.width) > abs(value.translation.height), abs(value.translation.width) > 65 else { return }
-                    flip(direction: value.translation.width > 0 ? 1 : -1)
-                })
-            .animation(reduced ? nil : .spring(response: 0.48, dampingFraction: 0.83), value: turn)
-            .animation(reduced ? nil : .spring(response: 0.38, dampingFraction: 0.84), value: drag == 0)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction(named: Text("Перевернуть карту")) { flip() }
-            HStack(spacing: 10) {
-                Button { flip() } label: {
-                    Label("Перевернуть карту", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted)
-                        .padding(.horizontal, 10).frame(height: 34)
-                        .lumoGlass(Capsule(), interactive: true)
-                }.buttonStyle(BouncyButtonStyle(drop: true))
-                if manager.isDeviceMotionAvailable && !reduced {
-                    Button { motionEnabled.toggle() } label: {
-                        Image(systemName: "gyroscope")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(motionEnabled ? Theme.a1 : Theme.muted)
-                            .frame(width: 34, height: 34).lumoGlass(Circle(), interactive: true)
-                    }.buttonStyle(BouncyButtonStyle(drop: true))
-                    .accessibilityLabel(motionEnabled ? "Выключить реакцию на наклон" : "Включить реакцию на наклон")
-                }
-            }
+            while carry > 0 { digits.append(carry % 36); carry /= 36 }
         }
-        .task(id: running) { await trackMotion() }
-        .onDisappear { manager.stopDeviceMotionUpdates() }
+        let alphabet = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        let code = String(digits.reversed().map { alphabet[$0] })
+        let chars = Array(String(repeating: "0", count: max(0,25-code.count)) + code)
+        return "LM-" + stride(from: 0, to: chars.count, by: 5).map { String(chars[$0..<min($0+5,chars.count)]) }.joined(separator: "-")
     }
-
+    var body: some View {
+        let q = displayed
+        let axis = abs(q.angle) < 0.00001 ? SIMD3<Double>(0,1,0) : q.axis
+        ZStack {
+            RoundedRectangle(cornerRadius: 28).fill(Color(hex: 0x8B7DBD))
+                .frame(height: 195).opacity(abs(normal.z) < 0.12 ? 1 : 0)
+            front().overlay { reflection }.opacity(backVisible ? 0 : 1).accessibilityHidden(backVisible)
+            back.overlay { reflection }
+                .rotation3DEffect(.degrees(180), axis: (x: 0, y: 1, z: 0))
+                .opacity(backVisible ? 1 : 0).accessibilityHidden(!backVisible)
+        }
+        .frame(height: 195)
+        .rotation3DEffect(.radians(q.angle), axis: (x: axis.x, y: axis.y, z: axis.z), perspective: 0.36)
+        .contentShape(RoundedRectangle(cornerRadius: 28))
+        .onTapGesture { revealBack() }
+        .highPriorityGesture(DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                guard !reduced else { return }
+                if !dragging {
+                    returnTask?.cancel(); dragging = true; previous = .zero
+                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+                }
+                rotate(dx: Double(value.translation.width - previous.width), dy: Double(value.translation.height - previous.height))
+                previous = value.translation
+            }
+            .onEnded { value in
+                dragging = false; previous = .zero
+                guard !reduced else { return }
+                settle(dx: Double(value.predictedEndTranslation.width - value.translation.width),
+                       dy: Double(value.predictedEndTranslation.height - value.translation.height))
+            })
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: Text("Показать обратную сторону")) { revealBack() }
+        .task(id: running) { await trackMotion() }
+        .onDisappear { returnTask?.cancel(); manager.stopDeviceMotionUpdates(); dragging = false; pose = rest }
+    }
+    private func revealBack() {
+        returnTask?.cancel()
+        let start = pose
+        let target = simd_quatd(angle: .pi, axis: SIMD3<Double>(0,1,0))
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        returnTask = Task { @MainActor in
+            if !reduced {
+                for i in 1...22 {
+                    guard !Task.isCancelled else { return }
+                    pose = simd_slerp(start, target, 1 - pow(1 - Double(i)/22,3))
+                    do { try await Task.sleep(nanoseconds: 16_666_667) } catch { return }
+                }
+            } else { pose = target }
+            guard !Task.isCancelled else { return }
+            settle(dx: 0, dy: 0)
+        }
+    }
+    private func rotate(dx: Double, dy: Double) {
+        let distance = hypot(dx,dy)
+        guard distance > 0.0001 else { return }
+        pose = simd_normalize(simd_quatd(angle: distance * 0.014, axis: SIMD3<Double>(-dy/distance,dx/distance,0)) * pose)
+    }
+    private func settle(dx: Double, dy: Double) {
+        returnTask?.cancel()
+        returnTask = Task { @MainActor in
+            if !reduced {
+                var vx = max(-42,min(42,dx*0.12)), vy = max(-42,min(42,dy*0.12))
+                for _ in 0..<18 {
+                    guard !Task.isCancelled else { return }
+                    vx *= 0.84; vy *= 0.84; rotate(dx: vx,dy: vy)
+                    do { try await Task.sleep(nanoseconds: 16_666_667) } catch { return }
+                }
+            }
+            do { try await Task.sleep(nanoseconds: 700_000_000) } catch { return }
+            guard !Task.isCancelled else { return }
+            if reduced { pose = rest; return }
+            let start = pose
+            for i in 1...33 {
+                guard !Task.isCancelled else { return }
+                pose = simd_slerp(start,rest,1-pow(1-Double(i)/33,3))
+                do { try await Task.sleep(nanoseconds: 16_666_667) } catch { return }
+            }
+            pose = rest
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        }
+    }
     private var reflection: some View {
         RoundedRectangle(cornerRadius: 28)
-            .fill(RadialGradient(colors: [.white.opacity(0.23), .white.opacity(0.04), .clear], center: lightCenter, startRadius: 0, endRadius: 185))
+            .fill(RadialGradient(colors: [.white.opacity(0.23), .white.opacity(0.04), .clear], center: UnitPoint(x: max(0,min(1,0.5+normal.x*0.46)), y: max(0,min(1,0.4-normal.y*0.46))), startRadius: 0, endRadius: 185))
             .allowsHitTesting(false)
     }
-
     private var back: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Label("Lumo Wallet", systemImage: "wallet.bifold.fill").font(.system(size: 16, weight: .semibold))
-                Spacer()
-                LumenGem(size: 29)
+                Spacer(); LumenGem(size: 29)
             }
-            RoundedRectangle(cornerRadius: 5).fill(.black.opacity(0.32))
-                .frame(height: 27)
-                .overlay(alignment: .trailing) { Image(systemName: "sparkle").font(.caption).padding(.trailing, 10) }
-            Text("Владелец кошелька").font(.caption).foregroundColor(.white.opacity(0.75))
+            RoundedRectangle(cornerRadius: 5).fill(.black.opacity(0.32)).frame(height: 25)
             Text(owner.isEmpty ? "Lumo" : owner).font(.system(size: 20, weight: .semibold)).lineLimit(1)
-            if !username.isEmpty { Text("@" + username).font(.caption).foregroundColor(.white.opacity(0.72)).lineLimit(1) }
+            Text("Внутренний номер").font(.caption).foregroundColor(.white.opacity(0.75))
+            Text(cardNumber).font(.system(size: 13, weight: .semibold, design: .monospaced)).lineLimit(1).minimumScaleFactor(0.55)
             Spacer(minLength: 0)
-            Text("Внутренний кошелёк · не банковская карта").font(.system(size: 10)).foregroundColor(.white.opacity(0.8))
+            Text("Внутренний кошелёк Lumo").font(.system(size: 10)).foregroundColor(.white.opacity(0.8))
         }.foregroundColor(.white).padding(19).frame(maxWidth: .infinity, alignment: .leading).frame(height: 195)
-            .background(LinearGradient(colors: scheme == .dark ? [Color(hex: 0x171625), Color(hex: 0x4D3D87)] : [Color(hex: 0x5541BD), Color(hex: 0x927AF3)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 28))
+            .background(LinearGradient(colors: scheme == .dark ? [Color(hex: 0x171625),Color(hex: 0x4D3D87)] : [Color(hex: 0x5541BD),Color(hex: 0x927AF3)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 28))
             .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(.white.opacity(0.28), lineWidth: 1))
             .shadow(color: Color(hex: 0x7055E7).opacity(0.2), radius: 12, y: 7)
     }
-
-    private func flip(direction: Double = 1) {
-        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        withAnimation(reduced ? nil : .spring(response: 0.55, dampingFraction: 0.83)) { turn += direction * 180 }
-    }
-
     @MainActor private func trackMotion() async {
-        guard running, manager.isDeviceMotionAvailable else {
-            pitch = 0; roll = 0
-            return
-        }
+        guard running, manager.isDeviceMotionAvailable else { pitch = 0; roll = 0; return }
         manager.deviceMotionUpdateInterval = 1.0 / 30.0
         manager.startDeviceMotionUpdates(using: .xArbitraryZVertical)
         defer { manager.stopDeviceMotionUpdates() }
-        var zeroPitch: Double?
-        var zeroRoll: Double?
+        var zeroPitch: Double?, zeroRoll: Double?
         while !Task.isCancelled {
             if let attitude = manager.deviceMotion?.attitude {
                 if zeroPitch == nil { zeroPitch = attitude.pitch; zeroRoll = attitude.roll }
-                let p = attitude.pitch - (zeroPitch ?? attitude.pitch)
-                let r = attitude.roll - (zeroRoll ?? attitude.roll)
-                let targetP = max(-15.0, min(15.0, atan2(sin(p), cos(p)) * 48))
-                let targetR = max(-15.0, min(15.0, atan2(sin(r), cos(r)) * 48))
-                if abs(targetP - pitch) > 0.07 { pitch += (targetP - pitch) * 0.24 }
-                if abs(targetR - roll) > 0.07 { roll += (targetR - roll) * 0.24 }
+                let p = attitude.pitch - (zeroPitch ?? attitude.pitch), r = attitude.roll - (zeroRoll ?? attitude.roll)
+                let tp = max(-15.0,min(15.0,atan2(sin(p),cos(p))*48)), tr = max(-15.0,min(15.0,atan2(sin(r),cos(r))*48))
+                if abs(tp-pitch)>0.07 { pitch += (tp-pitch)*0.24 }
+                if abs(tr-roll)>0.07 { roll += (tr-roll)*0.24 }
             }
             do { try await Task.sleep(nanoseconds: 33_333_333) } catch { break }
         }

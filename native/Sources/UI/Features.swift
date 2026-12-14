@@ -275,7 +275,7 @@ struct RemindersSheet: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Ждут ответа").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
             .task { await store.load() }
         }
     }
@@ -872,7 +872,7 @@ struct CapsuleComposeSheet: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } } }
             .onChange(of: pickItem) { item in
                 guard let item = item else { return }
                 pickItem = nil

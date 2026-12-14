@@ -90,7 +90,7 @@ struct ScheduleSheet: View {
             .padding(16)
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Отложить отправку").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Отменить") { dismiss() } } }
         }
         .presentationDetents([.large])
     }
@@ -117,7 +117,7 @@ struct ScheduledListSheet: View {
             }
             .scrollContentBackground(.hidden).background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Запланированные").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
             .task { items = await model.scheduledList(chatId: chatId); loaded = true }
         }
         .presentationDetents([.medium, .large])
@@ -203,7 +203,7 @@ struct ChannelStatsSheet: View {
             }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle("Статистика канала").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
     }

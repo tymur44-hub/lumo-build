@@ -901,10 +901,7 @@ struct ChatView: View {
         return ZStack {
             HStack(spacing: 8) {
                 if selecting {
-                    Button("Отмена") { endSelecting() }
-                        .font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text)
-                        .padding(.horizontal, 18).frame(height: 46)
-                        .lumoGlass(Capsule(), interactive: true)
+                    Button { endSelecting() } label: { Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).foregroundColor(Theme.text).frame(width: 46, height: 46).lumoGlass(Circle(), interactive: true) }.accessibilityLabel("Отменить выбор")
                 } else if pushed {
                     Button { dismissChat() } label: {
                         HStack(spacing: 5) {
@@ -1805,7 +1802,7 @@ struct BigComposer: View {
                 .padding(.horizontal, 12)
                 .background(Theme.bg.ignoresSafeArea())
                 .navigationTitle("Сообщение").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
                 .onAppear { f = true }
         }
     }

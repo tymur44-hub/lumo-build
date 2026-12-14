@@ -219,7 +219,7 @@ struct StoryArchiveView: View {
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle(postsOnly ? "Опубликованные истории" : "Архив историй")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
             .task { await reload() }
             .fullScreenCover(item: $open, onDismiss: { Task { await reload() } }) { p in
                 PostViewer(post: p, mine: true).environmentObject(model)
