@@ -117,7 +117,7 @@ fun PhoneAuthScreen(bind: Boolean, required: Boolean = false, onClose: () -> Uni
                 if (viaTg) body.put("channel", "telegram")
                 val j = PhoneStore.call("send", body, auth = bind)
                 if (j.str("error") != null) fail(j) else {
-                    code = ""; resend = 45; step = PStep.Code
+                    code = ""; resend = 60; step = PStep.Code
                     chan = j.str("channel") ?: "sms"; tgLink = j.str("link"); tgDirect = j.bool("direct")
                     if (chan == "telegram" && !tgDirect) openTg()
                 }

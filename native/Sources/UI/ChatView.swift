@@ -1081,10 +1081,10 @@ struct ChatView: View {
                 .background(Theme.panel, in: Capsule())
         } else {
             HStack(spacing: 9) {
-                    AvatarView(name: chat?.displayName ?? "", url: chat?.displayAvatar, color: chat?.displayColor ?? 0, size: 34,
+                    if chat?.isSystemLumo == true { LumoSystemAvatar(size: 34) } else { AvatarView(name: chat?.displayName ?? "", url: chat?.displayAvatar, color: chat?.displayColor ?? 0, size: 34,
                                online: chat?.isPrivate == true && !saved && model.isOnline(chat?.peerId),
                                icon: chat?.isSystemLumo == true ? "shield.checkered" : (saved ? "bookmark.fill" : nil),
-                               storyUid: chat?.isPrivate == true && !saved ? chat?.peerId : nil)
+                               storyUid: chat?.isPrivate == true && !saved ? chat?.peerId : nil) }
                     titleLines
                 }
                     .padding(.leading, 6).padding(.trailing, 14).frame(minHeight: 46)
@@ -1309,7 +1309,7 @@ struct ComposerView: View {
     var body: some View {
         VStack(spacing: 0) {
             if model.chat(chatId)?.isSystemLumo == true {
-                Label("Официальный системный чат Lumo", systemImage: "lock.shield.fill").font(.footnote.weight(.semibold)).foregroundColor(Theme.muted).frame(maxWidth: .infinity).padding(18).background(Theme.panel)
+                LumoSystemCodePanel().id(chatId)
             } else if let c = model.chat(chatId), c.isChannel, !c.canPost {
                 Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
                     HStack(spacing: 8) {
@@ -2065,5 +2065,60 @@ private extension View {
     @ViewBuilder func profileDestination(_ space: Namespace.ID) -> some View {
         if #available(iOS 18, *) { navigationTransition(.zoom(sourceID: "chatProfile", in: space)) }
         else { self }
+    }
+}
+
+
+/// A short-lived code is fetched on demand and never inserted into the local message cache.
+struct LumoSystemAvatar: View {
+    var size: CGFloat
+    var body: some View {
+        Image("LaunchLogo").resizable().scaledToFill().frame(width: size, height: size)
+            .clipShape(Circle()).accessibilityLabel("Lumo")
+    }
+}
+private struct LumoSystemCodePanel: View {
+    @Environment(\.scenePhase) private var phase
+    @State private var displayed: String?
+    @State private var note: String?
+    @State private var busy = false
+    @State private var revealTask: Task<Void, Never>?
+    private func clear() {
+        revealTask?.cancel(); revealTask = nil; displayed = nil; note = nil; busy = false
+    }
+    var body: some View {
+        VStack(spacing: 8) {
+            if let displayed {
+                Text(displayed).font(.system(size: 30, weight: .semibold, design: .monospaced))
+                    .textSelection(.disabled).foregroundColor(Theme.text)
+                Text("Никому не сообщайте код").font(.caption).foregroundColor(Theme.muted)
+                Button("Скрыть код") { clear() }.font(.subheadline.weight(.semibold))
+            } else {
+                Button {
+                    guard !busy, phase == .active else { return }
+                    clear(); busy = true
+                    revealTask = Task { @MainActor in
+                        defer { if !Task.isCancelled { busy = false } }
+                        do {
+                            let j = try await PhoneStore.shared.call("reveal", [:], auth: true)
+                            guard !Task.isCancelled, phase == .active else { return }
+                            if let code = j.str("code"), let expiry = j.date("expires_at"), expiry > Date() {
+                                displayed = code; busy = false
+                                let delay = min(15.0, max(0.0, expiry.timeIntervalSinceNow))
+                                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                                if !Task.isCancelled { displayed = nil }
+                            } else { note = "Нет активного кода на этом устройстве." }
+                        } catch { if !Task.isCancelled { note = "Не удалось получить код. Попробуйте ещё раз." } }
+                    }
+                } label: {
+                    if busy { ProgressView() } else { Label("Показать код входа", systemImage: "key.fill").font(.subheadline.weight(.semibold)) }
+                }.disabled(busy)
+            }
+            if let note { Text(note).font(.caption).foregroundColor(Theme.muted) }
+            Label("Официальный системный чат Lumo", systemImage: "lock.shield.fill")
+                .font(.caption).foregroundColor(Theme.muted)
+        }.frame(maxWidth: .infinity).padding(14).background(Theme.panel)
+            .onDisappear { clear() }
+            .onChange(of: phase) { value in if value != .active { clear() } }
     }
 }

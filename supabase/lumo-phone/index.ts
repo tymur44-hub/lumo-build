@@ -121,7 +121,9 @@ function newCode() {
 function approximateRegion(req: Request) {
   const country = (req.headers.get("cf-ipcountry") || "").toUpperCase();
   if (!/^[A-Z]{2}$/.test(country) || ["XX","T1"].includes(country)) return "Не определён";
-  try { return (new Intl.DisplayNames(["ru"], { type:"region" }).of(country) || country) + " (по сети, приблизительно)"; }
+  const region = (req.headers.get("cf-region") || "").trim();
+  const safeRegion = /^[\p{L}\p{M} .'-]{2,64}$/u.test(region) ? region + ", " : "";
+  try { return safeRegion + (new Intl.DisplayNames(["ru"], { type:"region" }).of(country) || country) + " (по сети, приблизительно)"; }
   catch { return country + " (по сети, приблизительно)"; }
 }
 async function reveal(req: Request) {
@@ -171,9 +173,7 @@ async function send(b: any, req: Request) {
     const err = await sendSms(phone, `Lumo: код ${code}. Никому его не сообщайте.`);
     if (!err) channel = "sms";
   }
-  if (channel === "telegram" && inLumo && !forceTg) {
-    return J({ok:true,channel:"lumo",direct:true,in_lumo:true});
-  }
+  // Preserve fallback for older clients and accounts without access to another device.
   if (channel === "telegram") {
     if ((await smscTelegram(phone, code)) === null || (await gatewaySend(phone, code))) {
       direct = true; // код ушёл официальным сообщением Telegram (через SMSC)

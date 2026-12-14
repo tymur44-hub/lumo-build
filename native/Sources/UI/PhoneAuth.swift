@@ -243,7 +243,7 @@ struct PhoneAuthView: View {
                 if viaTg { body["channel"] = "telegram" }
                 let j = try await store.call("send", body, auth: mode == .bind)
                 if j.str("error") != nil { fail(j); return }
-                code = ""; resend = 45; step = .code; focus = true
+                code = ""; resend = 60; step = .code; focus = true
                 chan = j.str("channel") ?? "sms"; tgLink = j.str("link"); tgDirect = (j["direct"] as? Bool) == true
                 if chan == "telegram", !tgDirect, let l = tgLink, let u = URL(string: l) { openURL(u) }
             } catch { self.error = "Нет соединения. Попробуйте ещё раз"; store.authFailed = true }

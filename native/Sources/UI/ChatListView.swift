@@ -709,10 +709,10 @@ struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(name: chat.displayName, url: chat.displayAvatar, color: chat.displayColor, size: 54,
+            if chat.isSystemLumo { LumoSystemAvatar(size: 54) } else { AvatarView(name: chat.displayName, url: chat.displayAvatar, color: chat.displayColor, size: 54,
                        online: chat.isPrivate && chat.peerId != model.myId && model.isOnline(chat.peerId),
                        icon: chat.isSystemLumo ? "shield.checkered" : (chat.isPrivate && chat.peerId == model.myId ? "bookmark.fill" : nil),
-                       storyUid: chat.isPrivate && chat.peerId != model.myId ? chat.peerId : nil)
+                       storyUid: chat.isPrivate && chat.peerId != model.myId ? chat.peerId : nil) }
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     if chat.isChannel && !chat.isSystemLumo { Image(systemName: "megaphone.fill").font(.caption).foregroundColor(Theme.muted) }

@@ -478,7 +478,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                             .bouncy { scope.launch { AppModel.send(chatId, "text", "/start") } }.padding(vertical = 14.dp))
                 }
             } else if (chat?.isSystemLumo == true) {
-                Text("🔒 Официальный системный чат Lumo", color = p.muted, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().background(p.panel).navigationBarsPadding().padding(18.dp))
+                LumoSystemCodePanel(chatId)
             } else if (chat != null && !chat.canPost) {
                 Box(Modifier.fillMaxWidth().background(p.panel).navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) {
                     Row(Modifier.bouncy { scope.launch { AppModel.setMuted(chatId, !chat.muted) } }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -634,7 +634,7 @@ private fun ChatHeader(chatId: String, chat: ChatItem?, onSearch: () -> Unit = {
             if (preview) onPreviewExpand() else if (chat != null && !saved && !chat.isSystemLumo) AppModel.push(if (chat.isPrivate && chat.peerId != null) Screen.Person(chat.peerId) else Screen.Info(chatId))
         },onLongClick = onSearch), contentAlignment = Alignment.CenterStart) {
             Box(Modifier.padding(start = 6.dp)) {
-                if (chat?.isSystemLumo == true) Box(Modifier.size(44.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Shield, null, tint = Color.White) }
+                if (chat?.isSystemLumo == true) LumoSystemAvatar(44.dp)
                 else if (saved) Box(Modifier.size(44.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
                 else Avatar(chat?.displayName ?: "", chat?.displayAvatar, chat?.displayColor ?: 0, 44.dp, online = chat?.isPrivate == true && AppModel.isOnline(chat.peerId), storyUid = if (chat?.isPrivate == true) chat.peerId else null)
             }
@@ -1710,5 +1710,72 @@ fun UploadOverlay(id: Int) {
             Text("${(f * 100).toInt()}%", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
         if (total != null) Text(Fmt.size((total * f).toLong()) + " / " + Fmt.size(total), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+
+@Composable
+internal fun LumoSystemAvatar(size: androidx.compose.ui.unit.Dp) {
+    val p = P
+    Box(Modifier.size(size).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(ru.volshebnymir.lumo.R.drawable.ic_launcher_fg),
+            contentDescription = "Lumo", modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun LumoSystemCodePanel(chatId: String) {
+    val p = P
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var displayed by remember(chatId) { mutableStateOf<String?>(null) }
+    var note by remember(chatId) { mutableStateOf<String?>(null) }
+    var busy by remember(chatId) { mutableStateOf(false) }
+    var active by remember(chatId) { mutableStateOf(true) }
+    var expires by remember(chatId) { mutableStateOf(0L) }
+    var job by remember(chatId) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    DisposableEffect(ctx, chatId) {
+        var ac: android.content.Context? = ctx
+        while (ac is android.content.ContextWrapper && ac !is android.app.Activity) ac = ac.baseContext
+        val owner = ac as? androidx.lifecycle.LifecycleOwner
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
+                active = false; job?.cancel(); displayed = null; note = null; busy = false
+            } else if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) { active = true }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer); job?.cancel() }
+    }
+    LaunchedEffect(displayed) {
+        if (displayed != null) {
+            delay(minOf(15000L, (expires - System.currentTimeMillis()).coerceAtLeast(0L)))
+            displayed = null
+        }
+    }
+    Column(Modifier.fillMaxWidth().background(p.panel).navigationBarsPadding().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (displayed != null) {
+            Text(displayed.orEmpty(), color = p.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            Text("Никому не сообщайте код", color = p.muted, fontSize = 12.sp)
+            TextButton(onClick = { displayed = null }) { Text("Скрыть код") }
+        } else {
+            TextButton(enabled = !busy && active, onClick = {
+                busy = true; note = null
+                job = scope.launch {
+                    try {
+                        val j = PhoneStore.call("reveal", org.json.JSONObject(), auth = true)
+                        val code = j.str("code")
+                        val end = j.date("expires_at")?.time ?: 0L
+                        if (active && code != null && end > System.currentTimeMillis()) { expires = end; displayed = code }
+                        else if (active) note = "Нет активного кода на этом устройстве."
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (_: Exception) { if (active) note = "Не удалось получить код. Попробуйте ещё раз." }
+                    finally { busy = false }
+                }
+            }) { Text(if (busy) "Проверка…" else "Показать код входа", color = p.a1) }
+        }
+        note?.let { Text(it, color = p.muted, fontSize = 12.sp) }
+        Text("🔒 Официальный системный чат Lumo", color = p.muted, fontSize = 12.sp)
     }
 }
