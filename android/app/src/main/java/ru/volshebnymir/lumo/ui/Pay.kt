@@ -345,26 +345,7 @@ fun PremiumPlansDialog(to: String?, months: Int, onClose: () -> Unit) {
 /** Выбор друга, которому отправить люмены */
 @Composable
 private fun FriendPickDialog(onClose: () -> Unit) {
-    val p = P
-    var q by remember { mutableStateOf("") }
     var to by remember { mutableStateOf<String?>(null) }
-    to?.let { u -> LumenSendDialog(u) { to = null; onClose(); Pay.paidTick++ }; return }
-    SheetDialog(onClose) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            CloseBtn(onClose)
-            Text("Кому отправить люмены", color = p.text, fontWeight = FontWeight.Black, fontSize = 19.sp, modifier = Modifier.padding(start = 12.dp))
-        }
-        SearchBox(q, { q = it }, Modifier.padding(horizontal = 14.dp).fillMaxWidth())
-        val list = AppModel.chats.filter { it.isPrivate && it.peerId != null && it.peerId != AppModel.myId && AppModel.profiles[it.peerId]?.isBot != true && (q.isBlank() || it.displayName.contains(q, true)) }
-        LazyColumn(Modifier.weight(1f)) {
-            if (list.isEmpty()) item { Text("Никого не найдено", color = p.muted, modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center) }
-            items(list, key = { it.id }) { c ->
-                Row(Modifier.fillMaxWidth().clickable { to = c.peerId }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(c.displayName, c.displayAvatar, c.displayColor, 44.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(c.displayName, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                }
-            }
-        }
-    }
+    to?.let { u -> LumenSendDialog(u) { to=null;onClose();Pay.paidTick++ };return }
+    FlowRecipientPicker(false,onClose,{to=it})
 }

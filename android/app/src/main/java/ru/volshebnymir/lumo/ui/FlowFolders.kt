@@ -52,6 +52,9 @@ object FlowFolders {
     fun setVisible(id:String,on:Boolean) { if(on) hidden.remove(id) else if(id!="all" && id !in hidden) hidden.add(id); save() }
     fun includes(folder:String,chat:String): Boolean = items.firstOrNull { it.id == folder }?.chats?.contains(chat) ?: (chat !in excluded[folder].orEmpty())
     fun remove(folder:String,chat:String) { val i=items.indexOfFirst { it.id==folder }; if(i>=0) items[i]=items[i].copy(chats=items[i].chats-chat) else if(folder!="all") excluded[folder]=excluded[folder].orEmpty()+chat;save() }
+    fun restore(folder:String,chat:String) { excluded[folder]=excluded[folder].orEmpty()-chat;save() }
+    fun canRestore(folder:String,chat:String)=chat in excluded[folder].orEmpty()
+    fun add(folder:String,chat:String) { val i=items.indexOfFirst { it.id==folder }; if(i>=0) { items[i]=items[i].copy(chats=items[i].chats+chat);save() } else restore(folder,chat) }
     fun upsert(folder:FlowFolder) { val i=items.indexOfFirst { it.id==folder.id }; if(i<0) items.add(folder) else items[i]=folder;save() }
     fun delete(id:String) { items.removeAll { it.id==id };save() }
     fun move(id:String,delta:Int) { val i=items.indexOfFirst { it.id==id }; val j=i+delta; if(i in items.indices && j in items.indices) { val f=items.removeAt(i);items.add(j,f);save() } }

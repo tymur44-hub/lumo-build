@@ -173,6 +173,7 @@ fun Root() {
             else if (PhoneStore.loaded && !PhoneStore.reminderShown && (PhoneStore.status == "remind" || PhoneStore.status == "skipped")) PhoneReminderDialog()
         }
         if (AppModel.loggedIn) { Ui.Overlays(); GroupCallOverlay(); IncomingGroupCallOverlay(); if (AppModel.demoId == null) FullScreenPrompt(); E2EDialogs(); DndSummaryDialog(); StreakCelebrationOverlay(); GameOverlay(); BannedOverlay() }
+        if (AppModel.loggedIn && !(Extra.hasLock && Extra.locked)) FlowNotificationHost(Modifier.align(Alignment.TopCenter).statusBarsPadding())
         CallsUi.Overlay()
         if (AppModel.loggedIn) LockOverlay()
         if (ru.volshebnymir.lumo.core.RemoteConfig.needsUpdate) UpdateRequiredScreen()
@@ -247,22 +248,24 @@ fun MainScreen() {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val prev = if (AppModel.stack.size >= 2) AppModel.stack[AppModel.stack.size - 2] else null
+        val profile = (top is Screen.Person || top is Screen.Info) && prev is Screen.Chat
         // под экраном — предыдущий, он «выезжает» из-под пальца, как в Telegram
         if (top != null && (dragging || drag.value > 0f)) {
             val k = drag.value / w
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = -w * 0.28f * (1f - k) }) {
+            Box(Modifier.fillMaxSize().graphicsLayer { translationX = if (profile) 0f else -w * 0.28f * (1f - k) }) {
                 holder.SaveableStateProvider(keyOf(prev)) { ScreenContent(prev) }
             }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f * (1f - k))))
         }
         Box(
             Modifier.fillMaxSize()
-                .graphicsLayer { translationX = drag.value
+                 .graphicsLayer { translationX = if (profile) 0f else drag.value
                     shadowElevation = if (drag.value > 0f) 24f else 0f
                     if (top is Screen.Person || top is Screen.Info || top == Screen.MyProfile) {
                         val progress = (drag.value / w).coerceIn(0f,1f)
-                        scaleX = 1f - 0.62f * progress
-                        scaleY = scaleX
+                        scaleX = 1f - 0.58f * progress
+                        scaleY = 1f - 0.90f * progress
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f,0.065f)
                         shape = RoundedCornerShape((progress * 52).dp)
                         clip = progress > 0
                     } }
@@ -271,6 +274,7 @@ fun MainScreen() {
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        if (down.position.x > 36.dp.toPx()) return@awaitEachGesture
                         var dx = 0f; var dy = 0f; var claimed = false
                         val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
                         vt.addPosition(down.uptimeMillis, down.position)
@@ -315,7 +319,11 @@ fun MainScreen() {
                 else {
                     val forward = (targetState != null && initialState == null) || AppModel.stack.size > 0 && targetState != null && initialState != null && AppModel.stack.contains(initialState!!)
                     val ease = androidx.compose.animation.core.FastOutSlowInEasing
-                    if (forward) slideInHorizontally(tween(240, easing = ease)) { it } togetherWith slideOutHorizontally(tween(240, easing = ease)) { -it / 4 } + fadeOut(tween(240))
+                    if (targetState is Screen.Person && initialState is Screen.Chat || targetState is Screen.Info && initialState is Screen.Chat) {
+                        (androidx.compose.animation.scaleIn(tween(330,easing=ease),initialScale=0.28f,transformOrigin=androidx.compose.ui.graphics.TransformOrigin(0.5f,0.065f)) + fadeIn(tween(200))) togetherWith fadeOut(tween(290))
+                    } else if (initialState is Screen.Person && targetState is Screen.Chat || initialState is Screen.Info && targetState is Screen.Chat) {
+                        fadeIn(tween(230)) togetherWith (androidx.compose.animation.scaleOut(tween(300,easing=ease),targetScale=0.28f,transformOrigin=androidx.compose.ui.graphics.TransformOrigin(0.5f,0.065f)) + fadeOut(tween(270)))
+                    } else if (forward) slideInHorizontally(tween(240, easing = ease)) { it } togetherWith slideOutHorizontally(tween(240, easing = ease)) { -it / 4 } + fadeOut(tween(240))
                     else slideInHorizontally(tween(240, easing = ease)) { -it / 4 } + fadeIn(tween(160)) togetherWith slideOutHorizontally(tween(240, easing = ease)) { it }
                 }
             }, label = "nav") { s ->
@@ -357,7 +365,7 @@ fun TabBar(modifier: Modifier) {
             TabItem(Tab.Contacts, Icons.Filled.AccountCircle, "Контакты", 0)
             TabItem(Tab.Calls, Icons.Filled.Call, "Звонки", 0)
             TabItem(Tab.Chats, Icons.Filled.ChatBubble, "Чаты", AppModel.unreadTotal)
-            TabItem(Tab.Settings, Icons.Filled.Settings, "Настройки", 0)
+            TabItem(Tab.Settings, Icons.Filled.AccountCircle, "Профиль", 0)
         }
     }
 }
@@ -431,6 +439,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
     var folder by remember { mutableStateOf("all") }
     var folderEditor by remember { mutableStateOf(false) }
     FlowFolders.sync()
+    LaunchedEffect(FlowFolders.items.size,AppModel.myId) { if (folder.startsWith("f:") && FlowFolders.items.none { it.id==folder }) folder="all" }
     if (folderEditor) FlowFolderEditor(onClose = { folderEditor = false },onSelect = { folder = it; folderEditor = false })
     LaunchedEffect(AppModel.chats.size) { Streaks.load(force = false) }
     val results = remember { mutableStateListOf<SearchResult>() }
@@ -568,7 +577,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
                 }
             }
         } else {
-            Discovery(q, results) { closeSearch() }
+            if (q.isBlank()) FlowSearchHome { closeSearch() } else Discovery(q, results) { closeSearch() }
         }
     }
 }
@@ -599,7 +608,7 @@ fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all") 
     val saved = c.isPrivate && c.peerId == AppModel.myId
     Box(modifier) {
         Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = { AppModel.push(Screen.Chat(c.id)) }, onLongClick = { menu = true })
+            Modifier.fillMaxWidth().combinedClickable(onClick = { FlowRecents.add(c.id); AppModel.push(Screen.Chat(c.id)) }, onLongClick = { menu = true })
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -663,11 +672,15 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
     val scope = rememberCoroutineScope()
     DisposableEffect(c.id) { AppModel.peekChatId = c.id; onDispose { if (AppModel.peekChatId == c.id) AppModel.peekChatId = null } }
     var expanded by remember { mutableStateOf(false) }
-    val grow by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else 0.57f,spring(dampingRatio = 0.86f,stiffness = 420f),label = "peek")
-    fun expand() { expanded = true; AppModel.scope.launch { delay(330); AppModel.peekChatId = null; onClose(); AppModel.open(c.id) } }
+    var shown by remember { mutableStateOf(false) }
+    var addFolder by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val grow by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else if (fromBanner) 0.84f else 0.56f,spring(dampingRatio = 0.86f,stiffness = 420f),label = "peek")
+    val reveal by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0.12f,spring(dampingRatio=0.82f,stiffness=380f),label="peekReveal")
+    fun expand() { if (expanded) return; expanded = true; AppModel.scope.launch { delay(330); AppModel.peekChatId = null; onClose(); if (AppModel.stack.lastOrNull() != Screen.Chat(c.id)) AppModel.open(c.id) } }
     var deleteTarget by remember { mutableStateOf<ChatItem?>(null) }
     deleteTarget?.let { t -> ChatDeleteFlow(t) { deleteTarget = null; onClose() } }
-    val msgs = (AppModel.messages[c.id] ?: emptyList()).filter { !it.deleted && it.kind != "system" }.takeLast(6)
+    if (addFolder) FlowAddToFolder(c.id,{addFolder=false},{addFolder=false; onClose()})
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         val w = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         SideEffect {
@@ -679,8 +692,8 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
                 }
             } catch (_: Throwable) {}
         }
-        Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClose() }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-            Column(Modifier.statusBarsPadding().navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClose() }.padding(horizontal = if(expanded) 0.dp else 13.dp), contentAlignment = if(fromBanner && !expanded) Alignment.TopCenter else Alignment.Center) {
+            Column(Modifier.statusBarsPadding().navigationBarsPadding().graphicsLayer { scaleX = 0.65f+0.35f*reveal; scaleY = reveal; alpha = reveal; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f,if(fromBanner) 0f else 0.5f) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth().fillMaxHeight(grow).clip(RoundedCornerShape(if (expanded) 0.dp else 30.dp)).background(p.chatBg)) {
                     ChatScreen(c.id,preview = true,onPreviewClose = onClose,onPreviewExpand = { expand() })
                 }
@@ -694,7 +707,7 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
                     }
                     row(Icons.Filled.MarkChatRead, "Отметить прочитанным") { AppModel.peekChatId = null; AppModel.scope.launch { AppModel.loadMessages(c.id); AppModel.markRead(c.id) } }
                     row(Icons.Filled.PushPin, if (c.pinned) "Открепить" else "Закрепить") { AppModel.scope.launch { AppModel.setPinned(c.id, !c.pinned) } }
-                    row(Icons.Filled.Folder, if (folder == "all") "Добавить в папку" else "Убрать из папки") { if (folder != "all") FlowFolders.remove(folder,c.id) else AppModel.say("Выберите папку в редакторе папок") }
+                    row(Icons.Filled.Folder, if (folder == "all") "Добавить в папку" else "Убрать из папки",close = folder != "all") { if (folder != "all") FlowFolders.remove(folder,c.id) else addFolder = true }
                     row(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Выключить уведомления") { AppModel.scope.launch { AppModel.setMuted(c.id, !c.muted) } }
                     row(if (c.isPrivate || c.role == "owner") Icons.Filled.Delete else Icons.AutoMirrored.Filled.ExitToApp, chatDeleteTitle(c), danger = true, close = false) { deleteTarget = c }
                 }
@@ -817,11 +830,7 @@ fun PinnedRow(list: List<ChatItem>) {
                     Text(if (saved) "Избранное" else c.displayName.substringBefore(' '), color = p.text, fontSize = 12.sp, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, fontWeight = if (c.unread > 0) FontWeight.SemiBold else FontWeight.Normal)
                 }
-                androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Открепить") }, onClick = { menu = false; scope.launch { AppModel.setPinned(c.id, false) } })
-                    androidx.compose.material3.DropdownMenuItem(text = { Text(if (c.muted) "Включить уведомления" else "Выключить уведомления") },
-                        onClick = { menu = false; scope.launch { AppModel.setMuted(c.id, !c.muted) } })
-                }
+                if (menu) ChatPreviewMenu(c) { menu = false }
             }
         }
     }

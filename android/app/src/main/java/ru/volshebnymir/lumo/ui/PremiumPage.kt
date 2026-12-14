@@ -299,8 +299,11 @@ fun PremiumScreen() {
             }
         }
         Box(Modifier.fillMaxWidth().background(p.panel).navigationBarsPadding().padding(12.dp)) {
-            ShimmerButton(if (AppModel.isPremium) "Продлить подписку" else "Оформить Premium") {
-                Pay.showPlans()
+            Column {
+                ShimmerButton(if (AppModel.isPremium) "Продлить подписку" else "Оформить Premium") { Pay.showPlans() }
+                var recipient by remember { mutableStateOf(false) }
+                if(recipient) FlowRecipientPicker(true,{recipient=false},{recipient=false;Pay.showPlans(it)})
+                Text("Подарить Premium",color=p.a1,fontWeight=FontWeight.SemiBold,modifier=Modifier.fillMaxWidth().clickable { recipient=true }.padding(12.dp),textAlign=TextAlign.Center)
             }
         }
     }
@@ -363,7 +366,7 @@ fun SendMenuDialog(text: String, onClose: () -> Unit, onFx: (String) -> Unit, on
         }
         Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { onClose() }.padding(14.dp), contentAlignment = Alignment.BottomEnd) {
             Column(Modifier.navigationBarsPadding().padding(bottom = 70.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.panel2.copy(alpha = 0.94f)).padding(horizontal = 10.dp, vertical = 10.dp)) {
+                if(prem) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(p.panel2.copy(alpha = 0.94f)).padding(horizontal = 10.dp, vertical = 10.dp)) {
                     Text("Добавить анимированный эффект", color = p.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
                     val first = FX_LIST.take(7)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {

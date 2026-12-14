@@ -121,6 +121,8 @@ private sealed class Row2 {
     data class Day(val d: Date) : Row2() { override val key get() = "d" + d.time }
 }
 
+private val FlowSearchTerm = compositionLocalOf { "" }
+
 val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🔥", "🙏", "👏")
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -274,6 +276,12 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
 
     // новое сообщение: прочитать и прокрутить вниз, если мы внизу
     val newest = msgs.lastOrNull()?.id
+    var previousNewest by remember(chatId) { mutableStateOf(newest) }
+    var freshId by remember(chatId) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(newest) {
+        if (previousNewest != null && newest != null && newest != previousNewest && msgs.size > 1 && (newest < 0 || System.currentTimeMillis()-msgs.last().createdAt.time < 10000)) freshId = newest
+        previousNewest = newest
+    }
     LaunchedEffect(newest) {
         if (!preview) AppModel.markRead(chatId)
         if (searching) return@LaunchedEffect
@@ -297,7 +305,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         if (preview) return@LaunchedEffect
         val j = AppModel.pendingJump ?: return@LaunchedEffect
         val i = rows.indexOfFirst { it is Row2.Msg && it.m.id == j }
-        if (i >= 0) { AppModel.pendingJump = null; list.animateScrollToItem(i); flash = j; delay(1200); flash = null }
+        if (i >= 0) { list.animateScrollToItem(i); flash = j; AppModel.pendingJump = null }
         else if (AppModel.hasMore[chatId] == true && loaded) { loaded = false; AppModel.loadMessages(chatId, older = true); loaded = true }
         else AppModel.pendingJump = null
     }
@@ -343,7 +351,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                     items(rows, key = { it.key }) { r ->
                         when (r) {
                             is Row2.Day -> Box { DayChip(r.d) }
-                            is Row2.Msg -> MessageRow(modifier = Modifier,
+                            is Row2.Msg -> CompositionLocalProvider(FlowSearchTerm provides if (searching) searchText else "") { MessageRow(modifier = if (freshId == r.m.id) Modifier.flowMessageDrop(r.m.senderId == AppModel.myId,r.m.id) else Modifier,
                                 m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
                                     if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }
@@ -362,7 +370,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                                 onLong = { m -> if (selecting) { if (m.id > 0 && m.id !in selected) selected.add(m.id) } else if (m.kind != "system") menuFor = m },
                                 onReply = { m -> if (chat?.canPost != false && m.id > 0) { reply = m; editing = null } },
                                 onReplyTap = { scrollTo(it) },
-                            )
+                            ) }
                         }
                     }
                     if (!loaded && msgs.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = p.a1) } }
@@ -680,6 +688,7 @@ fun ChatMenu(c: ChatItem) {
     val p = P
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
+    var menuPage by remember { mutableStateOf("main") }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf(false) }
@@ -688,15 +697,22 @@ fun ChatMenu(c: ChatItem) {
     var wallDlg by remember { mutableStateOf(false) }
     if (wallDlg) ChatWallDialog(c.id, c.peerName, c.isPrivate) { wallDlg = false }
     Box {
-        RoundIcon(Icons.Filled.MoreVert) { open = true }
-        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+        RoundIcon(Icons.Filled.MoreVert) { menuPage="main"; open = true }
+        androidx.compose.material3.DropdownMenu(open, { open = false; menuPage="main" }) {
             @Composable fun item(icon: androidx.compose.ui.graphics.vector.ImageVector, t: String, danger: Boolean = false, f: () -> Unit) =
                 androidx.compose.material3.DropdownMenuItem(text = { Text(t, color = if (danger) p.danger else p.text) }, leadingIcon = { Icon(icon, null, tint = if (danger) p.danger else p.text) }, onClick = { open = false; f() })
+            if(menuPage == "main") {
             item(Icons.Filled.Search, "Поиск по чату") { AppModel.inlineSearchFor = c.id; AppModel.open(c.id) }
             item(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Без звука") { scope.launch { AppModel.setMuted(c.id, !c.muted) } }
+            if(AppModel.isPremium) androidx.compose.material3.DropdownMenuItem(text={Text("Оформление")},leadingIcon={Icon(Icons.Filled.Palette,null)},onClick={menuPage="style"})
+            androidx.compose.material3.DropdownMenuItem(text={Text("Управление чатом")},leadingIcon={Icon(Icons.Filled.Shield,null)},onClick={menuPage="manage"})
+            } else {
+            androidx.compose.material3.DropdownMenuItem(text={Text("Назад")},onClick={menuPage="main"})
+            if(menuPage=="style") {
+                if(AppModel.isPremium) item(Icons.Filled.Palette,"Цвет сообщений") { bubDlg=true }
+                if(AppModel.isPremium && !c.isChannel) item(Icons.Filled.Wallpaper,"Обои чата") { wallDlg=true }
+            } else {
             item(Icons.Filled.PushPin, if (c.pinned) "Открепить чат" else "Закрепить чат") { scope.launch { AppModel.setPinned(c.id, !c.pinned) } }
-            if (AppModel.isPremium) item(Icons.Filled.Palette, "Цвет сообщений") { AppModel.premium { bubDlg = true } }
-            if (AppModel.isPremium && !c.isChannel) item(Icons.Filled.Wallpaper, "Изменить обои") { AppModel.premium { wallDlg = true } }
             if (AppModel.isPremium && !c.isChannel && (c.isPrivate || c.isAdmin)) {
                 val on = ru.volshebnymir.lumo.core.Prot.on(c.id)
                 item(Icons.Filled.Shield, if (on) "Разрешить пересылку и скриншоты" else "Запретить пересылку и скриншоты ★") {
@@ -713,6 +729,8 @@ fun ChatMenu(c: ChatItem) {
             }
             if (!c.isPrivate) item(Icons.Filled.Flag, "Пожаловаться", danger = true) { report = true }
             item(if (c.isPrivate || c.role == "owner") Icons.Filled.Delete else Icons.AutoMirrored.Filled.ExitToApp, chatDeleteTitle(c), danger = true) { confirmLeave = true }
+            }
+            }
         }
     }
     if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("Очистить историю?") }, text = { Text("Сообщения исчезнут только у вас") },
@@ -1068,8 +1086,7 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
             Text(Fmt.clock(m.createdAt), color = if (bare) Color.White else sub, fontSize = 11.sp)
             if (mine && chat?.isChannel != true) {
                 Spacer(Modifier.width(3.dp))
-                Icon(when { m.pending -> Icons.Filled.Schedule; read -> Icons.Filled.DoneAll; else -> Icons.Filled.Done }, null,
-                    tint = if (bare) Color.White else sub, modifier = Modifier.size(14.dp))
+                androidx.compose.animation.AnimatedContent(if(m.pending) 0 else if(read) 2 else 1,transitionSpec={ (fadeIn(tween(180))+scaleIn(initialScale=0.7f)) togetherWith fadeOut(tween(130)) },label="receipt") { state -> Icon(when(state) { 0 -> Icons.Filled.Schedule; 2 -> Icons.Filled.DoneAll; else -> Icons.Filled.Done },null,tint=if(bare) Color.White else sub,modifier=Modifier.size(14.dp)) }
             }
         }
         // комментарии внизу поста, как в Telegram: линия, аватарки последних комментаторов, «N комментариев», стрелка
@@ -1135,10 +1152,10 @@ fun RichText(s: String, color: Color, mine: Boolean, modifier: Modifier = Modifi
                     g[3].isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(g[3]) }
                     g[4].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color.Black.copy(alpha = 0.18f))) { append(g[4]) }
                     g[5].isNotEmpty() -> withLink(LinkAnnotation.Url(g[5], TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))) { append(g[5]) }
-                    g[6].isNotEmpty() -> withStyle(SpanStyle(color = link, fontWeight = FontWeight.SemiBold)) { append(g[6]) }
+                    g[6].isNotEmpty() -> withLink(LinkAnnotation.Clickable("mention",TextLinkStyles(SpanStyle(color=link,fontWeight=FontWeight.SemiBold,textDecoration=TextDecoration.Underline))) { AppModel.scope.launch { AppModel.openByUsername(g[6].removePrefix("@")) } }) { append(g[6]) }
                     g[7].isNotEmpty() -> if (cmdChat != null) {
                         val cmd = g[7]
-                        withLink(LinkAnnotation.Clickable("cmd", TextLinkStyles(SpanStyle(color = Color(0xFF3AA0FF), fontWeight = FontWeight.SemiBold))) {
+                        withLink(LinkAnnotation.Clickable("cmd", TextLinkStyles(SpanStyle(color = Color(0xFF3AA0FF), fontWeight = FontWeight.SemiBold,textDecoration=TextDecoration.Underline))) {
                             AppModel.scope.launch { AppModel.send(cmdChat, "text", cmd) }
                         }) { append(cmd) }
                     } else append(g[7])
@@ -1160,8 +1177,15 @@ fun RichText(s: String, color: Color, mine: Boolean, modifier: Modifier = Modifi
             append(s.substring(i))
         }
     }
+    val query = FlowSearchTerm.current.trim()
+    val marked = remember(text,query) {
+        if (query.isBlank()) text else AnnotatedString.Builder(text).apply {
+            var from = 0
+            while (from < text.length) { val i = text.text.indexOf(query,from,ignoreCase=true); if(i<0) break; addStyle(SpanStyle(background=Color(0xFFEACB65),color=Color.Black),i,i+query.length);from=i+query.length }
+        }.toAnnotatedString()
+    }
     val onlyEmoji = s.length <= 8 && s.none { it.isLetterOrDigit() } && s.isNotBlank() && s.codePoints().anyMatch { it > 0x2000 }
-    Text(text, color = color, fontSize = if (onlyEmoji) 40.sp else Look.fontSize.sp, lineHeight = (Look.fontSize * 1.3f).sp, modifier = modifier)
+    Text(marked, color = color, fontSize = if (onlyEmoji) 40.sp else Look.fontSize.sp, lineHeight = (Look.fontSize * 1.3f).sp, modifier = modifier)
 }
 
 @Composable

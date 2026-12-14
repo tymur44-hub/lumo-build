@@ -102,17 +102,9 @@ fun WalletScreen() {
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState())) {
         TopBar("")
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.height(140.dp), contentAlignment = Alignment.Center) { LumenLive(62.dp) }
-            Text("Люмены Lumo", color = p.text, fontWeight = FontWeight.Black, fontSize = 27.sp)
-            Text("Покупайте люмены, чтобы дарить подарки, поддерживать авторов и каналы и отправлять их друзьям.",
-                color = p.muted, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
-            // баланс
-            Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.panel).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    LumenIcon(34.dp); Spacer(Modifier.width(8.dp))
-                    Text(Lumens.balance.toString(), color = p.text, fontWeight = FontWeight.Black, fontSize = 42.sp)
-                }
-                Text("Ваш баланс", color = p.muted, fontSize = 15.sp)
+            FlowWalletCard()
+            Text("Люмены Lumo",color=p.text,fontWeight=FontWeight.Bold,fontSize=20.sp,modifier=Modifier.padding(top=14.dp))
+            Column(Modifier.padding(top=10.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.panel).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(p.accent).bouncy { Pay.buy = true },

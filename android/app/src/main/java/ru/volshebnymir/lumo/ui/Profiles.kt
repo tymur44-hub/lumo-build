@@ -298,6 +298,26 @@ fun PersonScreen(userId: String) {
                 pr?.verified == true, AppModel.lastSeenText(userId), AppModel.isOnline(userId), pr?.profileBg, pr?.profilePattern, userId,
                 onOpenPhoto = { pr?.avatarUrl?.let { viewer = avatarMsg(it) } },
                 top = { light ->
+                    Spacer(Modifier.height(46.dp))
+                    /* pinned navigation is rendered above the scroll view */
+                },
+                bottom = { light ->
+                Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (dm == null) GlassTile(Icons.Filled.ChatBubble, "Чат", light, Modifier.weight(1f)) { scope.launch { AppModel.openDM(userId) } }
+                    if (pr?.isBot != true && dm?.peerBot != true) {
+                        GlassTile(Icons.Filled.Call, "Звонок", light, Modifier.weight(1f)) { if (dm != null) call(dm,false) else scope.launch { AppModel.openDM(userId) } }
+                        GlassTile(Icons.Filled.Videocam, "Видео", light, Modifier.weight(1f)) { if (dm != null) call(dm,true) else scope.launch { AppModel.openDM(userId) } }
+                    }
+                    if(canPay) GlassTile(Icons.Filled.CardGiftcard,"Подарок",light,Modifier.weight(1f)) { giftShop=true }
+                    Box(Modifier.weight(1f)) {
+                        GlassTile(Icons.Filled.MoreHoriz,"Ещё",light,Modifier.fillMaxWidth()) { more=true }
+                        FlowPersonMenu(userId,dm,more,{more=false},{sendLumens=true},{giftShop=true},{report=true},{confirmBlock=true})
+                    }
+                }
+                pr?.musicUrl?.let { u -> ProfileMusicRow(u,pr.musicTitle,pr.musicArtist,light,Modifier.padding(horizontal=14.dp)) }
+                })
+            /* removed old scrolled actions */
+            /*
                     RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, tint = if (light) Color.White else null, bg = if (light) Color.White.copy(alpha = 0.2f) else null) { AppModel.pop() }
                     Spacer(Modifier.weight(1f))
                     if (dm != null) ChatMenu(dm) else
@@ -347,7 +367,7 @@ fun PersonScreen(userId: String) {
                     }
                 }
                     pr?.musicUrl?.let { u -> ProfileMusicRow(u, pr.musicTitle, pr.musicArtist, light, Modifier.padding(horizontal = 14.dp, vertical = 0.dp).padding(top = 10.dp)) }
-                })
+                }) */
             Spacer(Modifier.height(14.dp))
             pr?.let { ChannelCard(it) }
             Card {
@@ -402,6 +422,11 @@ fun PersonScreen(userId: String) {
             if (AppModel.isPremium && dm != null && pr?.isBot != true) PremiumChatCard(dm)
             PersonTabs(userId, pr?.isBot != true, dm?.id)
             Spacer(Modifier.height(30.dp))
+        }
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=10.dp,vertical=6.dp).align(Alignment.TopCenter),verticalAlignment=Alignment.CenterVertically) {
+            RoundIcon(Icons.AutoMirrored.Filled.ArrowBack) { AppModel.pop() }
+            Spacer(Modifier.weight(1f))
+            if(!isBot && AppModel.isContact(userId)) RoundIcon(Icons.Filled.Edit) { alias=AppModel.displayName(userId) }
         }
         viewer?.let { MediaViewer(it) { viewer = null } }
     }

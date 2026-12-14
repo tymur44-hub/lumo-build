@@ -133,6 +133,8 @@ object AppModel {
     var netStatus by mutableStateOf<String?>(null)
     var botName by mutableStateOf<String?>(null)
     var peekChatId: String? = null
+    var flowBanner by mutableStateOf<ru.volshebnymir.lumo.ui.FlowBanner?>(null)
+    var pendingJump by mutableStateOf<Int?>(null)
     var inlineSearchFor by mutableStateOf<String?>(null)
     var openChatId: String? = null
         set(v) { if (field != v) { field = v; syncTyping() } }
@@ -467,7 +469,7 @@ object AppModel {
     suspend fun endSession(id: String) { runCatching { Api.rpc("lm_session_kill", jsonOf("p_id" to id)) } }
 
     fun resetAfterLogout() {
-        peekChatId = null; inlineSearchFor = null
+        peekChatId = null; inlineSearchFor = null; flowBanner = null; pendingJump = null
         banJob?.cancel(); banJob = null; myBan = null
         PhoneStore.reset()
         Lumens.reset()
@@ -752,6 +754,7 @@ object AppModel {
     }
 
     fun open(chatId: String) {
+        ru.volshebnymir.lumo.ui.FlowRecents.add(chatId)
         tab = Tab.Chats
         stack.clear()
         stack.add(Screen.Chat(chatId))
@@ -1232,13 +1235,6 @@ object AppModel {
         val c = chat(m.chatId)
         if (isActive && m.kind != "call" && c?.muted != true && !quiet) { Notifier.beep(); if (urgent) Notifier.urgentBuzz(ctx) }
         if (visible) { scope.launch { delay(300); markRead(m.chatId) }; return }
-        // идёт игра — баннер сверху: нажать, и игра уедет вниз, откроется чат
-        if (ru.volshebnymir.lumo.ui.LumoGames.open != null && !ru.volshebnymir.lumo.ui.LumoGames.mini && m.kind != "call") {
-            val ch = c
-            if (ch != null) ru.volshebnymir.lumo.ui.LumoGames.banner = ru.volshebnymir.lumo.ui.LumoGames.Banner(m.chatId, ch.displayName,
-                when (m.kind) { "text" -> m.body ?: ""; "image" -> "Фото"; "video" -> "Видео"; "voice" -> "Голосовое сообщение"; "video_note" -> "Видеосообщение"; "sticker" -> "Стикер"; "game" -> "Приглашение в игру"; else -> "Сообщение" },
-                ch.displayAvatar, ch.displayColor)
-        }
         if (m.kind == "call" && (m.metaStatus == null || m.metaStatus == "ended" || m.metaStatus == "rejected")) return
         if (!notified.add(m.id)) return
         scope.launch {
@@ -1259,6 +1255,10 @@ object AppModel {
             val grp = ch != null && !ch.isPrivate && !ch.isChannel
             val av = if (ch == null || ch.isPrivate) (pr?.avatarUrl ?: ch?.displayAvatar) else ch.displayAvatar
             val col = if (ch == null || ch.isPrivate) (pr?.color ?: ch?.displayColor ?: 0) else ch.displayColor
+            if (isActive) {
+                if (!quiet && openChatId != m.chatId && peekChatId != m.chatId) flowBanner = ru.volshebnymir.lumo.ui.FlowBanner(m.id,m.chatId,if (urgent) "Срочно · $title" else title,body,av,col)
+                return@launch
+            }
             Notifier.message(ctx, m.id, if (urgent) "Срочно · $title" else title, body, m.chatId, quiet = quiet, urgent = urgent,
                 avatar = av, color = col, faceName = if (ch == null || ch.isPrivate) sender else ch.displayName, sender = if (grp) sender else null)
         }
@@ -1267,7 +1267,6 @@ object AppModel {
 
     // ---------- дополнительно: Telegram, роли, блокировки, звонки, истории, QR ----------
 
-    var pendingJump: Int? = null
     /** «Ответить позже»: открыть чат с ответом на это сообщение (чат, сообщение) */
     var pendingReply by mutableStateOf<Pair<String, Int>?>(null)
     var staffRole by mutableStateOf<String?>(null)
@@ -1323,7 +1322,7 @@ object AppModel {
         val p = fetchProfiles(listOf(r.str("id") ?: "")).firstOrNull() ?: return
         profiles[p.id] = p
         if (p.id == myId) { say("Это ваш профиль"); return }
-        stack.add(Screen.Person(p.id))
+        openDM(p.id)
     }
 
     suspend fun loadBlocks() {

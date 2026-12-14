@@ -117,12 +117,16 @@ fun SettingsScreen() {
                 Text(listOfNotNull(ph, "@" + (me?.username ?: "")).joinToString(" • "), color = if (light) Color.White.copy(alpha = 0.85f) else p.muted, fontSize = 15.sp)
             }
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f).height(90.dp).glassChip(RoundedCornerShape(22.dp)).bouncy { AppModel.push(Screen.Wallet) }.padding(12.dp)) { Column { LumenIcon(26.dp); Text("${Lumens.balance} люменов",color=p.text,fontWeight=FontWeight.Bold);Text("Кошелёк",color=p.muted,fontSize=12.sp) } }
+            Box(Modifier.weight(1f).height(90.dp).glassChip(RoundedCornerShape(22.dp)).bouncy { AppModel.push(Screen.Premium) }.padding(12.dp)) { Column { PremiumStar(26.dp);Text("Lumo Premium",color=p.text,fontWeight=FontWeight.Bold);Text(if(AppModel.isPremium) "Активен" else "Подписка",color=p.muted,fontSize=12.sp) } }
+        }
         Card {
-            SettingsRow(Icons.Filled.EmojiEmotions, p.a1, if (me?.emojiStatus.isNullOrEmpty()) "Установить эмодзи-статус" else "Изменить эмодзи-статус", titleColor = p.a1) {
+            if(AppModel.isPremium) SettingsRow(Icons.Filled.EmojiEmotions, p.a1, if (me?.emojiStatus.isNullOrEmpty()) "Установить эмодзи-статус" else "Изменить эмодзи-статус", titleColor = p.a1) {
                 if (me?.premium == true) emojiDlg = true else AppModel.push(Screen.Premium)
             }
             Divider()
-            SettingsRow(Icons.Filled.Palette, p.a1, "Изменить цвет профиля", titleColor = p.a1) { styleDlg = true }
+            if(AppModel.isPremium) SettingsRow(Icons.Filled.Palette, p.a1, "Изменить цвет профиля", titleColor = p.a1) { styleDlg = true }
             Divider()
             SettingsRow(Icons.Filled.CameraAlt, p.a1, "Изменить фотографию", titleColor = p.a1) { avatarPicker = true }
         }
@@ -179,10 +183,6 @@ fun SettingsScreen() {
             SettingsRow(Icons.Filled.Language, Color(0xFFA35BFF), "Язык", Lang.all.first { it.first == Lang.code }.second) { AppModel.push(Screen.Language) }
         }
         Card {
-            SettingsRow(Icons.Filled.Star, Color(0xFF2A1B5E), "Lumo Premium", "Дополнительные возможности и боты", lead = { PremiumStar(34.dp) }) { AppModel.push(Screen.Premium) }
-            Divider()
-            SettingsRow(Icons.Filled.Star, Color(0xFFFF9A3D), "Мои люмены", "${Lumens.balance} ${lumenWord(Lumens.balance)}", lead = { LumenIcon(26.dp) }) { AppModel.push(Screen.Wallet) }
-            Divider()
             SettingsRow(Icons.Filled.CardGiftcard, Color(0xFF2BC4A8), "Подарки", "Коллекционные подарки за люмены") { AppModel.push(Screen.Gifts) }
             SettingsRow(Icons.Filled.HourglassTop, Color(0xFFFF8A3D), "Капсулы времени", "Сообщения, которые откроются в будущем") { AppModel.push(Screen.Capsules) }
             SettingsRow(Icons.Filled.LocalFireDepartment, Color(0xFFFF6A00), "Огоньки", "Серии общения и серийчик") { AppModel.push(Screen.Streaks) }
@@ -221,8 +221,7 @@ fun SettingsScreen() {
             bg = if (lightHeader) Color.White.copy(alpha = 0.2f) else p.panel2) { Ui.qrMine = true }
         Text(me?.name.orEmpty(), color = p.text.copy(alpha = blend), fontWeight = FontWeight.Bold,
             modifier = Modifier.weight(1f), textAlign = TextAlign.Center, maxLines = 1)
-        Text("Изм.", color = p.text, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.glassChip(CircleShape).bouncy { AppModel.push(Screen.EditProfile) }.padding(horizontal = 16.dp, vertical = 11.dp))
+        RoundIcon(Icons.Filled.Edit) { AppModel.push(Screen.EditProfile) }
     }
     }
     if (confirm) AlertDialog(

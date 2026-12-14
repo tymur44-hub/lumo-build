@@ -75,7 +75,7 @@ fun Modifier.bouncy(onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val s by animateFloatAsState(if (pressed) 0.96f else 1f, spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow), label = "b")
-    return this.scale(s).clickable(src, null, onClick = onClick)
+    return this.clickable(src, null, onClick = onClick).graphicsLayer { scaleX = s; scaleY = s }
 }
 
 @Composable
