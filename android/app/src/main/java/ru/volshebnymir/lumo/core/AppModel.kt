@@ -469,6 +469,7 @@ object AppModel {
     suspend fun endSession(id: String) { runCatching { Api.rpc("lm_session_kill", jsonOf("p_id" to id)) } }
 
     fun resetAfterLogout() {
+        ru.volshebnymir.lumo.ui.Voice.stop(); ru.volshebnymir.lumo.ui.FloatingNote.stop(); ru.volshebnymir.lumo.ui.Music.stop()
         peekChatId = null; inlineSearchFor = null; flowBanner = null; pendingJump = null
         banJob?.cancel(); banJob = null; myBan = null
         PhoneStore.reset()
@@ -791,7 +792,7 @@ object AppModel {
         if (c.isPrivate) { E2E.prepare(chatId, c.peerId); E2E.refresh(chatId, c.peerId) }
     }
 
-    suspend fun loadMessages(chatId: String, older: Boolean = false) {
+    suspend fun loadMessages(chatId: String, older: Boolean = false, preserveHistory: Boolean = false) {
         val me = myId ?: return
         // сразу показываем переписку с устройства (с реакциями), потом обновляем с сервера
         if (!older && messages[chatId].isNullOrEmpty()) {
@@ -827,8 +828,12 @@ object AppModel {
         runCatching { Api.select("lm_hidden", mapOf("select" to "message_id", "chat_id" to "eq.$chatId")) }.getOrNull()
             ?.forEach { r -> r.int("message_id")?.let { hidden.add(it) } }
         val arr = rows.map { dec(Message.from(it)) }.reversed().filter { it.id !in hidden }
-        messages[chatId] = if (older) arr.filter { m -> current.none { it.id == m.id } } + current else arr + current.filter { it.pending }
-        hasMore[chatId] = rows.size == 50
+        if (myId != me) return
+        val latest = messages[chatId] ?: current
+        val boundary = rows.lastOrNull()?.int("id")
+        val retained = if(preserveHistory && !older && boundary != null && rows.size==50) latest.filter { !it.pending && !it.deleted && it.id !in hidden && it.id>0 && it.id<boundary && it.createdAt.time>(cleared[chatId]?.time ?: 0L) } else emptyList()
+        messages[chatId] = if (older) arr.filter { m -> latest.none { it.id == m.id } } + latest else retained + arr + latest.filter { it.pending }
+        if(retained.isEmpty()) hasMore[chatId] = rows.size == 50
         loadProfiles(arr.mapNotNull { it.senderId })
         val ids = arr.map { it.id }
         if (ids.isNotEmpty()) {

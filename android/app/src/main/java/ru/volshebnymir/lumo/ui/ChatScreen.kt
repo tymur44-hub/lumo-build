@@ -194,14 +194,18 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         onDispose { w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
     val list = rememberLazyListState()
-    // вышел из чата — запоминаем место; вернулся в течение 2 минут — туда же, позже — в конец
-    DisposableEffect(chatId) {
+    val owner = AppModel.myId
+    val spotKey = (owner ?: "local") + ":" + chatId
+    DisposableEffect(spotKey) {
         onDispose {
-            val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
-            ChatSpots.save(chatId, if (list.firstVisibleItemIndex > 2 && first != null) first.key to list.firstVisibleItemScrollOffset else null)
+            if (!preview && AppModel.myId == owner) {
+                val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
+                ChatSpots.save(spotKey, first?.let { it.key to list.firstVisibleItemScrollOffset })
+            }
         }
     }
-    var restore by remember(chatId) { mutableStateOf(if (preview) null else ChatSpots.take(chatId)) }
+    var restore by remember(spotKey) { mutableStateOf(if (preview) null else ChatSpots.take(spotKey)) }
+    var refreshingHistory by remember(spotKey) { mutableStateOf(restore != null) }
     var loaded by remember { mutableStateOf(msgs.isNotEmpty()) }
     var flash by remember { mutableStateOf<Int?>(null) }
     var note by remember { mutableStateOf<NoteSession?>(null) }
@@ -239,10 +243,10 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     LaunchedEffect(chatId) {
         if (ru.volshebnymir.lumo.core.Demo.openMenu) { ru.volshebnymir.lumo.core.Demo.openMenu = false; delay(600); menuFor = AppModel.messages[chatId]?.firstOrNull { it.id == 2 } }
         if (!preview) AppModel.openChatId = chatId else AppModel.peekChatId = chatId
-        AppModel.loadMessages(chatId); loaded = true
+        AppModel.loadMessages(chatId,preserveHistory=refreshingHistory); loaded = true; refreshingHistory = false
         if (!preview) { AppModel.markRead(chatId); AppModel.loadViews(chatId) }
     }
-    DisposableEffect(chatId) { onDispose { if (!preview && AppModel.openChatId == chatId) AppModel.openChatId = null; if (preview && AppModel.peekChatId == chatId) AppModel.peekChatId = null; Voice.stop() } }
+    DisposableEffect(chatId) { onDispose { if (!preview && AppModel.openChatId == chatId) AppModel.openChatId = null; if (preview && AppModel.peekChatId == chatId) AppModel.peekChatId = null } }
 
     val rows = remember(msgs) {
         val raw = msgs.distinctBy { it.id }.filter { !it.deleted }
@@ -286,12 +290,12 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     LaunchedEffect(newest) {
         if (!preview) AppModel.markRead(chatId)
         if (searching) return@LaunchedEffect
-        if (restore == null && (list.firstVisibleItemIndex <= 2 || msgs.lastOrNull()?.senderId == AppModel.myId)) list.animateScrollToItem(0)
+        if (restore == null && !refreshingHistory && (list.firstVisibleItemIndex == 0 || msgs.lastOrNull()?.senderId == AppModel.myId)) list.animateScrollToItem(0)
     }
     LaunchedEffect(rows.size, restore) {
         val r = restore ?: return@LaunchedEffect
         val i = rows.indexOfFirst { it.key == r.first }
-        if (i >= 0) { restore = null; list.scrollToItem(i, r.second) }
+        if (i >= 0) { list.scrollToItem(i, r.second); restore = null }
     }
     // подгрузка старых
     LaunchedEffect(list, rows.size) {
@@ -344,6 +348,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
             ) else ChatHeader(chatId, chat,onSearch = { if (!preview) searching = true },preview = preview,onPreviewClose = onPreviewClose,onPreviewExpand = onPreviewExpand)
             NetStatusBar()
             MiniPlayerBar(compact = true)
+            if(!preview) VoiceFlowBar(excludingChat=chatId)
             if (chat?.type == "group") { val gstart = rememberGroupCallStarter(chatId, chat.displayName); GroupCallBanner(chatId) { gstart(false) } }
             PinnedBar(chat, chatId) { scrollTo(it) }
             PaidBar(chat, chatId)
@@ -1412,7 +1417,7 @@ private fun Composer(
     val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) takePhoto.launch(photoUri) else AppModel.say("Нужен доступ к камере") }
 
     fun startRec(): Boolean {
-        Voice.stop()
+        Voice.stop(); FloatingNote.stop()
         return if (recorder.start()) { recording = true; recSec = 0; true } else { AppModel.say("Не удалось включить микрофон"); false }
     }
     fun finishRec() {

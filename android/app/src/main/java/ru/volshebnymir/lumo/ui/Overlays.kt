@@ -126,7 +126,7 @@ fun StoriesBar() {
     val p = P
     val me = AppModel.me
     val mine = AppModel.stories.firstOrNull { it.userId == AppModel.myId }
-    val others = AppModel.stories.filter { it.userId != AppModel.myId }
+    val others = AppModel.stories.filter { it.userId != AppModel.myId }.sortedByDescending { it.unseen }
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         var myMenu by remember { mutableStateOf(false) }
         Column(Modifier.width(78.dp).combinedClickable(onClick = { if (mine != null) Ui.storyUser = AppModel.myId else Ui.addStory = true }, onLongClick = { myMenu = true }), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -143,12 +143,14 @@ fun StoriesBar() {
                     Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(14.dp))
                 }
             }
-            Text("Моя история", color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Text("Мои истории", color = p.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+            Text(if(mine==null) "Добавить" else "Посмотреть",color=p.a1,fontSize=10.sp)
         }
         others.forEach { g ->
             Column(Modifier.width(72.dp).bouncy { Ui.storyUser = g.userId }, horizontalAlignment = Alignment.CenterHorizontally) {
                 Ring(g.unseen, false) { Avatar(g.name, g.avatarUrl, g.color, 54.dp) }
                 Text(g.name.split(" ").first(), color = p.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if(g.unseen) "Новое" else "Просмотрено",color=if(g.unseen) p.a1 else p.muted,fontSize=10.sp,maxLines=1)
             }
         }
     }

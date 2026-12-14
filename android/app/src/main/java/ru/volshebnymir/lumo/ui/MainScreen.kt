@@ -338,6 +338,9 @@ fun MainScreen() {
                 holder.SaveableStateProvider(keyOf(s)) { ScreenContent(s) }
             }
         }
+        if(FloatingNote.player != null && (top !is Screen.Chat || top != Screen.Chat(FloatingNote.chatId ?: ""))) {
+            FloatingNoteOverlay(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top=76.dp,end=12.dp))
+        }
     }
 }
 
@@ -458,6 +461,8 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
     // как в Telegram: истории свёрнуты в стопку у «Чаты»; потянуть список вниз — лента раскрывается, прокрутить вверх — сворачивается
     var storiesOpen by remember { mutableStateOf(false) }
     var pullFraction by remember { mutableStateOf(0f) }
+    fun toggleStories() { storiesOpen = !storiesOpen; pullFraction = if(storiesOpen) 1f else 0f; if(storiesOpen) AppModel.scope.launch { AppModel.loadStories() } }
+    LaunchedEffect(AppModel.myId) { if(AppModel.myId!=null) AppModel.loadStories() }
     val threshold = with(androidx.compose.ui.platform.LocalDensity.current) { 76.dp.toPx() }
     val spread by androidx.compose.animation.core.animateFloatAsState(pullFraction, spring(0.86f, 520f), label = "stories")
     fun closeSearch() {
@@ -511,11 +516,11 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
                 }
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.animation.AnimatedVisibility(spread < 0.95f && AppModel.stories.isNotEmpty(),
+                androidx.compose.animation.AnimatedVisibility(spread < 0.95f && ru.volshebnymir.lumo.core.RemoteConfig.on("stories"),
                     enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.scaleIn(initialScale = 0.5f),
-                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.5f)) { StoryStack() }
+                    exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.scaleOut(targetScale = 0.5f)) { StoryStack { toggleStories() } }
                 if (Vice.on) { Text("ЧАТЫ", style = viceTitleStyle, fontSize = 25.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp)); ViceStars(minOf(5, AppModel.chats.count { it.unread > 0 && !it.muted })) }
-                else Text("Чаты", color = p.text, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp))
+                else Text("Чаты", color = p.text, fontWeight = FontWeight.Bold, fontSize = 19.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp).bouncy { toggleStories() })
                 val me = AppModel.me
                 if (me?.premium == true) Box(Modifier.padding(start = 6.dp).clip(CircleShape).bouncy { emojiDlg = true }.padding(2.dp)) {
                     val es = me.emojiStatus
@@ -524,7 +529,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
             }
             Row(Modifier.glassChip(CircleShape), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).bouncy { Ui.qrMine = true }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.QrCodeScanner, null, tint = p.text, modifier = Modifier.size(20.dp)) }
-                Box(Modifier.size(42.dp).bouncy { Ui.addStory = true }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.AddCircleOutline, null, tint = p.text, modifier = Modifier.size(21.dp)) }
+                Box(Modifier.size(36.dp).bouncy { toggleStories() }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.AddCircleOutline, null, tint = p.text, modifier = Modifier.size(21.dp)) }
             }
             Spacer(Modifier.width(8.dp))
             Box(Modifier.size(44.dp).clip(CircleShape).background(p.a1).bouncy { AppModel.push(Screen.NewChat) }, contentAlignment = Alignment.Center) {
@@ -532,11 +537,11 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
             }
         }
         if (spread > 0.001f && ru.volshebnymir.lumo.core.RemoteConfig.on("stories")) {
-            Box(Modifier.fillMaxWidth().height((106 * spread).dp).clipToBounds()) {
-                Box(Modifier.requiredHeight(106.dp).graphicsLayer {
+            Box(Modifier.fillMaxWidth().height((112 * spread).dp).clipToBounds()) {
+                Box(Modifier.requiredHeight(112.dp).graphicsLayer {
                     alpha = spread
-                    scaleX = 0.36f + 0.64f * spread
-                    scaleY = 0.25f + 0.75f * spread
+                    scaleX = 0.82f + 0.18f * spread
+                    scaleY = 0.82f + 0.18f * spread
                 }) { StoriesBar() }
             }
         }
@@ -556,7 +561,8 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
         }
         if (!searching) {
             val unreadOf = { f: (ChatItem) -> Boolean -> AppModel.chats.count { it.unread > 0 && !it.muted && f(it) } }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=4.dp).clip(RoundedCornerShape(24.dp)).background(p.panel)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((k, t) in (listOf("all" to "Все", "private" to "Чаты", "group" to "Группы", "channel" to "Каналы", "unread" to "Непрочитанные").filter { FlowFolders.visible(it.first) } + FlowFolders.items.map { it.id to it.name })) {
                     val n = when (k) { "private" -> unreadOf { it.isPrivate }; "group" -> unreadOf { it.type == "group" }; "channel" -> unreadOf { it.isChannel }; "unread" -> unreadOf { true }; else -> 0 }
                     if (Vice.on) VicePill(if (n > 0) "$t  $n" else t, folder == k) { folder = k }
@@ -564,21 +570,20 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
                 }
                 RoundIcon(Icons.Filled.Add,36.dp) { folderEditor = true }
             }
+            VoiceFlowBar(inFolders=true)
+            }
             val archivedList = AppModel.chats.filter { ChatArchive.has(it.id) }
             val list = AppModel.chats.filter { !ChatArchive.has(it.id) }.filter {
                 FlowFolders.includes(folder,it.id) && when (folder) { "private" -> it.isPrivate; "group" -> it.type == "group"; "channel" -> it.isChannel; "unread" -> it.unread > 0; else -> true }
             }
             if (folder == "all") AnnounceCard()
-            val pinnedList = AppModel.chats.filter { it.pinned && !ChatArchive.has(it.id) }
-            val pinRow = folder == "all" && pinnedList.isNotEmpty()
             // нажали «Чаты» на панели — наверх списка
             LaunchedEffect(AppModel.chatsTopTick) { if (AppModel.chatsTopTick > 0) listState.animateScrollToItem(0) }
             LazyColumn(Modifier.fillMaxSize().nestedScroll(pull), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 110.dp)) {
                 if (folder == "all" && Reminders.list.isNotEmpty()) item(key = "reminders") { RemindersBar() }
                 if (folder == "all" && archivedList.isNotEmpty()) item(key = "archive") { ArchiveRow(archivedList) }
-                if (pinRow) item(key = "pinned") { PinnedRow(pinnedList) }
                 if (!AppModel.chatsLoaded) items(8) { i -> SkeletonChatRow(i) }
-                items(if (pinRow) list.filter { !it.pinned } else list, key = { it.id }) { c -> ChatRow(c, Modifier,folder = folder) }
+                items(list.sortedByDescending { it.pinned }, key = { it.id }) { c -> ChatRow(c, Modifier,folder = folder) }
                 if (AppModel.chatsLoaded && list.isEmpty()) item {
                     Text(if (folder == "all") "Пока нет чатов.\nНайдите людей через поиск или нажмите карандаш" else "Здесь пусто",
                         color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp))
@@ -665,7 +670,8 @@ fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all") 
                         modifier = Modifier.padding(start = 4.dp, end = if (c.unread > 0) 4.dp else 0.dp).size(22.dp))
                     if (c.unread > 0) Box(Modifier.clip(CircleShape).background(if (c.muted) SolidColor(p.muted) else p.accent).padding(horizontal = 7.dp, vertical = 2.dp)) {
                         Text(if (c.unread > 99) "99+" else "${c.unread}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    } else if (c.pinned) Icon(Icons.Filled.PushPin, null, tint = p.muted, modifier = Modifier.size(16.dp))
+                    }
+                    if (c.pinned) Icon(Icons.Filled.PushPin, "Закреплён", tint = p.muted, modifier = Modifier.size(14.dp))
                 }
             }
         }
@@ -799,17 +805,18 @@ fun ContactsScreen() {
 
 /** Стопка аватаров с историями рядом с «Чаты» */
 @Composable
-fun StoryStack() {
+fun StoryStack(onOpen: () -> Unit) {
     val p = P
-    val groups = AppModel.stories.sortedWith(compareBy({ it.userId != AppModel.myId }, { !it.unseen }))
-    Row(Modifier.clip(CircleShape).bouncy { Ui.storyUser = groups.firstOrNull { it.userId != AppModel.myId && it.unseen }?.userId ?: groups.firstOrNull()?.userId },
-        horizontalArrangement = Arrangement.spacedBy((-12).dp), verticalAlignment = Alignment.CenterVertically) {
-        groups.take(3).forEach { g ->
-            Box(Modifier.size(34.dp).clip(CircleShape).background(p.bg).padding(2.dp)) { Avatar(g.name, g.avatarUrl, g.color, 30.dp) }
+    val me = AppModel.me
+    val groups = AppModel.stories.filter { it.userId != AppModel.myId }.sortedByDescending { it.unseen }
+    Row(Modifier.bouncy(onOpen), horizontalArrangement = Arrangement.spacedBy((-9).dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(29.dp).clip(CircleShape).background(p.a1).padding(2.dp)) {
+            Avatar(me?.name ?: "",me?.avatarUrl,me?.color ?: 0,25.dp)
+            Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape).background(p.a1),contentAlignment=Alignment.Center) { Icon(Icons.Filled.Add,null,tint=Color.White,modifier=Modifier.size(9.dp)) }
         }
+        groups.take(2).forEach { g -> Box(Modifier.size(29.dp).clip(CircleShape).background(if(g.unseen) p.a1 else p.muted).padding(2.dp)) { Avatar(g.name,g.avatarUrl,g.color,25.dp) } }
     }
 }
-
 
 /** Закреплённые чаты — кружками в одну строку над списком */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

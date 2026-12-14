@@ -1,6 +1,14 @@
 package ru.volshebnymir.lumo.ui
 
 import ru.volshebnymir.lumo.core.askPremium
+import ru.volshebnymir.lumo.core.AppModel
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -188,32 +196,39 @@ object Voice {
     var progress by mutableFloatStateOf(0f)
     var position by mutableFloatStateOf(0f)
     var speed by mutableFloatStateOf(1f)
+    var chatId by mutableStateOf<String?>(null)
+    var senderId by mutableStateOf<String?>(null)
     private var mp: MediaPlayer? = null
+    private var ready = false
+    private var generation = 0
+    private var ticker: kotlinx.coroutines.Job? = null
+    private fun prefs() = AppModel.ctx.getSharedPreferences("lumo_prefs", Context.MODE_PRIVATE)
+    private fun speedKey() = "voice_speed_" + (AppModel.myId ?: "local")
 
     /** Скорость прослушивания: 1× → 1.5× → 2× */
     fun cycleSpeed() {
         speed = when (speed) { 1f -> 1.5f; 1.5f -> 2f; else -> 1f }
+        prefs().edit().putFloat(speedKey(), speed).apply()
         val p = mp ?: return
-        runCatching { val was = p.isPlaying; p.playbackParams = p.playbackParams.setSpeed(speed); if (!was) p.pause() }
+        if (ready) runCatching { val was = playing; p.playbackParams = p.playbackParams.setSpeed(speed); if (!was) p.pause() }
     }
 
     fun toggle(m: Message) {
         val src = m.localPath ?: m.mediaUrl ?: return
         if (Music.playing) Music.pause()   // голосовое — музыку на паузу
-        if (current == m.id && mp != null) {
-            val p = mp!!
-            if (p.isPlaying) { p.pause(); playing = false } else { p.start(); playing = true }
-            return
-        }
-        stop()
-        current = m.id
+        if (current == m.id) { toggleCurrent(); return }
+        stop(); FloatingNote.stop()
+        speed = prefs().getFloat(speedKey(), 1f).takeIf { it in listOf(1f, 1.5f, 2f) } ?: 1f
+        chatId = m.chatId; senderId = m.senderId; current = m.id; playing = true
+        val request = generation
+        ticker = AppModel.scope.launch { while (current != null) { if (playing) tick(); delay(250) } }
         progress = 0f
         // голосовое скачивается один раз и дальше играет с телефона
         if (m.localPath == null && src.startsWith("http")) {
             val id = m.id
             ru.volshebnymir.lumo.core.AppModel.scope.launch {
                 val f = ru.volshebnymir.lumo.core.FileStore.fetch(src, ru.volshebnymir.lumo.core.DataKind.Voice)
-                if (current == id && mp == null) start(f?.path ?: src)
+                if (current == id && generation == request && mp == null) start(f?.path ?: src)
             }
             return
         }
@@ -225,12 +240,20 @@ object Voice {
         mp = p
         runCatching {
             p.setDataSource(if (src.startsWith("http")) ru.volshebnymir.lumo.core.Net.px(src) ?: src else src)
-            p.setOnPreparedListener { runCatching { it.playbackParams = it.playbackParams.setSpeed(speed) }; it.start(); playing = true }
-            p.setOnCompletionListener { stop() }
-            p.setOnErrorListener { _, _, _ -> stop(); true }
+            p.setOnPreparedListener { if (mp === it) { ready = true; runCatching { it.playbackParams = it.playbackParams.setSpeed(speed) }; if (playing) it.start() else it.pause() } }
+            p.setOnCompletionListener { if (mp === it) stop() }
+            p.setOnErrorListener { player, _, _ -> if (mp === player) stop(); true }
             p.prepareAsync()
         }.onFailure { stop() }
     }
+
+    fun toggleCurrent() {
+        if (current == null) return
+        playing = !playing
+        if (playing) { FloatingNote.stop(); if (Music.playing) Music.pause() }
+        if (ready) runCatching { if (playing) mp?.start() else mp?.pause() }
+    }
+    fun seek(fraction: Float) { if (ready) runCatching { mp?.let { it.seekTo((it.duration * fraction.coerceIn(0f,1f)).toInt()); tick() } } }
 
     fun tick() {
         val p = mp ?: return
@@ -238,8 +261,9 @@ object Voice {
     }
 
     fun stop() {
+        generation++; ready = false; ticker?.cancel(); ticker = null
         runCatching { mp?.release() }
-        mp = null; current = null; playing = false; progress = 0f; position = 0f
+        mp = null; current = null; chatId = null; senderId = null; playing = false; progress = 0f; position = 0f
     }
 }
 
@@ -310,7 +334,6 @@ fun VoiceBubble(m: Message, mine: Boolean) {
     val p = P
     val unheard = Listened.unheard(m, mine)
     val cur = Voice.current == m.id
-    LaunchedEffect(cur, Voice.playing) { while (cur && Voice.playing) { Voice.tick(); delay(80) } }
     Row(Modifier.width(252.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(42.dp).clip(CircleShape).background(if (mine) Color.White.copy(alpha = 0.22f) else p.a1).bouncy { Voice.toggle(m); Listened.mark(m, mine) }, contentAlignment = Alignment.Center) {
             Icon(if (cur && Voice.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(26.dp))
@@ -371,39 +394,101 @@ fun VideoNoteBubble(m: Message, mine: Boolean = false) {
     }
 }
 
+object FloatingNote {
+    var player by mutableStateOf<ExoPlayer?>(null)
+        private set
+    var id by mutableStateOf<Int?>(null)
+        private set
+    var chatId by mutableStateOf<String?>(null)
+        private set
+    var playing by mutableStateOf(false)
+        private set
+    var progress by mutableFloatStateOf(0f)
+        private set
+    private var ticker: kotlinx.coroutines.Job? = null
+
+    fun play(ctx: Context, m: Message) {
+        val src = m.localPath ?: m.mediaUrl ?: return
+        if (id == m.id && player != null) { toggle(); return }
+        stop(); Voice.stop(); if (Music.playing) Music.pause()
+        id = m.id; chatId = m.chatId
+        val exo = ru.volshebnymir.lumo.core.LumoPlayer.build(ctx.applicationContext)
+        player = exo
+        exo.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_ENDED && player === exo) stop() }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { if (player === exo) stop() }
+        })
+        exo.setMediaItem(MediaItem.fromUri(ru.volshebnymir.lumo.core.Net.px(src) ?: src)); exo.prepare(); exo.play()
+        playing = true
+        ticker = AppModel.scope.launch { while (player === exo) { if (exo.duration > 0) progress = (exo.currentPosition.toFloat()/exo.duration).coerceIn(0f,1f); delay(250) } }
+    }
+    fun toggle() { val exo = player ?: return; playing = !playing; if (playing) { Voice.stop(); if (Music.playing) Music.pause(); exo.play() } else exo.pause() }
+    fun stop() { ticker?.cancel(); ticker = null; val exo = player; player = null; id = null; chatId = null; playing = false; progress = 0f; runCatching { exo?.release() } }
+}
+
+@Composable
+private fun NoteSurface(exo: ExoPlayer) {
+    // TextureView, unlike SurfaceView, is clipped by Compose to the circular mask.
+    AndroidView(factory = { ctx ->
+        android.view.TextureView(ctx).apply { exo.setVideoTextureView(this) }
+    }, modifier = Modifier.fillMaxSize(), update = { exo.setVideoTextureView(it) }, onRelease = { exo.clearVideoTextureView(it) })
+    Canvas(Modifier.fillMaxSize()) { drawArc(Color.White,-90f,360f*FloatingNote.progress,false,style=Stroke(3.dp.toPx(),cap=StrokeCap.Round)) }
+}
+
 @Composable
 private fun VideoNoteCircle(m: Message, onPlay: () -> Unit = {}) {
     val p = P
     val ctx = LocalContext.current
-    var playing by remember { mutableStateOf(false) }
-    var prog by remember { mutableFloatStateOf(0f) }
-    val size by animateDpAsState(if (playing) 270.dp else 210.dp, tween(280), label = "vn")
+    val active = FloatingNote.id == m.id
+    val exo = if (active) FloatingNote.player else null
+    val size by animateDpAsState(if (active) 270.dp else 210.dp,tween(280),label="vn")
     val src = m.localPath ?: m.mediaUrl
-    Box(Modifier.size(size).clip(CircleShape).background(p.panel2).bouncy { playing = !playing; if (playing) onPlay() }, contentAlignment = Alignment.Center) {
-        if (playing && src != null) {
-            val player = remember {
-                ru.volshebnymir.lumo.core.LumoPlayer.build(ctx).apply {
-                    setMediaItem(MediaItem.fromUri(ru.volshebnymir.lumo.core.Net.px(src) ?: src)); prepare(); playWhenReady = true
-                    addListener(object : Player.Listener {
-                        override fun onPlaybackStateChanged(s: Int) { if (s == Player.STATE_ENDED) playing = false }
-                    })
+    Box(Modifier.size(size).clip(CircleShape).background(p.panel2).clickable { if(active) FloatingNote.toggle() else { FloatingNote.play(ctx,m); onPlay() } },contentAlignment=Alignment.Center) {
+        if (exo != null && AppModel.openChatId == m.chatId && AppModel.stack.lastOrNull() == ru.volshebnymir.lumo.core.Screen.Chat(m.chatId)) NoteSurface(exo)
+        else if(src != null) AsyncImage(src,null,Modifier.fillMaxSize().clip(CircleShape),contentScale=ContentScale.Crop)
+        if (!active || !FloatingNote.playing) Box(Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha=0.45f)),contentAlignment=Alignment.Center) { Icon(Icons.Filled.PlayArrow,null,tint=Color.White,modifier=Modifier.size(28.dp)) }
+    }
+}
+
+@Composable
+fun FloatingNoteOverlay(modifier: Modifier = Modifier) {
+    val exo = FloatingNote.player ?: return
+    var drag by remember(exo) { mutableFloatStateOf(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(modifier.offset(x=with(density){drag.toDp()}).size(112.dp).clip(CircleShape).background(Color.Black)
+        .pointerInput(exo) { detectHorizontalDragGestures(onDragEnd={if(drag>65.dp.toPx()) FloatingNote.stop(); drag=0f},onDragCancel={drag=0f}) { c,dx -> c.consume(); drag=(drag+dx).coerceAtLeast(0f) } }
+        .clickable { FloatingNote.toggle() }, contentAlignment=Alignment.Center) {
+        NoteSurface(exo)
+        if(!FloatingNote.playing) Box(Modifier.size(38.dp).clip(CircleShape).background(Color.Black.copy(alpha=.45f)),contentAlignment=Alignment.Center){ Icon(Icons.Filled.PlayArrow,"Продолжить",tint=Color.White) }
+        Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(27.dp).clip(CircleShape).background(Color.Black.copy(alpha=.6f)).clickable { FloatingNote.stop() },contentAlignment=Alignment.Center) { Icon(Icons.Filled.Close,"Закрыть",tint=Color.White,modifier=Modifier.size(15.dp)) }
+    }
+}
+
+@Composable
+fun VoiceFlowBar(inFolders: Boolean = false, excludingChat: String? = null) {
+    val p = P
+    androidx.compose.animation.AnimatedVisibility(Voice.current != null && Voice.chatId != null && Voice.chatId != excludingChat,
+        enter=androidx.compose.animation.expandVertically()+androidx.compose.animation.fadeIn(),exit=androidx.compose.animation.shrinkVertically()+androidx.compose.animation.fadeOut()) {
+        val shape = RoundedCornerShape(if(inFolders) 0.dp else 24.dp)
+        Column(Modifier.fillMaxWidth().padding(horizontal=if(inFolders) 0.dp else 14.dp,vertical=if(inFolders) 0.dp else 4.dp)
+            .clip(shape).then(if(inFolders) Modifier else Modifier.glassChip(shape))) {
+            if(inFolders) Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.muted.copy(alpha=.25f)))
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal=5.dp),verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.size(44.dp).clickable { Voice.toggleCurrent() },contentAlignment=Alignment.Center) {
+                    Icon(if(Voice.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,"Пауза / продолжить",tint=p.text,modifier=Modifier.size(24.dp))
                 }
+                Column(Modifier.weight(1f).clickable { val c=Voice.chatId; val id=Voice.current; if(c!=null && id!=null){ AppModel.pendingJump=id; if(AppModel.stack.lastOrNull()!=ru.volshebnymir.lumo.core.Screen.Chat(c)) AppModel.open(c) } },horizontalAlignment=Alignment.CenterHorizontally) {
+                    Text(AppModel.displayName(Voice.senderId),fontSize=14.sp,color=p.text,fontWeight=FontWeight.Medium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text("Голосовое сообщение",fontSize=12.sp,color=p.muted,maxLines=1)
+                }
+                Column(Modifier.size(width=38.dp,height=44.dp).clickable { Voice.cycleSpeed() },horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+                    Text("╌╌",fontSize=10.sp,color=p.muted)
+                    Text(if(Voice.speed==2f) "2×" else if(Voice.speed==1.5f) "1.5×" else "1×",fontSize=13.sp,color=p.muted)
+                    Text("╌╌",fontSize=10.sp,color=p.muted)
+                }
+                Box(Modifier.size(38.dp).clickable { Voice.stop() },contentAlignment=Alignment.Center) { Icon(Icons.Filled.Close,"Закрыть голосовое",tint=p.text,modifier=Modifier.size(21.dp)) }
             }
-            DisposableEffect(Unit) { onDispose { player.release() } }
-            LaunchedEffect(Unit) { while (true) { if (player.duration > 0) prog = player.currentPosition.toFloat() / player.duration; delay(50) } }
-            AndroidView({ PlayerView(it).apply { useController = false; resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM; this.player = player } },
-                Modifier.fillMaxSize().clip(CircleShape))
-            Canvas(Modifier.fillMaxSize()) {
-                drawArc(Color.White, -90f, 360f * prog, false, style = Stroke(4.dp.toPx(), cap = StrokeCap.Round))
-            }
-        } else {
-            if (src != null) AsyncImage(src, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
-            Box(Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(30.dp))
-            }
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text(Fmt.duration(m.duration), color = Color.White, fontSize = 12.sp)
-            }
+            Box(Modifier.fillMaxWidth().height(3.dp).pointerInput(Unit){detectTapGestures { Voice.seek(it.x/size.width.coerceAtLeast(1)) } }) { Box(Modifier.fillMaxWidth(Voice.progress.coerceIn(0f,1f)).height(2.dp).background(p.text)) }
         }
     }
 }

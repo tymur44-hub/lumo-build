@@ -92,7 +92,7 @@ object Music {
 
     fun start(t: Track) {
         if (track?.id == t.id && exo != null) { resume(); return }
-        Voice.stop()   // голосовое не играет вместе с музыкой
+        Voice.stop(); FloatingNote.stop()   // медиа не играют одновременно
         track = t
         position = 0; duration = 0
         val p = player()
