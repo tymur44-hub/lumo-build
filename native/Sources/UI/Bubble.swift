@@ -507,7 +507,7 @@ struct MessageRow: View {
             VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
                 HStack(alignment: .bottom, spacing: 8) {
                     if let u = m.mediaURL.flatMap(URL.init(string:)) {
-                        VideoNoteView(url: u) { Listened.mark(m, mine: mine) }
+                        VideoNoteView(url: u, message: m) { Listened.mark(m, mine: mine) }
                             .overlay(alignment: .bottomTrailing) {
                                 if Listened.unheard(m, mine: mine) {
                                     Circle().fill(Theme.a1).frame(width: 12, height: 12)

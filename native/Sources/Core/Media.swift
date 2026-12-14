@@ -141,13 +141,18 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     @Published var playing = false
     @Published var progress: Double = 0
     @Published var position: Double = 0
+    @Published var chatId: String?
+    @Published var senderId: String?
+    @Published var duration: Double = 0
+    @Published var speed: Float = 1
+    private var generation = UUID()
 
     private var player: AVPlayer?
     private var observer: Any?
     private var endObserver: NSObjectProtocol?
     private var web: WKWebView?
 
-    func toggle(id: Int, url: String) {
+    func toggle(id: Int, url: String, chatId: String? = nil, senderId: String? = nil, duration: Double = 0) {
         if currentId == id {
             if playing { pause() } else { resume() }
             return
@@ -156,7 +161,10 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         guard let u = URL(string: url) else { return }
         // голосовое поверх музыки — музыку на паузу
         if AudioManager.shared.playing { AudioManager.shared.pause() }
-        currentId = id
+        MiniNotePlayer.shared.stop()
+        self.chatId = chatId; self.senderId = senderId; self.duration = duration
+        currentId = id; playing = true
+        let request = generation
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         let ext = u.pathExtension.lowercased()
@@ -165,7 +173,7 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         if let l = FileStore.shared.local(u, .voice) { start(l, id: id); return }
         Task { @MainActor in
             let l = await FileStore.shared.fetch(u, .voice)
-            guard self.currentId == id else { return }
+            guard self.currentId == id, self.generation == request else { return }
             self.start(l ?? u.px, id: id)
         }
     }
@@ -173,20 +181,21 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     private func start(_ src: URL, id: Int) {
         let p = AVPlayer(url: src)
         player = p
-        observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { @Sendable t in
+        let request = generation
+        observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { @Sendable t in
             Task { @MainActor in
                 let me = AudioPlayer.shared
-                guard let item = me.player?.currentItem else { return }
+                guard me.generation == request, let item = me.player?.currentItem else { return }
                 let d = item.duration.seconds
+                if d.isFinite && d > 0 { me.duration = d }
                 me.position = t.seconds
                 me.progress = d.isFinite && d > 0 ? t.seconds / d : 0
             }
         }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main) { @Sendable _ in
-            Task { @MainActor in AudioPlayer.shared.stop() }
+            Task { @MainActor in if AudioPlayer.shared.generation == request { AudioPlayer.shared.stop() } }
         }
-        p.play()
-        playing = true
+        if playing { p.playImmediately(atRate: speed) }
     }
 
     func pause() {
@@ -196,12 +205,29 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     }
 
     func resume() {
-        player?.play()
-        web?.evaluateJavaScript("a.play()", completionHandler: nil)
+        if AudioManager.shared.playing { AudioManager.shared.pause() }
+        MiniNotePlayer.shared.stop()
+        player?.playImmediately(atRate: speed)
+        web?.evaluateJavaScript("a.playbackRate=\(speed);a.play()", completionHandler: nil)
         playing = true
     }
 
+    func seek(_ fraction: Double) {
+        guard duration > 0 else { return }
+        let t = min(1, max(0, fraction)) * duration
+        player?.seek(to: CMTime(seconds: t, preferredTimescale: 600))
+        web?.evaluateJavaScript("a.currentTime=\(t)", completionHandler: nil)
+        position = t; progress = t / duration
+    }
+
+    func cycleSpeed() {
+        speed = speed == 1 ? 1.5 : speed == 1.5 ? 2 : 1
+        if playing { player?.rate = speed }
+        web?.evaluateJavaScript("a.playbackRate=\(speed)", completionHandler: nil)
+    }
+
     func stop() {
+        generation = UUID()
         if let o = observer { player?.removeTimeObserver(o) }
         observer = nil
         if let e = endObserver { NotificationCenter.default.removeObserver(e) }
@@ -209,7 +235,9 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         player?.pause()
         player = nil
         web?.evaluateJavaScript("a.pause()", completionHandler: nil)
-        currentId = nil
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "lm")
+        web?.stopLoading(); web?.removeFromSuperview(); web = nil
+        currentId = nil; chatId = nil; senderId = nil; duration = 0
         playing = false
         progress = 0
         position = 0
@@ -232,7 +260,7 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         a.ontimeupdate=function(){webkit.messageHandlers.lm.postMessage({t:a.currentTime,d:a.duration||0});};
         a.onended=function(){webkit.messageHandlers.lm.postMessage({end:1});};
         a.onerror=function(){webkit.messageHandlers.lm.postMessage({err:1});};
-        a.play().catch(function(){});
+        a.playbackRate=\(speed);a.play().catch(function(){});
         </script></body></html>
         """
         web?.loadHTMLString(html, baseURL: URL(string: "https://lumomess.ru/"))
@@ -240,6 +268,7 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.webView === web, currentId != nil else { return }
         let body = message.body as? [String: Any] ?? [:]
         if body["end"] != nil || body["err"] != nil {
             if body["err"] != nil { AppModel.shared.say("Не удалось воспроизвести голосовое") }
@@ -248,6 +277,7 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         }
         let t = (body["t"] as? NSNumber)?.doubleValue ?? 0
         let d = (body["d"] as? NSNumber)?.doubleValue ?? 0
+        if d.isFinite && d > 0 { duration = d }
         position = t
         progress = d.isFinite && d > 0 ? t / d : 0
     }

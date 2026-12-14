@@ -440,6 +440,9 @@ final class AppModel: ObservableObject {
     }
 
     func resetAfterLogout() {
+        AudioPlayer.shared.stop()
+        MiniNotePlayer.shared.stop()
+        AudioManager.shared.stop()
         peekRequest = nil; bannerTask?.cancel(); banner = nil
         banLoop?.cancel(); banLoop = nil; myBan = nil
         cachedProfiles = [:]; freshProfiles = []; profilesSaveTask?.cancel(); LocalCache.uid = ""

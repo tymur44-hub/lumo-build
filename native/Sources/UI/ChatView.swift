@@ -274,7 +274,6 @@ struct ChatView: View {
             ChatScrollMemory.save(chatId, atBottom ? nil : scrollInfo.anchorId)
             if editing == nil { model.setDraft(chatId, text) }
             if !peek && model.openChatId == chatId { model.openChatId = nil }
-            AudioPlayer.shared.stop()
         }
         .task {
             if model.demo != nil { return }

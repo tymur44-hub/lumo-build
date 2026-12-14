@@ -16,7 +16,7 @@ struct VoiceView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
                 Button {
-                    if let u = m.mediaURL { player.toggle(id: m.id, url: u); Listened.mark(m, mine: mine) }
+                    if let u = m.mediaURL { player.toggle(id: m.id, url: u, chatId: m.chatId, senderId: m.senderId, duration: Double(m.duration)); Listened.mark(m, mine: mine) }
                 } label: {
                     Image(systemName: isCurrent && player.playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 17, weight: .bold))
@@ -214,76 +214,53 @@ struct PlayerLayerView: UIViewRepresentable {
 /// Видеосообщение-кружок: нажали — играет прямо в чате
 struct VideoNoteView: View {
     let url: URL
+    let message: Message
     var onPlay: (() -> Void)? = nil
-    @State private var player: AVPlayer?
+    private let mp = MiniNotePlayer.shared
+    @State private var activePlayer: AVPlayer?
     @State private var thumb: UIImage?
-    @State private var big = false
     @State private var progress: Double = 0
     @State private var paused = false
-    private let tick = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
-
-    private var side: CGFloat { big ? min(UIScreen.main.bounds.width - 70, 310) : 210 }
-
-    private func setBig(_ b: Bool) {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { big = b }
-    }
+    private var side: CGFloat { activePlayer == nil ? 210 : min(UIScreen.main.bounds.width - 70, 310) }
 
     var body: some View {
         ZStack {
-            if let p = player { PlayerLayerView(player: p) }
+            if let p = activePlayer { PlayerLayerView(player: p) }
             else if let t = thumb { Image(uiImage: t).resizable().scaledToFill() }
             else { Theme.panel }
-            if player == nil || paused {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 58, height: 58)
-                    .background(Circle().fill(Color.black.opacity(0.4)))
+            if activePlayer == nil || paused {
+                Image(systemName: "play.fill").font(.system(size: 26, weight: .bold)).foregroundColor(.white)
+                    .frame(width: 58, height: 58).background(Circle().fill(Color.black.opacity(0.4)))
             }
         }
         .frame(width: side, height: side)
         .clipShape(Circle())
-        .overlay(Circle().stroke(Theme.accent, lineWidth: 3).opacity(big ? 0.35 : 1))
-        .overlay(
-            Circle().trim(from: 0, to: progress)
-                .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .padding(1.5)
-                .opacity(player == nil ? 0 : 1)
-        )
+        .overlay(Circle().stroke(Theme.accent, lineWidth: 3).opacity(activePlayer == nil ? 1 : 0.35))
+        .overlay(Circle().trim(from: 0, to: progress).stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 3.5, lineCap: .round)).rotationEffect(.degrees(-90)).padding(1.5))
         .contentShape(Circle())
         .onTapGesture {
-            if let p = player {
-                if p.timeControlStatus == .playing { p.pause(); paused = true }
-                else { p.play(); paused = false }
-            } else {
-                AudioPlayer.shared.stop()
-                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
-                let p = AVPlayer(url: MediaCache.shared.local(url) ?? url.px)
-                player = p
-                paused = false
-                progress = 0
-                p.play()
-                setBig(true)
-                onPlay?()
+            if mp.messageId == message.id, mp.player != nil { mp.toggle() }
+            else { mp.play(url, messageId: message.id, chatId: message.chatId, inline: true); onPlay?() }
+        }
+        .onReceive(mp.$player) { p in
+            let selected = mp.messageId == message.id ? p : nil
+            if activePlayer !== selected {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { activePlayer = selected }
+                if selected != nil { mp.inlineVisible = true }
+                else { progress = 0; paused = false }
             }
         }
-        .onReceive(tick) { _ in
-            guard let p = player, let item = p.currentItem else { return }
-            let d = item.duration.seconds
-            if d.isFinite, d > 0 { progress = min(1, max(0, p.currentTime().seconds / d)) }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { n in
-            if let item = n.object as? AVPlayerItem, item === player?.currentItem {
-                player = nil
-                paused = false
-                progress = 0
-                setBig(false)
+        .onReceive(mp.$progress) { v in if activePlayer != nil { progress = v } }
+        .onReceive(mp.$paused) { v in if activePlayer != nil { paused = v } }
+        .onAppear {
+            if mp.messageId == message.id, let p = mp.player {
+                activePlayer = p; progress = mp.progress; paused = mp.paused; mp.inlineVisible = true
             }
         }
-        .onDisappear { player?.pause(); player = nil; big = false; paused = false; progress = 0 }
+        .onDisappear {
+            if mp.messageId == message.id { mp.inlineVisible = false }
+        }
         .task {
-            // кружок небольшой — сразу сохраняем на телефон, дальше он играет без сети
             if MediaCache.shared.local(url) == nil, AutoDownloadSettings.shared.current.enabled { _ = await MediaCache.shared.fetch(url) }
             thumb = await Media.thumbnail(url)
         }
@@ -384,25 +361,29 @@ final class MiniNotePlayer: ObservableObject {
     @Published var player: AVPlayer?
     @Published var progress: Double = 0
     @Published var paused = false
+    @Published var inlineVisible = false
+    private(set) var messageId: Int?
+    private(set) var chatId: String?
     private var observer: Any?
     private var endObs: NSObjectProtocol?
 
-    func play(_ url: URL) {
+    func play(_ url: URL, messageId: Int? = nil, chatId: String? = nil, inline: Bool = false) {
         stop()
+        self.messageId = messageId; self.chatId = chatId; self.inlineVisible = inline
         AudioPlayer.shared.stop()
         if AudioManager.shared.playing { AudioManager.shared.pause() }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
         let p = AVPlayer(url: MediaCache.shared.local(url) ?? url.px)
         if MediaCache.shared.local(url) == nil { Task { _ = await MediaCache.shared.fetch(url) } }
-        observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600), queue: .main) { @Sendable t in
+        observer = p.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main) { @Sendable t in
             Task { @MainActor in
                 let mp = MiniNotePlayer.shared
-                guard let d = mp.player?.currentItem?.duration.seconds, d.isFinite, d > 0 else { return }
-                mp.progress = min(1, t.seconds / d)
+                guard mp.player === p, let d = p.currentItem?.duration.seconds, d.isFinite, d > 0 else { return }
+                mp.progress = min(1, max(0, t.seconds / d))
             }
         }
         endObs = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: p.currentItem, queue: .main) { @Sendable _ in
-            Task { @MainActor in MiniNotePlayer.shared.stop() }
+            Task { @MainActor in if MiniNotePlayer.shared.player === p { MiniNotePlayer.shared.stop() } }
         }
         paused = false
         progress = 0
@@ -412,7 +393,7 @@ final class MiniNotePlayer: ObservableObject {
 
     func toggle() {
         guard let p = player else { return }
-        if p.timeControlStatus == .playing { p.pause(); paused = true } else { p.play(); paused = false }
+        if !paused { p.pause(); paused = true } else { p.play(); paused = false }
     }
 
     func stop() {
@@ -422,15 +403,17 @@ final class MiniNotePlayer: ObservableObject {
         endObs = nil
         player?.pause()
         withAnimation(.easeOut(duration: 0.2)) { player = nil }
-        progress = 0
+        progress = 0; paused = false; inlineVisible = false; messageId = nil; chatId = nil
     }
 }
 
 struct MiniNoteOverlay: View {
+    @EnvironmentObject private var model: AppModel
     @ObservedObject private var mp = MiniNotePlayer.shared
+    @State private var drag: CGFloat = 0
 
     var body: some View {
-        if let p = mp.player {
+        if let p = mp.player, model.loggedIn, !mp.inlineVisible || model.tab != .chats || model.path.last != mp.chatId {
             ZStack(alignment: .topTrailing) {
                 ZStack {
                     PlayerLayerView(player: p)
@@ -453,9 +436,72 @@ struct MiniNoteOverlay: View {
                 }
                 .offset(x: 4, y: -4)
             }
+            .offset(x: drag)
+            .opacity(1 - min(0.8, Double(drag / 220)))
+            .gesture(DragGesture(minimumDistance: 12).onChanged { v in
+                drag = max(0, v.translation.width)
+            }.onEnded { v in
+                if v.translation.width > 65 || v.predictedEndTranslation.width > 130 {
+                    withAnimation(.easeOut(duration: 0.18)) { drag = 220; mp.stop() }
+                }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { drag = 0 }
+            })
             .padding(.top, 54).padding(.trailing, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .transition(.scale(scale: 0.3, anchor: .topTrailing).combined(with: .opacity))
+            .onAppear { drag = 0 }
+        }
+    }
+}
+
+
+/// Глобальная плашка голосового, независимая от навигации.
+struct VoicePlaybackBar: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var audio = AudioPlayer.shared
+
+    var body: some View {
+        if let id = audio.currentId, let chat = audio.chatId, model.loggedIn {
+            VStack(spacing: 4) {
+                HStack(spacing: 9) {
+                    Button {
+                        model.pendingJump = id
+                        model.open(chat)
+                    } label: {
+                        HStack(spacing: 9) {
+                            AvatarView(name: model.displayName(audio.senderId), url: audio.senderId.flatMap { model.profiles[$0]?.avatarURL }, color: audio.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 32)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(model.displayName(audio.senderId)).font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
+                                HStack(spacing: 5) {
+                                    Image(systemName: "waveform").foregroundColor(Theme.a1)
+                                    Text("Голосовое · " + Fmt.duration(audio.position)).foregroundColor(Theme.muted)
+                                }.font(.system(size: 11)).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }.buttonStyle(.plain)
+                    Button { audio.cycleSpeed() } label: {
+                        Text(audio.speed == 1.5 ? "1.5×" : audio.speed == 2 ? "2×" : "1×").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.a1).frame(width: 35, height: 34)
+                    }.buttonStyle(.plain).accessibilityLabel("Скорость")
+                    Button { audio.playing ? audio.pause() : audio.resume() } label: {
+                        Image(systemName: audio.playing ? "pause.fill" : "play.fill").font(.system(size: 17, weight: .bold)).foregroundColor(Theme.a1).frame(width: 34, height: 34)
+                    }.buttonStyle(.plain).accessibilityLabel(audio.playing ? "Пауза" : "Продолжить")
+                    Button { audio.stop() } label: {
+                        Image(systemName: "xmark").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.muted).frame(width: 28, height: 34)
+                    }.buttonStyle(.plain).accessibilityLabel("Закрыть голосовое")
+                }
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.line)
+                        Capsule().fill(Theme.a1).frame(width: max(0, min(g.size.width, g.size.width * audio.progress)))
+                    }.frame(height: 3).frame(maxHeight: .infinity).contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0).onEnded { v in audio.seek(Double(v.location.x / max(1, g.size.width))) })
+                }.frame(height: 12)
+            }.padding(.horizontal, 12).padding(.vertical, 5)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 0.5))
+                .padding(.horizontal, 12).padding(.vertical, 4)
+                .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 }
