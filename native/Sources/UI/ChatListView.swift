@@ -44,6 +44,8 @@ struct ChatListView: View {
     @State private var category = "Чаты"
     private var historyKey: String { "search.history." + (model.myId ?? "") }
     @State private var pulled = false
+    @State private var listTop: CGFloat = 0
+    @State private var storyDragFromTop = false
     @State private var archiveMode: String?
     @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
     @Namespace private var foldNS
@@ -116,16 +118,17 @@ struct ChatListView: View {
                 }
                 if !model.chatSearchActive {
                     header.padding(.horizontal, 14).padding(.top, 6)
+                    if spread > 0 && rcfg.on("stories") {
+                        StoriesBar(open: { storyStart = $0 }, add: { addStory = true }, menu: { archiveMode = $0 })
+                            .frame(height: 112)
+                            .scaleEffect(reduceDropMotion ? 1 : 0.82 + spread * 0.18, anchor: .top)
+                            .opacity(spread)
+                            .frame(height: 112 * spread, alignment: .top)
+                            .clipped()
+                            .allowsHitTesting(storiesOpen)
+                    }
                     MiniPlayerBar()
                     BirthdayBar().padding(.horizontal, 14).padding(.top, 8)
-                    if spread > 0 && RemoteConfig.shared.on("stories") {
-                        StoriesBar(open: { storyStart = $0 }, add: { addStory = true }, menu: { archiveMode = $0 })
-                            .frame(height: 100)
-                            .scaleEffect(x: 0.35 + spread * 0.65, y: 0.24 + spread * 0.76, anchor: .top)
-                            .opacity(spread)
-                            .frame(height: 100 * spread, alignment: .top)
-                            .clipped()
-                    }
                 }
                 VoicePlaybackBar()
                 if !searchHidden || model.chatSearchActive {
@@ -170,6 +173,10 @@ struct ChatListView: View {
             .background(Theme.bg.ignoresSafeArea())
             .onChange(of: query) { q in runSearch(q) }
             .onAppear { fstore.use(model.myId) }
+            .task(id: model.myId) { if model.myId != nil, rcfg.on("stories") { await model.loadStories() } }
+            .onChange(of: rcfg.on("stories")) { enabled in
+                if enabled { Task { await model.loadStories() } } else { setStories(false) }
+            }
             .onChange(of: model.myId) { fstore.use($0) }
             .sheet(isPresented: $showNew) { NewChatView().environmentObject(model) }
             .fullScreenCover(item: Binding(get: { storyStart.map { IdentifiedString(value: $0) } }, set: { storyStart = $0?.value })) { s in
@@ -196,15 +203,17 @@ struct ChatListView: View {
             }
             .buttonStyle(.plain)
             HStack(spacing: 5) {
-                if spread < 1 && RemoteConfig.shared.on("stories") {
-                    storyStack.opacity(1 - spread).scaleEffect(1 + spread * 0.35).offset(y: spread * 24)
-                }
+                if rcfg.on("stories"), !storiesOpen { storyStack }
                 if vice.on {
                     Text("ЧАТЫ").viceTitle(24).lineLimit(1).minimumScaleFactor(0.75)
                     ViceStars(n: min(5, model.chats.filter { $0.unread > 0 && !$0.muted }.count))
                 } else {
-                    Text("Чаты").font(.system(size: 23, weight: .bold)).foregroundColor(Theme.text)
-                        .lineLimit(1).minimumScaleFactor(0.75)
+                    Button { if rcfg.on("stories") { setStories(!storiesOpen) } } label: {
+                        HStack(spacing: 3) {
+                            Text("Чаты").font(.system(size: 23, weight: .bold)).lineLimit(1).minimumScaleFactor(0.75)
+                            if rcfg.on("stories") { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(storiesOpen ? 180 : 0)) }
+                        }.foregroundColor(Theme.text)
+                    }.buttonStyle(.plain).accessibilityLabel(storiesOpen ? "Свернуть истории" : "Раскрыть истории")
                 }
                 if model.me?.premium == true {
                     // эмодзи-статус рядом с «Чаты»; нажатие — выбрать другой
@@ -221,9 +230,11 @@ struct ChatListView: View {
                     Image(systemName: Net.mode == .direct ? "checkmark.shield" : "bolt.shield")
                         .font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                Button { addStory = true } label: {
-                    Image(systemName: "plus.circle.dashed")
-                        .font(.system(size: 18, weight: .semibold)).foregroundColor(Theme.text).frame(width: 44, height: 44).contentShape(Rectangle())
+                if rcfg.on("stories") {
+                    Button { setStories(!storiesOpen) } label: {
+                        Image(systemName: storiesOpen ? "chevron.up" : "plus.circle.dashed")
+                            .font(.system(size: 18, weight: .semibold)).foregroundColor(Theme.text).frame(width: 36, height: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Мои истории и истории контактов")
                 }
             }
             .buttonStyle(BouncyButtonStyle(drop: true))
@@ -247,49 +258,38 @@ struct ChatListView: View {
         }
     }
 
-    /// стопка аватаров с историями рядом с заголовком
-    @ViewBuilder private var storyStack: some View {
-        let groups = model.stories.sorted { a, b in
-            if (a.userId == model.myId) != (b.userId == model.myId) { return a.userId == model.myId }
-            return a.unseen && !b.unseen
-        }
-        if !groups.isEmpty {
-            Button { storyStart = groups.first(where: { $0.userId != model.myId && $0.unseen })?.userId ?? groups[0].userId } label: {
-                HStack(spacing: -11) {
-                    ForEach(Array(groups.prefix(3).enumerated()), id: \.offset) { i, g in
-                        AvatarView(name: g.name, url: g.avatarURL, color: g.color, size: 28)
-                            .padding(2)
-                            .overlay(StoryRing(unseen: g.unseen, mine: g.userId == model.myId).scaleEffect(1.0))
-                            .background(Circle().fill(Theme.bg))
-                            .zIndex(Double(2 - i))
-                    }
+    /// Миниатюрные статусы всегда доступны, даже если ни у кого нет опубликованных историй.
+    private var storyStack: some View {
+        let others = model.stories.filter { $0.userId != model.myId }.sorted { $0.unseen && !$1.unseen }
+        return Button { setStories(true) } label: {
+            HStack(spacing: -10) {
+                ZStack(alignment: .bottomTrailing) {
+                    AvatarView(name: model.me?.name ?? "", url: model.me?.avatarURL, color: model.me?.color ?? 0, size: 24).padding(2)
+                        .overlay(Circle().strokeBorder(Theme.a1, lineWidth: 1.5))
+                    Image(systemName: "plus").font(.system(size: 7, weight: .heavy)).foregroundColor(.white)
+                        .frame(width: 12, height: 12).background(Circle().fill(Theme.a1))
+                }.background(Circle().fill(Theme.bg)).zIndex(3)
+                ForEach(Array(others.prefix(2).enumerated()), id: \.offset) { i, g in
+                    AvatarView(name: g.name, url: g.avatarURL, color: g.color, size: 24)
+                        .padding(2).overlay(StoryRing(unseen: g.unseen, mine: false))
+                        .background(Circle().fill(Theme.bg)).zIndex(Double(2-i))
                 }
-            }
-            .buttonStyle(BouncyButtonStyle(drop: true))
-        }
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel("Истории, включая мои истории")
     }
 
-    // MARK: закреплённые — кружками в одну строку
-
-    private var pinnedChats: [ChatItem] { model.chats.filter { $0.pinned && !fstore.archived.contains($0.id) } }
-    private var showPinnedRow: Bool { folder == .all && customFolder == nil && !sidebar && !pinnedChats.isEmpty }
-
-    private var pinnedRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 10) {
-                ForEach(pinnedChats) { c in
-                    Button {
-                        guard !folderSwiping else { return }
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        model.path.append(c.id)
-                    } label: { PinnedChatBubble(chat: c) }
-                    .buttonStyle(BouncyButtonStyle(drop: true))
-                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in model.showPeek(c.id, folder: ChatFolder.all.rawValue) })
-                }
-            }
-            .padding(.horizontal, 8).padding(.vertical, 6)
+    private func setStories(_ open: Bool) {
+        guard !open || rcfg.on("stories") else { return }
+        withAnimation(reduceDropMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86)) {
+            storiesOpen = open; spread = open ? 1 : 0
+            if open { searchHidden = false }
         }
-        .transition(.opacity)
+        if open { Task { await model.loadStories() } }
+    }
+
+    private var orderedChats: [ChatItem] {
+        let items = filtered
+        return items.filter { $0.pinned } + items.filter { !$0.pinned }
     }
 
     private var folders: some View {
@@ -423,7 +423,6 @@ struct ChatListView: View {
             LazyVStack(spacing: 0) {
                 if folder == .all { RemindersBar() }
                 if folder == .all, customFolder == nil, !archivedChats.isEmpty { archiveRow }
-                if showPinnedRow { pinnedRow }
                 if !model.chatsLoaded {
                     ForEach(0..<8, id: \.self) { i in SkeletonChatRow(delay: Double(i) * 0.08) }
                 } else if filtered.isEmpty {
@@ -437,7 +436,7 @@ struct ChatListView: View {
                     }
                     .padding(.top, 60)
                 } else {
-                    ForEach(showPinnedRow ? filtered.filter { !$0.pinned } : filtered) { c in
+                    ForEach(orderedChats) { c in
                         SwipeChatRow(id: c.id, openId: $swipeOpen, leading: leadingSwipes(c), trailing: trailingSwipes(c)) {
                             Button { choose(c) } label: { ChatRow(chat: c) }.buttonStyle(RowButtonStyle())
                         }
@@ -452,14 +451,25 @@ struct ChatListView: View {
             .padding(.horizontal, 8)
         }
         .coordinateSpace(name: "clist")
+        .onPreferenceChange(ProfileScrollKey.self) { y in
+            listTop = y
+            if y < -40, !searchHidden { searchHidden = true }
+            else if y > -4, searchHidden { searchHidden = false }
+        }
         // свайп из середины экрана — соседняя папка (от края — кнопки строки)
         .simultaneousGesture(
             DragGesture(minimumDistance: 12, coordinateSpace: .global)
                 .onChanged { g in
+                    if !folderSwiping, abs(g.translation.height) > abs(g.translation.width) * 1.2, rcfg.on("stories") {
+                        if !storiesOpen, listTop >= -5, g.translation.height > 0 { storyDragFromTop = true }
+                        if storyDragFromTop, !storiesOpen { spread = min(1, max(0, g.translation.height / 74)) }
+                    }
                     if !folderSwiping, !SwipeEdge.isEdge(g.startLocation.x),
                        abs(g.translation.width) > 12, abs(g.translation.width) > abs(g.translation.height) * 1.2 { folderSwiping = true }
                 }
                 .onEnded { g in
+                    if storyDragFromTop { storyDragFromTop = false; setStories(g.translation.height > 48 || g.predictedEndTranslation.height > 90) }
+                    else if storiesOpen, g.translation.height < -48, abs(g.translation.height) > abs(g.translation.width) { setStories(false) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { folderSwiping = false }
                     guard !SwipeEdge.isEdge(g.startLocation.x), swipeOpen == nil,
                           abs(g.translation.width) > 70, abs(g.translation.width) > abs(g.translation.height) * 1.6 else { return }
@@ -472,17 +482,12 @@ struct ChatListView: View {
                 }
         )
         .onPull { y in
-            // поиск: пролистали вниз — убрать, вернулись к началу — показать
-            if y < -40, !searchHidden { searchHidden = true } else if y > -4, searchHidden { searchHidden = false }
-            // как в Telegram: потянуть вниз — раскрыть ленту историй, прокрутить вверх — свернуть
-            if y < 10 { pulled = false }
-            if !storiesOpen { spread = min(1, max(0, y / 70)) }
-            else { spread = min(1, max(0, 1 + y / 58)) }
-            if y > 70, !storiesOpen, !pulled {
+            if y > 70, !storiesOpen, !storyDragFromTop, !pulled, rcfg.on("stories") {
                 pulled = true
-                Task { await model.loadChats(); await model.loadStories() }
-                UIImpactFeedbackGenerator(style: .light).impactOccurred(); storiesOpen = true
-            } else if y < -45, storiesOpen { storiesOpen = false; spread = 0 }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                setStories(true)
+            }
+            if y < 10 { pulled = false }
         }
         // нажали «Чаты» на панели — наверх списка
         .onReceive(NotificationCenter.default.publisher(for: .lumoChatsTop)) { _ in
@@ -769,8 +774,10 @@ struct ChatRow: View {
                         .transition(.scale(scale: 0.3).combined(with: .opacity))
                     } else if marks.has(chat.id) {
                         Circle().fill(chat.muted ? Color(hex: 0xa3a6c2) : Theme.a1).frame(width: 22, height: 22)
-                    } else if chat.pinned {
-                        Image(systemName: "pin.fill").font(.caption).foregroundColor(Theme.muted)
+                    }
+                    if chat.pinned {
+                        Image(systemName: "pin.fill").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.muted)
+                            .accessibilityLabel("Закреплённый чат")
                     }
                 }
                 .animation(.easeInOut(duration: 0.28), value: model.typingText(chat.id))

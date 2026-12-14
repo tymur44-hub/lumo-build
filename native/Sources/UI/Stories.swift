@@ -9,7 +9,7 @@ struct StoryRing: View {
     var body: some View {
         Circle().strokeBorder(
             unseen || mine
-                ? AnyShapeStyle(AngularGradient(colors: mine ? [Theme.a1, Theme.a2, Theme.a1] : [Color(hex: 0xff9f1a), Color(hex: 0xff3b8a), Theme.a1, Theme.a2, Color(hex: 0xff9f1a)], center: .center))
+                ? AnyShapeStyle(AngularGradient(colors: mine ? [Theme.a1, Theme.a2, Theme.a1] : [Theme.a1, Color(hex: 0xB49AFF), Theme.a2, Theme.a1], center: .center))
                 : AnyShapeStyle(Theme.line),
             lineWidth: 3)
     }
@@ -19,52 +19,55 @@ struct StoriesBar: View {
     @EnvironmentObject var model: AppModel
     let open: (String) -> Void
     let add: () -> Void
-    /// долгое нажатие на «Моя история»: posts / archive
     var menu: ((String) -> Void)? = nil
 
     var body: some View {
         let mine = model.stories.first { $0.userId == model.myId }
-        let others = model.stories.filter { $0.userId != model.myId }
+        let others = model.stories.filter { $0.userId != model.myId }.sorted { $0.unseen && !$1.unseen }
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 12) {
-                VStack(spacing: 5) {
+            HStack(alignment: .top, spacing: 13) {
+                VStack(spacing: 6) {
                     ZStack(alignment: .bottomTrailing) {
-                        AvatarView(name: model.me?.name ?? "", url: model.me?.avatarURL, color: model.me?.color ?? 0, size: 56)
-                            .padding(3)
-                            .overlay(Group { if mine != nil { StoryRing(unseen: false, mine: true) } })
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .heavy)).foregroundColor(.white)
-                            .frame(width: 22, height: 22)
-                            .background(Circle().fill(Theme.a1))
-                            .overlay(Circle().stroke(Theme.bg, lineWidth: 2.5))
-                            .onTapGesture { add() }
+                        Button { if mine != nil, let id = model.myId { open(id) } else { add() } } label: {
+                            AvatarView(name: model.me?.name ?? "", url: model.me?.avatarURL, color: model.me?.color ?? 0, size: 58)
+                                .padding(4)
+                                .overlay(Circle().strokeBorder(Theme.a1.opacity(0.65), style: StrokeStyle(lineWidth: 2, dash: mine == nil ? [5, 4] : [])))
+                        }.buttonStyle(.plain)
+                        Button { add() } label: {
+                            Image(systemName: "plus").font(.system(size: 12, weight: .bold)).foregroundColor(.white)
+                                .frame(width: 25, height: 25).background(Circle().fill(Theme.a1))
+                                .overlay(Circle().strokeBorder(Theme.bg, lineWidth: 2))
+                        }.buttonStyle(.plain).accessibilityLabel("Добавить историю")
                     }
-                    Text("Моя история").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
-                }
-                .frame(width: 70)
-                .contentShape(Rectangle())
-                .onTapGesture { if mine != nil { open(model.myId ?? "") } else { add() } }
-                .contextMenu {
-                    Button { add() } label: { Label("Добавить историю", systemImage: "plus") }
-                    if let m = menu {
-                        Button { m("posts") } label: { Label("Опубликованные истории", systemImage: "square.grid.3x3") }
-                        Button { m("archive") } label: { Label("Архив историй", systemImage: "archivebox") }
+                    Text("Мои истории").font(.system(size: 11, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
+                    Text(mine == nil ? "Добавить" : "Посмотреть").font(.system(size: 10)).foregroundColor(Theme.a1)
+                }.frame(width: 80)
+                    .contextMenu {
+                        Button { add() } label: { Label("Добавить историю", systemImage: "plus") }
+                        if let m = menu {
+                            Button { m("posts") } label: { Label("Опубликованные истории", systemImage: "square.grid.3x3") }
+                            Button { m("archive") } label: { Label("Архив историй", systemImage: "archivebox") }
+                        }
                     }
-                }
-
                 ForEach(others) { g in
-                    VStack(spacing: 5) {
-                        AvatarView(name: g.name, url: g.avatarURL, color: g.color, size: 56)
-                            .padding(3)
-                            .overlay(StoryRing(unseen: g.unseen, mine: false))
-                        Text(g.name.split(separator: " ").first.map(String.init) ?? g.name)
-                            .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
-                    }
-                    .frame(width: 70)
-                    .onTapGesture { open(g.userId) }
+                    Button { open(g.userId) } label: {
+                        VStack(spacing: 6) {
+                            AvatarView(name: g.name, url: g.avatarURL, color: g.color, size: 58)
+                                .padding(4)
+                                .overlay(StoryRing(unseen: g.unseen, mine: false))
+                            Text(g.name.split(separator: " ").first.map(String.init) ?? g.name)
+                                .font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.text).lineLimit(1)
+                            Text(g.unseen ? "Новое" : "Просмотрено").font(.system(size: 10)).foregroundColor(g.unseen ? Theme.a1 : Theme.muted)
+                        }.frame(width: 78)
+                    }.buttonStyle(.plain)
                 }
-            }
-            .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 10)
+                if others.isEmpty {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Поделись моментом").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                        Text("Истории друзей появятся здесь").font(.system(size: 12)).foregroundColor(Theme.muted)
+                    }.frame(height: 84).padding(.horizontal, 5)
+                }
+            }.padding(.horizontal, 14).padding(.top, 5).padding(.bottom, 8)
         }
     }
 }
@@ -143,9 +146,11 @@ struct StoryViewer: View {
                             }
                         }
                         Button { dismiss() } label: {
-                            Image(systemName: "xmark").font(.headline).foregroundColor(.white).frame(width: 40, height: 40)
+                            Image(systemName: "xmark").font(.headline).foregroundColor(.white).frame(width: 40, height: 40).background(Circle().fill(Color.white.opacity(0.14)))
                         }
                     }
+                    .padding(8)
+                    .background(Color.black.opacity(0.28), in: RoundedRectangle(cornerRadius: 20))
                     Spacer()
                     if !s.caption.isEmpty {
                         Text(s.caption).font(.system(size: 16)).foregroundColor(.white).multilineTextAlignment(.center)
@@ -205,7 +210,8 @@ struct StoryViewer: View {
                     .focused($replyFocused)
                     .foregroundColor(.white)
                     .padding(.horizontal, 16).frame(height: 44)
-                    .overlay(Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1.5))
+                    .background(Color.black.opacity(0.32), in: Capsule())
+                    .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 1))
                     .onChange(of: replyFocused) { f in paused = f }
                     .onSubmit { sendReply(s) }
                 Button {
