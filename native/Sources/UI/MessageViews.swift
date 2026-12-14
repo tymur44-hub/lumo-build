@@ -31,6 +31,12 @@ struct VoiceView: View {
                         Text(isCurrent && player.position > 0 ? Fmt.duration(player.position) : Fmt.duration(m.duration))
                             .font(.caption).foregroundColor(mine ? .white.opacity(0.75) : Theme.muted)
                         if Listened.unheard(m, mine: mine) { UnheardDot(mine: mine) }
+                        if isCurrent {
+                            Button { player.cycleSpeed() } label: {
+                                Text(player.speed == 1.5 ? "1.5×" : player.speed == 2 ? "2×" : "1×").font(.system(size: 11, weight: .semibold)).foregroundColor(mine ? .white : Theme.a1)
+                                    .padding(.horizontal, 6).padding(.vertical, 3).background((mine ? Color.white : Theme.a1).opacity(0.13), in: Capsule())
+                            }.buttonStyle(.plain).accessibilityLabel("Скорость голосового")
+                        }
                     }
                     .animation(.spring(response: 0.3), value: Listened.unheard(m, mine: mine))
                 }
@@ -459,9 +465,13 @@ struct MiniNoteOverlay: View {
 struct VoicePlaybackBar: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var audio = AudioPlayer.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var excludingChat: String? = nil
+    private var visible: Bool { audio.currentId != nil && audio.chatId != nil && audio.chatId != excludingChat && model.loggedIn }
 
     var body: some View {
-        if let id = audio.currentId, let chat = audio.chatId, model.loggedIn {
+        VStack(spacing: 0) {
+        if visible, let id = audio.currentId, let chat = audio.chatId {
             VStack(spacing: 4) {
                 HStack(spacing: 9) {
                     Button {
@@ -501,7 +511,10 @@ struct VoicePlaybackBar: View {
                 .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line, lineWidth: 0.5))
                 .padding(.horizontal, 12).padding(.vertical, 4)
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
         }
+        }
+        .clipped()
+        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9), value: visible)
     }
 }

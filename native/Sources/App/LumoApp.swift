@@ -118,7 +118,7 @@ struct RootView: View {
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
-            if model.loggedIn { MainView().safeAreaInset(edge: .top, spacing: 0) { VoicePlaybackBar() } } else {
+            if model.loggedIn { MainView() } else {
                 LoginGate()
                 if let a = savedAccounts.list.first {
                     VStack { HStack { Button { Task { await model.switchAccount(a.id) } } label: { Text("‹ Вернуться в аккаунт").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.a1) }.padding(14); Spacer() }; Spacer() }
@@ -238,13 +238,17 @@ struct MainView: View {
 
     private var phoneBody: some View {
         ZStack(alignment: .bottom) {
-            Group {
-                switch model.tab {
-                case .chats: ChatListView()
-                case .contacts: ContactsView(path: $model.contactsPath)
-                case .calls: NavigationStack { CallsView().navigationBarTitleDisplayMode(.inline) }
-                case .settings: SettingsView(path: $model.settingsPath)
+            VStack(spacing: 0) {
+                if model.tab != .chats { VoicePlaybackBar() }
+                Group {
+                    switch model.tab {
+                    case .chats: ChatListView()
+                    case .contacts: ContactsView(path: $model.contactsPath)
+                    case .calls: NavigationStack { CallsView().navigationBarTitleDisplayMode(.inline) }
+                    case .settings: SettingsView(path: $model.settingsPath)
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(model.tab)

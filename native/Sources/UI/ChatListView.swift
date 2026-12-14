@@ -127,6 +127,7 @@ struct ChatListView: View {
                             .clipped()
                     }
                 }
+                VoicePlaybackBar()
                 if !searchHidden || model.chatSearchActive {
                     HStack {
                         SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused)

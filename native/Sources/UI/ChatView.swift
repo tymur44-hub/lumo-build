@@ -84,6 +84,8 @@ struct ChatView: View {
     @State private var translateText: String?
     /// плавающая дата и упоминания — отдельный объект, чтобы прокрутка не перерисовывала весь чат
     @State private var scrollInfo = ChatScrollInfo()
+    @State private var scrollOwner: String?
+    @State private var reopeningHistory = false
     @State private var sendMenu = false
     @State private var showBubSheet = false
     @State private var showWall = false
@@ -178,6 +180,7 @@ struct ChatView: View {
     private var chatBody: some View {
         VStack(spacing: 0) {
             MiniPlayerBar(compact: true)
+            if !peek { VoicePlaybackBar(excludingChat: chatId) }
             if chat?.type == "group", gcCount > 0 { GroupCallBanner(count: gcCount) { joinGroupCall(video: false) } }
             if let pid = chat?.pinnedMessageId { pinnedBar(pid) }
             PaidBar(chat: chat, chatId: chatId).environmentObject(model)
@@ -257,7 +260,7 @@ struct ChatView: View {
         }
         .task(id: chat?.peerId) { if isBotChat, let pid = chat?.peerId { await model.loadBotMenu(pid) } }
         .onAppear {
-            if !peek { model.openChatId = chatId }
+            if !peek { model.openChatId = chatId; scrollOwner = model.myId }
             if text.isEmpty, editing == nil, let d = model.draft(chatId) { text = d }
             if !peek { Notifier.clear(chat: chatId) }
             if model.demo == "profile" || model.demo == "qr" || model.demo == "contact" { showInfo = true }
@@ -271,13 +274,16 @@ struct ChatView: View {
             model.queueDraft(chatId, text: value, reply: reply?.id)
         }
         .onDisappear {
-            ChatScrollMemory.save(chatId, atBottom ? nil : scrollInfo.anchorId)
+            if !peek, let owner = scrollOwner, model.myId == owner, let snapshot = scrollInfo.snapshot {
+                ChatScrollMemory.save(owner, chatId, snapshot)
+            }
             if editing == nil { model.setDraft(chatId, text) }
             if !peek && model.openChatId == chatId { model.openChatId = nil }
         }
         .task {
             if model.demo != nil { return }
-            await model.loadMessages(chatId)
+            let remembered = !peek && (reopeningHistory || ChatScrollMemory.recent(model.myId, chatId) != nil)
+            await model.loadMessages(chatId, preserveHistory: remembered)
             if !peek { model.markRead(chatId); applyPending() }
             if let p = chat?.peerId, chat?.isPrivate == true { await dnd.loadPeers([p]) }
             if !peek { await model.loadViews(chatId) }
@@ -715,6 +721,7 @@ struct ChatView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     Color.clear.frame(height: peek ? 22 : 6).contentShape(Rectangle()).onTapGesture { if peek { onPeekExpand() } }.id("bottom")
+                        .background(GeometryReader { g in Color.clear.preference(key: ChatRowFrames.self, value: [Int.min: g.frame(in: .named("chatViewport"))]) })
                         .onAppear { atBottom = true; newBelow = 0 }
                         .onDisappear { atBottom = false }
                     if feed.isEmpty, model.hasMore[chatId] != nil {
@@ -757,6 +764,7 @@ struct ChatView: View {
                         .rotationEffect(.degrees(180))
                         .scaleEffect(x: -1, y: 1)
                         .id(f.id)
+                        .background(GeometryReader { g in Color.clear.preference(key: ChatRowFrames.self, value: [f.id: g.frame(in: .named("chatViewport"))]) })
                         .onAppear { scrollInfo.appear(f.id, f.message.createdAt) }
                         .onDisappear { scrollInfo.disappear(f.id) }
                         // новое сообщение «выезжает» снизу, удалённое быстро сжимается
@@ -773,20 +781,26 @@ struct ChatView: View {
                 .background { if peek { Color.clear.contentShape(Rectangle()).onTapGesture { onPeekExpand() } } }
             }
             .background { if peek { Color.clear.contentShape(Rectangle()).onTapGesture { onPeekExpand() } } }
+            .coordinateSpace(name: "chatViewport")
+            .background(GeometryReader { g in Color.clear.preference(key: ChatViewportSize.self, value: g.size) })
+            .onPreferenceChange(ChatViewportSize.self) { scrollInfo.viewport = $0 }
+            .onPreferenceChange(ChatRowFrames.self) { frames in if !peek { scrollInfo.capture(frames) } }
             .rotationEffect(.degrees(180))
             .scaleEffect(x: -1, y: 1)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
                 refreshMentions()
-                restoreSpot = peek ? nil : ChatScrollMemory.take(chatId)
+                restoreSpot = peek ? nil : ChatScrollMemory.recent(model.myId, chatId)
+                reopeningHistory = restoreSpot != nil
+                if model.pendingJump != nil { restoreSpot = nil }
                 tryRestore(proxy)
             }
             .onChange(of: model.messages[chatId]?.count ?? 0) { _ in tryRestore(proxy) }
             .onChange(of: model.messages[chatId]?.last?.id) { _ in
                 refreshMentions()
-                if showSearch { return }
-                if model.messages[chatId]?.last?.senderId == model.myId {
+                if showSearch || restoreSpot != nil || restoringScroll { return }
+                if model.messages[chatId]?.last?.senderId == model.myId && !reopeningHistory {
                     withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .top) }
                 } else if !atBottom {
                     newBelow += 1
@@ -833,25 +847,29 @@ struct ChatView: View {
             .animation(.easeOut(duration: 0.18), value: atBottom)
             .onChange(of: highlight) { id in
                 guard let id = id else { return }
+                restoreSpot = nil
                 withAnimation(Motion.snappy) { proxy.scrollTo(id, anchor: .center) }
                 Task { try? await Task.sleep(nanoseconds: 1_600_000_000); if highlight == id && !showSearch { highlight = nil } }
             }
         }
     }
 
-    @State private var restoreSpot: Int?
-    /// вернуться туда, где листал (если вышел меньше 2 минут назад)
+    @State private var restoreSpot: ChatScrollSpot?
+    @State private var restoringScroll = false
     private func tryRestore(_ proxy: ScrollViewProxy) {
-        guard let id = restoreSpot else { return }
+        guard let spot = restoreSpot else { return }
+        guard let id = spot.id else { restoreSpot = nil; return }
         let list = model.messages[chatId] ?? []
-        guard list.contains(where: { $0.id == id }) else { return }
+        guard feed.contains(where: { $0.id == id }) else { return }
         restoreSpot = nil
-        let me = model.myId
-        let fresh = list.filter { $0.id > id && $0.senderId != me }.count
+        restoringScroll = true
         DispatchQueue.main.async {
-            var t = Transaction(); t.disablesAnimations = true
-            withTransaction(t) { proxy.scrollTo(id, anchor: .top) }
+            guard model.pendingJump == nil, highlight == nil else { restoringScroll = false; return }
+            var tx = Transaction(); tx.disablesAnimations = true
+            withTransaction(tx) { proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: spot.anchor)) }
+            let fresh = list.filter { $0.id > id && $0.senderId != model.myId }.count
             if fresh > 0 { newBelow = fresh }
+            restoringScroll = false
         }
     }
 
@@ -1904,16 +1922,29 @@ struct BigComposer: View {
 
 /// Что сейчас видно в ленте: самая старая видимая дата (для плавающей плашки) и непросмотренные упоминания
 /// Где остановился в чате: вернулся в течение 2 минут — на то же место, позже — в конец
+struct ChatScrollSpot {
+    let id: Int?
+    let anchor: CGFloat
+}
+private struct ChatRowFrames: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) { value.merge(nextValue(), uniquingKeysWith: { _, b in b }) }
+}
+private struct ChatViewportSize: PreferenceKey {
+    static var defaultValue: CGSize = .zero
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { let n = nextValue(); if n.height > 0 { value = n } }
+}
 enum ChatScrollMemory {
-    private static var spots: [String: (id: Int, at: Date)] = [:]
+    private static var spots: [String: (spot: ChatScrollSpot, at: Date)] = [:]
     static let keep: TimeInterval = 120
-    static func save(_ chat: String, _ id: Int?) {
-        if let id = id { spots[chat] = (id, Date()) } else { spots[chat] = nil }
+    static func save(_ owner: String, _ chat: String, _ spot: ChatScrollSpot) {
+        let now = Date()
+        spots = spots.filter { now.timeIntervalSince($0.value.at) <= keep }
+        spots[owner + ":" + chat] = (spot, now)
     }
-    static func take(_ chat: String) -> Int? {
-        guard let s = spots[chat] else { return nil }
-        spots[chat] = nil
-        return Date().timeIntervalSince(s.at) <= keep ? s.id : nil
+    static func recent(_ owner: String?, _ chat: String) -> ChatScrollSpot? {
+        guard let owner = owner, let s = spots[owner + ":" + chat], Date().timeIntervalSince(s.at) <= keep else { return nil }
+        return s.spot
     }
 }
 
@@ -1922,6 +1953,19 @@ final class ChatScrollInfo: ObservableObject {
     @Published var showDay = false
     @Published var mentions: [Int] = []
     private var visible: [Int: Date] = [:]
+    var viewport: CGSize = .zero
+    private(set) var snapshot: ChatScrollSpot?
+    func capture(_ frames: [Int: CGRect]) {
+        let h = viewport.height
+        guard h > 0, !frames.isEmpty else { return }
+        if let b = frames[Int.min], b.maxY > 0, b.minY < h { snapshot = ChatScrollSpot(id: nil, anchor: 0); return }
+        let rows = frames.filter { $0.key != Int.min && $0.key > 0 && $0.value.maxY > 0 && $0.value.minY < h && $0.value.height > 0 }
+        let full = rows.filter { $0.value.minY >= 0 && $0.value.maxY <= h }
+        guard let row = (full.isEmpty ? rows : full).min(by: { $0.value.minY < $1.value.minY }) else { return }
+        let denom = h - row.value.height
+        let anchor = denom > 1 ? max(0, min(1, row.value.minY / denom)) : CGFloat(0.5)
+        snapshot = ChatScrollSpot(id: row.key, anchor: anchor)
+    }
     private var seen = Set<Int>()
     private var hide: DispatchWorkItem?
     private let born = Date()

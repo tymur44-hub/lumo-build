@@ -144,7 +144,12 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     @Published var chatId: String?
     @Published var senderId: String?
     @Published var duration: Double = 0
-    @Published var speed: Float = 1
+    @Published private(set) var speed: Float = 1
+    private var speedKey: String { "lm_voice_speed_" + (AppModel.shared.myId ?? "local") }
+    private func restoreSpeed() {
+        let saved = UserDefaults.standard.float(forKey: speedKey)
+        speed = [Float(1), 1.5, 2].contains(saved) ? saved : 1
+    }
     private var generation = UUID()
 
     private var player: AVPlayer?
@@ -162,6 +167,7 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         // голосовое поверх музыки — музыку на паузу
         if AudioManager.shared.playing { AudioManager.shared.pause() }
         MiniNotePlayer.shared.stop()
+        restoreSpeed()
         self.chatId = chatId; self.senderId = senderId; self.duration = duration
         currentId = id; playing = true
         let request = generation
@@ -222,6 +228,7 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
 
     func cycleSpeed() {
         speed = speed == 1 ? 1.5 : speed == 1.5 ? 2 : 1
+        UserDefaults.standard.set(speed, forKey: speedKey)
         if playing { player?.rate = speed }
         web?.evaluateJavaScript("a.playbackRate=\(speed)", completionHandler: nil)
     }

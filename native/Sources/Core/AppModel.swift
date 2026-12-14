@@ -1444,7 +1444,7 @@ final class AppModel: ObservableObject {
         await E2E.shared.refresh(chatId, peer: c.peerId)
     }
 
-    func loadMessages(_ chatId: String, older: Bool = false) async {
+    func loadMessages(_ chatId: String, older: Bool = false, preserveHistory: Bool = false) async {
         guard let me = myId else { return }
         // сразу показываем сохранённую переписку (без ожидания сети), потом обновляем с сервера
         if !older, (messages[chatId] ?? []).isEmpty, let cached = LocalCache.loadMessages(chatId) {
@@ -1486,14 +1486,21 @@ final class AppModel: ObservableObject {
             for r in hr { if let id = r.int("message_id") { hidden.insert(id) } }
         }
         let arr = Array(rows.map { dec(Message(json: $0)) }.reversed()).filter { !hidden.contains($0.id) }
+        guard myId == me else { return }
+        var retainedOlder = false
         if older {
             let have = Set(current.map { $0.id })
             messages[chatId] = arr.filter { !have.contains($0.id) } + current
         } else {
-            let pending = current.filter { $0.pending }
-            messages[chatId] = arr + pending
+            let latest = messages[chatId] ?? current
+            let pending = latest.filter { $0.pending }
+            let boundary = rows.last?.int("id")
+            let cutoff = cleared[chatId] ?? .distantPast
+            let retained = preserveHistory && boundary != nil && rows.count == 50 ? latest.filter { !$0.pending && !$0.deleted && !hidden.contains($0.id) && $0.id > 0 && $0.id < (boundary ?? 0) && $0.createdAt > cutoff } : []
+            retainedOlder = !retained.isEmpty
+            messages[chatId] = retained + arr + pending
         }
-        hasMore[chatId] = rows.count == 50
+        if !retainedOlder { hasMore[chatId] = rows.count == 50 }
         await loadProfiles(arr.compactMap { $0.senderId })
         let ids = arr.map { $0.id }
         if !ids.isEmpty {
