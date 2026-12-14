@@ -393,13 +393,7 @@ fun PersonScreen(userId: String) {
         }
         viewer?.let { MediaViewer(it) { viewer = null } }
     }
-    alias?.let { a ->
-        var v by remember { mutableStateOf(a) }
-        AlertDialog(onDismissRequest = { alias = null }, title = { Text("Имя в контактах") },
-            text = { LumoField(v, { v = it }, "Имя") },
-            confirmButton = { TextButton({ alias = null; scope.launch { AppModel.setAlias(userId, v.trim()) } }) { Text("Сохранить") } },
-            dismissButton = { TextButton({ alias = null }) { Text("Отмена") } })
-    }
+    alias?.let { FlowContactEditor(userId) { alias=null } }
     if (report) ReportDialog(userId, null, null) { report = false }
     if (safety) SafetyDialog(userId) { safety = false }
     if (confirmBlock) AlertDialog(onDismissRequest = { confirmBlock = false }, title = { Text("Заблокировать ${AppModel.displayName(userId)}?") },

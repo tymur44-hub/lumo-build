@@ -1,5 +1,9 @@
 package ru.volshebnymir.lumo.ui
 
+import androidx.compose.ui.graphics.Brush
+
+import androidx.compose.foundation.border
+
 import android.annotation.SuppressLint
 import androidx.activity.compose.BackHandler
 import androidx.camera.core.CameraSelector
@@ -116,9 +120,10 @@ fun VideoNoteRecorder(chatId: String, session: NoteSession, replyTo: () -> Int?,
             zoom = 1f
             capture = vc
             sec = 0f
-            startRecording(vc)
+            if(session.locked) startRecording(vc)
         } catch (e: Exception) { AppModel.say("Не удалось включить камеру"); onClose() }
     }
+    LaunchedEffect(session.locked,capture) { if(session.locked && recording==null) capture?.let{startRecording(it)} }
     LaunchedEffect(recording) {
         val r = recording ?: return@LaunchedEffect
         val t0 = System.currentTimeMillis()
@@ -143,7 +148,8 @@ fun VideoNoteRecorder(chatId: String, session: NoteSession, replyTo: () -> Int?,
 
     val white by androidx.compose.animation.animateColorAsState(if (flash && front) Color.White else Color.Black.copy(alpha = 0.82f), label = "fl")
     val fg = if (flash && front) Color.Black else Color.White
-    Box(Modifier.fillMaxSize().background(white).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(if(session.locked)white else Color.Black.copy(alpha=.18f)).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
+        if(!session.locked){val t=session.pull.coerceIn(0f,1f);Box(Modifier.width(maxWidth*(1-t)+290.dp*t).height(maxHeight*(1-t)+290.dp*t).clip(RoundedCornerShape((28+117*t).dp)).background(Brush.linearGradient(listOf(Color.White.copy(alpha=.26f),Color.White.copy(alpha=.07f)))).border(1.dp,Color.White.copy(alpha=.55f),RoundedCornerShape((28+117*t).dp)))}
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(290.dp).scale(grow).pointerInput(Unit) {
                 detectTransformGestures { _, _, z, _ -> setZoom(zoom * z) }

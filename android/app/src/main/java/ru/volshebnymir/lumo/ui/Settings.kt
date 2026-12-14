@@ -1,5 +1,7 @@
 package ru.volshebnymir.lumo.ui
 
+import androidx.compose.material.icons.filled.Groups
+
 import ru.volshebnymir.lumo.core.askPremium
 import android.content.Intent
 import android.net.Uri
@@ -75,161 +77,60 @@ fun SectionTitle(t: String) {
 
 @Composable
 fun SettingsScreen() {
-    val p = P
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val me = AppModel.me
-    var confirm by remember { mutableStateOf(false) }
-    var emojiDlg by remember { mutableStateOf(false) }
-    var inviteDlg by remember { mutableStateOf(false) }
-    if (inviteDlg) InviteDialog { inviteDlg = false }
-    LaunchedEffect(Unit) { AppModel.loadExtras() }
-    var avatarPicker by remember { mutableStateOf(false) }
-    if (avatarPicker) AvatarPickerDialog { avatarPicker = false }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
-        if (u == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val d = withContext(Dispatchers.IO) { MediaUtil.read(ctx, u)?.let { MediaUtil.jpeg(it) } } ?: return@launch
-            runCatching { AppModel.setAvatar(d.first) }.onSuccess { AppModel.say("Фото обновлено") }.onFailure { AppModel.say(it.message ?: "Ошибка") }
+    val p=P; val ctx=LocalContext.current; val scope=rememberCoroutineScope();val me=AppModel.me
+    var query by remember{mutableStateOf("")};var accounts by remember{mutableStateOf(false)};var invite by remember{mutableStateOf(false)};var logout by remember{mutableStateOf(false)}
+    LaunchedEffect(Unit){AppModel.loadExtras();Lumens.load()}
+    if(invite)InviteDialog{invite=false}
+    if(logout)AlertDialog(onDismissRequest={logout=false},title={Text("Выйти из аккаунта?")},confirmButton={TextButton({logout=false;AppModel.logout()}){Text("Выйти",color=p.danger)}},dismissButton={TextButton({logout=false}){Text("Отмена")}})
+    if(accounts)SheetDialog({accounts=false}){
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){Text("Аккаунты",fontSize=22.sp,fontWeight=FontWeight.Bold,color=p.text,modifier=Modifier.weight(1f));RoundIcon(Icons.Filled.Close){accounts=false}}
+            ru.volshebnymir.lumo.core.Accounts.list.forEach{a->Row(Modifier.fillMaxWidth().bouncy{accounts=false;AppModel.switchAccount(a.id)}.padding(9.dp),verticalAlignment=Alignment.CenterVertically){Avatar(a.name,a.avatar,0,44.dp);Text(a.name,Modifier.weight(1f).padding(start=12.dp),color=p.text);if(a.id==AppModel.myId)Icon(Icons.Filled.Check,null,tint=p.a1)}}
+            SettingsRow(Icons.Filled.Add,p.a1,"Добавить аккаунт"){accounts=false;if(!AppModel.addAccount())AppModel.say("Достигнут лимит аккаунтов")}
+            SettingsRow(Icons.AutoMirrored.Filled.Logout,p.danger,"Выйти",titleColor=p.danger){accounts=false;logout=true}
         }
     }
-    var styleDlg by remember { mutableStateOf(false) }
-    if (styleDlg) ProfileStyleDialog { styleDlg = false }
-    LaunchedEffect(Unit) { if (!ru.volshebnymir.lumo.core.PhoneStore.loaded) ru.volshebnymir.lumo.core.PhoneStore.load() }
-    val scroll = rememberScrollState()
-    val density = androidx.compose.ui.platform.LocalDensity.current.density
-    Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // шапка как в Telegram: цвет профиля, QR слева, «Изм.» справа, имя со статусом, телефон и @юзернейм
-        val light = me?.profileBg != null
-        Box(Modifier.fillMaxWidth()) {
-            ProfileStyleKt.Background(me?.profileBg, me?.profilePattern, me?.emojiStatus, 150.dp, Modifier.matchParentSize().clipToBounds())
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(bottom = if (light) 20.dp else 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(56.dp))
-                Box(Modifier.clip(CircleShape).bouncy { AppModel.push(Screen.MyProfile) }) { Avatar(me?.name ?: "", me?.avatarUrl, me?.color ?: 0, 104.dp) }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(me?.name ?: "", color = if (light) Color.White else p.text, fontWeight = FontWeight.Black, fontSize = 24.sp)
-                    if (me?.verified == true) Icon(Icons.Filled.Verified, null, tint = if (light) Color.White else p.a2, modifier = Modifier.padding(start = 6.dp).size(20.dp))
-                    if (me?.premium == true) { val es = me?.emojiStatus; Box(Modifier.padding(start = 6.dp).clip(CircleShape).bouncy { emojiDlg = true }.padding(2.dp)) { if (es != null) StatusEmoji(es, 22.sp) else Icon(Icons.Filled.Star, null, tint = if (light) Color.White else Color(0xFFFFB020), modifier = Modifier.size(20.dp)) } }
-                }
-                val ph = ru.volshebnymir.lumo.core.PhoneStore.phone?.filter { it.isDigit() }?.let { d -> if (d.length == 11) "+${d[0]} ${d.substring(1, 4)} ${d.substring(4, 7)} ${d.substring(7, 9)} ${d.substring(9)}" else "+$d" }
-                Text(listOfNotNull(ph, "@" + (me?.username ?: "")).joinToString(" • "), color = if (light) Color.White.copy(alpha = 0.85f) else p.muted, fontSize = 15.sp)
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f).height(90.dp).glassChip(RoundedCornerShape(22.dp)).bouncy { AppModel.push(Screen.Wallet) }.padding(12.dp)) { Column { LumenIcon(26.dp); Text("${Lumens.balance} люменов",color=p.text,fontWeight=FontWeight.Bold);Text("Кошелёк",color=p.muted,fontSize=12.sp) } }
-            Box(Modifier.weight(1f).height(90.dp).glassChip(RoundedCornerShape(22.dp)).bouncy { AppModel.push(Screen.Premium) }.padding(12.dp)) { Column { PremiumStar(26.dp);Text("Lumo Premium",color=p.text,fontWeight=FontWeight.Bold);Text(if(AppModel.isPremium) "Активен" else "Подписка",color=p.muted,fontSize=12.sp) } }
-        }
-        Card {
-            if(AppModel.isPremium) SettingsRow(Icons.Filled.EmojiEmotions, p.a1, if (me?.emojiStatus.isNullOrEmpty()) "Установить эмодзи-статус" else "Изменить эмодзи-статус", titleColor = p.a1) {
-                if (me?.premium == true) emojiDlg = true else AppModel.push(Screen.Premium)
-            }
-            Divider()
-            if(AppModel.isPremium) SettingsRow(Icons.Filled.Palette, p.a1, "Изменить цвет профиля", titleColor = p.a1) { styleDlg = true }
-            Divider()
-            SettingsRow(Icons.Filled.CameraAlt, p.a1, "Изменить фотографию", titleColor = p.a1) { avatarPicker = true }
-        }
-        var limitDlg by remember { mutableStateOf(false) }
-        if (limitDlg) AlertDialog(onDismissRequest = { limitDlg = false }, containerColor = p.panel,
-            title = { Text("Достигнут лимит", color = p.text) },
-            text = { Text(if (AppModel.isPremium) "Можно подключить не больше 3 аккаунтов." else "Без Premium можно подключить 1 аккаунт, с Premium — до 3. Чтобы увеличить лимит, оформите Lumo Premium.", color = p.text) },
-            confirmButton = { if (!AppModel.isPremium) TextButton({ limitDlg = false; AppModel.push(Screen.Premium) }) { Text("Увеличить лимит") } else TextButton({ limitDlg = false }) { Text("Ок") } },
-            dismissButton = { if (!AppModel.isPremium) TextButton({ limitDlg = false }) { Text("Закрыть") } })
-        Card {
-            ru.volshebnymir.lumo.core.Accounts.list.filter { it.id != AppModel.myId }.forEach { a ->
-                Row(Modifier.fillMaxWidth().bouncy { AppModel.switchAccount(a.id) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(a.name.ifEmpty { a.username }, a.avatar, 0, 40.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Text(a.name.ifEmpty { "Аккаунт" }, color = p.text, fontSize = 17.sp, modifier = Modifier.weight(1f), maxLines = 1)
-                }
-                Divider()
-            }
-            Row(Modifier.fillMaxWidth().bouncy { if (!AppModel.addAccount()) limitDlg = true }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Add, null, tint = p.a1, modifier = Modifier.size(26.dp)) }
-                Spacer(Modifier.width(14.dp))
-                Text("Добавить аккаунт", color = p.a1, fontSize = 17.sp)
-            }
-        }
-        AppModel.staffRole?.let { r ->
-            Card {
-                SettingsRow(Icons.Filled.Shield, Color(0xFFFF8A3D), "Админ-панель", (if (r == "owner") "Вы владелец Lumo" else "Вы администратор Lumo") + " · открывается на сайте") {
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ru.volshebnymir.lumo.core.Config.SITE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    val scroll=rememberScrollState()
+    val main=listOf(Triple(Icons.Filled.Palette,"Оформление",Screen.Appearance),Triple(Icons.Filled.Notifications,"Уведомления и звуки",Screen.Notifications),Triple(Icons.Filled.Lock,"Конфиденциальность",Screen.Privacy),Triple(Icons.Filled.Storage,"Данные и память",Screen.DataStorage),Triple(Icons.Filled.Devices,"Устройства",Screen.Devices),Triple(Icons.Filled.Language,"Язык",Screen.Language))
+    val colors=listOf(0xFF9276E5,0xFFE48B95,0xFF649DE6,0xFF61BEA2,0xFFE9AD68,0xFFA08BDE)
+    Box(Modifier.fillMaxSize().background(p.bg)){
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding(),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Spacer(Modifier.height(56.dp))
+            Column(Modifier.padding(horizontal=14.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.linearGradient(listOf(p.a1.copy(alpha=.18f),p.a2.copy(alpha=.09f),p.panel))).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.bouncy{AppModel.push(Screen.MyProfile)}){Avatar(me?.name.orEmpty(),me?.avatarUrl,me?.color?:0,74.dp)};Column(Modifier.weight(1f).padding(start=15.dp)){Text(me?.name.orEmpty(),color=p.text,fontSize=24.sp,fontWeight=FontWeight.Bold,maxLines=1);Text("@"+me?.username.orEmpty(),color=p.muted,fontSize=14.sp)}}
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    listOf(Triple(Icons.Filled.Person,"Мой профиль",{AppModel.push(Screen.MyProfile)}),Triple(Icons.Filled.QrCode,"QR-код",{Ui.qrMine=true}),Triple(Icons.Filled.Groups,"Аккаунты",{accounts=true})).forEach{(icon,title,action)->Column(Modifier.weight(1f).height(52.dp).glassChip(RoundedCornerShape(17.dp)).bouncy{action()},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){Icon(icon,null,tint=p.text,modifier=Modifier.size(19.dp));Text(title,color=p.text,fontSize=11.sp,maxLines=1)}}
                 }
             }
-        }
-        if (emojiDlg) EmojiPickerDialog { emojiDlg = false }
-        Card {
-            SettingsRow(Icons.Filled.Person, p.a1, "Мой профиль", "Имя, юзернейм, о себе, номер телефона") { AppModel.push(Screen.MyProfile) }
-        }
-        Card {
-            SettingsRow(Icons.Filled.Bookmark, Color(0xFF3A7BFF), "Избранное", "Заметки и сохранённые сообщения") { scope.launch { AppModel.myId?.let { AppModel.openDM(it) } } }
-            Divider()
-            SettingsRow(Icons.Filled.Call, Color(0xFF2BD67B), "Недавние звонки", "Недавние и пропущенные") { AppModel.push(Screen.CallsHistory) }
-            Divider()
-            SettingsRow(Icons.Filled.Devices, Color(0xFFFF9F1A), "Устройства", "Активные сеансы") { AppModel.push(Screen.Devices) }
-        }
-        Card {
-            SettingsRow(Icons.Filled.Bedtime, Color(0xFF7C5CFF), "Не беспокоить", Dnd.until?.takeIf { Dnd.active }?.let { (Dnd.text ?: "Включено") + " " + Dnd.untilText(it) } ?: "Выключено") { AppModel.push(Screen.Dnd) }
-            SettingsRow(Icons.Filled.Notifications, Color(0xFFFF5B5B), "Уведомления и звуки", if (AppModel.tgLinked) "Telegram подключён" else "Telegram не подключён") { AppModel.push(Screen.Notifications) }
-            Divider()
-            SettingsRow(Icons.Filled.Lock, Color(0xFF8E8EA8), "Конфиденциальность", "Время захода, звонки, блокировки") { AppModel.push(Screen.Privacy) }
-            Divider()
-            SettingsRow(Icons.Filled.Storage, Color(0xFF4CC764), "Данные и память", "Кэш, трафик, автозагрузка медиа") { AppModel.push(Screen.DataStorage) }
-            Divider()
-            SettingsRow(Icons.Filled.Palette, Color(0xFF22A6FF), "Оформление",
-                (when (Look.theme) { "light" -> "Светлая тема"; "dark" -> "Тёмная тема"; else -> "Как в системе" }) + " · цвет, текст") { AppModel.push(Screen.Appearance) }
-            Divider()
-            SettingsRow(Icons.Filled.Language, Color(0xFFA35BFF), "Язык", Lang.all.first { it.first == Lang.code }.second) { AppModel.push(Screen.Language) }
-        }
-        Card {
-            SettingsRow(Icons.Filled.CardGiftcard, Color(0xFF2BC4A8), "Подарки", "Коллекционные подарки за люмены") { AppModel.push(Screen.Gifts) }
-            SettingsRow(Icons.Filled.HourglassTop, Color(0xFFFF8A3D), "Капсулы времени", "Сообщения, которые откроются в будущем") { AppModel.push(Screen.Capsules) }
-            SettingsRow(Icons.Filled.LocalFireDepartment, Color(0xFFFF6A00), "Огоньки", "Серии общения и серийчик") { AppModel.push(Screen.Streaks) }
-            SettingsRow(Icons.Filled.NotificationsActive, Color(0xFFFFA318), "Ждут ответа", if (Reminders.list.isEmpty()) "Нет напоминаний" else "${Reminders.list.size} — «Ответить позже»") { AppModel.push(Screen.Reminders) }
-        }
-        Card {
-            SettingsRow(Icons.Filled.PersonAdd, Color(0xFFFF5B8A), "Пригласить друзей", "Вам и другу — по 25 люменов") { inviteDlg = true }
-            Divider()
-            val updater = ru.volshebnymir.lumo.core.AndroidUpdater
-            SettingsRow(Icons.Filled.SystemUpdate, Color(0xFF3D8BFF), "Обновить Lumo",
-                when (updater.state) {
-                    "downloading" -> "Загрузка: "+(updater.progress * 100).toInt()+"%"
-                    "installing" -> "Открыт установщик Android"
-                    else -> if (updater.available) "Доступна сборка "+updater.latestBuild else "Проверить новую версию"
-                }) {
-                scope.launch {
-                    if (updater.state == "downloading" || updater.state == "installing") return@launch
-                    updater.check(force = true)
-                    if (updater.available) updater.install(ctx)
-                    else AppModel.say(if (updater.state == "error") (updater.error ?: "Ошибка проверки") else "Установлена последняя версия Lumo")
-                }
+            Row(Modifier.fillMaxWidth().padding(horizontal=14.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Column(Modifier.weight(1f).height(100.dp).clip(RoundedCornerShape(23.dp)).background(p.accent).bouncy{AppModel.push(Screen.Wallet)}.padding(13.dp)){Text("КОШЕЛЁК",color=Color.White.copy(alpha=.8f),fontSize=11.sp);Text("${Lumens.balance}",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.Bold);Text("люмены",color=Color.White,fontSize=12.sp)}
+                Column(Modifier.weight(1f).height(100.dp).glassChip(RoundedCornerShape(23.dp)).bouncy{AppModel.push(Screen.Premium)}.padding(13.dp)){Text("ПОДПИСКА",color=p.muted,fontSize=11.sp);Text("Premium",color=p.text,fontSize=23.sp,fontWeight=FontWeight.Bold);Text(if(AppModel.isPremium)"Активна" else "Подробнее",color=p.muted,fontSize=12.sp)}
             }
-            SettingsRow(Icons.Filled.Info, Color(0xFF8E8EA8), "О Lumo") { AppModel.push(Screen.About) }
+            SearchBox(query,{query=it},Modifier.fillMaxWidth().padding(horizontal=14.dp))
+            if(query.isBlank()){
+                AppModel.staffRole?.let{Card{SettingsRow(Icons.Filled.Shield,Color(0xFFFF8A3D),"Админ-панель"){runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(ru.volshebnymir.lumo.core.Config.SITE)))}}}}
+                SectionTitle("Основное")
+            }
+            Card{main.forEachIndexed{i,(ic,title,dest)->if(title.contains(query,true)){SettingsRow(ic,Color(colors[i]),title){AppModel.push(dest)};Divider()}}}
+            if(query.isBlank())SectionTitle("Возможности Lumo")
+            Card{
+                if("Избранное".contains(query,true))SettingsRow(Icons.Filled.Bookmark,Color(0xFF729BE5),"Избранное"){scope.launch{AppModel.myId?.let{AppModel.openDM(it)}}}
+                if("Мои подарки".contains(query,true)&&ru.volshebnymir.lumo.core.RemoteConfig.on("gifts")){Divider();SettingsRow(Icons.Filled.CardGiftcard,Color(0xFFB185EA),"Мои подарки"){AppModel.push(Screen.Gifts)}}
+                if("Огоньки".contains(query,true)){Divider();SettingsRow(Icons.Filled.LocalFireDepartment,Color(0xFFEE9D64),"Огоньки"){AppModel.push(Screen.Streaks)}}
+                if("Капсулы времени".contains(query,true)){Divider();SettingsRow(Icons.Filled.HourglassTop,Color(0xFF86B8C2),"Капсулы времени"){AppModel.push(Screen.Capsules)}}
+            }
+            if(query.isBlank()){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){TextButton({invite=true}){Text("Пригласить друзей")};TextButton({AppModel.push(Screen.About)}){Text("О Lumo")}}
+                Text("Проверить обновления",color=p.a1,modifier=Modifier.fillMaxWidth().bouncy{scope.launch{val updater=ru.volshebnymir.lumo.core.AndroidUpdater;updater.check(force=true);if(updater.available)updater.install(ctx)else AppModel.say("Установлена последняя версия Lumo")}}.padding(10.dp),textAlign=TextAlign.Center)
+                Text("Lumo · Android",color=p.muted,fontSize=12.sp,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.Center)
+            }
+            Spacer(Modifier.height(110.dp))
         }
-        Card {
-            SettingsRow(Icons.AutoMirrored.Filled.Logout, Color(0xFFFF3B5C), "Выйти из аккаунта", titleColor = p.danger) { confirm = true }
+        val blend=(scroll.value/140f).coerceIn(0f,1f)
+        Row(Modifier.fillMaxWidth().background(p.bg.copy(alpha=blend)).statusBarsPadding().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+            RoundIcon(Icons.Filled.QrCode){Ui.qrMine=true};Text(me?.name.orEmpty(),color=p.text.copy(alpha=blend),modifier=Modifier.weight(1f),fontWeight=FontWeight.Bold,textAlign=TextAlign.Center,maxLines=1);RoundIcon(Icons.Filled.Edit){AppModel.push(Screen.EditProfile)}
         }
-        Text("Lumo · бета-версия 1.6 для Android", color = p.muted, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-        Spacer(Modifier.height(110.dp))
     }
-    val blend = ((scroll.value / density - 115f) / 55f).coerceIn(0f,1f)
-    val lightHeader = me?.profileBg != null && blend < 0.5f
-    Row(Modifier.fillMaxWidth().background(p.bg.copy(alpha = blend)).statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        RoundIcon(Icons.Filled.QrCode, tint = if (lightHeader) Color.White else p.text,
-            bg = if (lightHeader) Color.White.copy(alpha = 0.2f) else p.panel2) { Ui.qrMine = true }
-        Text(me?.name.orEmpty(), color = p.text.copy(alpha = blend), fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(1f), textAlign = TextAlign.Center, maxLines = 1)
-        RoundIcon(Icons.Filled.Edit) { AppModel.push(Screen.EditProfile) }
-    }
-    }
-    if (confirm) AlertDialog(
-        onDismissRequest = { confirm = false },
-        confirmButton = { TextButton({ confirm = false; AppModel.logout() }) { Text("Выйти", color = p.danger) } },
-        dismissButton = { TextButton({ confirm = false }) { Text("Отмена") } },
-        title = { Text("Выйти из аккаунта на этом телефоне?") },
-    )
 }
 
 @Composable
@@ -370,6 +271,7 @@ fun NotificationsScreen() {
     LaunchedEffect(Unit) { AppModel.loadExtras() }
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         TopBar("Уведомления и звуки")
+        Card { SettingsRow(Icons.Filled.Bedtime,Color(0xFF9276E5),"Не беспокоить"){AppModel.push(Screen.Dnd)} }
         Card {
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFFF5B5B)), contentAlignment = Alignment.Center) {

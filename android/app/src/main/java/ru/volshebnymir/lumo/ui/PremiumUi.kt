@@ -1,5 +1,15 @@
 package ru.volshebnymir.lumo.ui
 
+import androidx.compose.material.icons.filled.Close
+
+import androidx.compose.foundation.layout.navigationBarsPadding
+
+import androidx.compose.foundation.layout.statusBarsPadding
+
+import androidx.compose.foundation.rememberScrollState
+
+import androidx.compose.foundation.verticalScroll
+
 import ru.volshebnymir.lumo.core.askPremium
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -109,30 +119,23 @@ fun PremiumChatCard(c: ChatItem?) {
 
 @Composable
 private fun StatsDialog(d: JSONObject, onClose: () -> Unit) {
-    val p = P
-    val days = d.optJSONArray("days")
-    val joined = (0 until (days?.length() ?: 0)).map { days!!.getJSONObject(it).optInt("joined") }
-    val posts = (0 until (days?.length() ?: 0)).map { days!!.getJSONObject(it).optInt("posts") }
-    val mx = maxOf(1, (joined + posts).maxOrNull() ?: 1)
-    AlertDialog(onDismissRequest = onClose, title = { Text("Статистика канала") }, text = {
-        Column {
-            listOf("Подписчиков" to "subscribers", "Новых за 7 дней" to "joined_7d", "Новых за 30 дней" to "joined_30d", "Постов всего" to "posts", "Постов за 7 дней" to "posts_7d").forEach { (t, k) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Text(t, color = p.muted, modifier = Modifier.weight(1f)); Text("${d.optInt(k)}", color = p.text, fontWeight = FontWeight.Bold)
-                }
+    val p=P;var period by remember{mutableStateOf(14)};var selected by remember{mutableStateOf(-1)}
+    val array=d.optJSONArray("days")
+    val all=(0 until (array?.length()?:0)).map{array!!.getJSONObject(it)}
+    val days=all.takeLast(period);val joined=days.map{it.optInt("joined")};val posts=days.map{it.optInt("posts")};val mx=maxOf(1,(joined+posts).maxOrNull()?:1)
+    androidx.compose.ui.window.Dialog(onDismissRequest=onClose,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){Text("Статистика канала",modifier=Modifier.weight(1f),fontWeight=FontWeight.Bold,fontSize=22.sp,color=p.text);RoundIcon(Icons.Filled.Close){onClose()}}
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){listOf(7,14).forEach{n->Pill("$n дней",period==n){period=n;selected=-1}}}
+            listOf(listOf("Подписчики" to d.optInt("subscribers"),"Новых за период" to joined.sum()),listOf("Публикаций всего" to d.optInt("posts"),"Постов за период" to posts.sum())).forEach{pair->Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){pair.forEach{(t,value)->Column(Modifier.weight(1f).clip(RoundedCornerShape(21.dp)).background(p.panel).padding(14.dp)){Text(t,color=p.muted,fontSize=12.sp);Text(value.toString(),color=p.text,fontWeight=FontWeight.Bold,fontSize=27.sp)}}}}
+            Card{Text("Динамика",color=p.text,fontWeight=FontWeight.Bold,fontSize=18.sp);Text("Подписчики · публикации",color=p.muted,fontSize=12.sp)
+                Row(Modifier.fillMaxWidth().height(140.dp),horizontalArrangement=Arrangement.spacedBy(3.dp),verticalAlignment=Alignment.Bottom){days.indices.forEach{i->Row(Modifier.weight(1f).clickable{selected=i},horizontalArrangement=Arrangement.spacedBy(1.dp),verticalAlignment=Alignment.Bottom){Box(Modifier.weight(1f).height(maxOf(1,joined[i]*132/mx).dp).background(p.accent,RoundedCornerShape(3.dp)));Box(Modifier.weight(1f).height(maxOf(1,posts[i]*132/mx).dp).background(Color(0xFF2BD67B),RoundedCornerShape(3.dp)))}}}
+                if(selected in days.indices)Text("День ${selected+1}: +${joined[selected]} подписчиков · ${posts[selected]} постов",color=p.a1,fontSize=13.sp)
             }
-            Spacer(Modifier.height(10.dp))
-            Text("Последние 14 дней: подписчики и посты", color = p.muted, fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth().height(80.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-                joined.indices.forEach { i ->
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.Bottom) {
-                        Box(Modifier.weight(1f).height(maxOf(2, joined[i] * 78 / mx).dp).clip(RoundedCornerShape(2.dp)).background(p.accent))
-                        Box(Modifier.weight(1f).height(maxOf(2, posts[i] * 78 / mx).dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF2BD67B)))
-                    }
-                }
-            }
+            Card{Text("Таблица по дням",color=p.text,fontWeight=FontWeight.Bold,fontSize=18.sp);days.forEachIndexed{i,row->Row(Modifier.fillMaxWidth().padding(vertical=7.dp)){Text(row.optString("day").ifBlank{"День ${i+1}"},color=p.muted,modifier=Modifier.weight(1f));Text("+${joined[i]}   ·   ${posts[i]}",color=p.text)}}}
+            Text("Показываются только данные, доступные на сервере. Охват, источники, отписки и история реакций пока не собираются.",color=p.muted,fontSize=12.sp)
         }
-    }, confirmButton = { TextButton(onClose) { Text("Готово") } })
+    }
 }
 
 /** Список отложенных сообщений чата */

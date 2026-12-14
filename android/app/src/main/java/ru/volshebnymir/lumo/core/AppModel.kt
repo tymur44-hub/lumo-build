@@ -1016,9 +1016,12 @@ object AppModel {
 
     suspend fun forward(m: Message, to: String, hideAuthor: Boolean = false) {
         // без подписи «Переслано от…» — как своё сообщение
-        if (hideAuthor) { send(to, m.kind, m.body, m.mediaUrl, m.meta); return }
+        val forwardMeta = JSONObject(m.meta.toString()).apply { remove("forward_author_id") }
+        if (hideAuthor) { send(to, m.kind, m.body, m.mediaUrl, forwardMeta); return }
         val from = m.forwardedFrom?.takeIf { it.isNotEmpty() } ?: chat(m.chatId)?.takeIf { it.isChannel }?.displayName ?: displayName(m.senderId)
-        send(to, m.kind, m.body, m.mediaUrl, m.meta, forwardedFrom = from)
+        val author = if (!m.forwardedFrom.isNullOrEmpty()) m.meta.optString("forward_author_id").takeIf { it.isNotBlank() } else if (chat(m.chatId)?.isChannel != true) m.senderId else null
+        author?.let { forwardMeta.put("forward_author_id",it) }
+        send(to, m.kind, m.body, m.mediaUrl, forwardMeta, forwardedFrom = from)
     }
 
     private val hidden = mutableSetOf<Int>()

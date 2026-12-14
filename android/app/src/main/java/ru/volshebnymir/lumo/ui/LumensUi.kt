@@ -98,44 +98,25 @@ fun WalletScreen() {
     }
     LaunchedEffect(Pay.paidTick) { reload() }
     val filtered = when (tab) { 1 -> rows.filter { it.delta > 0 }; 2 -> rows.filter { it.delta < 0 }; else -> rows }
-    val shown = if (allHistory) filtered else filtered.take(3)
+    val shown = rows.take(3)
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState())) {
         TopBar("")
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             FlowWalletCard()
-            Text("Люмены Lumo",color=p.text,fontWeight=FontWeight.Bold,fontSize=20.sp,modifier=Modifier.padding(top=14.dp))
-            Column(Modifier.padding(top=10.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.panel).padding(16.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(p.accent).bouncy { Pay.buy = true },
-                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(19.dp)); Spacer(Modifier.width(6.dp))
-                        Text("Пополнить", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    }
-                    val can = Lumens.canClaim
-                    Row(Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(14.dp)).background(p.a1.copy(alpha = if (can) 0.14f else 0.07f)).bouncy {
-                        if (!can || busy) return@bouncy
-                        busy = true
-                        scope.launch {
-                            try { val n = Lumens.claim(); AppModel.say("Получено: $n ${lumenWord(n.toLong())}"); reload() }
-                            catch (e: Exception) { AppModel.say(e.message ?: "Ошибка") }
-                            busy = false
-                        }
-                    }, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                        if (busy) androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), color = p.a1, strokeWidth = 2.dp)
-                        else {
-                            Icon(if (can) Icons.Filled.AutoAwesome else Icons.Filled.Check, null, tint = if (can) p.a1 else p.muted, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
-                            Text(if (can) "Бонус дня" else "Бонус получен", color = if (can) p.a1 else p.muted, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        }
-                    }
+            Row(Modifier.fillMaxWidth().padding(vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                listOf(Triple(Icons.Filled.Add,"Пополнить",{Pay.buy=true}),Triple(Icons.Filled.Send,"Отправить",{Pay.friend=true}),Triple(Icons.Filled.CardGiftcard,"Подарки",{AppModel.push(Screen.Gifts)}),Triple(Icons.Filled.History,"История",{tab=0;allHistory=true})).forEach{(ic,title,action)->
+                    Column(Modifier.weight(1f).height(70.dp).glassChip(RoundedCornerShape(19.dp)).bouncy{action()},horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){Icon(ic,null,tint=p.a1,modifier=Modifier.size(24.dp));Text(title,color=p.text,fontSize=10.sp,maxLines=1)}
                 }
             }
-            Row(Modifier.padding(vertical = 12.dp).bouncy { Pay.friend = true }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CardGiftcard, null, tint = p.a1, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(6.dp))
-                Text("Подарить люмены друзьям", color = p.a1, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp)
-                Icon(Icons.Filled.ChevronRight, null, tint = p.a1, modifier = Modifier.size(18.dp))
+        }
+        if(allHistory) androidx.compose.ui.window.Dialog(onDismissRequest={allHistory=false},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+            Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().padding(16.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){Text("История операций",modifier=Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold,color=p.text);RoundIcon(Icons.Filled.Close){allHistory=false}}
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Все","Зачисления","Списания").forEachIndexed{i,t->Pill(t,tab==i){tab=i}}}
+                LazyColumn(Modifier.weight(1f)){items(filtered){r->Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(r.kind,color=p.text);Text(whenText(r.at),color=p.muted,fontSize=12.sp)};Text((if(r.delta>0)"+" else "")+r.delta,color=if(r.delta>0)Color(0xFF2BC46F)else p.danger)}}}
             }
         }
+        Text("Последние операции",color=p.text,fontSize=21.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(16.dp))
         Text("ЗАРАБОТАТЬ ЛЮМЕНЫ", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 30.dp, bottom = 6.dp))
         Card {
             SettingsRow(Icons.Filled.CalendarMonth, Color(0xFFFF9A3D), "Ежедневный бонус",
@@ -204,7 +185,8 @@ fun WalletScreen() {
                 }
             }
         }
-        if (filtered.size > 3) Box(Modifier.fillMaxWidth().padding(16.dp).height(48.dp).glassChip(RoundedCornerShape(24.dp)).bouncy { allHistory = !allHistory },contentAlignment = Alignment.Center) { Text(if (allHistory) "Свернуть историю" else "Показать все операции",color = p.a1,fontWeight = FontWeight.SemiBold) }
+        Box(Modifier.fillMaxWidth().padding(16.dp).height(48.dp).glassChip(RoundedCornerShape(24.dp)).bouncy { tab=0;allHistory=true },contentAlignment = Alignment.Center) { Text("Показать все операции",color = p.a1,fontWeight = FontWeight.SemiBold) }
+        Box(Modifier.fillMaxWidth().padding(16.dp).height(50.dp).glassChip(RoundedCornerShape(25.dp)).bouncy { if(Lumens.canClaim&&!busy){busy=true;scope.launch{runCatching{Lumens.claim();reload()}.onFailure{AppModel.say(it.message?:"Ошибка")};busy=false}} },contentAlignment=Alignment.Center){Text(if(Lumens.canClaim)"Получить бонус дня" else "Бонус получен",color=p.a1,fontWeight=FontWeight.SemiBold)}
         Spacer(Modifier.height(30.dp).navigationBarsPadding())
     }
 }
@@ -469,7 +451,7 @@ fun LumenReactChip(m: Message, onClick: () -> Unit) {
     val n = Lumens.tips[m.id] ?: 0L
     Row(Modifier.padding(top = 3.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFF5B04A).copy(alpha = 0.22f))
         .border(1.dp, Color(0xFFF5B04A).copy(alpha = 0.5f), RoundedCornerShape(16.dp)).bouncy(onClick).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        LumenIcon(17.dp)
+        Box { LumenIcon(17.dp);Text("✧",color=Color(0xFFFFD98A),fontSize=8.sp,modifier=Modifier.align(Alignment.TopEnd)) }
         if (n > 0) Text(" $n", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }

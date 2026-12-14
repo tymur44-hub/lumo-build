@@ -225,14 +225,15 @@ fun FlowWalletCard(){
     }
     val q=if(dragging)pose else Q.axis(1f,0f,0f,tiltX)*Q.axis(0f,1f,0f,tiltY)*pose
     val (rx,ry,rz)=q.angles()
-    Box(Modifier.fillMaxWidth().height(218.dp).padding(horizontal=3.dp).pointerInput(uid){
+    Box(Modifier.fillMaxWidth().height(195.dp).pointerInput(uid){
         detectDragGestures(onDragStart={job?.cancel();dragging=true},onDragCancel={dragging=false;job=scope.launch{delay(700);val start=pose;repeat(28){i->pose=start.lerp(Q.I,(i+1)/28f);delay(16)}}},onDragEnd={dragging=false;job=scope.launch{delay(700);val start=pose;repeat(32){i->val t=(i+1)/32f;pose=start.lerp(Q.I,t*t*(3-2*t));delay(16)}}}){change,d->change.consume();pose=Q.axis(-d.y,d.x,0f,sqrt(d.x*d.x+d.y*d.y)*.014f)*pose}
-    }.graphicsLayer{rotationX=rx;rotationY=ry;rotationZ=rz;cameraDistance=18f*density}.clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF352354),Color(0xFF795AB4),Color(0xFF251837)))).border(1.dp,Color.White.copy(alpha=.36f),RoundedCornerShape(28.dp)).padding(20.dp)){
+    }.graphicsLayer{rotationX=rx;rotationY=ry;rotationZ=rz;cameraDistance=18f*density}.clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF514DE3),Color(0xFF7759E9),Color(0xFF9388FF)))).border(1.dp,Color.White.copy(alpha=.36f),RoundedCornerShape(28.dp)).padding(20.dp)){
         if(q.front()) {
             Column(Modifier.fillMaxSize()){
-                Row(verticalAlignment=Alignment.CenterVertically){Text("LUMO",color=Color.White,fontWeight=FontWeight.Black,fontSize=20.sp);Spacer(Modifier.weight(1f));LumenIcon(34.dp)}
-                Spacer(Modifier.weight(1f));Text("Баланс",color=Color.White.copy(alpha=.72f));Text(Lumens.balance.toString(),color=Color.White,fontWeight=FontWeight.Black,fontSize=40.sp)
-                Text(name,color=Color.White.copy(alpha=.85f),maxLines=1)
+                Row(verticalAlignment=Alignment.CenterVertically){Text("Lumo Wallet",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=16.sp);Spacer(Modifier.weight(1f));Icon(Icons.Filled.AutoAwesome,null,tint=Color.White)}
+                Spacer(Modifier.weight(1f));Text("Доступно сейчас",color=Color.White.copy(alpha=.75f),fontSize=12.sp)
+                Row(verticalAlignment=Alignment.CenterVertically){Text(Lumens.balance.toString(),color=Color.White,fontWeight=FontWeight.Black,fontSize=39.sp);Text(" люменов",color=Color.White,fontSize=13.sp);Spacer(Modifier.weight(1f));LumenIcon(54.dp)}
+                Text("Внутренний баланс Lumo",color=Color.White.copy(alpha=.75f),fontSize=12.sp)
             }
         }else Column(Modifier.fillMaxSize().graphicsLayer{rotationY=180f}){
             Box(Modifier.fillMaxWidth().height(37.dp).background(Color.Black.copy(alpha=.4f)))

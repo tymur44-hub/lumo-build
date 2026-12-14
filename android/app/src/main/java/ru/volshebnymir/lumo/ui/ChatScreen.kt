@@ -948,9 +948,8 @@ private fun MessageRow(
         Box(Modifier.offset { IntOffset(dx.value.roundToInt() + (if (selecting && !mine) 32.dp.roundToPx() else 0), 0) }.widthIn(max = 310.dp)) {
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                 if (m.meta.bool("urgent")) UrgentTag()
-                Bubble(m, chat, mine, group && !mine && first, last, onReplyTap, album, onOpen)
-                Reactions(m, mine)
-                if (chat?.isChannel == true && m.id > 0 && !m.deleted) LumenReactChip(m) { lumenDlg = true } else TipPill(m, mine)
+                Bubble(m, chat, mine, group && !mine && first, last, onReplyTap, album, onOpen, onLumen={lumenDlg=true})
+                if (chat?.isChannel != true) { Reactions(m, mine); TipPill(m, mine) }
             }
         }
         if (dx.value < -8f) {
@@ -961,7 +960,7 @@ private fun MessageRow(
 }
 
 @Composable
-private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean, tail: Boolean, onReplyTap: (Int) -> Unit, album: List<Message> = emptyList(), onOpen: (Message) -> Unit = {}) {
+private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean, tail: Boolean, onReplyTap: (Int) -> Unit, album: List<Message> = emptyList(), onOpen: (Message) -> Unit = {}, onLumen: () -> Unit = {}) {
     val p = P
     // сообщение из одних эмодзи — без пузыря, крупные анимированные эмодзи
     val bigEmo = m.kind == "text" && !m.deleted && m.replyTo == null && m.forwardedFrom.isNullOrEmpty() && album.size <= 1 && NotoEmoji.isOnly(m.body)
@@ -976,7 +975,16 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
         val pad = if (m.kind == "image" || m.kind == "video") Modifier.padding(horizontal = 6.dp, vertical = 2.dp) else Modifier
         if (showName) Text(AppModel.displayName(m.senderId), color = p.nameColor(m.senderId?.let { AppModel.profiles[it]?.color } ?: 0),
             fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = pad)
-        if (!m.forwardedFrom.isNullOrEmpty()) Text("Переслано от ${m.forwardedFrom}", color = if (mine) Color.White.copy(alpha = 0.85f) else p.a1, fontSize = 13.sp, fontStyle = FontStyle.Italic, modifier = pad)
+        if (!m.forwardedFrom.isNullOrEmpty()) {
+            val uid=m.meta.optString("forward_author_id").takeIf { it.isNotBlank() }
+            val pr=uid?.let { AppModel.profiles[it] }
+            LaunchedEffect(uid) { if(uid!=null && pr==null) AppModel.loadProfiles(listOf(uid)) }
+            Row(pad.then(if(uid!=null) Modifier.clickable { AppModel.push(Screen.Person(uid)) } else Modifier),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                Text("Переслано от",color=if(mine)Color.White.copy(alpha=.85f) else p.a1,fontSize=12.sp)
+                Avatar(pr?.name?:m.forwardedFrom.orEmpty(),pr?.avatarUrl,pr?.color?:0,20.dp)
+                Text(pr?.name?:m.forwardedFrom.orEmpty(),color=if(mine)Color.White else p.a1,fontSize=13.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+        }
         m.replyTo?.let { rid ->
             val q = AppModel.findMessage(rid, m.chatId)
             Row(pad.padding(vertical = 3.dp).clip(RoundedCornerShape(8.dp)).background(if (mine) Color.White.copy(alpha = 0.16f) else p.a1.copy(alpha = 0.1f))
@@ -1074,6 +1082,7 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
             else if (special != null) SpecialCard(special, fg, mine)
             else if (m.kind == "text") RichText(m.body, fg, mine, cmdChat = cmdChat) else RichText(m.body, fg, mine, Modifier.padding(horizontal = 6.dp, vertical = 3.dp), cmdChat)
         }
+        if (chat?.isChannel == true && m.id>0 && !m.deleted) Reactions(m,mine,channel=true,onLumen=onLumen)
         BotButtons(m, mine)
         val grp = if (chat?.isChannel == true) Lumens.linked(chat.id) else null
         LaunchedEffect(m.id) { if (m.id > 0 && !m.deleted) Lumens.request(m.id, grp != null) }
@@ -1192,13 +1201,14 @@ fun RichText(s: String, color: Color, mine: Boolean, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun Reactions(m: Message, mine: Boolean) {
+private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:()->Unit={}) {
     val p = P
     val scope = rememberCoroutineScope()
-    val rs = AppModel.reactions[m.id] ?: return
-    if (rs.isEmpty()) return
+    val rs = AppModel.reactions[m.id].orEmpty()
+    if (rs.isEmpty() && !channel) return
     Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        rs.groupBy { it.emoji }.forEach { (e, l) ->
+        if(channel) LumenReactChip(m,onLumen)
+        rs.groupBy { it.emoji }.toList().sortedByDescending { it.second.size }.forEach { (e, l) ->
             val my = l.any { it.userId == AppModel.myId }
             // новая реакция: плашка упруго «пыжится», из неё разлетаются такие же эмодзи
             var burst by remember(m.id, e) { mutableIntStateOf(if (ReactionFX.take(m.id.toLong(), e)) 1 else 0) }
@@ -1363,7 +1373,9 @@ private fun Composer(
     var dragY by remember { mutableFloatStateOf(0f) }
     var dragX by remember { mutableFloatStateOf(0f) }
     var recSec by remember { mutableIntStateOf(0) }
-    var videoMode by remember { mutableStateOf(false) }
+    val recordPrefs=ctx.getSharedPreferences("lm_record_modes",android.content.Context.MODE_PRIVATE)
+    val recordKey=AppModel.myId.orEmpty()+":"+chatId
+    var videoMode by remember(recordKey) { mutableStateOf(recordPrefs.getBoolean(recordKey,false)) }
     var stickers by remember { mutableStateOf(false) }
     var level by remember { mutableFloatStateOf(0f) }
     val recorder = remember { VoiceRecorder(ctx) }
@@ -1407,6 +1419,7 @@ private fun Composer(
         recording = false; locked = false
         val res = recorder.stop()
         if (res == null || res.second < 0.7) return
+        recordPrefs.edit().putBoolean(recordKey,false).apply()
         val data = res.first.readBytes()
         AppModel.sendMedia(chatId, "voice", data, "m4a", "audio/mp4",
             jsonOf("dur" to maxOf(1, Math.round(res.second).toInt()), "wave" to JSONArray(res.third)), replyTo = takeReply(), local = res.first.absolutePath)
@@ -1519,13 +1532,14 @@ private fun Composer(
                             val quick = withTimeoutOrNull(220) { waitForUpOrCancellation(); true }
                             if (quick == true) {
                                 videoMode = !videoMode
+                                recordPrefs.edit().putBoolean(recordKey,videoMode).apply()
                                 AppModel.say(if (videoMode) "Удерживайте, чтобы записать кружок" else "Удерживайте, чтобы записать голосовое")
                                 return@awaitEachGesture
                             }
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             var session: NoteSession? = null
                             var voice = false
-                            if (videoMode) session = onVideoNote(false)
+                            if (videoMode) { recordPrefs.edit().putBoolean(recordKey,true).apply(); session = onVideoNote(false) }
                             else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) micPerm.launch(Manifest.permission.RECORD_AUDIO)
                             else voice = startRec()
                             var dx = 0f; var dy = 0f
@@ -1537,12 +1551,12 @@ private fun Composer(
                                 session?.pull = (-dy/limit).coerceIn(0f,1f)
                                 if (dy < -limit) {
                                     if (voice && !locked) { locked = true; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                                    if (session != null && !session.locked) session.locked = true
+                                    if (session != null && !session.locked) { session.locked = true; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
                                 }
                                 if (!ch.pressed) break
                             }
                             dragX = 0f; dragY = 0f
-                            if (session != null) { if (!session.locked) session.command = if (dx < -limit) "cancel" else "send" }
+                            if (session != null) { if (!session.locked) session.command = "cancel" }
                             else if (voice && !locked) { if (dx < -limit) cancelRec() else finishRec() }
                         }
                     }, contentAlignment = Alignment.Center) {

@@ -246,13 +246,14 @@ fun MainScreen() {
     LaunchedEffect(Unit) { runCatching { ru.volshebnymir.lumo.core.RemoteConfig.refresh(force = true) } }
     val p = P
     LaunchedEffect(Unit) { AppModel.start() }
-    BackHandler(AppModel.stack.isNotEmpty()) { navInstant = false; AppModel.pop() }
     val top = AppModel.stack.lastOrNull()
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val keyOf = { s: Screen? -> s?.toString() ?: "tabs" }
     val scope = rememberCoroutineScope()
     val drag = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
+    var lastPop by remember { mutableStateOf(0L) }
+    BackHandler(AppModel.stack.isNotEmpty()) { val now=android.os.SystemClock.elapsedRealtime(); if(!dragging && now-lastPop>450) { lastPop=now; navInstant=false; AppModel.pop() } }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val prev = if (AppModel.stack.size >= 2) AppModel.stack[AppModel.stack.size - 2] else null
@@ -309,8 +310,7 @@ fun MainScreen() {
                             scope.launch {
                                 if (drag.value > w * 0.35f || v > 900f) {
                                     drag.animateTo(w, spring(dampingRatio = 1f, stiffness = 700f, visibilityThreshold = 1f), initialVelocity = v)
-                                    navInstant = true
-                                    AppModel.pop()
+                                    if(AppModel.stack.lastOrNull()==top) { lastPop=android.os.SystemClock.elapsedRealtime();navInstant = true; AppModel.pop() }
                                     drag.snapTo(0f)
                                     dragging = false
                                 } else {

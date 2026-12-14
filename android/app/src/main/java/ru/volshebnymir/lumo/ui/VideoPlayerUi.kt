@@ -1,5 +1,13 @@
 package ru.volshebnymir.lumo.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+
+import androidx.compose.material.icons.filled.LockOpen
+
+import androidx.compose.material.icons.filled.MoreHoriz
+
+import kotlinx.coroutines.launch
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -152,6 +160,17 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
     var flashKey by remember { mutableIntStateOf(0) }
     var tick by remember { mutableIntStateOf(0) }
     var menu by remember { mutableStateOf(false) }
+    var more by remember{mutableStateOf(false)}
+    var fill by remember{mutableStateOf(false)}
+    var locked by remember{mutableStateOf(false)}
+    var loop by remember{mutableStateOf(false)}
+    var shown by remember{mutableStateOf(false)}
+    val grow by androidx.compose.animation.core.animateFloatAsState(if(shown)1f else .36f,androidx.compose.animation.core.spring(.84f,330f),label="videoFlow")
+    val closeScope=androidx.compose.runtime.rememberCoroutineScope()
+    val prefs=ctx.getSharedPreferences("lm_video_position",android.content.Context.MODE_PRIVATE)
+    val key=ru.volshebnymir.lumo.core.AppModel.myId.orEmpty()+":"+src.hashCode()
+    LaunchedEffect(Unit){shown=true;val resume=prefs.getLong(key,0L);if(resume>0)player.seekTo(resume)}
+    fun closeFlow(){if(!shown)return;shown=false;closeScope.launch{delay(260);onClose()}}
 
     DisposableEffect(player) {
         val l = object : Player.Listener {
@@ -164,7 +183,7 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
             override fun onPlayerError(error: PlaybackException) { failed = true; buffering = false }
         }
         player.addListener(l)
-        onDispose { player.removeListener(l); player.release() }
+        onDispose { prefs.edit().putLong(key,if(player.playbackState==Player.STATE_ENDED)0L else player.currentPosition).apply();player.removeListener(l);player.release() }
     }
     LaunchedEffect(player) {
         while (true) {
@@ -198,8 +217,8 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
             Modifier.fillMaxSize().graphicsLayer {
                 translationY = dragY
                 val s = 1f - (dragY / 3000f).coerceAtMost(0.25f)
-                scaleX = s; scaleY = s
-            }
+                scaleX = s*grow; scaleY = s*grow;shape=RoundedCornerShape(((1-grow)*40).dp);clip=grow<.99f
+            },update={it.resizeMode=if(fill)AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT}
         )
 
         // жесты: касание — показать/скрыть кнопки, двойное слева/справа — ±10 секунд, свайп вниз — закрыть
@@ -207,8 +226,9 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
             Modifier.fillMaxSize()
                 .pointerInput(Unit) {
                     detectTapGestures(
-                        onTap = { visible = !visible; if (visible) poke() },
+                        onTap = { if(!locked){visible = !visible; if (visible) poke()} },
                         onDoubleTap = { o ->
+                            if(locked)return@detectTapGestures
                             val w = size.width
                             when {
                                 o.x < w / 3f -> jump(-10_000, -1)
@@ -220,9 +240,9 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
                 }
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
-                        onDragEnd = { if (dragY > 300f) onClose() else dragY = 0f },
+                        onDragEnd = { if (!locked && dragY > 300f) closeFlow() else dragY = 0f },
                         onDragCancel = { dragY = 0f },
-                    ) { _, dy -> dragY = (dragY + dy).coerceAtLeast(0f) }
+                    ) { _, dy -> if(!locked)dragY = (dragY + dy).coerceAtLeast(0f) }
                 }
         )
 
@@ -245,7 +265,8 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
             Text("Не удалось загрузить видео", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
         }
 
-        AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
+        if(locked) Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp)){VpCircle(Icons.Filled.LockOpen){locked=false;visible=true;poke()}}
+        AnimatedVisibility(visible && !locked, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.6f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.7f)))
@@ -255,7 +276,7 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
                     Modifier.align(Alignment.TopCenter).statusBarsPadding().fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    VpCircle(Icons.Filled.Close) { onClose() }
+                    VpCircle(Icons.Filled.Close) { closeFlow() }
                     Box(Modifier.weight(1f)) {}
                     Box {
                         Box(
@@ -274,7 +295,15 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
                     VpCircle(if (muted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp) {
                         muted = !muted; player.volume = if (muted) 0f else 1f; poke()
                     }
-                    VpCircle(Icons.Filled.Download) { onSave(); poke() }
+                    Box{
+                        VpCircle(Icons.Filled.MoreHoriz){more=true;poke()}
+                        DropdownMenu(more,{more=false}){
+                            DropdownMenuItem(text={Text(if(fill)"Исходные пропорции" else "Заполнить экран")},onClick={fill=!fill;more=false})
+                            DropdownMenuItem(text={Text(if(loop)"Выключить повтор" else "Повтор видео")},onClick={loop=!loop;player.repeatMode=if(loop)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF;more=false})
+                            DropdownMenuItem(text={Text("Заблокировать управление")},onClick={locked=true;visible=false;more=false})
+                            DropdownMenuItem(text={Text("Сохранить видео")},onClick={more=false;onSave()})
+                        }
+                    }
                 }
 
                 if (!failed) {

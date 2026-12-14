@@ -99,7 +99,7 @@ object Ui {
     @Composable
     fun Overlays() {
         storyUser?.let { StoryViewer(it) { storyUser = null } }
-        if (addStory) AddStoryScreen { addStory = false }
+        androidx.compose.animation.AnimatedVisibility(addStory,enter=androidx.compose.animation.scaleIn(initialScale=.18f,transformOrigin=androidx.compose.ui.graphics.TransformOrigin(.16f,.2f),animationSpec=androidx.compose.animation.core.spring(dampingRatio=.83f,stiffness=300f))+androidx.compose.animation.fadeIn(),exit=androidx.compose.animation.scaleOut(targetScale=.18f,transformOrigin=androidx.compose.ui.graphics.TransformOrigin(.16f,.2f))+androidx.compose.animation.fadeOut()) { AddStoryScreen { addStory=false } }
         storyArchive?.let { m -> StoryArchiveScreen(m == "posts") { storyArchive = null } }
         androidx.compose.animation.AnimatedVisibility(qrMine, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(420), initialScale = 0.88f), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(220), targetScale = 0.92f)) { MyQRScreen { qrMine = false } }
         if (qrScan) QRScanScreen { qrScan = false }

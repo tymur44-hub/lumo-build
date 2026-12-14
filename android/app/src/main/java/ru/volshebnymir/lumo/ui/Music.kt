@@ -251,7 +251,9 @@ fun PlayerDialog(onClose: () -> Unit) {
     val p = P
     var scrub by remember { mutableStateOf<Float?>(null) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        var shown by remember{mutableStateOf(false)};LaunchedEffect(Unit){shown=true}
+        val grow by animateFloatAsState(if(shown)1f else .24f,spring(.83f,Spring.StiffnessLow),label="musicFlow")
+        Column(Modifier.fillMaxSize().scale(grow).clip(RoundedCornerShape(((1f-grow)*38).dp)).background(p.bg).statusBarsPadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(Modifier.fillMaxWidth().padding(6.dp)) {
                 RoundIcon(Icons.Filled.KeyboardArrowDown) { onClose() }
             }
