@@ -25,7 +25,6 @@ struct LumoApp: App {
                 .fullScreenCover(item: $model.miniApp) { MiniAppView(req: $0).environmentObject(model).environmentObject(look) }
                 .onOpenURL { url in handle(url) }
                 .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { KeyboardDismiss.shared.install() } }
-                .overlay { LockOverlayView() }
                 .overlay(alignment: .top) {
                     if let b = model.banner {
                         IncomingBannerView(banner: b).environmentObject(model)
@@ -34,6 +33,8 @@ struct LumoApp: App {
                     }
                 }
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.banner)
+                .overlay { LumoPeekHost().environmentObject(model).environmentObject(calls).environmentObject(look) }
+                .overlay { LockOverlayView() }
                 .overlay {
                     if let b = model.myBan, model.loggedIn {
                         BannedScreen(ban: b).environmentObject(model).environmentObject(look)

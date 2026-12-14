@@ -8,6 +8,7 @@ final class FolderStore: ObservableObject {
     @Published private(set) var folders: [Folder] = []
     @Published private(set) var archived: Set<String> = []
     @Published private(set) var hiddenBuiltins: Set<String> = []
+    @Published private(set) var excluded: [String: [String]] = [:]
     private var uid = ""
 
     private var keyF: String { "lm_folders_" + uid }
@@ -20,12 +21,20 @@ final class FolderStore: ObservableObject {
         folders = (UserDefaults.standard.data(forKey: keyF).flatMap { try? JSONDecoder().decode([Folder].self, from: $0) }) ?? []
         archived = Set(UserDefaults.standard.stringArray(forKey: keyA) ?? [])
         hiddenBuiltins = Set(UserDefaults.standard.stringArray(forKey: "lm_folder_hidden_" + uid) ?? [])
+        excluded = (UserDefaults.standard.data(forKey: "lm_folder_excluded_" + uid).flatMap { try? JSONDecoder().decode([String:[String]].self,from: $0) }) ?? [:]
     }
 
     func save(_ f: Folder) {
         if let i = folders.firstIndex(where: { $0.id == f.id }) { folders[i] = f } else { folders.append(f) }
         persist()
     }
+    func includes(_ chat: String, in folder: ChatFolder) -> Bool { !(excluded[folder.rawValue] ?? []).contains(chat) }
+    func exclude(_ chat: String, from folder: ChatFolder) {
+        guard folder != .all else { return }
+        if includes(chat,in: folder) { excluded[folder.rawValue, default: []].append(chat); saveExclusions() }
+    }
+    func restore(_ chat: String, to folder: ChatFolder) { excluded[folder.rawValue]?.removeAll { $0 == chat }; saveExclusions() }
+    private func saveExclusions() { if let d = try? JSONEncoder().encode(excluded) { UserDefaults.standard.set(d,forKey: "lm_folder_excluded_" + uid) } }
     func move(from: IndexSet, to: Int) { folders.move(fromOffsets: from, toOffset: to); persist() }
     func visible(_ f: ChatFolder) -> Bool { f == .all || !hiddenBuiltins.contains(f.rawValue) }
     func setVisible(_ f: ChatFolder, _ on: Bool) {

@@ -210,6 +210,7 @@ final class NoteRec: ObservableObject {
     @Published var elapsed: Double = 0
     @Published var locked = false
     @Published var dragX: CGFloat = 0
+    @Published var dragY: CGFloat = 0
     @Published var finishing = false
     @Published var flash = false
     @Published var front = true
@@ -222,7 +223,7 @@ final class NoteRec: ObservableObject {
     private var ending = false
 
     /// Начать запись. locked — запись без удержания (с кнопками «Отправить» и «Удалить»)
-    func begin(chatId: String, replyTo: Int?, locked: Bool) async {
+    func begin(chatId: String, replyTo: Int?, locked: Bool, initialDragY: CGFloat = 0) async {
         guard !active else { return }
         guard CallManager.shared.state == .idle else { AppModel.shared.say("Нельзя записать кружок во время звонка"); return }
         self.chatId = chatId
@@ -234,6 +235,7 @@ final class NoteRec: ObservableObject {
         ending = false
         elapsed = 0
         dragX = 0
+        dragY = initialDragY
         front = true
 
         var asked = false
@@ -354,6 +356,7 @@ final class NoteRec: ObservableObject {
         finishing = false
         ending = false
         dragX = 0
+        dragY = 0
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
     }
 }
@@ -400,11 +403,13 @@ struct NoteGestureCatcher: UIViewRepresentable {
 struct VideoNoteOverlay: View {
     @ObservedObject private var note = NoteRec.shared
     @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var reveal: CGFloat { note.locked || reduced ? 1 : max(0.20,min(1,-note.dragY / 120)) }
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea()
-            Color.black.opacity(0.4).ignoresSafeArea()
+            Rectangle().fill(.ultraThinMaterial).ignoresSafeArea().opacity(Double(reveal))
+            Color.black.opacity(0.4 * Double(reveal)).ignoresSafeArea()
             // вспышка передней камеры — белый экран вокруг кружка
             Color.white.opacity(note.flash && note.front ? 1 : 0).ignoresSafeArea()
                 .animation(.easeInOut(duration: 0.25), value: note.flash)
@@ -425,7 +430,8 @@ struct VideoNoteOverlay: View {
                         .frame(width: 298, height: 298)
                         .animation(.linear(duration: 0.15), value: note.elapsed)
                 }
-                .scaleEffect(shown ? 1 : 0.35)
+                .scaleEffect(shown ? reveal : 0.15, anchor: .bottomTrailing)
+                .offset(x: reduced ? 0 : (1-reveal)*65,y: reduced ? 0 : (1-reveal)*155)
                 .opacity(shown ? 1 : 0)
                 .allowsHitTesting(false)
                 HStack(spacing: 8) {
@@ -483,6 +489,8 @@ struct VideoNoteOverlay: View {
                 }
             }
         }
+        .allowsHitTesting(note.locked)
+        .animation(reduced ? nil : .spring(response: 0.36,dampingFraction: 0.82),value: note.locked)
         .transition(.opacity)
         .onAppear {
             // кружок плавно «вырастает» при включении записи

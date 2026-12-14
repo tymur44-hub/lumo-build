@@ -43,6 +43,15 @@ final class AppModel: ObservableObject {
     /// Баннер нового сообщения внутри приложения (как в Telegram): показывается, даже если
     /// системные уведомления не разрешены — не зависит от разрешения на Notification
     @Published var banner: IncomingBanner?
+    @Published var peekRequest: PeekRequest?
+    func showPeek(_ chatId: String, folder: String? = nil, fromBanner: Bool = false) {
+        guard loggedIn, chat(chatId) != nil, peekRequest == nil else { return }
+        guard !(ExtraStore.shared.hasLock && ExtraStore.shared.locked) else { return }
+        bannerTask?.cancel(); banner = nil
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        peekRequest = PeekRequest(chatId: chatId, folder: folder, fromBanner: fromBanner)
+    }
+    func holdBanner() { bannerTask?.cancel() }
     private var bannerTask: Task<Void, Never>?
     func showBanner(_ b: IncomingBanner) {
         bannerTask?.cancel()
@@ -431,6 +440,7 @@ final class AppModel: ObservableObject {
     }
 
     func resetAfterLogout() {
+        peekRequest = nil; bannerTask?.cancel(); banner = nil
         banLoop?.cancel(); banLoop = nil; myBan = nil
         cachedProfiles = [:]; freshProfiles = []; profilesSaveTask?.cancel(); LocalCache.uid = ""
         UserDefaults.standard.set(false, forKey: "lm_sess_active")
@@ -1589,6 +1599,7 @@ final class AppModel: ObservableObject {
     }
 
     func markRead(_ chatId: String) {
+        guard peekRequest?.chatId != chatId else { return }
         if unseenReact[chatId] != nil { Task { await seenReactions(chatId) } }
         UnreadMarks.shared.set(chatId, false)   // ручная отметка «не прочитан» снимается, как только чат открыт
         guard let me = myId, isActive, let list = messages[chatId], let last = list.last(where: { $0.id > 0 }) else { return }
@@ -1881,6 +1892,7 @@ final class AppModel: ObservableObject {
 
     /// Сообщить собеседникам: печатаю («typing»), записываю голосовое («voice») или кружок («video»), закончил («stop»)
     func userTyping(_ chatId: String, act: String = "typing") {
+        guard peekRequest?.chatId != chatId else { return }
         guard let me = self.me else { return }
         let ch = typingChannels[chatId] ?? makeTypingChannel(chatId)
         typingChannels[chatId] = ch
@@ -2019,7 +2031,7 @@ final class AppModel: ObservableObject {
         if chat(m.chatId)?.isPrivate == true { Task { try? await Task.sleep(nanoseconds: 600_000_000); await Streaks.shared.load() } }
         if let sid = m.senderId, profiles[sid] == nil { Task { _ = await profile(sid) } }
         // чат открыт (в том числе если поверх него открыт профиль собеседника) — баннер не нужен
-        let visible = isActive && (openChatId == m.chatId || path.last == m.chatId)
+        let visible = isActive && peekRequest?.chatId != m.chatId && (openChatId == m.chatId || path.last == m.chatId)
         // «Не беспокоить»: обычные сообщения приходят без звука, баннера и уведомления; срочные — громко
         let urgent = m.meta.bool("urgent")
         let quiet = DNDStore.shared.active && !urgent
@@ -2053,7 +2065,7 @@ final class AppModel: ObservableObject {
             // Баннер внутри приложения — показываем всегда, пока Lumo открыт, независимо
             // от того, разрешены ли системные уведомления (их могли и не разрешить)
             // пока грузились данные, этот чат могли открыть — тогда баннер не показываем
-            if self.isActive && self.openChatId != m.chatId && self.path.last != m.chatId {
+            if self.isActive && self.peekRequest?.chatId != m.chatId && self.openChatId != m.chatId && self.path.last != m.chatId {
                 let av = (c?.isPrivate ?? true) ? c?.peerAvatar : c?.avatarURL
                 let col = (c?.isPrivate ?? true) ? (c?.peerColor ?? 0) : (c?.color ?? 0)
                 self.showBanner(IncomingBanner(id: "m\(m.id)", chatId: m.chatId, title: title, body: body, avatarURL: av, color: col))

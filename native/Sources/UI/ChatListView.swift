@@ -61,16 +61,16 @@ struct ChatListView: View {
         let base = model.chats.filter { !fstore.archived.contains($0.id) }
         switch folder {
         case .all: return base
-        case .privateChats: return base.filter { $0.isPrivate }
-        case .groups: return base.filter { $0.type == "group" }
-        case .channels: return base.filter { $0.isChannel }
+        case .privateChats: return base.filter { $0.isPrivate && fstore.includes($0.id,in: folder) }
+        case .groups: return base.filter { $0.type == "group" && fstore.includes($0.id,in: folder) }
+        case .channels: return base.filter { $0.isChannel && fstore.includes($0.id,in: folder) }
         }
     }
     private var archivedChats: [ChatItem] { model.chats.filter { fstore.archived.contains($0.id) } }
 
     /// число непрочитанных чатов в папке и есть ли среди них не заглушённые (тогда значок синий, иначе серый)
     private func count(_ f: ChatFolder) -> (Int, Bool) {
-        let u = model.chats.filter { $0.unread > 0 }
+        let u = model.chats.filter { $0.unread > 0 && fstore.includes($0.id,in: f) }
         let l: [ChatItem]
         switch f {
         case .all: return (0, false)
@@ -283,17 +283,7 @@ struct ChatListView: View {
                         model.path.append(c.id)
                     } label: { PinnedChatBubble(chat: c) }
                     .buttonStyle(BouncyButtonStyle(drop: true))
-                    .contextMenu {
-                        Button { Task { await model.setPinned(c.id, false) } } label: { Label("Открепить", systemImage: "pin.slash") }
-                        Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
-                            Label(c.muted ? "Включить уведомления" : "Выключить уведомления", systemImage: c.muted ? "bell" : "bell.slash")
-                        }
-                        if c.unread > 0 {
-                            Button { Task { await model.loadMessages(c.id); model.markRead(c.id) } } label: { Label("Прочитано", systemImage: "checkmark.message") }
-                        }
-                    } preview: {
-                        ChatPreviewCard(chat: c).environmentObject(model)
-                    }
+                    .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in model.showPeek(c.id, folder: ChatFolder.all.rawValue) })
                 }
             }
             .padding(.horizontal, 8).padding(.vertical, 6)
@@ -450,29 +440,10 @@ struct ChatListView: View {
                         SwipeChatRow(id: c.id, openId: $swipeOpen, leading: leadingSwipes(c), trailing: trailingSwipes(c)) {
                             Button { choose(c) } label: { ChatRow(chat: c) }.buttonStyle(RowButtonStyle())
                         }
-                            .contextMenu {
-                                Button { Task { await model.setPinned(c.id, !c.pinned) } } label: {
-                                    Label(c.pinned ? "Открепить" : "Закрепить", systemImage: c.pinned ? "pin.slash" : "pin")
-                                }
-                                Button { Task { await model.setMuted(c.id, !c.muted) } } label: {
-                                    Label(c.muted ? "Включить уведомления" : "Выключить уведомления", systemImage: c.muted ? "bell" : "bell.slash")
-                                }
-                                if c.unread > 0 {
-                                    Button { Task { await model.loadMessages(c.id); model.markRead(c.id) } } label: {
-                                        Label("Прочитано", systemImage: "checkmark.message")
-                                    }
-                                }
-                                if c.isPrivate {
-                                    Button { Task { await model.clearChat(c.id) } } label: {
-                                        Label("Очистить историю", systemImage: "eraser")
-                                    }
-                                }
-                                Button(role: .destructive) { deleting = c } label: {
-                                    Label(c.deleteTitle, systemImage: c.deleteIcon)
-                                }
-                            } preview: {
-                                ChatPreviewCard(chat: c).environmentObject(model)
-                            }
+                            .simultaneousGesture(LongPressGesture(minimumDuration: 0.42).onEnded { _ in
+                                guard !folderSwiping, swipeOpen == nil else { return }
+                                model.showPeek(c.id, folder: customFolder.map { "custom:" + $0 } ?? folder.rawValue)
+                            })
                     }
                 }
                 Color.clear.frame(height: 100)
@@ -562,6 +533,7 @@ struct ChatListView: View {
     }
 
     private func choose(_ chat: ChatItem) {
+        guard model.peekRequest == nil else { return }
         rememberResult(chat.id)
         endSearch()
         model.open(chat.id)

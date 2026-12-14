@@ -191,10 +191,12 @@ struct IncomingBannerView: View {
     @EnvironmentObject var model: AppModel
     let banner: IncomingBanner
     @State private var drag: CGFloat = 0
+    @State private var pulling = false
 
     var body: some View {
         // кнопка на всю площадь баннера: нажатие в любом месте (и на пустом справа) открывает чат
         Button {
+            guard !pulling else { return }
             let chatId = banner.chatId
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             model.banner = nil
@@ -217,9 +219,17 @@ struct IncomingBannerView: View {
         }
         .buttonStyle(BouncyButtonStyle(glass: false))
         .padding(.horizontal, 10)
-        .offset(y: min(drag, 0))
-        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { v in if v.translation.height < 0 { drag = v.translation.height } }
-            .onEnded { v in if v.translation.height < -20 { model.banner = nil } else { withAnimation(Motion.snappy) { drag = 0 } } })
+        .scaleEffect(x: 1 - min(0.06,max(0,drag / 1200)), y: 1 + min(0.8,max(0,drag / 110)), anchor: .top)
+        .offset(y: min(drag, 0) + max(0,drag) * 0.35)
+        .highPriorityGesture(DragGesture(minimumDistance: 8).onChanged { v in
+            if !pulling { pulling = true; model.holdBanner() }
+            drag = v.translation.height
+        }.onEnded { v in
+            if v.translation.height > 24 { model.showPeek(banner.chatId, fromBanner: true) }
+            else if v.translation.height < -20 { model.banner = nil }
+            else { withAnimation(Motion.snappy) { drag = 0 }; model.showBanner(banner) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { pulling = false }
+        })
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

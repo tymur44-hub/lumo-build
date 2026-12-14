@@ -19,6 +19,8 @@ final class FullSwipeBack: NSObject, UIGestureRecognizerDelegate {
         let key = ObjectIdentifier(nav)
         guard let edge = nav.interactivePopGestureRecognizer else { return }
         // SwiftUI при скрытой верхней панели сам выключает свайп назад и меняет делегата — каждый раз возвращаем
+        // Zoom owns its own interactive dismissal; never install a second pop there.
+        if #available(iOS 18, *), nav.topViewController?.preferredTransition != nil { edge.isEnabled = false; return }
         edge.isEnabled = true
         edge.delegate = self
         guard !installed.contains(key), let targets = edge.value(forKey: "targets") as? NSArray else { return }

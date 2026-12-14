@@ -22,6 +22,8 @@ struct ChatView: View {
     let chatId: String
     @Environment(\.dismiss) private var dismissChat
     var pushed = true
+    var peek = false
+    var onPeekExpand: () -> Void = {}
 
     @State private var text = ""
     @State private var openingMention = false
@@ -169,7 +171,8 @@ struct ChatView: View {
             .onAppear { if model.openInfoFor == chatId { model.openInfoFor = nil; showInfo = true } }
             .onChange(of: model.openInfoFor) { v in if v == chatId { model.openInfoFor = nil; showInfo = true } }
             // свайп вправо — назад (своя панель вместо системной, поэтому включаем его явно)
-            .background(SwipeBackInstaller().frame(width: 0, height: 0))
+            .background { if !peek { SwipeBackInstaller().frame(width: 0, height: 0) } }
+            .environment(\.lumoPeekMode, peek)
     }
 
     private var chatBody: some View {
@@ -254,9 +257,9 @@ struct ChatView: View {
         }
         .task(id: chat?.peerId) { if isBotChat, let pid = chat?.peerId { await model.loadBotMenu(pid) } }
         .onAppear {
-            model.openChatId = chatId
+            if !peek { model.openChatId = chatId }
             if text.isEmpty, editing == nil, let d = model.draft(chatId) { text = d }
-            Notifier.clear(chat: chatId)
+            if !peek { Notifier.clear(chat: chatId) }
             if model.demo == "profile" || model.demo == "qr" || model.demo == "contact" { showInfo = true }
             if model.demo == "select" { selecting = true; selected = [3, 5] }
             if model.demo == "menu" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { menuMsg = (model.messages[chatId] ?? []).first { $0.id == 4 } } }
@@ -270,19 +273,18 @@ struct ChatView: View {
         .onDisappear {
             ChatScrollMemory.save(chatId, atBottom ? nil : scrollInfo.anchorId)
             if editing == nil { model.setDraft(chatId, text) }
-            if model.openChatId == chatId { model.openChatId = nil }
+            if !peek && model.openChatId == chatId { model.openChatId = nil }
             AudioPlayer.shared.stop()
         }
         .task {
             if model.demo != nil { return }
             await model.loadMessages(chatId)
-            model.markRead(chatId)
-            applyPending()
+            if !peek { model.markRead(chatId); applyPending() }
             if let p = chat?.peerId, chat?.isPrivate == true { await dnd.loadPeers([p]) }
-            await model.loadViews(chatId)
+            if !peek { await model.loadViews(chatId) }
             if let p = chat?.peerId { await model.refreshProfile(p) }
         }
-        .onChange(of: model.messages[chatId]?.last?.id) { _ in model.markRead(chatId); Task { await model.loadViews(chatId) } }
+        .onChange(of: model.messages[chatId]?.last?.id) { _ in if !peek { model.markRead(chatId); Task { await model.loadViews(chatId) } } }
         .environment(\.openURL, OpenURLAction { url in
             if url.scheme == "lumo", url.host == "user" {
                 guard !openingMention else { return .handled }
@@ -319,7 +321,7 @@ struct ChatView: View {
             ChatInfoView(chatId: chatId, onSearch: {
                 Task { try? await Task.sleep(nanoseconds: 450_000_000); showSearch = true }
             })
-            // Use one standard interactive pop for the profile, not a second zoom recognizer.
+            .profileDestination(profileSpace)
         }
         .sheet(item: $forwarding) { b in ForwardView(messages: b.messages).environmentObject(model) }
         .modifier(TranslateHost(text: $translateText))
@@ -713,7 +715,7 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    Color.clear.frame(height: 6).id("bottom")
+                    Color.clear.frame(height: peek ? 22 : 6).contentShape(Rectangle()).onTapGesture { if peek { onPeekExpand() } }.id("bottom")
                         .onAppear { atBottom = true; newBelow = 0 }
                         .onDisappear { atBottom = false }
                     if feed.isEmpty, model.hasMore[chatId] != nil {
@@ -769,14 +771,16 @@ struct ChatView: View {
                     }
                 }
                 .padding(.horizontal, 8)
+                .background { if peek { Color.clear.contentShape(Rectangle()).onTapGesture { onPeekExpand() } } }
             }
+            .background { if peek { Color.clear.contentShape(Rectangle()).onTapGesture { onPeekExpand() } } }
             .rotationEffect(.degrees(180))
             .scaleEffect(x: -1, y: 1)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
                 refreshMentions()
-                restoreSpot = ChatScrollMemory.take(chatId)
+                restoreSpot = peek ? nil : ChatScrollMemory.take(chatId)
                 tryRestore(proxy)
             }
             .onChange(of: model.messages[chatId]?.count ?? 0) { _ in tryRestore(proxy) }
@@ -1063,10 +1067,11 @@ struct ChatView: View {
                     .padding(.leading, 6).padding(.trailing, 14).frame(minHeight: 46)
                     .contentShape(Capsule())
                     .lumoGlass(Capsule(), interactive: true)
-            .onTapGesture { showInfo = true }
+            .profileSource(profileSpace)
+            .onTapGesture { if peek { onPeekExpand() } else { showInfo = true } }
             .onLongPressGesture(minimumDuration: 0.38) { openInlineSearch() }
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction(named: Text("Открыть профиль")) { showInfo = true }
+            .accessibilityAction(named: Text("Открыть профиль")) { if peek { onPeekExpand() } else { showInfo = true } }
             .accessibilityAction(named: Text("Поиск по чату")) { openInlineSearch() }
         }
     }
@@ -1218,6 +1223,7 @@ func plural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
 
 struct ComposerView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.lumoPeekMode) private var peekMode
     let chatId: String
     @Binding var text: String
     @Binding var reply: Message?
@@ -1364,7 +1370,7 @@ struct ComposerView: View {
                             ComposerField(text: $text, focused: $focused, placeholder: Lang.tr("Сообщение"),
                                           textColor: UIColor(Theme.text), tint: UIColor(Theme.a1), placeholderColor: UIColor(Theme.muted))
                                 .padding(.leading, 16)
-                                .onChange(of: text) { t in if !t.isEmpty { model.userTyping(chatId) } }
+                                .onChange(of: text) { t in if !peekMode && !t.isEmpty { model.userTyping(chatId) } }
                             if text.count > 160 || text.filter({ $0 == "\n" }).count >= 3 {
                                 // длинный текст — открыть на весь экран
                                 Button { bigEdit = true } label: {
@@ -1491,44 +1497,41 @@ struct ComposerView: View {
 
     @State private var actSent = ""
     private func reportActivity() {
+        guard !peekMode else { return }
         let act = rec.recording ? "voice" : (NoteRec.shared.active ? "video" : "")
         if !act.isEmpty { model.userTyping(chatId, act: act); actSent = act }
         else if !actSent.isEmpty { model.userTyping(chatId, act: "stop"); actSent = "" }
     }
 
     private var recordingBar: some View {
-        HStack(spacing: 10) {
-            Circle().fill(Theme.danger).frame(width: 10, height: 10)
-                .opacity(Int(rec.elapsed * 2) % 2 == 0 ? 1 : 0.3)
-            Text(Fmt.duration(rec.elapsed)).font(.body.monospacedDigit())
-            // живая волна звука
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(Array(levels.suffix(28).enumerated()), id: \.offset) { _, l in
-                    Capsule().fill(Theme.a1.opacity(0.85)).frame(width: 2.5, height: max(3, 22 * l))
-                }
+        VStack(spacing: 3) {
+            HStack(spacing: 8) {
+                Circle().fill(Theme.danger).frame(width: 8,height: 8).opacity(Int(rec.elapsed * 2) % 2 == 0 ? 1 : 0.3)
+                Text(Fmt.duration(rec.elapsed)).font(.body.monospacedDigit()).fixedSize()
+                GeometryReader { g in
+                    let count = max(1, min(28,Int(g.size.width / 4.5)))
+                    let visible = Array(levels.suffix(count))
+                    HStack(spacing: 2) {
+                        ForEach(Array(visible.enumerated()),id: \.offset) { _, l in
+                            Capsule().fill(Theme.a1.opacity(0.85)).frame(width: 2.5,height: max(3,22*l))
+                        }
+                    }.frame(maxWidth: .infinity,maxHeight: .infinity,alignment: .trailing).clipped()
+                }.frame(height: 24).layoutPriority(1)
             }
-            .frame(height: 24)
-            .animation(.easeOut(duration: 0.08), value: levels.count)
-            Spacer(minLength: 4)
-            if voiceLocked {
-                Text("Запись без удержания").font(.subheadline).foregroundColor(Theme.muted)
-            } else {
-                HStack(spacing: 6) {
-                    Text(dragX < -60 ? "Отпустите для отмены" : "‹ Влево — отмена")
-                    if dragX > -60 { Image(systemName: "lock").font(.caption) }
-                }
-                .font(.subheadline).foregroundColor(dragX < -60 ? Theme.danger : Theme.muted)
-                .offset(x: max(-80, min(0, dragX)))
-            }
+            HStack(spacing: 5) {
+                if voiceLocked { Image(systemName: "lock.fill") }
+                Text(voiceLocked ? "Запись без удержания" : dragX < -60 ? "Отпустите для отмены" : "‹ Влево — отмена")
+                    .lineLimit(1).minimumScaleFactor(0.75)
+            }.font(.caption).foregroundColor(dragX < -60 && !voiceLocked ? Theme.danger : Theme.muted)
+                .frame(maxWidth: .infinity,minHeight: 16)
         }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 44)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(.horizontal, 12).padding(.vertical, 5)
+        .frame(minHeight: 48)
+        .background(Theme.panel,in: RoundedRectangle(cornerRadius: 22,style: .continuous))
         .onChange(of: rec.level) { l in
-            levels.append(min(1, max(0.05, CGFloat(l) * 1.6)))
-            if levels.count > 60 { levels.removeFirst(levels.count - 60) }
-        }
-        .onAppear { levels = [] }
+            levels.append(min(1,max(0.05,CGFloat(l)*1.6)))
+            if levels.count > 60 { levels.removeFirst(levels.count-60) }
+        }.onAppear { levels = [] }
     }
 
     /// Нажатие — переключить голосовое/кружок; удержание — сразу запись (вверх — без удержания, влево — отмена)
@@ -1536,7 +1539,7 @@ struct ComposerView: View {
         Image(systemName: videoMode ? "video.fill" : "mic.fill")
             .font(.system(size: 18, weight: .bold))
             .foregroundColor(.white)
-            .frame(width: rec.recording ? 54 : 44, height: rec.recording ? 54 : 44)
+            .frame(width: 44, height: 44)
             .lumoGlass(Circle(), interactive: true, tint: rec.recording ? Theme.danger : Theme.a1)
             .modifier(RecordingDrop(held: holding && !voiceLocked,
                                     level: rec.recording ? CGFloat(rec.level) : 0,
@@ -1565,9 +1568,10 @@ struct ComposerView: View {
                         let note = NoteRec.shared
                         if note.active && !note.locked {
                             note.dragX = v.translation.width
-                            if v.translation.height < -80 { note.lock() }
+                            note.dragY = v.translation.height
+                            if v.translation.height < -120 { note.lock() }
                         }
-                        if rec.recording && !voiceLocked && v.translation.height < -80 {
+                        if rec.recording && !voiceLocked && v.translation.height < -120 {
                             voiceLocked = true
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         }
@@ -1581,6 +1585,7 @@ struct ComposerView: View {
                             voiceLocked = false
                             let ok = await rec.start()
                             if !ok { model.say("Нет доступа к микрофону — разрешите его в Настройках iPhone") }
+                            if holding && dragY < -120 && !voiceLocked { voiceLocked = true; UIImpactFeedbackGenerator(style: .light).impactOccurred() }
                             if !holding && !voiceLocked { rec.cancel() }
                         }
                     }
@@ -1614,7 +1619,7 @@ struct ComposerView: View {
         showStickers = false
         let r = reply?.id
         reply = nil
-        Task { await NoteRec.shared.begin(chatId: chatId, replyTo: r, locked: locked) }
+        Task { await NoteRec.shared.begin(chatId: chatId, replyTo: r, locked: locked, initialDragY: dragY) }
     }
 
     private func finishVoice() {
