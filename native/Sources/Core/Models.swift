@@ -211,7 +211,7 @@ struct ChatItem: Identifiable, Equatable {
 
     var isSystemLumo: Bool { type == "channel" && title == "Lumo" && description == "Системное уведомление Lumo" && peerVerified && !isPublic }
     var isPrivate: Bool { type == "private" }
-    var isChannel: Bool { type == "channel" }
+    var isChannel: Bool { type == "channel" && !isSystemLumo }
     var displayName: String {
         if isPrivate { return peerName ?? peerUsername ?? "Пользователь" }
         return title ?? (isChannel ? "Канал" : "Группа")

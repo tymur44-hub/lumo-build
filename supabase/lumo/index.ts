@@ -319,6 +319,15 @@ async function handleNotify(messageId: number) {
   const { data: mem } = await db.from("lm_members").select("user_id,muted").eq("chat_id", m.chat_id);
   const targets = (mem || []).filter((x: { user_id: string; muted: boolean }) => x.user_id !== m.sender_id && !x.muted).map((x: { user_id: string }) => x.user_id);
   if (!targets.length) return;
+  if (typeof chat?.dm_key === "string" && chat.dm_key.startsWith("lumo_system:")) {
+    // Official notices never expose codes, region, account activity or message content on lock screens.
+    const body = "Новое уведомление безопасности. Откройте Lumo.";
+    await Promise.all([
+      pushUsers(targets, {title:"Lumo", body, tag:"c"+m.chat_id, chat:m.chat_id}, 300),
+      pushFcm(targets, {t:"msg",chat:String(m.chat_id),id:String(m.id),title:"Lumo",body,enc:"0"}, 300)
+    ]);
+    return;
+  }
   const { data: profs } = await db.from("lm_profiles").select("id,name,last_seen,app_active").in("id", [m.sender_id, ...targets]);
   const P = new Map((profs || []).map((p: { id: string }) => [p.id, p]));
   const realSender = (P.get(m.sender_id) as { name?: string })?.name || "Пользователь";
@@ -758,13 +767,13 @@ mem as (select m.chat_id, m.last_read_at, m.cleared_at from lm_members m join d 
 msgs as (
  select x.id, x.chat_id, x.sender_id, x.kind, x.body, x.meta, x.created_at, (x.created_at > coalesce(mem.last_read_at,'-infinity')) as unread
  from lm_messages x join mem on mem.chat_id=x.chat_id cross join d
- where x.sender_id<>d.user_id and not x.deleted and x.kind<>'system'
+ where x.sender_id is distinct from d.user_id and not x.deleted and x.kind<>'system'
    and x.created_at > coalesce(mem.cleared_at,'-infinity')
    and (x.created_at > d.since or x.created_at > coalesce(mem.last_read_at,'-infinity'))
    and not exists(select 1 from lm_blocks b where b.owner_id=d.user_id and b.blocked_id=x.sender_id))
 select (select count(*) from d) as found, (select count(*) from msgs where unread) as badge,
  coalesce((select json_agg(t order by t.created_at) from (
-   select msgs.id, msgs.chat_id, msgs.kind, left(msgs.body,300) as body, msgs.meta, msgs.created_at, c.type, c.title,
+   select msgs.id, msgs.chat_id, msgs.kind, case when c.dm_key like 'lumo_system:%' then 'Новое уведомление безопасности. Откройте Lumo.' else left(msgs.body,300) end as body, case when c.dm_key like 'lumo_system:%' then '{}'::jsonb else msgs.meta end as meta, msgs.created_at, c.type, c.title,
      coalesce(nullif(ct.alias,''), p.name, 'Пользователь') as sender
    from msgs cross join d join lm_chats c on c.id=msgs.chat_id
    left join lm_profiles p on p.id=msgs.sender_id

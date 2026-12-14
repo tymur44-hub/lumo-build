@@ -57,14 +57,16 @@ struct ChatInfoView: View {
             VStack(spacing: 16) {
                 GeometryReader { g in Color.clear.preference(key: ProfileScrollKey.self, value: g.frame(in: .named("pscroll")).minY) }.frame(height: 0)
                 if chat?.isPrivate == true, !saved { peerHero }
-                else if chat?.isPrivate == false { chatHero }
+                else if chat?.isSystemLumo == true {
+                    VStack(spacing: 12) { LumoSystemAvatar(size: 104); HStack(spacing: 5) { Text("Lumo").font(.title.bold()); Image(systemName: "checkmark.seal.fill").foregroundColor(Theme.a1) }; Text("Системное уведомление").foregroundColor(Theme.muted) }.padding(24)
+                } else if chat?.isPrivate == false { chatHero }
                 else { hero; actions }
                 if let c = chat {
                     if c.isSystemLumo { TGHint(text: "Официальный системный чат. Только Lumo может отправлять уведомления.") } else if c.isPrivate { privateSections(c) } else { groupSections(c) }
                     if model.isPremium && !c.isSystemLumo { PremiumChatRows(chat: c) }
                     // публикации и подарки собеседника + медиа, файлы, голосовые и ссылки — одной строкой вкладок
-                    SharedMediaSection(chatId: c.id,
-                                       profileUser: (c.isPrivate && !saved && !(c.peerBot || (model.profiles[c.peerId ?? ""]?.isBot ?? false))) ? c.peerId : nil)
+                    if !c.isSystemLumo { SharedMediaSection(chatId: c.id,
+                                       profileUser: (c.isPrivate && !saved && !(c.peerBot || (model.profiles[c.peerId ?? ""]?.isBot ?? false))) ? c.peerId : nil) }
                 }
                 Color.clear.frame(height: 20)
             }
@@ -93,7 +95,7 @@ struct ChatInfoView: View {
             if model.demo == "qr" { try? await Task.sleep(nanoseconds: 800_000_000); showQR = true }
             if model.demo == "contact" { try? await Task.sleep(nanoseconds: 1_200_000_000); aliasEdit = true }
             if model.demo != nil { return }
-            if let c = chat, !c.isPrivate { chatStyle = await model.chatStyle(c.id); members = await model.members(c.id) }
+            if let c = chat, !c.isPrivate, !c.isSystemLumo { chatStyle = await model.chatStyle(c.id); members = await model.members(c.id) }
             if let p = chat?.peerId { await model.refreshProfile(p) }
         }
         .sheet(isPresented: $aliasEdit) {
@@ -189,7 +191,9 @@ struct ChatInfoView: View {
                 }
             }
             if let c = c {
-                if c.isPrivate, !saved {
+                if c.isSystemLumo {
+                    Text("Системное уведомление").font(.system(size: 16)).foregroundColor(Theme.muted)
+                } else if c.isPrivate, !saved {
                     let online = model.isOnline(c.peerId)
                     if let t = model.typingText(c.id) {
                         Text(t).font(.system(size: 16)).foregroundColor(Theme.a2)

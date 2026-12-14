@@ -63,7 +63,7 @@ struct ChatListView: View {
         let base = model.chats.filter { !fstore.archived.contains($0.id) }
         switch folder {
         case .all: return base
-        case .privateChats: return base.filter { $0.isPrivate && fstore.includes($0.id,in: folder) }
+        case .privateChats: return base.filter { ($0.isPrivate || $0.isSystemLumo) && fstore.includes($0.id,in: folder) }
         case .groups: return base.filter { $0.type == "group" && fstore.includes($0.id,in: folder) }
         case .channels: return base.filter { $0.isChannel && fstore.includes($0.id,in: folder) }
         }
@@ -76,7 +76,7 @@ struct ChatListView: View {
         let l: [ChatItem]
         switch f {
         case .all: return (0, false)
-        case .privateChats: l = u.filter { $0.isPrivate }
+        case .privateChats: l = u.filter { $0.isPrivate || $0.isSystemLumo }
         case .groups: l = u.filter { $0.type == "group" }
         case .channels: l = u.filter { $0.isChannel }
         }

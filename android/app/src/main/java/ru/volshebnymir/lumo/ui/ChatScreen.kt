@@ -717,7 +717,7 @@ fun ChatMenu(c: ChatItem) {
             if(menuPage == "main") {
             item(Icons.Filled.Search, if (c.isChannel) "Поиск по каналу" else "Поиск по переписке") { AppModel.inlineSearchFor = c.id; AppModel.open(c.id) }
             item(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Без звука") { scope.launch { AppModel.setMuted(c.id, !c.muted) } }
-            if(AppModel.isPremium) androidx.compose.material3.DropdownMenuItem(text={Text("Оформление")},leadingIcon={Icon(Icons.Filled.Palette,null)},onClick={menuPage="style"})
+            if(AppModel.isPremium && !c.isSystemLumo) androidx.compose.material3.DropdownMenuItem(text={Text("Оформление")},leadingIcon={Icon(Icons.Filled.Palette,null)},onClick={menuPage="style"})
             androidx.compose.material3.DropdownMenuItem(text={Text("Управление чатом")},leadingIcon={Icon(Icons.Filled.Shield,null)},onClick={menuPage="manage"})
             } else {
             androidx.compose.material3.DropdownMenuItem(text={Text("Назад")},onClick={menuPage="main"})
@@ -959,7 +959,7 @@ private fun MessageRow(
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                 if (m.meta.bool("urgent")) UrgentTag()
                 Bubble(m, chat, mine, group && !mine && first, last, onReplyTap, album, onOpen, onLumen={lumenDlg=true})
-                if (chat?.isChannel != true) { Reactions(m, mine); TipPill(m, mine) }
+                if (chat?.isChannel != true && chat?.isSystemLumo != true) { Reactions(m, mine); TipPill(m, mine) }
             }
         }
         if (dx.value < -8f) {
@@ -1095,7 +1095,7 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
         if (chat?.isChannel == true && m.id>0 && !m.deleted) Reactions(m,mine,channel=true,onLumen=onLumen)
         BotButtons(m, mine)
         val grp = if (chat?.isChannel == true) Lumens.linked(chat.id) else null
-        LaunchedEffect(m.id) { if (m.id > 0 && !m.deleted) Lumens.request(m.id, grp != null) }
+        LaunchedEffect(m.id) { if (m.id > 0 && !m.deleted && chat?.isSystemLumo != true) Lumens.request(m.id, grp != null) }
         // время и галочки
         val read = mine && chat != null && chat.othersReadAt != null && !chat.othersReadAt.before(m.createdAt)
         Row(Modifier.align(Alignment.End).then(if (bare) Modifier.padding(top = 3.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 7.dp, vertical = 1.dp) else pad),

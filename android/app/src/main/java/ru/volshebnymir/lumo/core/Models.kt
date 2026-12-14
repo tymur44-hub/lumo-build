@@ -150,7 +150,7 @@ data class ChatItem(
 ) {
     val isSystemLumo get() = type == "channel" && title == "Lumo" && description == "Системное уведомление Lumo" && peerVerified
     val isPrivate get() = type == "private"
-    val isChannel get() = type == "channel"
+    val isChannel get() = type == "channel" && !isSystemLumo
     val displayName: String get() = if (isPrivate) peerName ?: peerUsername ?: "Пользователь" else title ?: if (isChannel) "Канал" else "Группа"
     val displayAvatar: String? get() = if (isPrivate) peerAvatar else avatarUrl
     val displayColor: Int get() = if (isPrivate) peerColor else color

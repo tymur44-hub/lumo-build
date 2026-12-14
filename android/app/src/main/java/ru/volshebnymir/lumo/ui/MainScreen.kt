@@ -55,6 +55,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -571,7 +572,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
             Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=4.dp).clip(RoundedCornerShape(24.dp)).background(p.panel)) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((k, t) in (listOf("all" to "Все", "private" to "Чаты", "group" to "Группы", "channel" to "Каналы", "unread" to "Непрочитанные").filter { FlowFolders.visible(it.first) } + FlowFolders.items.map { it.id to it.name })) {
-                    val n = when (k) { "private" -> unreadOf { it.isPrivate }; "group" -> unreadOf { it.type == "group" }; "channel" -> unreadOf { it.isChannel }; "unread" -> unreadOf { true }; else -> 0 }
+                    val n = when (k) { "private" -> unreadOf { it.isPrivate || it.isSystemLumo }; "group" -> unreadOf { it.type == "group" }; "channel" -> unreadOf { it.isChannel }; "unread" -> unreadOf { true }; else -> 0 }
                     if (Vice.on) VicePill(if (n > 0) "$t  $n" else t, folder == k) { folder = k }
                     else Pill(if (n > 0) "$t  $n" else t, folder == k) { folder = k }
                 }
@@ -581,7 +582,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
             }
             val archivedList = AppModel.chats.filter { ChatArchive.has(it.id) }
             val list = AppModel.chats.filter { !ChatArchive.has(it.id) }.filter {
-                FlowFolders.includes(folder,it.id) && when (folder) { "private" -> it.isPrivate; "group" -> it.type == "group"; "channel" -> it.isChannel; "unread" -> it.unread > 0; else -> true }
+                FlowFolders.includes(folder,it.id) && when (folder) { "private" -> it.isPrivate || it.isSystemLumo; "group" -> it.type == "group"; "channel" -> it.isChannel; "unread" -> it.unread > 0; else -> true }
             }
             if (folder == "all") AnnounceCard()
             // нажали «Чаты» на панели — наверх списка

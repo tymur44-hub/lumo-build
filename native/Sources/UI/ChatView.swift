@@ -638,6 +638,7 @@ struct ChatView: View {
 
     /// Реакции, доступные в этом чате (админ канала может ограничить или отключить)
     private var menuReactions: [String] {
+        guard chat?.isSystemLumo != true else { return [] }
         guard let a = lumens.allowed(chatId) else { return MessageRow.quick }
         return MessageRow.quick.filter { a.contains($0) } + a.filter { !MessageRow.quick.contains($0) }
     }
@@ -1106,6 +1107,7 @@ struct ChatView: View {
                 HStack(spacing: 4) {
                     Text(saved ? "Избранное" : (chat?.displayName ?? "")).font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text).lineLimit(1)
                     if chat?.isPrivate == true { NameBadges(bot: chat?.peerBot == true || (chat?.peerId.flatMap { model.profiles[$0]?.isBot } ?? false), premium: chat?.peerPremium == true || (chat?.peerId.flatMap { model.profiles[$0]?.premium } ?? false), emoji: chat?.peerId.flatMap { model.profiles[$0]?.emojiStatus }, verified: chat?.peerVerified == true || (chat?.peerId.flatMap { model.profiles[$0]?.verified } ?? false)) }
+                    else if chat?.isSystemLumo == true { Image(systemName: "checkmark.seal.fill").foregroundColor(Theme.a1).font(.caption) }
                     else if chat?.isPrivate == false, chat?.peerVerified == true { NameBadges(bot: false, premium: false, verified: true, kind: chat?.isChannel == true ? "канал" : "группа") }
                     if chat?.isPrivate == true && !saved && chat?.peerBot != true { StreakHeaderButton(chatId: chatId) { streakOpen = true } }
                 }
@@ -1142,6 +1144,7 @@ struct ChatView: View {
                 HStack(spacing: 4) {
                     Text(saved ? "Избранное" : (chat?.displayName ?? "")).font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text).lineLimit(1)
                     if chat?.isPrivate == true { NameBadges(bot: chat?.peerBot == true || (chat?.peerId.flatMap { model.profiles[$0]?.isBot } ?? false), premium: chat?.peerPremium == true || (chat?.peerId.flatMap { model.profiles[$0]?.premium } ?? false), emoji: chat?.peerId.flatMap { model.profiles[$0]?.emojiStatus }, verified: chat?.peerVerified == true || (chat?.peerId.flatMap { model.profiles[$0]?.verified } ?? false)) }
+                    else if chat?.isSystemLumo == true { Image(systemName: "checkmark.seal.fill").foregroundColor(Theme.a1).font(.caption) }
                     else if chat?.isPrivate == false, chat?.peerVerified == true { NameBadges(bot: false, premium: false, verified: true, kind: chat?.isChannel == true ? "канал" : "группа") }
                     if chat?.isPrivate == true && !saved && chat?.peerBot != true { StreakHeaderButton(chatId: chatId) { streakOpen = true } }
                 }
@@ -1192,8 +1195,8 @@ struct ChatView: View {
                 Button { Task { await model.setPinned(c.id, !c.pinned) } } label: {
                     Label(c.pinned ? "Открепить чат" : "Закрепить чат", systemImage: c.pinned ? "pin.slash" : "pin")
                 }
-                if model.isPremium { Button { model.premium { showBubSheet = true } } label: { Label("Цвет сообщений", systemImage: "paintpalette") } }
-                if model.isPremium && !c.isChannel {
+                if model.isPremium && !c.isSystemLumo { Button { model.premium { showBubSheet = true } } label: { Label("Цвет сообщений", systemImage: "paintpalette") } }
+                if model.isPremium && !c.isChannel && !c.isSystemLumo {
                     Button { model.premium { showWall = true } } label: { Label("Изменить обои ★", systemImage: "photo.artframe") }
                 }
                 if model.isPremium, !c.isChannel, c.isPrivate || c.isAdmin {
