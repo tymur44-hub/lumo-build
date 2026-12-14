@@ -175,7 +175,6 @@ struct PulseView: View {
                         MS2Heading(brand: "M.S • AI DIRECTOR", title: greeting + ", " + profile.profile.displayName + "!", subtitle: profile.profile.shopName)
                         Button { showEvents = true } label: { Image(systemName: "bell.badge").font(.title2).foregroundStyle(Theme.gold).frame(width: 44, height: 44).background(Theme.card, in: Circle()) }.buttonStyle(.plain)
                     }.studioEntrance(0, style: .focus)
-                    AIWorkbenchPanel(report: report).studioEntrance(1, style: .rise)
                     if let r = report {
                         HStack {
                             Label(r.periodTitle, systemImage: "calendar").font(.caption).foregroundStyle(.secondary)

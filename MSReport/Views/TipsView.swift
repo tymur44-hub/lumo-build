@@ -431,7 +431,6 @@ struct CafeSimulator: View {
     @State private var scenarioAnswer = ""
     @State private var scenarioStatus = ""
     @State private var scenarioLoading = false
-    @State private var scenarioConsent = false
     @State private var scenarioTask: Task<Void,Never>?
     private var revenue: Double { guests * check * days }
     private var profit: Double { revenue * (1 - cost / 100) - fixed }
@@ -474,18 +473,14 @@ struct CafeSimulator: View {
                     TextField("Вопрос или параметры", text: $scenarioSpeech.text, axis: .vertical).textFieldStyle(.roundedBorder)
                     if !scenarioSpeech.error.isEmpty { Text(scenarioSpeech.error).font(.caption).foregroundStyle(Theme.danger) }
                     Button("Применить названные параметры") { applySpokenScenario() }.buttonStyle(GhostButtonStyle()).disabled(scenarioSpeech.recording || scenarioLoading)
-                    Button { scenarioConsent = true } label: {
+                    Button { explainScenario() } label: {
                         Label(scenarioLoading ? "Анализирую…" : "Объяснить сценарий с MS AI", systemImage: "sparkles")
                     }.buttonStyle(GoldButtonStyle()).disabled(scenarioLoading || scenarioSpeech.recording)
                     if !scenarioStatus.isEmpty { Text(scenarioStatus).font(.caption).foregroundStyle(Theme.gold) }
-                    if !scenarioAnswer.isEmpty { Text(scenarioAnswer).font(.subheadline); Button("Озвучить") { StudioNarrator.shared.speak(scenarioAnswer) }.buttonStyle(GhostButtonStyle()) }
+                    if !scenarioAnswer.isEmpty { MSAIFormattedAnswer(answer: scenarioAnswer); Button("Озвучить") { StudioNarrator.shared.speak(scenarioAnswer) }.buttonStyle(GhostButtonStyle()) }
                 }.card()
             }.padding(18)
         }.animation(.easeOut(duration: 0.18), value: profit)
-        .alert("Запустить MS AI?", isPresented: $scenarioConsent) {
-            Button("Разрешить") { explainScenario() }
-            Button("Отмена", role: .cancel) {}
-        } message: { Text("В Cloudflare передаются только вопрос и рассчитанные параметры симуляции. Это не фактические показатели вашего бизнеса.") }
         .onDisappear { scenarioTask?.cancel(); scenarioSpeech.close() }
         .onChange(of: profit) { _,_ in scenarioTask?.cancel(); scenarioLoading = false; scenarioAnswer = "" }
     }
@@ -507,10 +502,11 @@ struct CafeSimulator: View {
     private func explainScenario() {
         let facts = "УСЛОВНЫЙ СЦЕНАРИЙ, НЕ ФАКТ: дней \(Int(days)), чеков/день \(guests), средний чек \(Fmt.rub(check)), переменные расходы \(cost)%, постоянные \(Fmt.rub(fixed)), выручка \(Fmt.rub(revenue)), расчётная прибыль до налогов \(Fmt.rub(profit))."
         let q = scenarioSpeech.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard UserDefaults.standard.bool(forKey: MSAIClient.consentKey) else { scenarioStatus = "Включите MS AI в настройках раздела."; return }
         scenarioLoading = true; scenarioStatus = ""; scenarioAnswer = ""
         scenarioTask = Task { @MainActor in
             do {
-                let text = try await MSAIClient.answer(q.isEmpty ? "Объясни результат сценария и риски" : q + ". Объясни текущий сценарий; не изменяй цифры без расчёта.", report: nil, previous: nil, history: [], scenarioFacts: facts, explicitConsent: true)
+                let text = try await MSAIClient.answer(q.isEmpty ? "Объясни результат сценария и риски" : q + ". Объясни текущий сценарий; не изменяй цифры без расчёта.", report: nil, previous: nil, history: [], scenarioFacts: facts)
                 guard !Task.isCancelled else { return }
                 scenarioAnswer = text
             } catch {
@@ -784,9 +780,7 @@ struct VoiceAnalystView: View {
     @ObservedObject private var narrator = StudioNarrator.shared
     @State private var thinking = false
     @State private var responseTask: Task<Void, Never>?
-    @State private var showPrivacy = false
     @AppStorage(MSAIClient.consentKey) private var aiConsent = false
-    @State private var showAIPrivacy = false
     @State private var dialogue: [MSAIClient.Turn] = []
     @State private var generatedByAI = false
 
@@ -836,7 +830,7 @@ struct VoiceAnalystView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Label(generatedByAI ? "Ответ MS AI" : "Ответ аналитика на устройстве", systemImage: "sparkles")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.gold)
-                        Text(fallback).font(.body).textSelection(.enabled)
+                        MSAIFormattedAnswer(answer: fallback)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button { speech.speak(fallback) } label: {
                             Label("Озвучить ещё раз", systemImage: "speaker.wave.2").font(.subheadline)
@@ -872,43 +866,15 @@ struct VoiceAnalystView: View {
                         HStack { Text(question).font(.subheadline); Spacer(); Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(Theme.gold) }.card(radius: 14)
                     }.buttonStyle(.plain)
                 }
-                Button {
-                    if aiConsent { aiConsent = false } else { showAIPrivacy = true }
-                } label: {
-                    Label(aiConsent ? "Отключить языковую модель MS AI" : "Включить языковую модель MS AI",
-                          systemImage: "brain.head.profile").font(.subheadline)
-                }.buttonStyle(GhostButtonStyle())
                 if !dialogue.isEmpty {
                     Button("Начать новый диалог") { responseTask?.cancel(); speech.close(); dialogue = []; fallback = ""; result = nil; notice = ""; thinking = false; generatedByAI = false }
                         .buttonStyle(.plain).foregroundStyle(Theme.gold)
                 }
                 Toggle("Озвучивать ответ", isOn: $aloud).tint(Theme.gold).font(.subheadline)
                     .onChange(of: aloud) { _, value in if !value { narrator.stop() } }
-                Button {
-                    if permission == "allowed" {
-                        permission = "denied"
-                    } else {
-                        showPrivacy = true
-                    }
-                } label: {
-                    Label(permission == "allowed" ? "Отключить расширенный анализ" : "Включить расширенный анализ",
-                          systemImage: "hand.raised").font(.footnote)
-                }.buttonStyle(.plain).foregroundStyle(.secondary)
                 Text("Исходные файлы остаются на iPhone. Расширенный анализ использует рассчитанные показатели, названия товаров, необходимые сведения о продажах и заданные вопросы с вашего разрешения.")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(18)
-        }
-        .alert("Включить M.S Intelligence?", isPresented: $showPrivacy) {
-            Button("Включить") { permission = "allowed" }
-            Button("Отмена", role: .cancel) {}
-        } message: {
-            Text("Для расширенного анализа будут отправляться рассчитанные показатели, названия товаров, необходимые сведения о продажах и заданные вопросы. Исходные файлы не отправляются.")
-        }
-        .alert("Подключить языковую модель MS AI?", isPresented: $showAIPrivacy) {
-            Button("Разрешить") { aiConsent = true }
-            Button("Отмена", role: .cancel) {}
-        } message: {
-            Text("Для генерации ответа сервер M.S передаст Cloudflare рассчитанные показатели, названия товаров и групп, вопрос и до четырёх предыдущих реплик. Исходные файлы, пароли и токены не передаются. Не включайте личные или конфиденциальные данные в вопросы. Доступ можно отключить в любой момент.")
         }
         .onChange(of: aiConsent) { _, _ in
             responseTask?.cancel()

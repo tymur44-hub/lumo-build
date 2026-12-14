@@ -223,7 +223,7 @@ enum MSAIClient {
         let error: String?
     }
     @MainActor static func generateLayout(_ description: String, limit: Int) async throws -> LayoutDraft {
-        guard let owner = WorkspaceAccount.shared.userID, StudioAccess.shared.extended, limit > 0 else { throw Failure.plan }
+        guard let owner = WorkspaceAccount.shared.userID, StudioAccess.shared.extended, limit > 0, reportAnalysisAllowed(owner: WorkspaceAccount.shared.userID) else { throw Failure.plan }
         let count = min(limit, 24)
         let token = try await WorkspaceAccount.shared.accessToken()
         guard WorkspaceAccount.shared.userID == owner, !Task.isCancelled else { throw Failure.invalid }
@@ -312,12 +312,13 @@ enum MSAIClient {
         rows.insert(contentsOf: limits.prefix(5), at: min(6, rows.count))
         return String(rows.joined(separator: "\n").prefix(5500))
     }
-    @MainActor static func answer(_ question: String, report: SalesReport?, previous: SalesReport?, history: [Turn], reportOwner: String? = nil, scenarioFacts: String? = nil, explicitConsent: Bool = false) async throws -> String {
+    @MainActor static func answer(_ question: String, report: SalesReport?, previous: SalesReport?, history: [Turn], reportOwner: String? = nil, scenarioFacts: String? = nil) async throws -> String {
         let owner = WorkspaceAccount.shared.userID
         func consentAllowed() -> Bool {
-            if explicitConsent { return true }
+            guard let owner = WorkspaceAccount.shared.userID,
+                  reportAnalysisAllowed(owner: owner) else { return false }
             if let reportOwner { return reportAnalysisAllowed(owner: reportOwner) }
-            return UserDefaults.standard.bool(forKey: consentKey)
+            return true
         }
         guard let owner, consentAllowed(), report?.isDemo != true, report != nil || scenarioFacts != nil else { throw Failure.invalid }
         if let reportOwner, reportOwner.caseInsensitiveCompare(owner) != .orderedSame { throw Failure.invalid }
