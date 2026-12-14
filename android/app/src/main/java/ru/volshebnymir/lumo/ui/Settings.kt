@@ -625,7 +625,7 @@ fun MsgPrivacyScreen() {
         TopBar("Сообщения")
         SectionTitle("Кто может отправлять мне сообщения")
         Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.panel)) {
-            listOf("all" to "Все", "premium" to "Контакты и Premium-подписчики").forEachIndexed { i, (v, t) ->
+            listOf("all" to "Все", "premium" to "Контакты и Premium-подписчики").filter { AppModel.isPremium || it.first == "all" }.forEachIndexed { i, (v, t) ->
                 val locked = v == "premium" && !AppModel.isPremium
                 Row(Modifier.fillMaxWidth().bouncy {
                     if (locked) AppModel.askPremium() else scope.launch { AppModel.setPrivacyKey("msg_prem", v) }
@@ -640,8 +640,8 @@ fun MsgPrivacyScreen() {
             }
         }
         Text("Вы можете запретить входящие сообщения от пользователей, которых нет в Вашем списке контактов и которым Вы не писали сами.", color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 30.dp))
-        Text("Подробнее о Lumo Premium", color = p.a1, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 30.dp, vertical = 8.dp).bouncy { AppModel.push(Screen.Premium) })
-        PaidPriceSection()
+        if (AppModel.isPremium) Text("Подробнее о Lumo Premium", color = p.a1, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 30.dp, vertical = 8.dp).bouncy { AppModel.push(Screen.Premium) })
+        if (AppModel.isPremium) PaidPriceSection()
     }
 }
 

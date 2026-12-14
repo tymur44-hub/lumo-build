@@ -1,5 +1,9 @@
 package ru.volshebnymir.lumo.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -80,19 +84,27 @@ fun FlowFolderEditor(onClose:()->Unit,onSelect:(String)->Unit) {
                     items(FlowFolders.items,key={it.id}) { folder ->
                         Row(Modifier.fillMaxWidth().padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically) {
                             Text(folder.icon+" "+folder.name,Modifier.weight(1f).clickable { editing=folder },color=p.text)
-                            RoundIcon(Icons.Filled.KeyboardArrowUp,32.dp) { FlowFolders.move(folder.id,-1) }
-                            RoundIcon(Icons.Filled.KeyboardArrowDown,32.dp) { FlowFolders.move(folder.id,1) }
+                            Box(Modifier.size(44.dp).pointerInput(folder.id) {
+                                var total=0f
+                                detectDragGesturesAfterLongPress(onDragStart={total=0f}) { change,delta ->
+                                    change.consume();total+=delta.y;val threshold=48.dp.toPx()
+                                    if(total>threshold){FlowFolders.move(folder.id,1);total-=threshold}
+                                    else if(total < -threshold){FlowFolders.move(folder.id,-1);total+=threshold}
+                                }
+                            },contentAlignment=Alignment.Center){Icon(Icons.Filled.DragHandle,"Изменить порядок",tint=p.muted)}
                         }
                     }
                 }
             } else {
                 var query by remember(f.id) { mutableStateOf("") }
+                var category by remember(f.id){mutableStateOf("all")}
                 Text(f.icon+" "+f.name.ifBlank { "Новая папка" }+" · "+f.chats.size,Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.accent).padding(18.dp),color=Color.White,style=MaterialTheme.typography.titleLarge)
                 OutlinedTextField(f.name,{ editing=f.copy(name=it) },label={Text("Название")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) { listOf("📁","⭐","❤️","💼","🏠","🎓","🎮").forEach { ic -> Text(ic,Modifier.clickable { editing=f.copy(icon=ic) }.padding(7.dp)) } }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) { listOf("all" to "Все","private" to "Личные","group" to "Группы","channel" to "Каналы").forEach{(k,t)->Pill(t,category==k){category=k}} }
                 OutlinedTextField(query,{query=it},label={Text("Поиск чатов")},singleLine=true,modifier=Modifier.fillMaxWidth())
                 LazyColumn(Modifier.weight(1f,fill=false)) {
-                    items(AppModel.chats.filter { it.displayName.contains(query,true) },key={it.id}) { chat ->
+                    items(AppModel.chats.filter { it.displayName.contains(query,true) && when(category){"private"->it.isPrivate;"group"->it.type=="group";"channel"->it.isChannel;else->true} },key={it.id}) { chat ->
                         Row(Modifier.fillMaxWidth().clickable { editing=f.copy(chats=if(chat.id in f.chats) f.chats-chat.id else f.chats+chat.id) }.padding(6.dp),verticalAlignment=Alignment.CenterVertically) {
                             Avatar(chat.displayName,chat.displayAvatar,chat.displayColor,36.dp)
                             Text(chat.displayName,Modifier.weight(1f).padding(start=10.dp),color=p.text)

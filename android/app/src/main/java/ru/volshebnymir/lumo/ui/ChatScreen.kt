@@ -201,7 +201,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
             ChatSpots.save(chatId, if (list.firstVisibleItemIndex > 2 && first != null) first.key to list.firstVisibleItemScrollOffset else null)
         }
     }
-    var restore by remember(chatId) { mutableStateOf(ChatSpots.take(chatId)) }
+    var restore by remember(chatId) { mutableStateOf(if (preview) null else ChatSpots.take(chatId)) }
     var loaded by remember { mutableStateOf(msgs.isNotEmpty()) }
     var flash by remember { mutableStateOf<Int?>(null) }
     var note by remember { mutableStateOf<NoteSession?>(null) }
@@ -281,6 +281,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     LaunchedEffect(newest) {
         if (previousNewest != null && newest != null && newest != previousNewest && msgs.size > 1 && (newest < 0 || System.currentTimeMillis()-msgs.last().createdAt.time < 10000)) freshId = newest
         previousNewest = newest
+        if (freshId != null) { delay(650); freshId = null }
     }
     LaunchedEffect(newest) {
         if (!preview) AppModel.markRead(chatId)
@@ -302,13 +303,14 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     }
 
     LaunchedEffect(rows.size,AppModel.pendingJump) {
-        if (preview) return@LaunchedEffect
+        if (preview || AppModel.stack.lastOrNull() != Screen.Chat(chatId)) return@LaunchedEffect
         val j = AppModel.pendingJump ?: return@LaunchedEffect
         val i = rows.indexOfFirst { it is Row2.Msg && it.m.id == j }
         if (i >= 0) { list.animateScrollToItem(i); flash = j; AppModel.pendingJump = null }
         else if (AppModel.hasMore[chatId] == true && loaded) { loaded = false; AppModel.loadMessages(chatId, older = true); loaded = true }
         else AppModel.pendingJump = null
     }
+    LaunchedEffect(flash,searching) { if (!searching && flash != null) { delay(1250); flash = null } }
     fun scrollTo(id: Int) {
         val i = rows.indexOfFirst { it is Row2.Msg && it.m.id == id }
         if (i >= 0) scope.launch { list.animateScrollToItem(i); flash = id; delay(1200); flash = null } else AppModel.say("Сообщение далеко в истории")
@@ -607,6 +609,7 @@ fun copy(ctx: Context, t: String) {
     AppModel.say("Скопировано")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatHeader(chatId: String, chat: ChatItem?, onSearch: () -> Unit = {}, preview: Boolean = false, onPreviewClose: () -> Unit = {}, onPreviewExpand: () -> Unit = {}) {
     val p = P
@@ -1364,7 +1367,7 @@ private fun Composer(
     var stickers by remember { mutableStateOf(false) }
     var level by remember { mutableFloatStateOf(0f) }
     val recorder = remember { VoiceRecorder(ctx) }
-    val limit = with(density) { 80.dp.toPx() }
+    val limit = with(density) { 120.dp.toPx() }
 
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult

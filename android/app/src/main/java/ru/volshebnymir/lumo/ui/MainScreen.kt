@@ -1,5 +1,13 @@
 package ru.volshebnymir.lumo.ui
 
+import androidx.compose.material.icons.filled.Folder
+
+import androidx.compose.material.icons.filled.Add
+
+import androidx.compose.runtime.DisposableEffect
+
+import androidx.compose.foundation.layout.fillMaxHeight
+
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -173,7 +181,7 @@ fun Root() {
             else if (PhoneStore.loaded && !PhoneStore.reminderShown && (PhoneStore.status == "remind" || PhoneStore.status == "skipped")) PhoneReminderDialog()
         }
         if (AppModel.loggedIn) { Ui.Overlays(); GroupCallOverlay(); IncomingGroupCallOverlay(); if (AppModel.demoId == null) FullScreenPrompt(); E2EDialogs(); DndSummaryDialog(); StreakCelebrationOverlay(); GameOverlay(); BannedOverlay() }
-        if (AppModel.loggedIn && !(Extra.hasLock && Extra.locked)) FlowNotificationHost(Modifier.align(Alignment.TopCenter).statusBarsPadding())
+        if (AppModel.loggedIn) FlowNotificationHost(Modifier.align(Alignment.TopCenter).statusBarsPadding())
         CallsUi.Overlay()
         if (AppModel.loggedIn) LockOverlay()
         if (ru.volshebnymir.lumo.core.RemoteConfig.needsUpdate) UpdateRequiredScreen()
@@ -439,7 +447,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
     var folder by remember { mutableStateOf("all") }
     var folderEditor by remember { mutableStateOf(false) }
     FlowFolders.sync()
-    LaunchedEffect(FlowFolders.items.size,AppModel.myId) { if (folder.startsWith("f:") && FlowFolders.items.none { it.id==folder }) folder="all" }
+    LaunchedEffect(FlowFolders.items.size,AppModel.myId,FlowFolders.visible(folder)) { if (!FlowFolders.visible(folder) || (folder.startsWith("f:") && FlowFolders.items.none { it.id==folder })) folder="all" }
     if (folderEditor) FlowFolderEditor(onClose = { folderEditor = false },onSelect = { folder = it; folderEditor = false })
     LaunchedEffect(AppModel.chats.size) { Streaks.load(force = false) }
     val results = remember { mutableStateListOf<SearchResult>() }
@@ -683,8 +691,10 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
     if (addFolder) FlowAddToFolder(c.id,{addFolder=false},{addFolder=false; onClose()})
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         val w = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val secure = ru.volshebnymir.lumo.core.Prot.map[c.id] == true
         SideEffect {
             try {
+                if (secure) w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 w?.setDimAmount(0.25f)
                 if (android.os.Build.VERSION.SDK_INT >= 31 && w != null) {
                     w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)

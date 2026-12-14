@@ -44,7 +44,7 @@ fun FlowNotificationHost(modifier:Modifier=Modifier) {
     val p=P
     val b=AppModel.flowBanner
     var peek by remember { mutableStateOf<String?>(null) }
-    if(Extra.hasLock && Extra.locked) { LaunchedEffect(Unit) { AppModel.flowBanner=null;peek=null };return }
+    if(Extra.hasLock && Extra.locked) { LaunchedEffect(Unit) { AppModel.flowBanner=null;peek=null;AppModel.peekChatId=null };return }
     peek?.let { id -> AppModel.chat(id)?.let { c -> ChatPreviewMenu(c,fromBanner=true) { peek=null } } }
     if(b!=null && peek==null) key(b.id) {
         var pull by remember { mutableFloatStateOf(0f) }
@@ -113,6 +113,13 @@ fun FlowAddToFolder(chatId:String,onClose:()->Unit,onDone:()->Unit) {
 fun FlowPersonMenu(userId:String,chat:ChatItem?,open:Boolean,onClose:()->Unit,onLumens:()->Unit,onGift:()->Unit,onReport:()->Unit,onBlock:()->Unit) {
     val p=P
     var page by remember(open){mutableStateOf("main")}
+    var style by remember{mutableStateOf(0)}
+    var confirmClear by remember{mutableStateOf(false)}
+    var confirmDelete by remember{mutableStateOf(false)}
+    if(chat!=null && style==1) BubbleColorDialog(chat.id){style=0}
+    if(chat!=null && style==2) ChatWallDialog(chat.id,chat.peerName,chat.isPrivate){style=0}
+    if(chat!=null && confirmClear) AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить историю?")},text={Text("Сообщения исчезнут только у вас")},confirmButton={TextButton({confirmClear=false;AppModel.scope.launch{AppModel.clearChat(chat.id)}}){Text("Очистить",color=p.danger)}},dismissButton={TextButton({confirmClear=false}){Text("Отмена")}})
+    if(chat!=null && confirmDelete) ChatDeleteFlow(chat){confirmDelete=false}
     val scope=rememberCoroutineScope()
     val bot=AppModel.profiles[userId]?.isBot==true || chat?.peerBot==true
     DropdownMenu(open,onClose) {
@@ -124,13 +131,21 @@ fun FlowPersonMenu(userId:String,chat:ChatItem?,open:Boolean,onClose:()->Unit,on
             }
             if(!bot) item("Контакт",Icons.Filled.Person){page="contact"}
             if(!bot && userId!=AppModel.myId) item("Люмены и подарки",Icons.Filled.CardGiftcard){page="gifts"}
+            if(chat!=null && AppModel.isPremium) item("Оформление",Icons.Filled.Palette){page="style"}
             item("Управление чатом",Icons.Filled.Shield){page="manage"}
         } else {
             item("Назад",Icons.Filled.KeyboardArrowLeft){page="main"}
             when(page) {
                 "contact" -> item(if(AppModel.isContact(userId))"Удалить из контактов" else "Добавить в контакты",Icons.Filled.Person){onClose();scope.launch{if(AppModel.isContact(userId)) AppModel.removeContact(userId) else AppModel.addContact(userId)}}
                 "gifts" -> { item("Отправить люмены",Icons.Filled.Diamond){onClose();onLumens()};item("Подарить подарок",Icons.Filled.CardGiftcard){onClose();onGift()} }
+                "style" -> if(chat!=null && AppModel.isPremium) {
+                    item("Цвет сообщений",Icons.Filled.Palette){onClose();style=1}
+                    if(!chat.isChannel) item("Обои чата",Icons.Filled.Wallpaper){onClose();style=2}
+                }
                 "manage" -> {
+                    if(chat!=null && AppModel.isPremium && !chat.isChannel) { val protected=Prot.on(chat.id);item(if(protected)"Разрешить копирование" else "Защита от копирования",Icons.Filled.Lock){onClose();scope.launch{Prot.set(chat.id,!protected)}} }
+                    if(chat!=null) item("Очистить историю",Icons.Filled.CleaningServices){onClose();confirmClear=true}
+                    if(chat!=null) item("Удалить чат",Icons.Filled.Delete,true){onClose();confirmDelete=true}
                     if(chat!=null) item(if(chat.pinned)"Открепить" else "Закрепить",Icons.Filled.PushPin){onClose();scope.launch{AppModel.setPinned(chat.id,!chat.pinned)}}
                     item(if(bot)"Остановить / запустить бота" else if(userId in AppModel.blockedByMe)"Разблокировать" else "Заблокировать",Icons.Filled.Block,true){onClose();if(bot)scope.launch{AppModel.setBotStopped(userId,chat?.id,userId !in AppModel.blockedByMe)} else if(userId in AppModel.blockedByMe)scope.launch{AppModel.setBlocked(userId,false)} else onBlock()}
                     item("Пожаловаться",Icons.Filled.Flag,true){onClose();onReport()}

@@ -59,10 +59,25 @@ import ru.volshebnymir.lumo.core.SearchResult
 @Composable
 fun TopBar(title: String, right: (@Composable () -> Unit)? = null) {
     val p = P
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        RoundIcon(Icons.AutoMirrored.Filled.ArrowBack) { AppModel.pop() }
-        Text(title, color = p.text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
-        right?.invoke()
+    val hero = when(title) {
+        "Уведомления и звуки" -> Icons.Filled.Notifications
+        "Конфиденциальность" -> Icons.Filled.Lock
+        "Данные и память" -> Icons.Filled.Storage
+        "Оформление" -> Icons.Filled.Palette
+        "Устройства" -> Icons.Filled.Devices
+        "Язык" -> Icons.Filled.Language
+        else -> null
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIcon(Icons.AutoMirrored.Filled.ArrowBack) { AppModel.pop() }
+            Text(if(hero==null) title else "", color = p.text, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f).padding(start = 4.dp))
+            right?.invoke()
+        }
+        if(hero!=null) Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=5.dp).clip(RoundedCornerShape(24.dp)).background(p.panel).padding(17.dp),verticalAlignment=Alignment.CenterVertically) {
+            Box(Modifier.size(54.dp).glassChip(RoundedCornerShape(17.dp)).background(p.a1.copy(alpha=.14f)),contentAlignment=Alignment.Center){ Icon(hero,null,tint=p.a1,modifier=Modifier.size(28.dp)) }
+            Text(title,color=p.text,fontWeight=FontWeight.Bold,fontSize=20.sp,modifier=Modifier.weight(1f).padding(start=14.dp))
+        }
     }
 }
 
@@ -316,58 +331,6 @@ fun PersonScreen(userId: String) {
                 }
                 pr?.musicUrl?.let { u -> ProfileMusicRow(u,pr.musicTitle,pr.musicArtist,light,Modifier.padding(horizontal=14.dp)) }
                 })
-            /* removed old scrolled actions */
-            /*
-                    RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, tint = if (light) Color.White else null, bg = if (light) Color.White.copy(alpha = 0.2f) else null) { AppModel.pop() }
-                    Spacer(Modifier.weight(1f))
-                    if (dm != null) ChatMenu(dm) else
-                Box {
-                    RoundIcon(Icons.Filled.MoreVert) { menu = true }
-                    androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Скопировать @" + (pr?.username ?: "")) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
-                            onClick = { menu = false; copy(ctx, "@" + (pr?.username ?: "")) })
-                        if (dm != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Поиск в чате") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
-                            onClick = { menu = false; AppModel.inlineSearchFor = dm.id; AppModel.open(dm.id) })
-                        if (dm != null) androidx.compose.material3.DropdownMenuItem(text = { Text("Очистить историю") }, leadingIcon = { Icon(Icons.Filled.CleaningServices, null) },
-                            onClick = { menu = false; scope.launch { AppModel.clearChat(dm.id) } })
-                        if (isBot) androidx.compose.material3.DropdownMenuItem(text = { Text(if (blocked) "Перезапустить бота" else "Остановить бота", color = p.danger) }, leadingIcon = { Icon(if (blocked) Icons.Filled.PlayArrow else Icons.Filled.Stop, null, tint = p.danger) },
-                            onClick = { menu = false; scope.launch { AppModel.setBotStopped(userId, dm?.id, !blocked) } })
-                        else androidx.compose.material3.DropdownMenuItem(text = { Text(if (blocked) "Разблокировать" else "Заблокировать", color = p.danger) }, leadingIcon = { Icon(Icons.Filled.Block, null, tint = p.danger) },
-                            onClick = { menu = false; if (blocked) scope.launch { AppModel.setBlocked(userId, false) } else confirmBlock = true })
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Пожаловаться", color = p.danger) }, leadingIcon = { Icon(Icons.Filled.Flag, null, tint = p.danger) },
-                            onClick = { menu = false; report = true })
-                    }
-                }
-                },
-                bottom = { light ->
-                Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (dm == null) GlassTile(Icons.Filled.ChatBubble, "Чат", light, Modifier.weight(1f)) { scope.launch { AppModel.openDM(userId) } }
-                    if (pr?.isBot != true && dm?.peerBot != true) {
-                        GlassTile(Icons.Filled.Call, "Звонок", light, Modifier.weight(1f)) {
-                            if (dm != null) call(dm, false) else scope.launch { AppModel.openDM(userId) }
-                        }
-                        GlassTile(Icons.Filled.Videocam, "Видео", light, Modifier.weight(1f)) {
-                            if (dm != null) call(dm, true) else scope.launch { AppModel.openDM(userId) }
-                        }
-                    }
-                    if (dm != null) GlassTile(if (dm.muted) Icons.Filled.NotificationsActive else Icons.Filled.NotificationsOff, if (dm.muted) "Звук" else "Без звука", light, Modifier.weight(1f)) {
-                        scope.launch { AppModel.setMuted(dm.id, !dm.muted) }
-                    }
-                    if (dm != null) GlassTile(Icons.Filled.Search, "Поиск", light, Modifier.weight(1f)) { AppModel.inlineSearchFor = dm.id; AppModel.open(dm.id) }
-                    Box(Modifier.weight(1f)) {
-                        GlassTile(Icons.Filled.MoreHoriz, "Ещё", light, Modifier.fillMaxWidth()) { more = true }
-                        androidx.compose.material3.DropdownMenu(more, { more = false }) {
-                            if (canPay) androidx.compose.material3.DropdownMenuItem(text = { Text("Отправить люмены") }, leadingIcon = { Icon(Icons.Filled.Diamond, null) },
-                                onClick = { more = false; sendLumens = true })
-                            if (canPay) androidx.compose.material3.DropdownMenuItem(text = { Text("Подарить подарок") }, leadingIcon = { Icon(Icons.Filled.CardGiftcard, null) },
-                                onClick = { more = false; giftShop = true })
-                            androidx.compose.material3.DropdownMenuItem(text = { Text("Скопировать @" + (pr?.username ?: "")) }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
-                                onClick = { more = false; copy(ctx, "@" + (pr?.username ?: "")) })
-                        }
-                    }
-                }
-                    pr?.musicUrl?.let { u -> ProfileMusicRow(u, pr.musicTitle, pr.musicArtist, light, Modifier.padding(horizontal = 14.dp, vertical = 0.dp).padding(top = 10.dp)) }
-                }) */
             Spacer(Modifier.height(14.dp))
             pr?.let { ChannelCard(it) }
             Card {
@@ -879,7 +842,7 @@ fun EditProfileScreen() {
                 CardDivider(68)
                 ProfileMusicEditRow()
                 CardDivider(68)
-                IconRow(Icons.Filled.Link, Color(0xFFFFB020), "Расширенный профиль", "Ссылки · Premium") { ru.volshebnymir.lumo.core.AppModel.premium { extraDlg = true } }
+                if (AppModel.isPremium) IconRow(Icons.Filled.Link, Color(0xFFFFB020), "Расширенный профиль", "Ссылки") { ru.volshebnymir.lumo.core.AppModel.premium { extraDlg = true } }
                 CardDivider(68)
                 IconRow(Icons.Filled.Campaign, Color(0xFFFFA33A), "Канал", me?.channelTitle ?: "Добавить") { channelPick = true }
             }
@@ -1046,7 +1009,7 @@ fun AppearanceScreen() {
         }
         Card {
             Text("Цвет", color = p.muted, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            Look.accents.withIndex().toList().chunked(6).forEach { row ->
+            Look.accents.withIndex().filter { AppModel.isPremium || !Look.accentPremium(it.index) }.chunked(6).forEach { row ->
                 Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { (i, ab) ->
                         Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(ab.first), Color(ab.second))))
@@ -1055,11 +1018,13 @@ fun AppearanceScreen() {
                     }
                 }
             }
-            Text("Нижний ряд — эксклюзивные цвета Premium", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+            if (AppModel.isPremium) Text("Нижний ряд — эксклюзивные цвета Premium", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
         }
         Card {
             Text("Фон чатов", color = p.muted, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            WALL_SECTIONS.forEach { (title, items) ->
+            WALL_SECTIONS.forEach { (title, rawItems) ->
+            val items = rawItems.filter { AppModel.isPremium || !wallIsPremium(it) }
+            if (items.isEmpty()) return@forEach
             Text(title, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
             val columns = if (items.size % 4 == 0) 4 else 3
             items.chunked(columns).forEach { row ->
@@ -1077,7 +1042,7 @@ fun AppearanceScreen() {
                 }
             }
             }
-            Text("Звёздочкой отмечены обои Premium", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+            if (AppModel.isPremium) Text("Звёздочкой отмечены обои Premium", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
         }
         Card {
             Text("Размер текста: ${Look.fontSize.toInt()}", color = p.muted, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
