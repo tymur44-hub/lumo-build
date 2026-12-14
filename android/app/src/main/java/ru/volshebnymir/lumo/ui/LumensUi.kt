@@ -259,7 +259,7 @@ fun LumenSendDialog(userId: String, msgId: Int? = null, onClose: () -> Unit) {
                         Text("$n ${lumenWord(n.toLong())} · ${AppModel.displayName(userId)}",color=p.muted)
                         GiftDetailRow("Статус","Успешно")
                         GiftDetailRow("Получатель",AppModel.displayName(userId))
-                        GradientButton("Готово",false,onClose)
+                        GradientButton("Готово", onClick = onClose)
                     } else {
                         GiftRecipientCard(userId)
                         if(step==1) {
@@ -292,7 +292,7 @@ fun LumenSendDialog(userId: String, msgId: Int? = null, onClose: () -> Unit) {
                             if(!valid && n>0) Text("Недостаточно люменов",color=p.danger,fontSize=13.sp)
                         }
                         failure?.let { Text(it,color=p.danger,fontSize=13.sp) }
-                        GradientButton(if(step==1) "Подтвердить перевод" else "Продолжить",busy) {
+                        GradientButton(if(step==1) "Подтвердить перевод" else "Продолжить", loading = busy, enabled = valid && !busy) {
                             if(valid && !busy) {
                                 if(step==0) { failure=null;review=true } else {
                                     busy=true;failure=null
