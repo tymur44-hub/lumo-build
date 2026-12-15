@@ -118,7 +118,7 @@ jobs:
           const assert=require('node:assert/strict');
           const fs=require('node:fs');
           const {JSDOM}=require('jsdom');
-          const dom=new JSDOM('<aside id="side"><div id="qbox"><label class="search"><input id="q"></label><button id="newBtn"></button></div><div id="list"></div><div id="folders"></div><nav id="tabs"></nav></aside><div id="chat"><header id="chathead"><button id="hSearch"></button></header><div id="insearch" class="hidden"><label class="search"><input id="iq"></label><span id="iqn"></span><button id="iqUp"></button><button id="iqDown"></button><button id="iqX"></button></div><div id="msgs"><div id="mw"></div></div></div>',{runScripts:'outside-only',url:'https://lumomess.ru'});
+          const dom=new JSDOM('<aside id="side"><div id="qbox"><label class="search"><input id="q"></label><button id="newBtn"></button></div><div id="list"></div><div id="folders"></div><nav id="tabs"></nav></aside><div id="chat"><header id="chathead"><div id="who">Alice</div><button id="hSearch"></button></header><div id="insearch" class="hidden"><label class="search"><input id="iq"></label><span id="iqn"></span><button id="iqUp"></button><button id="iqDown"></button><button id="iqX"></button></div><div id="msgs"><div id="mw"></div></div></div>',{runScripts:'outside-only',url:'https://lumomess.ru'});
           const w=dom.window;
           w.$=s=>w.document.querySelector(s);
           const person={chat_id:'a',type:'private',peer_id:'peer',last_id:1,peer_username:'alice',last_body:'hello',title:'Alice'};
@@ -146,6 +146,14 @@ jobs:
           assert.equal(w.$('#iq').placeholder,'Поиск по каналу');
           w.lumoNativeSearch.close();
           assert.equal(w.$('#lmsrch-nav').hidden,true);
-          dom.window.close();
-          console.log('Native search categories, channel and private search navigation: passed');
+          (async()=>{
+            const who=w.$('#who');let profiles=0;who.onclick=()=>profiles++;
+            const event=(type,x=20,y=20)=>{const e=new w.MouseEvent(type,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y});Object.defineProperty(e,'pointerId',{value:1});Object.defineProperty(e,'isPrimary',{value:true});return e};
+            w.S.cur='a';who.dispatchEvent(event('pointerdown'));who.dispatchEvent(event('pointerup'));who.click();assert.equal(profiles,1);assert.equal(w.$('#insearch').classList.contains('hidden'),true);
+            who.dispatchEvent(event('pointerdown'));w.document.dispatchEvent(event('pointermove',60,20));await new Promise(r=>setTimeout(r,410));assert.equal(w.$('#insearch').classList.contains('hidden'),true);
+            who.dispatchEvent(event('pointerdown'));await new Promise(r=>setTimeout(r,410));assert.equal(w.$('#insearch').classList.contains('hidden'),false);assert.equal(w.$('#iq').placeholder,'Поиск по переписке');who.dispatchEvent(event('pointerup'));who.click();assert.equal(profiles,1);
+            w.lumoNativeSearch.close();w.S.cur='b';who.dispatchEvent(event('pointerdown'));await new Promise(r=>setTimeout(r,410));assert.equal(w.$('#iq').placeholder,'Поиск по каналу');w.lumoNativeSearch.close();w.document.dispatchEvent(event('pointerup'));
+            assert.equal(w.document.getElementById('lmsrch-direct'),null);
+            dom.window.close();console.log('Native search categories, channel scope, long press, short click and gesture cancellation: passed');
+          })().catch(e=>{console.error(e);dom.window.close();process.exitCode=1});
           JS
