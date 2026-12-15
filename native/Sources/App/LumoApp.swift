@@ -81,16 +81,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        Task { @MainActor in APNsDiagnostics.shared.registered(deviceToken) }
-    }
-
-    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-        let detail = (error as NSError).localizedDescription
-        let code = (error as NSError).code
-        Task { @MainActor in APNsDiagnostics.shared.failed(detail: detail, code: code) }
-    }
-
     // приложение открыто: в открытом чате уведомление не показываем, в остальных — баннер
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -250,9 +240,9 @@ struct MainView: View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 if model.tab != .chats { VoicePlaybackBar() }
-                // The chat list owns its decoration inside its NavigationStack.
-                // Do not resize the navigation host during a push or interactive pop.
-                if model.tab != .chats && tabBarVisible && (model.tab != .settings || model.settingsPath.isEmpty) { SeasonalHeader() }
+                // Chats and settings own their decoration inside the root of their navigation stack.
+                // Never change the settings navigation host's height during push/pop.
+                if model.tab != .chats && model.tab != .settings && tabBarVisible { SeasonalHeader() }
                 Group {
                     switch model.tab {
                     case .chats: ChatListView()
@@ -267,15 +257,16 @@ struct MainView: View {
             .id(model.tab)
             .transition(.opacity)
             .animation(.easeInOut(duration: 0.16), value: model.tab)
-            if tabBarVisible {
-                FloatingTabBar(tab: $model.tab,
-                               chatsBadge: model.chats.filter { !$0.muted }.reduce(0) { $0 + $1.unread },
-                               settingsBadge: 0)
-                    .padding(.bottom, 4)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            FloatingTabBar(tab: $model.tab,
+                           chatsBadge: model.chats.filter { !$0.muted }.reduce(0) { $0 + $1.unread },
+                           settingsBadge: 0)
+                .padding(.bottom, 4)
+                .opacity(tabBarVisible ? 1 : 0)
+                .offset(y: tabBarVisible ? 0 : 100)
+                .allowsHitTesting(tabBarVisible)
+                .accessibilityHidden(!tabBarVisible)
+                .animation(.easeInOut(duration: 0.2), value: tabBarVisible)
         }
         .animation(.easeInOut(duration: 0.16), value: model.tab)
-        .animation(.easeInOut(duration: 0.2), value: tabBarVisible)
     }
 }

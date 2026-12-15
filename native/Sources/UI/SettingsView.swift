@@ -34,7 +34,10 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
+            VStack(spacing: 0) {
+                SeasonalHeader()
+                pinnedHeader
+                ScrollView {
                 VStack(spacing: 12) {
                     GeometryReader { g in Color.clear.preference(key: ProfileScrollKey.self, value: g.frame(in: .named("setscroll")).minY) }.frame(height: 0)
                     hero
@@ -86,12 +89,12 @@ struct SettingsView: View {
                 }
                 .padding(.top, 8)
             }
-            .overlay(alignment: .top) { pinnedHeader }
-            .task { await dashboardLumens.load() }
-            .coordinateSpace(name: "setscroll")
-            .onPull { y in
-                headerBlend = min(1, max(0, (-y - 70) / 70))
+                .coordinateSpace(name: "setscroll")
+                .onPull { y in
+                    headerBlend = min(1, max(0, (-y - 70) / 70))
+                }
             }
+            .task { await dashboardLumens.load() }
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .background(SwipeBackInstaller().frame(width: 0, height: 0))
@@ -204,7 +207,7 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .zIndex(1)
-        .background(Theme.bg.opacity(0.94).ignoresSafeArea(edges: .top))
+        .background(Theme.bg)
     }
 
     private var dashboardSearch: some View {
@@ -236,7 +239,6 @@ struct SettingsView: View {
     private var hero: some View {
         let me = model.me
         return VStack(spacing: 12) {
-            Color.clear.frame(height: 52)
             VStack(spacing: 14) {
                 HStack(spacing: 15) {
                     Button { path.append(.profile) } label: {
@@ -935,9 +937,6 @@ struct NotificationsView: View {
                 }
                 Text("Если смахнуть Lumo из списка открытых приложений, iOS его закроет — тогда уведомления придут только через Telegram-бота.")
                     .font(.footnote).foregroundColor(Theme.muted).padding(.horizontal, 24)
-
-                SectionTitle(text: "Экспериментальные уведомления")
-                APNsDiagnosticsView()
 
                 SectionTitle(text: "Режим тишины")
                 SettingsGroup {

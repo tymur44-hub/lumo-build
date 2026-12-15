@@ -60,7 +60,6 @@ struct PermissionsView: View {
         busy = true
         Task {
             _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-            await MainActor.run { UIApplication.shared.registerForRemoteNotifications() }
             _ = await AVCaptureDevice.requestAccess(for: .video)
             _ = await AVCaptureDevice.requestAccess(for: .audio)
             _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
