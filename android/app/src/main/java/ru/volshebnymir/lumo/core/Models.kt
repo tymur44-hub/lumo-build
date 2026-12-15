@@ -198,7 +198,19 @@ data class Message(
     val buttons: List<List<BotBtn>> get() = meta.optJSONArray("buttons")?.let { rows ->
         (0 until rows.length()).mapNotNull { i -> rows.optJSONArray(i)?.let { r -> (0 until r.length()).mapNotNull { k -> r.optJSONObject(k)?.let { b -> BotBtn(b.str("text") ?: "", b.str("data"), b.str("url"), b.str("web_app")) } } } }
     } ?: emptyList()
-    val preview: String get() = if (deleted) "Сообщение удалено" else if (kind == "file") "Файл: $fileName" else previewText(kind, body)
+    val preview: String get() {
+        if (deleted) return "Сообщение удалено"
+        when (meta.optJSONObject("story")?.optString("mode")) {
+            "share" -> return "Поделились историей"
+            "reply" -> return "Ответ на историю"
+        }
+        when (meta.optString("notice_type")) {
+            "location" -> return "Поделились геопозицией"
+            "live_location" -> return "Геопозиция в реальном времени"
+            "contact" -> return "Поделились контактом"
+        }
+        return if (kind == "file") "Файл: $fileName" else previewText(kind, body).ifBlank { "Новое сообщение" }
+    }
 
     companion object {
         fun from(j: JSONObject) = Message(

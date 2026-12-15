@@ -890,7 +890,16 @@ object AppModel {
                     if (encrypted != null) wire = encrypted
                     else if (chat(chatId)?.let { it.isPrivate && !it.peerBot && !isBotUser(it.peerId) } == true) throw ApiError("Ключ шифрования пока недоступен. Сообщение не отправлено", 409)
                 }
-                val row = jsonOf("chat_id" to chatId, "sender_id" to me, "kind" to kind, "meta" to meta)
+                val noticeMeta = JSONObject(meta.toString())
+                if (kind == "text") {
+                    when (ru.volshebnymir.lumo.ui.SpecialMsg.parse(body)) {
+                        is ru.volshebnymir.lumo.ui.SpecialMsg.Loc -> noticeMeta.put("notice_type", "location")
+                        is ru.volshebnymir.lumo.ui.SpecialMsg.Live -> noticeMeta.put("notice_type", "live_location")
+                        is ru.volshebnymir.lumo.ui.SpecialMsg.Contact -> noticeMeta.put("notice_type", "contact")
+                        else -> Unit
+                    }
+                }
+                val row = jsonOf("chat_id" to chatId, "sender_id" to me, "kind" to kind, "meta" to noticeMeta)
                 wire?.let { row.put("body", it) }; media?.let { row.put("media_url", it) }
                 replyTo?.let { row.put("reply_to", it) }; forwardedFrom?.let { row.put("forwarded_from", it) }
                 return Api.insert("lm_messages", row)

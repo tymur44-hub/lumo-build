@@ -366,8 +366,16 @@ struct Message: Identifiable, Equatable {
 
     var preview: String {
         if deleted { return "Сообщение удалено" }
+        if let story = meta["story"] as? JSON {
+            if story.str("mode") == "share" { return "Поделились историей" }
+            if story.str("mode") == "reply" { return "Ответ на историю" }
+        }
+        if meta.str("notice_type") == "location" { return "Поделились геопозицией" }
+        if meta.str("notice_type") == "live_location" { return "Геопозиция в реальном времени" }
+        if meta.str("notice_type") == "contact" { return "Поделились контактом" }
         if kind == "file" { return "Файл: " + fileName }
-        return Message.previewText(kind: kind, body: body)
+        let text = Message.previewText(kind: kind, body: body)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Новое сообщение" : text
     }
 }
 

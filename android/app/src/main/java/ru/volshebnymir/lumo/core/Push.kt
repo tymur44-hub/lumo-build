@@ -53,9 +53,11 @@ object Push {
             return
         }
 
-        // приложение живо и на связи — realtime уже покажет это сообщение
-        if (LumoService.running && Realtime.isOpen && AppModel.loggedIn) return
+        // A live socket is not proof that the realtime event was delivered.
+        // Keep the push as a fallback whenever the app is in the background.
         if (AppModel.isActive && AppModel.openChatId == chat) return
+        if (AppModel.chat(chat)?.muted == true) return
+        if (AppModel.isActive && Realtime.isOpen && AppModel.loggedIn) return
 
         val id = data["id"]?.toLongOrNull()?.toInt() ?: chat.hashCode()
         val title = data["title"]?.takeIf { it.isNotBlank() } ?: "Lumo"

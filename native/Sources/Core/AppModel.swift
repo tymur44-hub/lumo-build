@@ -1661,7 +1661,16 @@ final class AppModel: ObservableObject {
                 if let e = E2E.shared.encrypt(chatId, b) { wire = e }
                 else if let c = chat(chatId), c.isPrivate && !c.peerBot && !isBotUser(c.peerId) { throw APIError(message: "Ключ шифрования пока недоступен. Сообщение не отправлено", status: 409) }
             }
-            var row: JSON = ["chat_id": chatId, "sender_id": me, "kind": kind, "meta": meta]
+            // Only the message category is exposed for notifications, never coordinates or a live-session ID.
+            var noticeMeta = meta
+            if kind == "text", let special = SpecialMsg.parse(body) {
+                switch special {
+                case .location: noticeMeta["notice_type"] = "location"
+                case .live: noticeMeta["notice_type"] = "live_location"
+                case .contact: noticeMeta["notice_type"] = "contact"
+                }
+            }
+            var row: JSON = ["chat_id": chatId, "sender_id": me, "kind": kind, "meta": noticeMeta]
             if let b = wire { row["body"] = b }
             if let u = media { row["media_url"] = u }
             if let r = replyTo { row["reply_to"] = r }

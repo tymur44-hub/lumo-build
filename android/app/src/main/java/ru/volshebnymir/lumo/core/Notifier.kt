@@ -120,6 +120,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title).setContentText(body)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setGroup(chatId)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
