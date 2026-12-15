@@ -529,7 +529,12 @@ fun StoryArchiveScreen(postsOnly: Boolean, onClose: () -> Unit) {
                 GradientButton("Открыть редактор") { onClose(); Ui.addStory = true }
             }
         } else {
-            PlainField(query, { query = it }, "Поиск по историям")
+            androidx.compose.material3.OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("Поиск по историям", color = p.muted) },
+                leadingIcon = { Icon(Icons.Filled.Search, null, tint = p.muted) },
+                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)
+            )
             Spacer(Modifier.height(7.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf("Все", "Фото", "Видео").forEachIndexed { i, t -> Pill(t, filter == i) { filter = i } }
