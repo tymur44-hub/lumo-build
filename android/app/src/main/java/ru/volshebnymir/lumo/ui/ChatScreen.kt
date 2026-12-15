@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -398,7 +399,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                                     placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f))
                                     .flowMessageDrop(r.m.senderId == AppModel.myId, r.m.id, animateArrival)) {
                                 CompositionLocalProvider(FlowSearchTerm provides if (searching) searchText else "") { MessageRow(
-                                m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
+                                m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, allowQuickReaction = !preview, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
                                     if (preview) expandPreview()
                                     else if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }
@@ -899,10 +900,17 @@ private fun MessageRow(
     album: List<Message> = emptyList(), onOpen: (Message) -> Unit = {},
     onTap: (Message) -> Unit, onLong: (Message) -> Unit, onReply: (Message) -> Unit, onReplyTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    allowQuickReaction: Boolean = true,
 ) {
     val p = P
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val allowed = Lumens.allowed(chat?.id)
+    val quickHeart: (() -> Unit)? = if (allowQuickReaction && !selecting && m.id > 0 && !m.deleted &&
+        m.kind != "system" && chat?.isSystemLumo != true && (allowed == null || "❤️" in allowed)) {
+        { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); scope.launch { AppModel.react(m, "❤️") }; Unit }
+    } else null
     var lumenDlg by remember { mutableStateOf(false) }
     if (lumenDlg && chat != null) LumenReactDialog(m, chat.displayName) { lumenDlg = false }
     if (m.kind == "gift") { GiftMessageCard(m, chat); return }
@@ -913,7 +921,7 @@ private fun MessageRow(
         Row(modifier.fillMaxWidth().background(if (flash) p.a2.copy(alpha = 0.18f) else Color.Transparent).padding(horizontal = 8.dp, vertical = 3.dp)) {
             if (mineG) Spacer(Modifier.weight(1f))
             Column(Modifier.combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                onClick = {}, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) }),
+                onClick = { if (!allowQuickReaction) onTap(m) }, onDoubleClick = quickHeart, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) }),
                 horizontalAlignment = if (mineG) Alignment.End else Alignment.Start) {
                 if (chat?.type == "group" && !mineG) Text(AppModel.displayName(m.senderId), color = p.a2, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
                 if (m.kind == "dice") ThrowBubble(m, mineG) else GameBubble(m, mineG)
@@ -928,7 +936,7 @@ private fun MessageRow(
         Row(modifier.fillMaxWidth().background(if (flash) p.a2.copy(alpha = 0.18f) else Color.Transparent).padding(horizontal = 8.dp, vertical = 3.dp)) {
             if (mineC) Spacer(Modifier.weight(1f))
             Column(Modifier.combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                onClick = {}, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) }),
+                onClick = { if (!allowQuickReaction) onTap(m) }, onDoubleClick = quickHeart, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) }),
                 horizontalAlignment = if (mineC) Alignment.End else Alignment.Start) {
                 if (chat?.type == "group" && !mineC) Text(AppModel.displayName(m.senderId), color = p.a2, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp, bottom = 2.dp))
                 CapsuleCard(m, mineC, chat?.type == "group")
@@ -950,7 +958,6 @@ private fun MessageRow(
     }
     val mine = m.senderId == AppModel.myId
     val group = chat?.type == "group"
-    val scope = rememberCoroutineScope()
     val dx = remember { Animatable(0f) }
     val limit = with(density) { 70.dp.toPx() }
     val bgTarget = when { isSelected -> p.a1.copy(alpha = 0.18f); flash -> p.a2.copy(alpha = 0.18f); else -> Color.Transparent }
@@ -959,7 +966,7 @@ private fun MessageRow(
     Row(
         modifier.fillMaxWidth().background(bg)
             .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                onClick = { onTap(m) }, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) })
+                onClick = { onTap(m) }, onDoubleClick = quickHeart, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) })
             .pointerInput(m.id, selecting) {
                 if (selecting) return@pointerInput
                 var fired = false
@@ -992,7 +999,10 @@ private fun MessageRow(
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                 if (m.meta.bool("urgent")) UrgentTag()
                 Bubble(m, chat, mine, group && !mine && first, last, onReplyTap, album, onOpen, onLumen={lumenDlg=true})
-                if (chat?.isChannel != true && chat?.isSystemLumo != true) { Reactions(m, mine); TipPill(m, mine) }
+                if (chat?.isChannel != true && chat?.isSystemLumo != true) {
+                    if (bareReactionBubble(m, album)) Reactions(m, mine)
+                    TipPill(m, mine)
+                }
             }
         }
         if (dx.value < -8f) {
@@ -1002,19 +1012,24 @@ private fun MessageRow(
     }
 }
 
+private fun bareReactionBubble(m: Message, album: List<Message>): Boolean =
+    (!m.deleted && (m.kind == "video_note" || m.kind == "sticker")) ||
+        (m.kind == "text" && !m.deleted && m.replyTo == null && m.forwardedFrom.isNullOrEmpty() &&
+            m.meta.optJSONObject("story") == null && album.size <= 1 && NotoEmoji.isOnly(m.body))
+
 @Composable
 private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean, tail: Boolean, onReplyTap: (Int) -> Unit, album: List<Message> = emptyList(), onOpen: (Message) -> Unit = {}, onLumen: () -> Unit = {}) {
     val p = P
     // сообщение из одних эмодзи — без пузыря, крупные анимированные эмодзи
     val bigEmo = m.kind == "text" && !m.deleted && m.replyTo == null && m.forwardedFrom.isNullOrEmpty() && m.meta.optJSONObject("story")==null && album.size <= 1 && NotoEmoji.isOnly(m.body)
-    val bare = ((m.kind == "video_note" || m.kind == "sticker") && !m.deleted) || bigEmo
+    val bare = bareReactionBubble(m, album)
     val r = 18.dp; val small = 5.dp
     val shape = if (mine) RoundedCornerShape(r, r, if (tail) small else r, r) else RoundedCornerShape(r, r, r, if (tail) small else r)
     val fg = if (mine) Color.White else p.text
     val sub = if (mine) Color.White.copy(alpha = 0.75f) else p.muted
     val mod = if (bare) Modifier else Modifier.clip(shape).background(if (mine) (Extra.bubBrush(m.chatId) ?: (if (Vice.on) Vice.outBrush else p.out)) else SolidColor(p.bubble))
         .padding(if (m.kind == "image" || m.kind == "video") 4.dp else 10.dp, if (m.kind == "image" || m.kind == "video") 4.dp else 7.dp)
-    Column(mod) {
+    Column(mod.animateContentSize(animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f))) {
         val pad = if (m.kind == "image" || m.kind == "video") Modifier.padding(horizontal = 6.dp, vertical = 2.dp) else Modifier
         if (showName) Text(AppModel.displayName(m.senderId), color = p.nameColor(m.senderId?.let { AppModel.profiles[it]?.color } ?: 0),
             fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = pad)
@@ -1129,7 +1144,8 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
             else if (special != null) SpecialCard(special, fg, mine,m.chatId)
             else if (m.kind == "text") RichText(m.body, fg, mine, cmdChat = cmdChat) else RichText(m.body, fg, mine, Modifier.padding(horizontal = 6.dp, vertical = 3.dp), cmdChat)
         }
-        if (chat?.isChannel == true && m.id>0 && !m.deleted) Reactions(m,mine,channel=true,onLumen=onLumen)
+        if (chat?.isChannel == true && m.id>0 && !m.deleted) Reactions(m,mine,channel=true,onLumen=onLumen,insideBubble = !bare)
+        else if (!bare && !m.deleted && chat?.isSystemLumo != true) Reactions(m, mine, insideBubble = true)
         BotButtons(m, mine)
         val grp = if (chat?.isChannel == true) Lumens.linked(chat.id) else null
         LaunchedEffect(m.id) { if (m.id > 0 && !m.deleted && chat?.isSystemLumo != true) Lumens.request(m.id, grp != null) }
@@ -1247,33 +1263,64 @@ fun RichText(s: String, color: Color, mine: Boolean, modifier: Modifier = Modifi
     Text(marked, color = color, fontSize = if (onlyEmoji) 40.sp else Look.fontSize.sp, lineHeight = (Look.fontSize * 1.3f).sp, modifier = modifier)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:()->Unit={}) {
+private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:()->Unit={}, insideBubble:Boolean=false) {
     val p = P
     val scope = rememberCoroutineScope()
     val rs = AppModel.reactions[m.id].orEmpty()
     if (rs.isEmpty() && !channel) return
-    Row(Modifier.padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    FlowRow(Modifier.padding(top = 4.dp, bottom = if (insideBubble) 2.dp else 0.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if(channel) LumenReactChip(m,onLumen)
         rs.groupBy { it.emoji }.toList().sortedByDescending { it.second.size }.forEach { (e, l) ->
-            val my = l.any { it.userId == AppModel.myId }
-            // новая реакция: плашка упруго «пыжится», из неё разлетаются такие же эмодзи
-            var burst by remember(m.id, e) { mutableIntStateOf(if (!channel && ReactionFX.take(m.id.toLong(), e)) 1 else 0) }
-            val cnt = l.size
-            var last by remember(m.id, e) { mutableIntStateOf(cnt) }
-            LaunchedEffect(cnt) { if (cnt > last && ReactionFX.take(m.id.toLong(), e)) burst++; last = cnt }
-            val pop = remember(m.id, e) { androidx.compose.animation.core.Animatable(1f) }
-            LaunchedEffect(burst) { if (burst > 0) { pop.snapTo(1.3f); pop.animateTo(1f, androidx.compose.animation.core.spring(0.4f, androidx.compose.animation.core.Spring.StiffnessMedium)) } }
-            Box(contentAlignment = Alignment.Center) {
-                Row(Modifier.then(if(channel)Modifier else Modifier.popIn()).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(RoundedCornerShape(14.dp)).background(if (my) p.accent else SolidColor(p.panel)).bouncy { scope.launch { AppModel.react(m, e) } }
-                    .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(e, fontSize = 15.sp)
-                    androidx.compose.animation.AnimatedContent(cnt, transitionSpec = {
-                        (androidx.compose.animation.slideInVertically { it } + androidx.compose.animation.fadeIn()) togetherWith
-                            (androidx.compose.animation.slideOutVertically { -it } + androidx.compose.animation.fadeOut())
-                    }, label = "rc") { n -> Text(" $n", color = if (my) Color.White else p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+            key(m.id, e) {
+                val my = l.any { it.userId == AppModel.myId }
+                val cnt = l.size
+                val fresh = remember { !channel && ReactionFX.take(m.id.toLong(), e) }
+                val pop = remember { Animatable(if (fresh) 0.18f else 1f) }
+                var burst by remember { mutableIntStateOf(if (fresh) 1 else 0) }
+                var initial by remember { mutableStateOf(true) }
+                LaunchedEffect(cnt, my) {
+                    if (initial) {
+                        initial = false
+                        if (!fresh) return@LaunchedEffect
+                    } else {
+                        if (channel || !ReactionFX.take(m.id.toLong(), e)) return@LaunchedEffect
+                        burst++
+                        pop.snapTo(0.58f)
+                    }
+                    pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.58f, stiffness = 280f))
                 }
-                if (burst > 0 && !channel) EmojiBurst(e, burst)
+                val onAccent = insideBubble && mine
+                val fill = when {
+                    onAccent && my -> SolidColor(Color.White.copy(alpha = 0.32f))
+                    onAccent -> SolidColor(Color.White.copy(alpha = 0.15f))
+                    my -> SolidColor(p.a1.copy(alpha = 0.18f))
+                    insideBubble -> SolidColor(p.a1.copy(alpha = 0.08f))
+                    else -> SolidColor(p.panel)
+                }
+                val tint = if (onAccent) Color.White else if (my) p.a1 else p.text
+                Box(contentAlignment = Alignment.Center) {
+                    Row(Modifier.graphicsLayer {
+                        val k = pop.value
+                        scaleX = k
+                        scaleY = (k * 1.12f - 0.12f).coerceAtLeast(0.12f)
+                        alpha = (k * 2f).coerceIn(0f,1f)
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f,1f)
+                    }.clip(CircleShape).background(fill)
+                        .bouncy { scope.launch { AppModel.react(m, e) } }
+                        .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(e, fontSize = 15.sp)
+                        androidx.compose.animation.AnimatedContent(cnt, transitionSpec = {
+                            (androidx.compose.animation.slideInVertically { it } + fadeIn()) togetherWith
+                                (androidx.compose.animation.slideOutVertically { -it } + fadeOut())
+                        }, label = "rc") { n ->
+                            Text(" $n", color = tint, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (burst > 0 && !channel && !insideBubble) EmojiBurst(e, burst)
+                }
             }
         }
     }

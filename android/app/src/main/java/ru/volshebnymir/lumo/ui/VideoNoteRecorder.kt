@@ -37,7 +37,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.input.pointer.pointerInput
@@ -82,7 +88,22 @@ fun VideoNoteRecorder(chatId: String, session: NoteSession, replyTo: () -> Int?,
     }
     DisposableEffect(Unit) { onDispose { activity?.window?.let { w -> val a = w.attributes; a.screenBrightness = -1f; w.attributes = a } } }
     val maxZoom = camera?.cameraInfo?.zoomState?.value?.maxZoomRatio?.coerceAtMost(8f) ?: 1f
-    fun setZoom(z: Float) { zoom = z.coerceIn(1f, maxOf(1f, maxZoom)); runCatching { camera?.cameraControl?.setZoomRatio(zoom) } }
+    val zoomScope = rememberCoroutineScope()
+    var zoomReturn by remember { mutableStateOf<Job?>(null) }
+    fun setZoom(z: Float) {
+        val max = camera?.cameraInfo?.zoomState?.value?.maxZoomRatio?.coerceAtMost(8f) ?: 1f
+        zoom = z.coerceIn(1f, maxOf(1f, max))
+        runCatching { camera?.cameraControl?.setZoomRatio(zoom) }
+    }
+    fun returnZoom() {
+        zoomReturn?.cancel()
+        val activeCamera = camera ?: return
+        zoomReturn = zoomScope.launch {
+            Animatable(zoom).animateTo(1f, tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)) {
+                if (camera === activeCamera) setZoom(value)
+            }
+        }
+    }
     val previewView = remember { PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER; implementationMode = PreviewView.ImplementationMode.COMPATIBLE } }
     val grow = if (session.locked) 1f else (0.20f + session.pull*0.80f).coerceIn(0.20f,1f)
     BackHandler { recording?.stop(); send = false; onClose() }
@@ -108,6 +129,7 @@ fun VideoNoteRecorder(chatId: String, session: NoteSession, replyTo: () -> Int?,
 
     // камера: при перевороте пересоздаём и продолжаем запись заново
     LaunchedEffect(front) {
+        zoomReturn?.cancel()
         val providerF = ProcessCameraProvider.getInstance(ctx)
         val provider = runCatching { providerF.get() }.getOrNull() ?: run { AppModel.say("Камера недоступна"); onClose(); return@LaunchedEffect }
         recording?.let { r -> gen++; send = false; r.stop() }
@@ -151,9 +173,30 @@ fun VideoNoteRecorder(chatId: String, session: NoteSession, replyTo: () -> Int?,
     BoxWithConstraints(Modifier.fillMaxSize().background(if(session.locked)white else Color.Black.copy(alpha=.18f)).clickable(remember { MutableInteractionSource() }, null) {}, contentAlignment = Alignment.Center) {
         if(!session.locked){val t=session.pull.coerceIn(0f,1f);Box(Modifier.width(maxWidth*(1-t)+290.dp*t).height(maxHeight*(1-t)+290.dp*t).clip(RoundedCornerShape((28+117*t).dp)).background(Brush.linearGradient(listOf(Color.White.copy(alpha=.26f),Color.White.copy(alpha=.07f)))).border(1.dp,Color.White.copy(alpha=.55f),RoundedCornerShape((28+117*t).dp)))}
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(290.dp).scale(grow).pointerInput(Unit) {
-                detectTransformGestures { _, _, z, _ -> setZoom(zoom * z) }
-            }.pointerInput(Unit) { detectTapGestures(onDoubleTap = { setZoom(if (zoom > 1.5f) 1f else 2f) }) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(290.dp).scale(grow).pointerInput(camera) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var pinching = false
+                    try {
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val fingers = event.changes.count { it.pressed }
+                            if (fingers >= 2) {
+                                if (!pinching) { zoomReturn?.cancel(); pinching = true }
+                                val factor = event.calculateZoom()
+                                if (factor.isFinite() && factor > 0f) setZoom(zoom * factor)
+                                event.changes.forEach { if (it.pressed) it.consume() }
+                            } else if (pinching) break
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        // Returning on release/cancel mirrors the native iOS pinch gesture.
+                        if (pinching) returnZoom()
+                    }
+                }
+            }.pointerInput(camera) { detectTapGestures(onDoubleTap = {
+                zoomReturn?.cancel()
+                if (zoom > 1.5f) returnZoom() else setZoom(2f)
+            }) }, contentAlignment = Alignment.Center) {
                 AndroidView({ previewView }, Modifier.size(280.dp).clip(CircleShape))
                 Canvas(Modifier.fillMaxSize()) {
                     drawCircle(Color.White.copy(alpha = 0.15f), style = Stroke(5.dp.toPx()))
@@ -165,7 +208,7 @@ fun VideoNoteRecorder(chatId: String, session: NoteSession, replyTo: () -> Int?,
             Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.Gray.copy(alpha = 0.35f)).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(1f, 2f, 3f).filter { it <= maxOf(1f, maxZoom) }.forEach { z ->
                     val on = kotlin.math.abs(zoom - z) < 0.25f
-                    Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) Color.White else Color.Transparent).bouncy { setZoom(z) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(40.dp).clip(CircleShape).background(if (on) Color.White else Color.Transparent).bouncy { zoomReturn?.cancel(); setZoom(z) }, contentAlignment = Alignment.Center) {
                         Text(if (on || z == 1f) String.format(java.util.Locale.US, "%.1f×", if (on) zoom else z).replace(".0×", "×") else "${z.toInt()}×",
                             color = if (on) Color.Black else Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
