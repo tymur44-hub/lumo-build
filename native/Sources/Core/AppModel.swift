@@ -1386,14 +1386,32 @@ final class AppModel: ObservableObject {
         (try? await API.shared.rpc("lm_story_viewers", ["p_id": s.id])) as? [JSON] ?? []
     }
 
-    func replyStory(_ s: StoryItem, text: String) async {
+    func resolveStory(_ id: Int) async -> StoryItem? {
+        guard let rows = (try? await API.shared.rpc("lm_stories_feed")) as? [JSON] else { return nil }
+        applyStories(rows)
+        return stories.flatMap(\.items).first { $0.id == id }
+    }
+
+    func replyStory(_ s: StoryItem, text: String) async -> Bool {
         do {
-            guard let cid = try await API.shared.rpc("lm_open_dm", ["p_other": s.userId]) as? String, let me = myId else { return }
-            let body = "Ответ на историю" + (s.caption.isEmpty ? "" : " «" + String(s.caption.prefix(60)) + "»") + ":\n" + text
-            _ = try await API.shared.insert("lm_messages", ["chat_id": cid, "sender_id": me, "kind": "text", "body": body,
-                                                             "meta": ["story": ["id": s.id, "kind": s.kind, "url": s.mediaURL] as JSON]])
-            say("Ответ отправлен")
-        } catch { say(error.localizedDescription) }
+            guard await resolveStory(s.id) != nil else { say("История больше недоступна"); return false }
+            guard let cid = try await API.shared.rpc("lm_open_dm", ["p_other": s.userId]) as? String else { return false }
+            await prep(cid)
+            guard chat(cid) != nil else { say("Не удалось открыть личный чат"); return false }
+            let ok = await send(chatId: cid, kind: "text", body: text,
+                meta: ["story": ["id": s.id, "kind": s.kind, "owner": s.userId, "mode": "reply"]])
+            if ok { say("Ответ отправлен") }
+            return ok
+        } catch { say(error.localizedDescription); return false }
+    }
+
+    func shareStory(_ s: StoryItem, to cid: String) async -> Bool {
+        guard let fresh = await resolveStory(s.id), !fresh.noShot, chat(cid)?.canPost == true else {
+            say("История недоступна для пересылки"); return false
+        }
+        // A reference, not a media copy: the recipient must independently have access to the story.
+        return await send(chatId: cid, kind: "text", body: "История",
+            meta: ["story": ["id": s.id, "kind": s.kind, "owner": s.userId, "mode": "share"]])
     }
 
     // MARK: - вход на компьютере по QR-коду

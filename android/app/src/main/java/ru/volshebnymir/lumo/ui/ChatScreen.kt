@@ -976,7 +976,7 @@ private fun MessageRow(
 private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean, tail: Boolean, onReplyTap: (Int) -> Unit, album: List<Message> = emptyList(), onOpen: (Message) -> Unit = {}, onLumen: () -> Unit = {}) {
     val p = P
     // сообщение из одних эмодзи — без пузыря, крупные анимированные эмодзи
-    val bigEmo = m.kind == "text" && !m.deleted && m.replyTo == null && m.forwardedFrom.isNullOrEmpty() && album.size <= 1 && NotoEmoji.isOnly(m.body)
+    val bigEmo = m.kind == "text" && !m.deleted && m.replyTo == null && m.forwardedFrom.isNullOrEmpty() && m.meta.optJSONObject("story")==null && album.size <= 1 && NotoEmoji.isOnly(m.body)
     val bare = ((m.kind == "video_note" || m.kind == "sticker") && !m.deleted) || bigEmo
     val r = 18.dp; val small = 5.dp
     val shape = if (mine) RoundedCornerShape(r, r, if (tail) small else r, r) else RoundedCornerShape(r, r, r, if (tail) small else r)
@@ -997,6 +997,10 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
                 Avatar(pr?.name?:m.forwardedFrom.orEmpty(),pr?.avatarUrl,pr?.color?:0,20.dp)
                 Text(pr?.name?:m.forwardedFrom.orEmpty(),color=if(mine)Color.White else p.a1,fontSize=13.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
+        }
+        if(!m.deleted) m.meta.optJSONObject("story")?.let { st ->
+            val sid=st.optInt("id")
+            if(sid>0) StoryReplyQuote(sid,st.optString("kind"),st.optString("mode")=="share",mine)
         }
         m.replyTo?.let { rid ->
             val q = AppModel.findMessage(rid, m.chatId)
@@ -1780,5 +1784,31 @@ private fun LumoSystemCodePanel(chatId: String) {
         }
         note?.let { Text(it, color = p.muted, fontSize = 12.sp) }
         Text("🔒 Официальный системный чат Lumo", color = p.muted, fontSize = 12.sp)
+    }
+}
+
+
+@Composable
+private fun StoryReplyQuote(id:Int,kind:String,shared:Boolean,mine:Boolean) {
+    val p=P;val scope=rememberCoroutineScope()
+    var loading by remember(id){mutableStateOf(false)}
+    val story=AppModel.stories.asSequence().flatMap{it.items.asSequence()}.firstOrNull{it.id==id}
+    val ink=if(mine)Color.White else p.a1
+    Row(Modifier.padding(vertical=3.dp).clip(RoundedCornerShape(10.dp)).background(ink.copy(alpha=.13f)).bouncy {
+        if(!loading){loading=true;scope.launch{
+            val fresh=AppModel.resolveStory(id)
+            loading=false
+            if(fresh==null)AppModel.say("История больше недоступна") else Ui.openStory(fresh.userId,fresh.id)
+        }}
+    }.padding(7.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Box(Modifier.width(3.dp).height(46.dp).clip(RoundedCornerShape(3.dp)).background(ink))
+        if(story!=null && story.kind!="video" && !story.noShot) AsyncImage(story.mediaUrl,null,Modifier.size(38.dp,48.dp).clip(RoundedCornerShape(7.dp)),contentScale=ContentScale.Crop)
+        else Icon(if(kind=="video")Icons.Filled.PlayCircle else Icons.Filled.Photo,null,tint=ink,modifier=Modifier.size(36.dp))
+        Column {
+            Text(if(shared)"История" else "Ответ на историю",color=ink,fontWeight=FontWeight.Bold,fontSize=13.sp)
+            Text(if(story==null)"Открыть историю" else if(kind=="video")"Видео · История" else "Фото · История",color=ink.copy(alpha=.8f),fontSize=12.sp)
+        }
+        if(loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp),color=ink,strokeWidth=2.dp)
+        else Icon(Icons.Filled.ChevronRight,null,tint=ink,modifier=Modifier.size(15.dp))
     }
 }

@@ -78,7 +78,11 @@ struct StoryViewer: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let startUser: String
+    var startId: Int? = nil
 
+    @State private var orderedIDs: [String] = []
+    @State private var shareItem: StoryItem?
+    @State private var sendingReply = false
     @State private var gi = 0
     @State private var ii = 0
     @State private var progress: Double = 0
@@ -97,16 +101,19 @@ struct StoryViewer: View {
     @FocusState private var replyFocused: Bool
     private let tick = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
 
-    private var groups: [StoryGroup] { model.stories }
+    private var groups: [StoryGroup] { orderedIDs.isEmpty ? model.stories : orderedIDs.compactMap { id in model.stories.first { $0.userId == id } } }
     private var group: StoryGroup? { groups.indices.contains(gi) ? groups[gi] : nil }
     private var item: StoryItem? { group.flatMap { $0.items.indices.contains(ii) ? $0.items[ii] : nil } }
     private var mine: Bool { group?.userId == model.myId }
-    private var isPaused: Bool { paused || manualPause || replyFocused || viewers != nil || confirmDelete || closing }
+    private var isPaused: Bool { paused || manualPause || replyFocused || viewers != nil || confirmDelete || closing || shareItem != nil || sendingReply }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let s = item {
+                VStack(spacing: 0) {
+                ZStack {
+                Color(white: 0.075)
                 Group {
                     if s.noShot && !mine { ScreenShield { media(s) } } else { media(s) }
                 }
@@ -171,9 +178,13 @@ struct StoryViewer: View {
                             .frame(maxWidth: .infinity)
                             .background(LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom))
                     }
-                    footer(s)
                 }
                 .padding(.horizontal, 10).padding(.top, 8)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                footer(s).padding(.horizontal, 10).padding(.top, 12).background(Color.black)
+                }
             }
         }
         .mask(RoundedRectangle(cornerRadius: dragY > 0 ? 28 : 0, style: .continuous).ignoresSafeArea())
@@ -183,13 +194,18 @@ struct StoryViewer: View {
         .background(StoryClearBackground())
         .onAppear {
             withAnimation(reducedMotion ? nil : .spring(response: 0.38, dampingFraction: 0.87)) { entered = true }
+            orderedIDs = model.stories.map(\.userId)
             gi = groups.firstIndex { $0.userId == startUser } ?? 0
-            if let g = group, g.userId != model.myId { ii = g.items.firstIndex { !$0.seen } ?? 0 }
+            if let id = startId {
+                guard let index = group?.items.firstIndex(where: { $0.id == id }) else { model.say("История больше недоступна"); dismiss(); return }
+                ii = index
+            } else if let g = group, g.userId != model.myId { ii = g.items.firstIndex { !$0.seen } ?? 0 }
             show()
         }
         .onReceive(tick) { _ in step() }
         .onChange(of: isPaused) { value in if value { player?.pause() } else { player?.play() } }
         .onDisappear { loadTask?.cancel(); loadTask = nil; player?.pause(); player = nil }
+        .sheet(item: $shareItem) { item in StoryForwardSheet(story:item).environmentObject(model).presentationDetents([.large]) }
         .sheet(item: $viewers, onDismiss: { paused = false }) { v in
             ViewersSheet(rows: v.rows)
         }
@@ -199,7 +215,7 @@ struct StoryViewer: View {
             }
             Button("Отмена", role: .cancel) { paused = false }
         }
-        .statusBarHidden(true)
+        .preferredColorScheme(.dark)
     }
 
     private func closeFlow() {
@@ -231,14 +247,24 @@ struct StoryViewer: View {
                 }
                 Spacer()
             } else {
-                TextField("Ответить…", text: $reply)
+                TextField("Ответить сообщением…", text: $reply)
                     .focused($replyFocused)
                     .foregroundColor(.white)
                     .padding(.horizontal, 16).frame(height: 44)
-                    .background(Color.black.opacity(0.32), in: Capsule())
-                    .overlay(Capsule().stroke(Color.white.opacity(0.28), lineWidth: 1))
+                    .background(Color(white:0.13), in: Capsule())
                     .onChange(of: replyFocused) { f in paused = f }
                     .onSubmit { sendReply(s) }
+                if reply.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                    if !s.noShot {
+                        Button { shareItem = s } label: {
+                            Image(systemName:"arrowshape.turn.up.right").font(.system(size:25,weight:.regular)).foregroundColor(.white).frame(width:42,height:44)
+                        }.buttonStyle(BouncyButtonStyle(drop:true)).accessibilityLabel("Переслать историю")
+                    }
+                } else {
+                    Button { sendReply(s) } label: {
+                        Image(systemName:"arrow.up").font(.headline).foregroundColor(.white).frame(width:42,height:42).background(Theme.accent,in:Circle())
+                    }.disabled(sendingReply).buttonStyle(BouncyButtonStyle(drop:true))
+                }
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     Task { await model.reactStory(s) }
@@ -249,12 +275,7 @@ struct StoryViewer: View {
                         .scaleEffect(s.liked ? 1.12 : 1)
                         .animation(.spring(response: 0.3, dampingFraction: 0.5), value: s.liked)
                 }
-                if !reply.isEmpty {
-                    Button { sendReply(s) } label: {
-                        Image(systemName: "arrow.up").font(.headline).foregroundColor(.white).frame(width: 44, height: 44)
-                            .background(Circle().fill(Theme.accent))
-                    }
-                }
+
             }
         }
         .padding(.bottom, 12)
@@ -262,10 +283,13 @@ struct StoryViewer: View {
 
     private func sendReply(_ s: StoryItem) {
         let t = reply.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty else { return }
-        reply = ""
-        replyFocused = false
-        Task { await model.replyStory(s, text: t) }
+        guard !t.isEmpty, !sendingReply else { return }
+        sendingReply = true
+        Task {
+            let ok = await model.replyStory(s, text: t)
+            if ok { reply = ""; replyFocused = false }
+            sendingReply = false
+        }
     }
 
     private func ago(_ d: Date) -> String {
@@ -1030,5 +1054,48 @@ private enum StorySilentVideo {
             guard exporter.status == .completed else { return nil }
             return try Data(contentsOf:out)
         } catch { return nil }
+    }
+}
+
+
+private struct StoryForwardSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let story: StoryItem
+    @State private var search = ""
+    @State private var selected: Set<String> = []
+    @State private var busy = false
+    var body: some View {
+        NavigationStack {
+            VStack(spacing:12) {
+                TextField("Поиск чатов",text:$search).padding(12).background(Theme.panel,in:RoundedRectangle(cornerRadius:16)).padding(.horizontal)
+                Text("Историю смогут открыть только пользователи, которым она доступна.").font(.caption).foregroundColor(Theme.muted).padding(.horizontal)
+                ScrollView {
+                    LazyVStack(spacing:3) {
+                        ForEach(model.chats.filter { $0.canPost && (search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search)) }) { c in
+                            Button { if selected.contains(c.id) { selected.remove(c.id) } else { selected.insert(c.id) } } label: {
+                                HStack {
+                                    Text(c.displayName).foregroundColor(Theme.text)
+                                    Spacer()
+                                    Image(systemName:selected.contains(c.id) ? "checkmark.circle.fill":"circle").foregroundColor(selected.contains(c.id) ? Theme.a1 : Theme.muted)
+                                }.padding(14).background(Theme.panel,in:RoundedRectangle(cornerRadius:14))
+                            }.buttonStyle(.plain)
+                        }
+                    }.padding(.horizontal)
+                }
+                Button {
+                    busy=true
+                    Task {
+                        var count=0
+                        for id in selected { if await model.shareStory(story,to:id) { count += 1 } }
+                        busy=false
+                        if count>0 { model.say("История переслана"); dismiss() }
+                    }
+                } label: { Text(busy ? "Отправляем…" : "Переслать").font(.headline).foregroundColor(.white).frame(maxWidth:.infinity).padding(15).background(Theme.accent,in:Capsule()) }
+                    .disabled(selected.isEmpty || busy).opacity(selected.isEmpty ? 0.5:1).padding()
+            }.background(Theme.bg).navigationTitle("Переслать историю").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.cancellationAction){ Button("Отмена"){dismiss()}.disabled(busy) } }
+                .interactiveDismissDisabled(busy)
+        }
     }
 }

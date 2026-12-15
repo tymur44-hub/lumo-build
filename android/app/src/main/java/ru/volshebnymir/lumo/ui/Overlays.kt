@@ -97,6 +97,8 @@ import java.util.concurrent.Executors
 /** Окна поверх всего приложения: истории, QR-коды */
 object Ui {
     var storyUser by mutableStateOf<String?>(null)
+    var storyId by mutableStateOf<Int?>(null)
+    fun openStory(user:String,id:Int){storyId=id;storyUser=user}
     var addStory by mutableStateOf(false)
     var qrMine by mutableStateOf(false)
     var qrScan by mutableStateOf(false)
@@ -105,7 +107,7 @@ object Ui {
 
     @Composable
     fun Overlays() {
-        storyUser?.let { StoryViewer(it) { storyUser = null } }
+        storyUser?.let { user -> key(user,storyId){StoryViewer(user,storyId){storyUser=null;storyId=null}} }
         androidx.compose.animation.AnimatedVisibility(addStory,enter=androidx.compose.animation.scaleIn(initialScale=.18f,transformOrigin=androidx.compose.ui.graphics.TransformOrigin(.16f,.2f),animationSpec=androidx.compose.animation.core.spring(dampingRatio=.83f,stiffness=300f))+androidx.compose.animation.fadeIn(),exit=androidx.compose.animation.scaleOut(targetScale=.18f,transformOrigin=androidx.compose.ui.graphics.TransformOrigin(.16f,.2f))+androidx.compose.animation.fadeOut()) { AddStoryScreen { addStory=false } }
         storyArchive?.let { m -> StoryArchiveScreen(m == "posts") { storyArchive = null } }
         androidx.compose.animation.AnimatedVisibility(qrMine, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(420), initialScale = 0.88f), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(220), targetScale = 0.92f)) { MyQRScreen { qrMine = false } }
@@ -164,13 +166,16 @@ fun StoriesBar() {
 }
 
 @Composable
-fun StoryViewer(startUser: String, onClose: () -> Unit) {
+fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
     val p = P
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val groups = AppModel.stories.toList()
+    val order=remember { AppModel.stories.map{it.userId} }
+    val groups=order.mapNotNull{uid->AppModel.stories.firstOrNull{it.userId==uid}}
+    var shareStory by remember { mutableStateOf<StoryItem?>(null) }
+    var sendingReply by remember { mutableStateOf(false) }
     var gi by remember { mutableIntStateOf(groups.indexOfFirst { it.userId == startUser }.coerceAtLeast(0)) }
-    var ii by remember { mutableIntStateOf(0) }
+    var ii by remember { mutableIntStateOf(groups.getOrNull(gi)?.items?.indexOfFirst { it.id==startId }?.takeIf{it>=0} ?: 0) }
     var progress by remember { mutableFloatStateOf(0f) }
     var paused by remember { mutableStateOf(false) }
     var manualPause by remember { mutableStateOf(false) }
@@ -185,7 +190,8 @@ fun StoryViewer(startUser: String, onClose: () -> Unit) {
     if (groups.isEmpty()) { LaunchedEffect(Unit) { onClose() }; return }
     val g = groups.getOrNull(gi) ?: run { LaunchedEffect(Unit) { onClose() }; return }
     // начинаем с первой непросмотренной
-    LaunchedEffect(gi) { ii = g.items.indexOfFirst { !it.seen && g.userId != AppModel.myId }.takeIf { it >= 0 } ?: 0 }
+    var initial by remember { mutableStateOf(true) }
+    LaunchedEffect(gi) { if(initial && startId!=null){initial=false;if(g.items.none{it.id==startId}){AppModel.say("История больше недоступна");onClose()}}else{initial=false;ii=g.items.indexOfFirst { !it.seen && g.userId != AppModel.myId }.takeIf { it >= 0 } ?: 0} }
     val s = g.items.getOrNull(ii) ?: g.items.first()
     val mine = g.userId == AppModel.myId
     fun next() {
@@ -195,7 +201,7 @@ fun StoryViewer(startUser: String, onClose: () -> Unit) {
     fun prev() { if (ii > 0) ii-- else if (gi > 0) gi--; progress = 0f }
     var videoDur by remember(s.id) { mutableLongStateOf(0L) }
     LaunchedEffect(s.id) { AppModel.viewStory(s); progress = 0f }
-    val isPaused = paused || manualPause || closing || reply.isNotEmpty() || viewers != null || confirmDelete
+    val isPaused = paused || manualPause || closing || reply.isNotEmpty() || viewers != null || confirmDelete || shareStory!=null || sendingReply
     LaunchedEffect(s.id, isPaused) {
         if (isPaused || s.kind == "video") return@LaunchedEffect
         while (progress < 1f) { delay(50); progress += 50f / 5000f }
@@ -219,6 +225,8 @@ fun StoryViewer(startUser: String, onClose: () -> Unit) {
                 onDragCancel = { dragY = 0f; paused = false },
             ) { _, d -> dragY = (dragY + d).coerceAtLeast(0f); paused = true }
         }) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()){
+        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF131313))){
         Box(Modifier.fillMaxSize().pointerInput(s.id) {
             detectTapGestures(
                 onPress = { paused = true; tryAwaitRelease(); paused = false },
@@ -248,7 +256,7 @@ fun StoryViewer(startUser: String, onClose: () -> Unit) {
                 AndroidView({ PlayerView(it).apply { useController = false; this.player = player } }, Modifier.fillMaxSize(), update = { it.player = player })
             } else AsyncImage(coil.request.ImageRequest.Builder(ctx).data(s.mediaUrl).crossfade(180).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
-        Column(Modifier.statusBarsPadding().padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 g.items.forEachIndexed { i, _ ->
                     val f = if (i < ii) 1f else if (i == ii) progress.coerceIn(0f, 1f) else 0f
@@ -269,10 +277,10 @@ fun StoryViewer(startUser: String, onClose: () -> Unit) {
                 RoundIcon(Icons.Filled.Close, size=40.dp, tint = Color.White,bg=Color.White.copy(alpha=.14f)) { closeFlow() }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().imePadding().padding(12.dp)) {
-            if (s.caption.isNotEmpty()) Text(s.caption, color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.45f)).padding(10.dp))
-            Spacer(Modifier.height(10.dp))
+        if (s.caption.isNotEmpty()) Text(s.caption, color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).padding(10.dp))
+        }
+        Column(Modifier.fillMaxWidth().background(Color.Black).padding(horizontal=10.dp,vertical=12.dp)) {
             if (mine) Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.15f)).bouncy {
                     scope.launch { viewers = AppModel.storyViewers(s) }
@@ -284,17 +292,20 @@ fun StoryViewer(startUser: String, onClose: () -> Unit) {
                 Spacer(Modifier.weight(1f))
                 RoundIcon(Icons.Filled.Delete, tint = Color.White, bg = Color.White.copy(alpha = 0.15f)) { confirmDelete = true }
             } else Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(22.dp)).padding(horizontal = 14.dp, vertical = 12.dp)) {
-                    if (reply.isEmpty()) Text("Ответить…", color = Color.White.copy(alpha = 0.6f))
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Color(0xFF222222)).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    if (reply.isEmpty()) Text("Ответить сообщением…", color = Color.White.copy(alpha = 0.6f))
                     BasicTextField(reply, { reply = it; paused = it.isNotEmpty() }, textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Color.White), modifier = Modifier.fillMaxWidth())
                 }
                 Spacer(Modifier.width(8.dp))
                 if (reply.isNotBlank()) RoundIcon(Icons.AutoMirrored.Filled.Send, tint = Color.White, bg = p.a1) {
-                    val t = reply.trim(); reply = ""; paused = false; scope.launch { AppModel.replyStory(s, t) }
-                } else RoundIcon(if (s.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (s.liked) Color(0xFFFF3B5C) else Color.White) { scope.launch { AppModel.reactStory(s) } }
+                    if(!sendingReply){sendingReply=true; val t=reply.trim();scope.launch{if(AppModel.replyStory(s,t)){reply="";paused=false};sendingReply=false}}
+                } else if(!s.noShot) RoundIcon(Icons.Filled.Shortcut,tint=Color.White,bg=Color.Transparent){shareStory=s}
+                RoundIcon(if (s.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, tint = if (s.liked) Color(0xFFFF3B5C) else Color.White,bg=Color.Transparent) { scope.launch { AppModel.reactStory(s) } }
             }
         }
+        }
     }
+    shareStory?.let { item -> StoryForwardPicker(item){shareStory=null} }
     viewers?.let { list ->
         AlertDialog(onDismissRequest = { viewers = null }, title = { Text("Просмотры") }, confirmButton = { TextButton({ viewers = null }) { Text("Закрыть") } },
             text = {
@@ -984,4 +995,32 @@ private fun silentStoryVideo(ctx:android.content.Context,uri:android.net.Uri):By
         return file.takeIf{it.length()>0 && it.length()<=50L*1024*1024}?.readBytes()
     }catch(_:Exception){return null}
     finally{runCatching{source.release()};runCatching{if(started)muxer?.stop();muxer?.release()};file.delete()}
+}
+
+
+@Composable
+private fun StoryForwardPicker(story:StoryItem,onClose:()->Unit){
+    val p=P;val scope=rememberCoroutineScope()
+    var q by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    val picked=remember{mutableStateListOf<String>()}
+    androidx.compose.ui.window.Dialog(onDismissRequest={if(!busy)onClose()},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).clip(RoundedCornerShape(26.dp)).background(p.bg).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){Text("Переслать историю",color=p.text,fontSize=21.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));RoundIcon(Icons.Filled.Close){if(!busy)onClose()}}
+            SearchBox(q,{q=it},Modifier.fillMaxWidth())
+            Text("Получатели смогут открыть историю, только если она им доступна.",color=p.muted,fontSize=12.sp)
+            LazyColumn(Modifier.weight(1f)){
+                items(AppModel.chats.filter{it.canPost && (q.isBlank()||it.displayName.contains(q,true))},key={it.id}){c->
+                    Row(Modifier.fillMaxWidth().bouncy{if(!busy){if(c.id in picked)picked.remove(c.id)else picked.add(c.id)}}.padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+                        Avatar(c.displayName,c.displayAvatar,c.displayColor,44.dp);Spacer(Modifier.width(12.dp));Text(c.displayName,color=p.text,modifier=Modifier.weight(1f))
+                        Icon(if(c.id in picked)Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,null,tint=if(c.id in picked)p.a1 else p.muted)
+                    }
+                }
+            }
+            GradientButton("Переслать",loading=busy,enabled=picked.isNotEmpty()){busy=true;scope.launch{
+                var count=0;for(cid in picked.toList())if(AppModel.shareStory(story,cid))count++
+                busy=false;if(count>0){AppModel.say("История переслана");onClose()}
+            }}
+        }
+    }
 }

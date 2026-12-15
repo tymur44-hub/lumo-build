@@ -1575,15 +1575,28 @@ object AppModel {
 
     suspend fun storyViewers(s: StoryItem): List<JSONObject> = (runCatching { Api.rpc("lm_story_viewers", jsonOf("p_id" to s.id)) }.getOrNull() as? JSONArray).objects()
 
-    suspend fun replyStory(s: StoryItem, text: String) {
-        try {
-            val cid = Api.rpc("lm_open_dm", jsonOf("p_other" to s.userId)) as? String ?: return
-            val me = myId ?: return
-            val body = "Ответ на историю" + (if (s.caption.isEmpty()) "" else " «" + s.caption.take(60) + "»") + ":\n" + text
-            Api.insert("lm_messages", jsonOf("chat_id" to cid, "sender_id" to me, "kind" to "text", "body" to body,
-                "meta" to jsonOf("story" to jsonOf("id" to s.id, "kind" to s.kind, "url" to s.mediaUrl))))
-            say("Ответ отправлен")
-        } catch (e: Exception) { say(e.message ?: "Ошибка") }
+    suspend fun resolveStory(id:Int): StoryItem? {
+        val raw=runCatching { Api.rpc("lm_stories_feed") }.getOrNull() as? JSONArray ?: return null
+        applyStories(raw.objects())
+        return stories.flatMap{it.items}.firstOrNull{it.id==id}
+    }
+
+    suspend fun replyStory(s: StoryItem, text: String): Boolean {
+        return try {
+            if(resolveStory(s.id)==null){say("История больше недоступна");return false}
+            val cid = Api.rpc("lm_open_dm", jsonOf("p_other" to s.userId)) as? String ?: return false
+            prep(cid)
+            if(chat(cid)==null){say("Не удалось открыть личный чат");return false}
+            val ok=send(cid,"text",text,meta=jsonOf("story" to jsonOf("id" to s.id,"kind" to s.kind,"owner" to s.userId,"mode" to "reply")))
+            if(ok)say("Ответ отправлен")
+            ok
+        } catch(e:Exception){say(e.message ?: "Ошибка");false}
+    }
+
+    suspend fun shareStory(s:StoryItem,cid:String):Boolean {
+        val fresh=resolveStory(s.id)
+        if(fresh==null || fresh.noShot || chat(cid)?.canPost!=true){say("История недоступна для пересылки");return false}
+        return send(cid,"text","История",meta=jsonOf("story" to jsonOf("id" to s.id,"kind" to s.kind,"owner" to s.userId,"mode" to "share")))
     }
 
     /** Вход на компьютере по QR-коду */

@@ -448,7 +448,7 @@ struct MessageRow: View {
     /// у обычных сообщений реакции внутри пузыря; у стикеров, крупных эмодзи и кружков — под ними
     private var reactionsInBubble: Bool {
         !(m.kind == "sticker" || m.kind == "video_note" || m.deleted
-          || (m.kind == "text" && isOnlyEmoji(m.body) && m.replyTo == nil && m.forwardedFrom == nil))
+          || (m.kind == "text" && isOnlyEmoji(m.body) && m.replyTo == nil && m.forwardedFrom == nil && m.meta["story"] == nil))
     }
 
     private var channelLumen: Bool { chat?.isChannel == true && m.id > 0 && !m.deleted }
@@ -496,7 +496,7 @@ struct MessageRow: View {
                     timeLine(onMedia: false).offset(y: 2)
                 }
             }
-        } else if m.kind == "sticker" || (m.kind == "text" && isOnlyEmoji(m.body) && m.replyTo == nil && m.forwardedFrom == nil) {
+        } else if m.kind == "sticker" || (m.kind == "text" && isOnlyEmoji(m.body) && m.replyTo == nil && m.forwardedFrom == nil && m.meta["story"] == nil) {
             VStack(alignment: mine ? .trailing : .leading, spacing: 2) {
                 if m.kind == "sticker", m.meta["anim"] != nil { AnimatedEmoji(emoji: m.body ?? "", size: 96, tappable: true) }
                 else if m.kind == "sticker" { StickerBodyView(body_: m.body, size: 96) }
@@ -545,16 +545,8 @@ struct MessageRow: View {
                          .disabled(uid == nil)
                          .task(id: uid) { if let uid, person == nil { await model.loadProfiles([uid]) } }
                     }
-                    if let st = m.meta["story"] as? JSON, let u = st.str("url"), let url = URL(string: u) {
-                        HStack(spacing: 8) {
-                            if st.str("kind") == "video" { Image(systemName: "play.rectangle.fill").font(.title2) }
-                            else {
-                                CachedImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.white.opacity(0.1) }
-                                    .frame(width: 36, height: 52).clipShape(RoundedRectangle(cornerRadius: 6))
-                            }
-                            Text("История").font(.caption.weight(.bold))
-                        }
-                        .foregroundColor(.white.opacity(0.85))
+                    if let st = m.meta["story"] as? JSON, let id = st.int("id") {
+                        StoryReplyQuote(id: id, kind: st.str("kind") ?? "image", shared: st.str("mode") == "share", mine: mine)
                     }
                     if let r = m.replyTo { replyQuote(r) }
                     if m.kind == "text", m.body == E2E.locked {
@@ -855,5 +847,50 @@ struct LockedMessageView: View {
         }
         .foregroundColor(mine ? .white : Theme.text)
         .frame(maxWidth: 260, alignment: .leading)
+    }
+}
+
+
+private struct StoryReplyQuote: View {
+    @EnvironmentObject var model: AppModel
+    let id: Int
+    let kind: String
+    let shared: Bool
+    let mine: Bool
+    @State private var selected: StoryItem?
+    @State private var loading = false
+    private var story: StoryItem? { model.stories.flatMap(\.items).first { $0.id == id } }
+    var body: some View {
+        Button {
+            guard !loading else { return }
+            loading = true
+            Task {
+                selected = await model.resolveStory(id)
+                loading = false
+                if selected == nil { model.say("История больше недоступна") }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Capsule().fill(mine ? .white : Theme.a1).frame(width: 3)
+                if let s = story, s.kind != "video", !s.noShot, let u = URL(string: s.mediaURL) {
+                    CachedImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color.white.opacity(0.1) }
+                        .frame(width: 38,height: 48).clipShape(RoundedRectangle(cornerRadius: 7))
+                } else {
+                    Image(systemName: kind == "video" ? "play.rectangle" : "photo").font(.title2)
+                        .frame(width: 36,height: 46)
+                }
+                VStack(alignment:.leading,spacing:3) {
+                    Text(shared ? "История" : "Ответ на историю").font(.system(size:13,weight:.bold))
+                    Text(story == nil ? "Открыть историю" : (kind == "video" ? "Видео · История" : "Фото · История"))
+                        .font(.system(size:12)).opacity(0.8)
+                }
+                Spacer(minLength:0)
+                if loading { ProgressView().tint(mine ? .white : Theme.a1) }
+                else { Image(systemName:"chevron.right").font(.caption2) }
+            }.foregroundColor(mine ? .white : Theme.a1).padding(7)
+                .background((mine ? Color.white : Theme.a1).opacity(0.13),in:RoundedRectangle(cornerRadius:10))
+                .frame(minHeight:56).fixedSize(horizontal:false,vertical:true)
+        }.buttonStyle(.plain)
+        .fullScreenCover(item:$selected) { s in StoryViewer(startUser:s.userId,startId:s.id).environmentObject(model) }
     }
 }
