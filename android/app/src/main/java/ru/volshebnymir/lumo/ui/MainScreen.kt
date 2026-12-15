@@ -702,33 +702,64 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
     var shown by remember { mutableStateOf(false) }
     var addFolder by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val grow by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else if (fromBanner) 0.84f else 0.56f,spring(dampingRatio = 0.86f,stiffness = 420f),label = "peek")
-    val reveal by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0.12f,spring(dampingRatio=0.82f,stiffness=380f),label="peekReveal")
-    fun expand() { if (expanded) return; expanded = true; AppModel.scope.launch { delay(330); AppModel.peekChatId = null; onClose(); if (AppModel.stack.lastOrNull() != Screen.Chat(c.id)) AppModel.open(c.id) } }
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(320, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 0.74f, 0.24f, 1f)),
+        label = "peekBounds",
+        finishedListener = { value ->
+            if (expanded && value >= 0.999f) {
+                val owner = AppModel.myId
+                if (owner != null && AppModel.messages.containsKey(c.id)) PeekChatHandoff.prepare(owner, c.id)
+                AppModel.peekChatId = null
+                if (AppModel.stack.lastOrNull() != Screen.Chat(c.id)) {
+                    navInstant = true
+                    AppModel.open(c.id)
+                }
+                onClose()
+            }
+        }
+    )
+    val reveal by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f,tween(180),label="peekReveal")
+    fun expand() { if (!expanded) expanded = true }
     var deleteTarget by remember { mutableStateOf<ChatItem?>(null) }
     deleteTarget?.let { t -> ChatDeleteFlow(t) { deleteTarget = null; onClose() } }
     if (addFolder) FlowAddToFolder(c.id,{addFolder=false},{addFolder=false; onClose()})
-    androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = { if (!expanded) onClose() }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         val w = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         val secure = ru.volshebnymir.lumo.core.Prot.map[c.id] == true
         SideEffect {
             try {
                 if (secure) w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                w?.setDimAmount(0.25f)
-                if (android.os.Build.VERSION.SDK_INT >= 31 && w != null) {
-                    w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    val lp = w.attributes; lp.blurBehindRadius = 40; w.attributes = lp
-                }
+                w?.setDimAmount(0.42f * (1f - progress))
+                // No live blur or scaled surface while the chat is being laid out.
+                if (android.os.Build.VERSION.SDK_INT >= 31) w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             } catch (_: Throwable) {}
         }
-        Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { onClose() }.padding(horizontal = if(expanded) 0.dp else 13.dp), contentAlignment = if(fromBanner && !expanded) Alignment.TopCenter else Alignment.Center) {
-            Column(Modifier.statusBarsPadding().navigationBarsPadding().graphicsLayer { scaleX = 0.65f+0.35f*reveal; scaleY = reveal; alpha = reveal; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f,if(fromBanner) 0f else 0.5f) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.fillMaxWidth().fillMaxHeight(grow).clip(RoundedCornerShape(if (expanded) 0.dp else 30.dp)).background(p.chatBg)) {
-                    ChatScreen(c.id,preview = true,onPreviewClose = onClose,onPreviewExpand = { expand() })
-                }
-                if (!expanded && !fromBanner)                 Column(Modifier.width(270.dp).align(Alignment.End).clip(RoundedCornerShape(26.dp)).background(p.panel2.copy(alpha = 0.97f)).padding(6.dp)) {
+        androidx.compose.foundation.layout.BoxWithConstraints(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+        ) {
+            val menuHeight = if (fromBanner) 0.dp else 270.dp
+            val previewHeight = minOf(maxHeight * (if (fromBanner) 0.84f else 0.59f),
+                (maxHeight - menuHeight - 22.dp).coerceAtLeast(100.dp))
+            val previewWidth = (maxWidth - 26.dp).coerceAtLeast(1.dp)
+            val top = if (fromBanner) 5.dp else ((maxHeight - previewHeight - menuHeight - 8.dp) / 2f).coerceAtLeast(0.dp)
+            val cardWidth = previewWidth + (maxWidth - previewWidth) * progress
+            val cardHeight = previewHeight + (maxHeight - previewHeight) * progress
+            // Independent card and menu: the menu cannot change card geometry
+            // while it fades. The real chat remeasures without stretching.
+            Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { if (!expanded) onClose() })
+            Box(Modifier.align(Alignment.TopCenter).offset(y = top * (1f - progress) + 10.dp * (1f - reveal))
+                .width(cardWidth).height(cardHeight)
+                .graphicsLayer { alpha = reveal }
+                .clip(RoundedCornerShape(30.dp * (1f - progress))).background(p.chatBg)) {
+                ChatScreen(c.id,preview = true,onPreviewClose = { if (!expanded) onClose() },onPreviewExpand = { expand() })
+            }
+            if (!fromBanner && progress < 0.999f) Column(Modifier.align(Alignment.TopCenter)
+                .offset(y = top + previewHeight + 8.dp)
+                .width(previewWidth).graphicsLayer { alpha = reveal * (1f - progress); translationY = 12.dp.toPx() * progress }
+                .clip(RoundedCornerShape(26.dp)).background(p.panel2.copy(alpha = 0.97f)).padding(6.dp)) {
                     @Composable fun row(icon: ImageVector, t: String, danger: Boolean = false, close: Boolean = true, f: () -> Unit) {
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).bouncy { if (close) onClose(); f() }.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).bouncy { if (!expanded) { if (close) onClose(); f() } }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(icon, null, tint = if (danger) p.danger else p.text, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(14.dp))
                             Text(t, color = if (danger) p.danger else p.text, fontSize = 16.sp)
@@ -739,7 +770,6 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
                     row(Icons.Filled.Folder, if (folder == "all") "Добавить в папку" else "Убрать из папки",close = folder != "all") { if (folder != "all") FlowFolders.remove(folder,c.id) else addFolder = true }
                     row(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Выключить уведомления") { AppModel.scope.launch { AppModel.setMuted(c.id, !c.muted) } }
                     row(if (c.isPrivate || c.role == "owner") Icons.Filled.Delete else Icons.AutoMirrored.Filled.ExitToApp, chatDeleteTitle(c), danger = true, close = false) { deleteTarget = c }
-                }
             }
         }
     }
