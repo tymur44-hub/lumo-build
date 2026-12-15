@@ -73,16 +73,20 @@ private struct StoryLayerObject:View{
     @GestureState private var movement:CGSize = .zero
     @GestureState private var magnification:CGFloat=1
     @GestureState private var rotation:Angle = .zero
+    @GestureState private var cornerScale:CGFloat=1
+    @GestureState private var cornerRotation:Double=0
+    @State private var raster:UIImage?
+    private var rasterKey:String{"\(layer.text)|\(layer.sticker)|\(layer.color)|\(layer.font)|\(layer.background)|\(layer.alignment)"}
     private var active:Bool{selected==layer.id}
     private var typing:Bool{editing==layer.id && !layer.sticker}
     private var factor:CGFloat{size.width/720}
     var body:some View{
-        let im=layer.image()
-        let zoom=max(0.25,min(4,layer.scale*Double(magnification)))
+        let im=raster ?? layer.image()
+        let zoom=max(0.25,min(4,layer.scale*Double(magnification)*Double(cornerScale)))
         ZStack{
             if typing{
                 TextField("Текст",text:Binding(get:{layer.text},set:{layer.text=String($0.prefix(300))}),axis:.vertical)
-                    .font(Font(layer.uiFont.withSize(layer.uiFont.pointSize*factor)))
+                    .font(layer.font==2 ? .custom("Georgia-Bold",size:layer.uiFont.pointSize*factor) : .system(size:layer.uiFont.pointSize*factor,weight:layer.font==1 ? .regular:.bold,design:layer.font==3 ? .monospaced:.default))
                     .multilineTextAlignment([TextAlignment.leading,.center,.trailing][max(0,min(layer.alignment,2))])
                     .foregroundColor(Color(uiColor:StoryLayer.colors[layer.color]))
                     .padding(6).frame(width:max(100,min(size.width*0.88,im.size.width*factor+36)))
@@ -110,14 +114,33 @@ private struct StoryLayerObject:View{
                 RoundedRectangle(cornerRadius:5).strokeBorder(.white,style:StrokeStyle(lineWidth:1.1,dash:[4,3])).allowsHitTesting(false)
                 if !typing {
                     VStack{HStack{handle;Spacer(minLength:0);handle};Spacer(minLength:0);HStack{handle;Spacer(minLength:0);handle}}.allowsHitTesting(false)
+                    VStack{Spacer(minLength:0);HStack{Spacer(minLength:0)
+                        Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:10,weight:.bold)).foregroundColor(.black)
+                            .frame(width:22,height:22).background(.white,in:Circle())
+                            .contentShape(Rectangle()).gesture(cornerGesture)
+                            .accessibilityLabel("Потянуть для масштаба и поворота")
+                    }}.padding(-8)
                 }
             }
         }
         .scaleEffect(x:typing ? 1:zoom*(layer.flipped ? -1:1),y:typing ? 1:zoom)
-        .rotationEffect(typing ? .zero:.degrees(layer.angle+rotation.degrees))
+        .rotationEffect(typing ? .zero:.degrees(layer.angle+rotation.degrees+cornerRotation))
         .position(x:layer.x*size.width+movement.width,y:layer.y*size.height+movement.height)
-        .zIndex(active ? 100:0)
+        .onAppear{raster=layer.image()}
+        .onChange(of:rasterKey){_ in raster=layer.image()}
         .onChange(of:editing){v in if v != layer.id {focused=false}}
+    }
+    private func transform(_ v:DragGesture.Value)->(CGFloat,Double){
+        let cx=layer.x*size.width,cy=layer.y*size.height
+        let a=CGPoint(x:v.startLocation.x-cx,y:v.startLocation.y-cy),b=CGPoint(x:v.location.x-cx,y:v.location.y-cy)
+        let ratio=hypot(b.x,b.y)/max(10,hypot(a.x,a.y))
+        return (ratio,Double(atan2(b.y,b.x)-atan2(a.y,a.x))*180/Double.pi)
+    }
+    private var cornerGesture:some Gesture{
+        DragGesture(minimumDistance:0,coordinateSpace:.named("layerCanvas"))
+            .updating($cornerScale){v,state,_ in state=transform(v).0}
+            .updating($cornerRotation){v,state,_ in state=transform(v).1}
+            .onEnded{v in let t=transform(v);layer.scale=max(0.25,min(4,layer.scale*Double(t.0)));layer.angle=(layer.angle+t.1).truncatingRemainder(dividingBy:360)}
     }
     private var handle:some View{Circle().fill(.white).frame(width:7,height:7).overlay(Circle().strokeBorder(.black.opacity(0.3)))}
 }
@@ -128,6 +151,12 @@ struct StoryLayerToolbar:View{
     var body:some View{
         if let id=selected,let i=layers.firstIndex(where:{$0.id==id}){
             VStack(spacing:6){
+                HStack{
+                    Text(layers[i].sticker ? "Стикер":"Текст").font(.caption.weight(.semibold)).foregroundColor(.white.opacity(0.65))
+                    Spacer()
+                    if editing==id{Button("Готово"){editing=nil}.font(.subheadline.bold()).foregroundColor(.white).padding(.horizontal,12).padding(.vertical,6).background(Theme.accent,in:Capsule())}
+                    else{Button("Снять выделение"){selected=nil;editing=nil}.font(.caption).foregroundColor(.white.opacity(0.8))}
+                }.padding(.horizontal,4)
                 ScrollView(.horizontal,showsIndicators:false){
                     HStack(spacing:8){
                         if !layers[i].sticker{
@@ -148,6 +177,7 @@ struct StoryLayerToolbar:View{
                         action("arrow.left.and.right.righttriangle.left.righttriangle.right","Отразить"){layers[i].flipped.toggle()}
                         action("square.on.square","Копировать"){guard layers.count<20 else{return};var l=layers[i];l.id=UUID();l.x=min(0.9,l.x+0.05);l.y=min(0.9,l.y+0.05);layers.append(l);selected=l.id;editing=nil}
                         action("square.3.layers.3d","На передний план"){let l=layers.remove(at:i);layers.append(l)}
+                        action("arrow.down.to.line","На задний план"){let l=layers.remove(at:i);layers.insert(l,at:0)}
                         action("trash","Удалить"){layers.remove(at:i);selected=nil;editing=nil}
                         action("checkmark","Готово"){editing=nil;selected=nil}
                     }.padding(.horizontal,2)

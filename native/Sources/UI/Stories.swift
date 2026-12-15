@@ -658,6 +658,7 @@ struct AddStoryView: View {
                     StoryLayerToolbar(layers:$layers,selected:$selectedLayer,editing:$editingLayer)
                         .transition(.scale(scale:0.95,anchor:.top).combined(with:.opacity))
                 }
+                if editingLayer == nil {
                 if isVideo {
                     HStack(spacing:5) {
                         editorTool("textformat","Текст"){addLayer(text:"Текст",sticker:false)}
@@ -713,7 +714,9 @@ struct AddStoryView: View {
                     }
                     .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
                 }
+                }
             }
+            .animation(reducedMotion ? nil : .spring(response:0.32,dampingFraction:0.88),value:editingLayer != nil)
             .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 6)
         }
         .preferredColorScheme(.dark)

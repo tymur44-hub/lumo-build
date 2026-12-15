@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -134,7 +135,6 @@ fun StoryLayerCanvas(state:StoryLayerState,enabled:Boolean,modifier:Modifier=Mod
                 val focus=remember{FocusRequester()}
                 val keyboard=LocalSoftwareKeyboardController.current
                 val bitmap=remember(layer.text,layer.sticker,layer.color,layer.font,layer.background,layer.alignment){layer.bitmap()}
-                DisposableEffect(bitmap){onDispose{bitmap.recycle()}}
                 val bw=(w.value*bitmap.width/720).dp
                 val bh=(w.value*bitmap.height/720).dp
                 val ew=if(editing)maxOf(bw,110.dp).coerceAtMost(w*.90f) else bw
@@ -171,9 +171,26 @@ fun StoryLayerCanvas(state:StoryLayerState,enabled:Boolean,modifier:Modifier=Mod
                         DisposableEffect(Unit){onDispose{keyboard?.hide()}}
                     }else Image(bitmap.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.FillBounds)
                     if(selected&&!editing&&enabled){
-                        listOf(Alignment.TopStart,Alignment.TopEnd,Alignment.BottomStart,Alignment.BottomEnd).forEach{corner->
+                        listOf(Alignment.TopStart,Alignment.TopEnd,Alignment.BottomStart).forEach{corner->
                             Box(Modifier.align(corner).size(6.dp).clip(CircleShape).background(Color.White))
                         }
+                        Box(Modifier.align(Alignment.BottomEnd).size(24.dp).clip(CircleShape).background(Color.White)
+                            .pointerInput(layer.id){
+                                var vx=0f;var vy=0f
+                                detectDragGestures(onDragStart={
+                                    vx=(with(density){bw.toPx()}/2).coerceAtLeast(10f)
+                                    vy=(with(density){bh.toPx()}/2).coerceAtLeast(10f)
+                                }){change,drag->
+                                    change.consume()
+                                    val oldLen=hypot(vx,vy).coerceAtLeast(10f)
+                                    val oldAngle=atan2(vy,vx)
+                                    val nx=vx+drag.x;val ny=vy+drag.y
+                                    val ratio=hypot(nx,ny).coerceAtLeast(10f)/oldLen
+                                    val delta=(atan2(ny,nx)-oldAngle)*180f/PI.toFloat()
+                                    state.update(layer.id){it.copy(scale=(it.scale*ratio).coerceIn(.25f,4f),angle=(it.angle+delta)%360f)}
+                                    vx=nx;vy=ny
+                                }
+                            },contentAlignment=Alignment.Center){Icon(Icons.Filled.OpenInFull,"Размер и поворот",tint=Color.Black,modifier=Modifier.size(14.dp))}
                     }
                 }
             }
@@ -187,6 +204,11 @@ fun StoryLayerToolbar(state:StoryLayerState){
         if(layer!=null){
             val id=layer.id
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF242432)).padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(if(layer.sticker)"Стикер" else "Текст",color=Color.White.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.weight(1f))
+                    Text(if(state.editing==id)"Готово" else "Снять выделение",color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold,
+                        modifier=Modifier.clip(CircleShape).background(if(state.editing==id)P.a1 else Color.Transparent).bouncy{if(state.editing==id)state.editing=null else state.clear()}.padding(horizontal=10.dp,vertical=6.dp))
+                }
                 if(!layer.sticker)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){
                     LayerAction(Icons.Filled.Edit,"Изменить"){state.editing=id}
                     StoryLayer.colors.forEachIndexed{i,c->Box(Modifier.size(25.dp).clip(CircleShape).background(c).border(if(layer.color==i)2.dp else 1.dp,if(layer.color==i)P.a1 else Color.White.copy(alpha=.3f),CircleShape).clickable{state.update(id){it.copy(color=i)}})}

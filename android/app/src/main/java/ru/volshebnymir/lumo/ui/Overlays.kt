@@ -546,6 +546,7 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
                 modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) { muted = !muted }
         }
         StoryLayerToolbar(layers)
+        if(layers.editing==null){
         if (isVideo) {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                 StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){layers.add();drawing=false}
@@ -581,6 +582,7 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
                 Text("ДАЛЕЕ", color = Color.White, fontWeight = FontWeight.Bold)
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
+        }
         }
     }
     if(tool.isNotEmpty()) StoryToolDialog(tool,design,onSticker={e->if(e!="×"){layers.add(e,true);drawing=false}}){tool=""}
