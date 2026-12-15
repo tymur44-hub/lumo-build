@@ -687,8 +687,9 @@ const B=(txt,fn,cls='lmpf-btn')=>{const b=E('button',cls,txt);b.type='button';b.
 const css=E('style');css.textContent=String.raw`
 .lmpf-root{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;z-index:99010!important;border:0!important;background:var(--bg)!important;color:var(--text);overflow-y:auto!important;overflow-x:hidden!important;display:block;overscroll-behavior:contain;animation:lmpf-in .28s cubic-bezier(.2,.8,.25,1) both}
 .lmpf-root.hidden,.lmpf-root [hidden]{display:none!important}
-.lmpf-root.lmpf-island-motion{animation:none!important;transform-origin:0 0;backface-visibility:hidden}
-.lmpf-root.lmpf-island-animating{will-change:transform,clip-path,opacity}
+.lmpf-root.lmpf-island-motion,#info.lmpf-profile-view{animation:none!important;transition:none!important;transform-origin:0 0;backface-visibility:hidden}
+#info.lmpf-island-animating{overflow:hidden!important;will-change:transform,opacity}
+#info.lmpf-island-animating .lmpf-nav,#info.lmpf-island-animating .lmpf-nav .lmpf-btn{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .lmpf-root.lmpf-island-closing>*{pointer-events:none}
 @media(prefers-reduced-motion:reduce){.lmpf-root.lmpf-island-motion{will-change:auto}}
 .lmpf-nav{position:sticky;top:0;z-index:8;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(4px + env(safe-area-inset-top)) 14px 6px;background:var(--bg);min-height:54px}.lmpf-navend{display:flex;gap:8px}.lmpf-navname{flex:1;min-width:0;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0;transition:opacity .2s}.lmpf-navname.on{opacity:1}.lmpf-nav .lmpf-btn{min-width:46px;height:46px;border-radius:50%;padding:0 12px;display:grid;place-items:center}.lmpf-btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:19px;min-height:40px;padding:9px 14px;font-weight:650;transition:transform .28s cubic-bezier(.22,1.3,.4,1),background .18s;cursor:pointer}.lmpf-btn:active,.lmpf-action:active{transform:scale(.94,.91)}.lmpf-btn svg{width:21px;height:21px}.lmpf-inner{width:min(100%,680px);margin:0 auto;padding:4px 0 calc(32px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:16px}
@@ -831,20 +832,18 @@ let islandTransition=null;
 function islandRect(el){if(!el?.isConnected)return null;const r=el.getBoundingClientRect();return r.width>2&&r.height>2?{left:r.left,top:r.top,width:r.width,height:r.height}:null}
 function islandCancel(root){const t=islandTransition;if(t&&(!root||t.root===root)){islandTransition=null;try{t.animation.cancel()}catch{}t.root.classList.remove('lmpf-island-animating','lmpf-island-closing')}}
 function islandReset(root){islandCancel(root);root?.classList.remove('lmpf-island-motion','lmpf-island-animating','lmpf-island-closing')}
-function islandAnimate(root,closing,done){
- const target=islandRect($('#who')),cid=S.cur,uid=S.me?.id;
+function islandAnimate(root,closing,done,sourceRect){
+ const target=sourceRect||islandRect($('#who')),cid=S.cur,uid=S.me?.id;
  if(!root?.classList.contains('lmpf-root')||!target||typeof root.animate!=='function'||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){islandReset(root);return false}
- let interrupted=null;if(closing&&islandTransition?.root===root){const cs=getComputedStyle(root);interrupted={transform:cs.transform,clipPath:cs.clipPath,opacity:cs.opacity}}
+ let interrupted=null;if(closing&&islandTransition?.root===root){const cs=getComputedStyle(root);interrupted={transform:cs.transform,borderRadius:cs.borderRadius,opacity:cs.opacity}}
  islandCancel(root);root.classList.add('lmpf-island-motion');const full=islandRect(root);
  if(!full||target.width>full.width*1.05||!cid||!uid){islandReset(root);return false}
- const scale=Math.min(1,target.width/full.width),dx=target.left-full.left,dy=target.top-full.top,visibleH=Math.min(full.height,target.height/scale),bottom=Math.max(0,full.height-visibleH);
- const capsule={transform:'translate('+dx+'px,'+dy+'px) scale('+scale+')',clipPath:'inset(0px 0px '+bottom+'px 0px round '+Math.min(target.height/2,28)/scale+'px)',opacity:.16};
- const expanded={transform:'translate(0px,0px) scale(1)',clipPath:'inset(0px 0px 0px 0px round 0px)',opacity:1};
- const spring={...expanded,clipPath:'inset(0px 0px 0px 0px round 7px)'};
- const mid={transform:'translate('+(dx*.15)+'px,'+(dy*.15)+'px) scale('+(scale+(1-scale)*.78)+')',clipPath:'inset(0px 0px '+bottom*.11+'px 0px round 20px)',opacity:.96};
- const frames=closing?[{...(interrupted||expanded),offset:0},{...capsule,offset:1}]:[{...capsule,offset:0},{...mid,offset:.58},{...spring,offset:.9},{...expanded,offset:1}];
+ const dx=target.left-full.left,dy=target.top-full.top,sx=target.width/full.width,sy=target.height/full.height,rr=Math.min(target.height/2,28,target.width/2);
+ const capsule={transform:'translate3d('+dx+'px,'+dy+'px,0) scale('+sx+','+sy+')',borderRadius:(rr/sx)+'px / '+(rr/sy)+'px',opacity:.05};
+ const expanded={transform:'translate3d(0,0,0) scale(1,1)',borderRadius:'0px / 0px',opacity:1};
+ const frames=closing?[{...(interrupted||expanded),offset:0},{...capsule,offset:1}]:[{...capsule,offset:0},{...expanded,offset:1}];
  root.classList.add('lmpf-island-animating');root.classList.toggle('lmpf-island-closing',closing);
- let animation;try{animation=root.animate(frames,{duration:closing?340:420,easing:closing?'cubic-bezier(.36,.02,.28,1)':'cubic-bezier(.18,.78,.26,1)',fill:'both'})}catch{islandReset(root);return false}
+ let animation;try{animation=root.animate(frames,{duration:closing?300:350,easing:closing?'cubic-bezier(.36,.02,.28,1)':'cubic-bezier(.18,.78,.26,1)',fill:'both'})}catch{islandReset(root);return false}
  const t={root,animation,closing,cid,uid};islandTransition=t;
  const finish=()=>{if(islandTransition!==t)return;islandTransition=null;if(closing&&S.cur===cid&&S.me?.id===uid&&root.isConnected)done?.();try{animation.cancel()}catch{}root.classList.remove('lmpf-island-animating','lmpf-island-closing');if(closing)root.classList.remove('lmpf-island-motion')};
  Promise.resolve(animation.finished).then(finish,finish);return true
@@ -855,7 +854,7 @@ function finishInfoClose(root){const r=oldToggle(false);islandReset(root);if(roo
 toggleInfo=function(force,animated=false){const root=$('#info');if(!root)return oldToggle(force);const opening=force??root.classList.contains('hidden');
  if(!opening){if(islandTransition?.root===root&&islandTransition.closing&&animated===true)return;if((animated===true||force===undefined)&&!root.classList.contains('hidden')&&islandAnimate(root,true,()=>finishInfoClose(root)))return;return finishInfoClose(root)}
  const already=!root.classList.contains('hidden');if(already&&!islandTransition?.closing)return oldToggle(true);
- islandReset(root);const r=oldToggle(true);if(!root.classList.contains('hidden'))islandAnimate(root,false);return r
+ const source=islandRect($('#who'));islandReset(root);const r=oldToggle(true);if(!root.classList.contains('hidden'))islandAnimate(root,false,null,source);return r
 };
 const oldUser=openUser;openUser=function(uid){if(!uid||!S.me)return;if(uid===S.me.id)return openProfile(uid,null,true);const c=S.chats.find(x=>x.type==='private'&&x.peer_id===uid);openProfile(uid,c||null,false)};
 window.lumoNativeProfile={open:openProfile,close:closeStandalone};
