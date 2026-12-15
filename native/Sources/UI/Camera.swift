@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import Photos
 
 private enum QRPanel { case colors, emojis }
 
@@ -97,12 +98,19 @@ struct MyQRView: View {
                         HStack(spacing: 0) {
                             panelButton("paintpalette", "Цвета", .colors)
                             panelButton("face.smiling", "Эмодзи", .emojis)
+                            Button {
+                                UIPasteboard.general.string = model.profileLink
+                                model.say("Ссылка скопирована")
+                            } label: {
+                                Image(systemName: "link").font(.title3).foregroundColor(.white)
+                                    .frame(width: 50, height: 50).contentShape(Rectangle())
+                            }.buttonStyle(BouncyButtonStyle(drop: true, glass: false))
+                                .accessibilityLabel("Скопировать ссылку")
                         }
                         .background { Capsule().fill(.clear).lumoGlass(Capsule(), tint: .white.opacity(0.16)).allowsHitTesting(false) }
                         Spacer()
-                        action("link", "Скопировать ссылку") {
-                            UIPasteboard.general.string = model.profileLink
-                            model.say("Ссылка скопирована")
+                        action("arrow.down.to.line", "Сохранить QR-код") {
+                            Task { await saveQR() }
                         }
                     }
                     .opacity(panelOpen ? 0 : 1)
@@ -253,25 +261,42 @@ struct MyQRView: View {
         .accessibilityLabel(item.isEmpty ? "Без эмодзи" : item)
     }
 
-    @MainActor private func share(width: CGFloat) {
+    @MainActor private func renderQR(width: CGFloat) -> UIImage? {
+        guard code != nil else { return nil }
         let renderer = ImageRenderer(content: ZStack {
             backdrop(Self.tones[tone])
             QRPattern(emojis: emojis, still: true, drift: .zero)
             card(width: width)
         }.frame(width: width + 80, height: width * 1.65))
         renderer.scale = 3
-        if code != nil, let image = renderer.uiImage {
-            shareImage = ShareImageItem(item: image)
-        } else {
-            shareImage = ShareImageItem(item: model.profileLink)
-        }
+        return renderer.uiImage
+    }
+
+    @MainActor private func share(width: CGFloat) {
+        if let image = renderQR(width: width) { shareImage = ShareImageItem(item: image) }
+        else { shareImage = ShareImageItem(item: model.profileLink) }
+    }
+
+    @MainActor private func saveQR() async {
+        guard let image = renderQR(width: 320) else { model.say("QR-код ещё загружается"); return }
+        let current = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        let permission = current == .notDetermined ? await PHPhotoLibrary.requestAuthorization(for: .addOnly) : current
+        guard permission == .authorized || permission == .limited else { model.say("Разрешите сохранение фотографий в настройках"); return }
+        do {
+            try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: image) }
+            model.say("QR-код сохранён")
+        } catch { model.say("Не удалось сохранить QR-код") }
     }
 }
 
-private struct QRPattern: View {
+private struct QRPattern: View, Animatable {
     let emojis: [String]
     let still: Bool
     var drift: CGSize
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(drift.width, drift.height) }
+        set { drift = CGSize(width: newValue.first, height: newValue.second) }
+    }
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { time in
             Canvas { context, size in

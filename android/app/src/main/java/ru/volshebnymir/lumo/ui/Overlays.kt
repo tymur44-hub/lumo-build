@@ -709,17 +709,15 @@ private fun qrCardBitmap(link: String, name: String, user: String, bg: List<Colo
         }
     }
     paint.color = AColor.WHITE
-    val card = android.graphics.RectF(120f, 220f, w - 120f, h - 200f)
-    c.drawRoundRect(card, 80f, 80f, paint)
-    val qr = qrBitmap(link, 660)
-    c.drawBitmap(qr, (w - 660) / 2f, 330f, null)
+    val card = android.graphics.RectF(140f, 300f, w - 140f, 1140f)
+    c.drawRoundRect(card, 96f, 96f, paint)
+    val qr = qrBitmap(link, 640)
+    c.drawBitmap(qr, (w - 640) / 2f, 360f, null)
     paint.color = 0xFF14163A.toInt(); paint.textAlign = android.graphics.Paint.Align.CENTER
-    paint.textSize = 64f; paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-    c.drawText(name, w / 2f, 1080f, paint)
-    paint.textSize = 46f; paint.color = 0xFF7276A0.toInt(); paint.typeface = android.graphics.Typeface.DEFAULT
-    c.drawText("@$user", w / 2f, 1150f, paint)
-    paint.textSize = 40f; paint.color = AColor.WHITE
-    c.drawText("Lumo", w / 2f, h - 110f, paint)
+    paint.textSize = 48f; paint.typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+    val label = "@${user.uppercase()}"
+    if (paint.measureText(label) > 660f) paint.textSize *= 660f / paint.measureText(label)
+    c.drawText(label, w / 2f, 1080f, paint)
     return out
 }
 
@@ -743,12 +741,56 @@ fun MyQRScreen(onClose: () -> Unit) {
     val winter = listOf("🎄","🍬","☕️","🎁","⛄️","🧸","🎅","🦌","🔔","🧦","⭐️","🕯️")
     var driftX by remember { mutableFloatStateOf(0f) }
     var driftY by remember { mutableFloatStateOf(0f) }
-    var draggingPattern by remember { mutableStateOf(false) }
     val animatedX by androidx.compose.animation.core.animateFloatAsState(driftX, androidx.compose.animation.core.spring(0.78f, 180f), label = "qrX")
     val animatedY by androidx.compose.animation.core.animateFloatAsState(driftY, androidx.compose.animation.core.spring(0.78f, 180f), label = "qrY")
     LaunchedEffect(bg, emoji) { pref.edit().putInt("bg", bg).putString("emoji", emoji).apply() }
     val c0 by androidx.compose.animation.animateColorAsState(QR_BG[bg][0], androidx.compose.animation.core.tween(450), label = "c0")
     val c1 by androidx.compose.animation.animateColorAsState(QR_BG[bg][1], androidx.compose.animation.core.tween(450), label = "c1")
+    val saveScope = rememberCoroutineScope()
+    var pendingSave by remember { mutableStateOf<Bitmap?>(null) }
+    val saveDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        val bitmap = pendingSave
+        pendingSave = null
+        if (uri != null && bitmap != null) saveScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } == true }.getOrDefault(false)
+            }
+            AppModel.say(if (ok) "QR-код сохранён" else "Не удалось сохранить QR-код")
+        }
+    }
+    fun saveImage() {
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            pendingSave = qrCardBitmap(link, me?.name ?: "", me?.username ?: "", QR_BG[bg], emoji)
+            saveDocument.launch("Lumo-QR.png")
+            return
+        }
+        val palette = QR_BG[bg]; val chosen = emoji
+        saveScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val store = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                val resolver = ctx.contentResolver
+                var uri: android.net.Uri? = null
+                try {
+                    val values = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "Lumo-QR-${System.currentTimeMillis()}.png")
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Lumo")
+                        put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val target = resolver.insert(store, values) ?: error("No image destination")
+                    uri = target
+                    val bitmap = qrCardBitmap(link, me?.name ?: "", me?.username ?: "", palette, chosen)
+                    check(resolver.openOutputStream(target)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) } == true)
+                    resolver.update(target, android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                    true
+                } catch (_: Exception) {
+                    uri?.let { runCatching { resolver.delete(it, null, null) } }
+                    false
+                }
+            }
+            AppModel.say(if (ok) "QR-код сохранён" else "Не удалось сохранить QR-код")
+        }
+    }
     fun shareImage() {
         runCatching {
             val f = java.io.File(ctx.cacheDir, "lumo-qr.png")
@@ -777,9 +819,8 @@ fun MyQRScreen(onClose: () -> Unit) {
             .clickable(remember { MutableInteractionSource() }, null) { panel = "" }
             .pointerInput(panel) {
                 if (panel.isEmpty()) androidx.compose.foundation.gestures.detectDragGestures(
-                    onDragStart = { draggingPattern = true },
-                    onDragEnd = { draggingPattern = false; driftX = 0f; driftY = 0f },
-                    onDragCancel = { draggingPattern = false; driftX = 0f; driftY = 0f }
+                    onDragEnd = { driftX = 0f; driftY = 0f },
+                    onDragCancel = { driftX = 0f; driftY = 0f }
                 ) { change, delta ->
                     change.consume()
                     driftX = (driftX + delta.x * .55f).coerceIn(-100.dp.toPx(), 100.dp.toPx())
@@ -824,8 +865,9 @@ fun MyQRScreen(onClose: () -> Unit) {
                 Row(Modifier.glassChip(CircleShape)) {
                     Icon(Icons.Filled.Palette, "Цвета", tint = p.text, modifier = Modifier.size(48.dp).bouncy { panel = "Цвета" }.padding(12.dp))
                     Icon(Icons.Filled.EmojiEmotions, "Эмодзи", tint = p.text, modifier = Modifier.size(48.dp).bouncy { panel = "Эмодзи" }.padding(12.dp))
+                    Icon(Icons.Filled.Link, "Скопировать ссылку", tint = p.text, modifier = Modifier.size(44.dp).bouncy { copy(ctx,link); AppModel.say("Ссылка скопирована") }.padding(12.dp))
                 }
-                RoundIcon(Icons.Filled.Link) { copy(ctx,link); AppModel.say("Ссылка скопирована") }
+                RoundIcon(Icons.Filled.FileDownload) { saveImage() }
             }
         }
         var shown by remember { mutableStateOf("Цвета") }
