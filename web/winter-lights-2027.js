@@ -73,6 +73,23 @@ body.lmwinter-motion #side:not(.lmsrch-active) #tabs button.on>.ti::before{anima
 body.lmwinter-inactive #tabs button.on>.ti::before{animation-play-state:paused!important}
 @media(max-width:800px){#app.inchat #tabs button.on>.ti::before{animation-play-state:paused!important}}
 @media(prefers-reduced-motion:reduce){#tabs button.on>.ti::before{animation:none!important}}
+/* HOLIDAY_TAP_MOTION_2027 — short, interruptible motion; the existing tab navigation owns selection. */
+body.lmwinter-enabled #tabs .ti[data-lmwinter-ready]::after{display:none!important}
+#tabs .lmwinter-dock-decor,#tabs .lmwinter-dock-fx{display:none}
+body.lmwinter-enabled #side:not(.lmsrch-active) #tabs .lmwinter-dock-decor,
+body.lmwinter-enabled #side:not(.lmsrch-active) #tabs .lmwinter-dock-fx{display:block;position:absolute;left:50%;top:50%;margin:-20px 0 0 -20px;width:40px;height:40px;pointer-events:none;transform-origin:50% 50%;z-index:1}
+#tabs .lmwinter-dock-decor{background:var(--lmwinter-dock-art) center/contain no-repeat}
+#tabs .lmwinter-dock-fx{z-index:2;overflow:visible}
+#tabs .lmwinter-dock-fx svg{width:40px!important;height:40px!important;display:block;overflow:visible;pointer-events:none}
+#tabs .lmwinter-fx-light,#tabs .lmwinter-fx-star{opacity:0;transform-box:fill-box;transform-origin:center}
+body.lmwinter-enabled.lmwinter-motion #tabs button[data-tab]>.ti.tbump,
+body.lmwinter-enabled.lmwinter-motion #tabs button.on>.ti{animation:none!important}
+body.lmwinter-enabled.lmwinter-motion #tabs .tind{transition:transform 370ms cubic-bezier(.22,.75,.22,1),width 370ms cubic-bezier(.22,.75,.22,1)!important}
+body.lmwinter-enabled.lmwinter-motion #tabs button:active{transform:scale(.97)}
+#tabs .lmwinter-sweep-shell{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;display:none}
+body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
+#tabs .lmwinter-sweep{position:absolute;inset:0;border-radius:inherit;background:linear-gradient(112deg,transparent 15%,rgba(255,215,140,.13) 37%,rgba(255,236,190,.47) 50%,rgba(255,215,140,.13) 63%,transparent 85%);opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){body.lmwinter-enabled #tabs button[data-tab]>.ti,body.lmwinter-enabled #tabs .tind{animation:none!important;transition:none!important}}
 .lmwinter-settings{padding:0!important;overflow:hidden}
 .lmwinter-settings-intro{display:flex;gap:12px;align-items:center;padding:13px 14px 12px}
 .lmwinter-settings-icon{width:42px;height:42px;border-radius:14px;background:linear-gradient(145deg,#69548a,#3a365e);color:#ffe0a2;display:grid;place-items:center;flex:none;font-size:24px}
@@ -93,6 +110,95 @@ body.lmwinter-inactive #tabs button.on>.ti::before{animation-play-state:paused!i
 `;
   document.head.append(css);
   const strip=document.createElement('div');strip.id='lmwinter-strip';strip.setAttribute('aria-hidden','true');strip.innerHTML=garlandSVG();side.prepend(strip);
+  // Finite animations are owned by this small layer, never by the navigation promise.
+  const dock=document.getElementById('tabs');
+  const reduced=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
+  let dockAnimations=[];
+  function stopDockMotion(){
+    for(const a of dockAnimations){try{a.cancel()}catch{}}
+    dockAnimations=[];
+  }
+  function play(el,frames,duration,delay=0,easing='cubic-bezier(.22,.75,.22,1)'){
+    if(!el||typeof el.animate!=='function')return;
+    try{
+      const a=el.animate(frames,{duration,delay,easing,fill:'none'});
+      dockAnimations.push(a);
+      a.onfinish=()=>{dockAnimations=dockAnimations.filter(x=>x!==a)};
+    }catch{}
+  }
+  function makeDockFX(tab){
+    const star=(x,y,r)=>'<path class="lmwinter-fx-star" d="M'+x+' '+(y-r)+' Q'+(x+.8)+' '+(y-.8)+' '+(x+r)+' '+y+' Q'+(x+.8)+' '+(y+.8)+' '+x+' '+(y+r)+' Q'+(x-.8)+' '+(y+.8)+' '+(x-r)+' '+y+' Q'+(x-.8)+' '+(y-.8)+' '+x+' '+(y-r)+'Z" fill="#ffda91" stroke="#d4a65c" stroke-width=".4"/>';
+    const colors=['#ffbb57','#ed787e','#87d9a7','#ffd990','#a59aff'];
+    let art='';
+    if(tab==='chats'){
+      art=colors.map((c,i)=>{
+        const x=8+i*5.6,t=(x-5)/30,y=8+14*t*(1-t)+4.3;
+        return '<g class="lmwinter-fx-light"><circle cx="'+x+'" cy="'+y+'" r="5.6" fill="'+c+'" opacity=".22"/><ellipse cx="'+x+'" cy="'+y+'" rx="2.1" ry="3" fill="'+c+'"/><ellipse cx="'+(x-.4)+'" cy="'+(y-.8)+'" rx=".8" ry="1.2" fill="#fff"/></g>';
+      }).join('')+star(31,4,4)+star(37,12,2.4);
+    }else if(tab==='calls'){
+      art='<path class="lmwinter-fx-star" d="M25 6.7Q30 5.7 33 9.5" stroke="#fff1c1" stroke-width="2" fill="none" stroke-linecap="round"/>'+star(33,18,4.7)+star(27.5,23,2.5);
+    }else if(tab==='settings'){
+      art=star(34,7,4.6)+star(7,15,2.6);
+    }
+    const node=document.createElement('span');node.className='lmwinter-dock-fx';node.setAttribute('aria-hidden','true');
+    node.innerHTML='<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">'+art+'</svg>';
+    return node;
+  }
+  function prepareDockButton(button){
+    const ti=button?.querySelector('.ti');
+    if(!ti)return null;
+    if(!ti.querySelector('.lmwinter-dock-decor')){
+      const d=document.createElement('span');d.className='lmwinter-dock-decor';d.setAttribute('aria-hidden','true');ti.append(d);
+    }
+    if(!ti.querySelector('.lmwinter-dock-fx'))ti.append(makeDockFX(button.dataset.tab));
+    ti.dataset.lmwinterReady='1';
+    return ti;
+  }
+  function prepareDock(){
+    if(!dock)return;
+    for(const button of dock.querySelectorAll('button[data-tab]'))prepareDockButton(button);
+    const ind=dock.querySelector('.tind');
+    if(ind&&!ind.querySelector('.lmwinter-sweep-shell')){
+      const shell=document.createElement('span');shell.className='lmwinter-sweep-shell';shell.setAttribute('aria-hidden','true');
+      const shine=document.createElement('span');shine.className='lmwinter-sweep';shell.append(shine);ind.append(shell);
+    }
+  }
+  function holidayTap(button){
+    if(!prefs.enabled||!prefs.motion||document.hidden||reduced?.matches||side.classList.contains('lmsrch-active'))return;
+    const tab=button.dataset.tab;
+    if(!['calls','chats','settings'].includes(tab))return;
+    stopDockMotion();
+    const ti=prepareDockButton(button);if(!ti)return;
+    const base=ti.querySelector(':scope > svg, :scope > .av');
+    const decor=ti.querySelector('.lmwinter-dock-decor'),fx=ti.querySelector('.lmwinter-dock-fx');
+    const indicator=dock.querySelector('.tind');
+    const shine=indicator?.querySelector('.lmwinter-sweep');
+    // Keep translateX and width under the existing moveTabInd code.
+    // The individual scale property composes with that transform.
+    if(indicator&&typeof CSS!=='undefined'&&CSS.supports('scale','1')){
+      play(indicator,[{scale:'1 1'},{scale:'1.045 .96',offset:.34},{scale:'.99 1.015',offset:.72},{scale:'1 1'}],390);
+    }
+    play(shine,[{transform:'translateX(-55%)',opacity:0},{opacity:.83,offset:.29},{opacity:.48,offset:.68},{transform:'translateX(55%)',opacity:0}],440);
+    if(tab==='calls'){
+      play(base,[{transform:'scale(.93) rotate(0deg)'},{transform:'translateY(-1px) scale(1.05) rotate(-13deg)',offset:.38},{transform:'rotate(4deg)',offset:.72},{transform:'none'}],390);
+      play(decor,[{transform:'none'},{transform:'translateY(-2px) rotate(7deg)',offset:.45},{transform:'none'}],390);
+    }else if(tab==='chats'){
+      play(base,[{transform:'scale(.91)'},{transform:'translateY(-3px) scale(1.065)',offset:.39},{transform:'translateY(1px) scale(.99)',offset:.73},{transform:'none'}],420);
+      play(decor,[{transform:'none'},{transform:'translateY(-1px) rotate(-7deg)',offset:.30},{transform:'rotate(5deg)',offset:.65},{transform:'none'}],440);
+      fx?.querySelectorAll('.lmwinter-fx-light').forEach((el,i)=>play(el,[{opacity:0,transform:'scale(.85)'},{opacity:1,transform:'scale(1.18)',offset:.38},{opacity:0,transform:'scale(1)'}],240,45+i*42));
+    }else{
+      play(base,[{transform:'scale(.94) rotate(0deg)'},{transform:'scale(1.035) rotate(28deg)',offset:.45},{transform:'rotate(-4deg)',offset:.78},{transform:'none'}],430);
+      play(decor,[{transform:'none'},{transform:'translateY(-4px) scale(1.08) rotate(-7deg)',offset:.36},{transform:'translateY(1px) rotate(3deg)',offset:.74},{transform:'none'}],440);
+    }
+    fx?.querySelectorAll('.lmwinter-fx-star').forEach((el,i)=>play(el,[{opacity:0,transform:'scale(.35)'},{opacity:1,transform:'scale(1.14)',offset:.35},{opacity:.65,offset:.65},{opacity:0,transform:'scale(.9)'}],260,(tab==='chats'?205:115)+i*50));
+  }
+  prepareDock();
+  // Existing click listener runs first, selecting the tab immediately.
+  dock?.addEventListener('click',e=>{
+    const button=e.target.closest?.('button[data-tab]');
+    if(button&&dock.contains(button)&&!button.disabled)holidayTap(button);
+  });
+  reduced?.addEventListener?.('change',()=>{if(reduced.matches)stopDockMotion()});
   function visible(tab,page){
     return prefs.enabled&&(tab==='chats'||tab==='calls'||tab==='contacts'||(tab==='settings'&&(page==='main'||!page||page==='look')));
   }
@@ -103,6 +209,7 @@ body.lmwinter-inactive #tabs button.on>.ti::before{animation-play-state:paused!i
     document.body.classList.toggle('lmwinter-enabled',prefs.enabled);
     document.body.classList.toggle('lmwinter-motion',prefs.enabled&&prefs.motion);
     document.body.classList.toggle('lmwinter-inactive',document.hidden);
+    if(!prefs.enabled||!prefs.motion||document.hidden)stopDockMotion();
   }
   function save(key){
     if(key!=='enabled'&&key!=='motion')return;
@@ -125,7 +232,7 @@ body.lmwinter-inactive #tabs button.on>.ti::before{animation-play-state:paused!i
     if(!box||box.querySelector('#lmwinter-settings'))return;
     const title=document.createElement('div');title.className='sethdr';title.textContent='Новогоднее оформление';
     const group=document.createElement('section');group.className='setgrp lmwinter-settings';group.id='lmwinter-settings';
-    group.innerHTML='<div class="lmwinter-settings-intro"><span class="lmwinter-settings-icon" aria-hidden="true">✧</span><div><b>Winter Lights 2027</b><small>Праздничные детали без изменения темы.</small></div></div><div class="lmwinter-settings-preview" aria-hidden="true">'+garlandSVG()+'</div><button type="button" class="lmwinter-option" role="switch" data-lmwinter-option="enabled" aria-label="Новогоднее оформление"><span>Праздничные детали<small>Гирлянда, веточки и иконки Golden Holiday</small></span><i class="lmwinter-switch" aria-hidden="true"></i></button><button type="button" class="lmwinter-option" role="switch" data-lmwinter-option="motion" aria-label="Мягкое свечение"><span>Мягкое свечение<small>Мягкая волна огоньков и сияние иконок</small></span><i class="lmwinter-switch" aria-hidden="true"></i></button>';
+    group.innerHTML='<div class="lmwinter-settings-intro"><span class="lmwinter-settings-icon" aria-hidden="true">✧</span><div><b>Winter Lights 2027</b><small>Праздничные детали без изменения темы.</small></div></div><div class="lmwinter-settings-preview" aria-hidden="true">'+garlandSVG()+'</div><button type="button" class="lmwinter-option" role="switch" data-lmwinter-option="enabled" aria-label="Новогоднее оформление"><span>Праздничные детали<small>Гирлянда, веточки и иконки Golden Holiday</small></span><i class="lmwinter-switch" aria-hidden="true"></i></button><button type="button" class="lmwinter-option" role="switch" data-lmwinter-option="motion" aria-label="Мягкое свечение"><span>Мягкое свечение<small>Волна огоньков и праздничная анимация нажатия</small></span><i class="lmwinter-switch" aria-hidden="true"></i></button>';
     const anchor=box.querySelector('.lkprev')||box.querySelector('.lmsintro')||box.querySelector('.sphead')||box.querySelector('.lmsbar');
     if(anchor)anchor.after(title,group);else box.prepend(title,group);
     group.addEventListener('click',e=>{const b=e.target.closest('button[data-lmwinter-option]');if(!b||b.disabled)return;e.stopPropagation();save(b.dataset.lmwinterOption)});
