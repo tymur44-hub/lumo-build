@@ -38,7 +38,9 @@ jobs:
           const w=dom.window;
           w.S={me:{id:'user-a'}};
           const script=fs.readFileSync('web/settings-flow.js','utf8');
-          w.eval(script.slice(script.indexOf('/* LUMO_WEB_STABLE_MESSAGES_20261215 */')));
+          const from=script.indexOf('/* LUMO_WEB_STABLE_MESSAGES_20261215 */');
+          const to=script.indexOf('/* LUMO_WEB_FEATURE_PARITY_20261215 */',from);
+          w.eval(script.slice(from,to<0?undefined:to));
           const r=w.lumoStableMessages,mw=w.document.getElementById('mw');
           const row=(id,body,receipt='sent',cls='m me tail')=>'<div class="'+cls+'" data-id="'+id+'"><div class="b">'+body+'<span class="meta">'+receipt+'</span></div></div>';
           const history=row(1,'<video src="sample.mp4"></video>')+row(2,'<span class="txt">old</span>');
