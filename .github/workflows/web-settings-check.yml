@@ -107,7 +107,45 @@ jobs:
           console.log('Feature module loaded; custom folders, archive and account separation passed.');
           if(end>=0){
             w.renderInfo=()=>{};w.toggleInfo=()=>{};w.openUser=()=>{};w.ic=()=>'<svg></svg>';w.pMark=()=>'';w.avatar=()=>'<div class="av"></div>';w.lastSeen=()=> 'недавно';w.isBotUser=()=>false;w.isContact=()=>false;w.cur=()=>null;w.S.me={id:'user-b',name:'Мой профиль',username:'self'};w.S.blocks={mine:new Set(),me:new Set()};w.S.alias=new Map();w.S.online=new Set();w.S.profiles.set('peer',{id:'peer',name:'Собеседник',username:'peer'});w.sb={rpc:async()=>({data:null,error:null})};w.tgPosts=async(el)=>{el.textContent='Публикации'};
-            w.eval(script.slice(end));w.openUser('peer');let p=w.document.getElementById('lmpf-profile');assert.ok(p);assert.deepEqual(Array.from(p.querySelectorAll('.lmpf-action'),b=>b.getAttribute('aria-label')),['чат','звонок','видео','подарок','ещё']);assert.equal(p.querySelector('.lmpf-row[hidden]')?.hidden,true);const more=p.querySelector('.lmpf-action[aria-label="ещё"]');Object.defineProperty(w,'innerWidth',{value:390,configurable:true});Object.defineProperty(w,'innerHeight',{value:844,configurable:true});more.getBoundingClientRect=()=>({left:310,right:366,top:330,bottom:400,width:56,height:70});more.click();let menu=w.document.querySelector('.lmpf-popover');assert.ok(menu);assert.equal(menu.dataset.side,'below');assert.equal(menu.querySelector('.lmpf-menubody').style.top,'407px');assert.equal(more.getAttribute('aria-expanded'),'true');menu.querySelector('[role=menuitem]').click();assert.ok(w.document.querySelector('.lmpf-popover'));assert.equal(w.document.querySelector('.lmpf-popover').dataset.side,'below');w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(w.document.querySelector('.lmpf-popover'),null);more.getBoundingClientRect=()=>({left:310,right:366,top:730,bottom:800,width:56,height:70});more.click();menu=w.document.querySelector('.lmpf-popover');assert.equal(menu.dataset.side,'above');assert.ok(parseFloat(menu.querySelector('.lmpf-menubody').style.top)<730);assert.ok(p.classList.contains('lmpf-profile-view'));assert.ok(p.querySelector('.lmpf-nav'));assert.ok(p.querySelector('.lmpf-hero'));w.lumoNativeProfile.close();assert.equal(w.document.getElementById('lmpf-profile'),null);w.openUser('user-b');p=w.document.getElementById('lmpf-profile');assert.equal(p.querySelector('h2').textContent,'Мой профиль');assert.equal(p.querySelectorAll('.lmpf-tabs button').length,2);w.lumoNativeProfile.close();console.log('Native profile navigation and actions: passed');
+            const searchEnd=script.indexOf('/* LUMO_WEB_NATIVE_SEARCH_20261215 */',end);w.eval(script.slice(end,searchEnd<0?undefined:searchEnd));w.openUser('peer');let p=w.document.getElementById('lmpf-profile');assert.ok(p);assert.deepEqual(Array.from(p.querySelectorAll('.lmpf-action'),b=>b.getAttribute('aria-label')),['чат','звонок','видео','подарок','ещё']);assert.equal(p.querySelector('.lmpf-row[hidden]')?.hidden,true);const more=p.querySelector('.lmpf-action[aria-label="ещё"]');Object.defineProperty(w,'innerWidth',{value:390,configurable:true});Object.defineProperty(w,'innerHeight',{value:844,configurable:true});more.getBoundingClientRect=()=>({left:310,right:366,top:330,bottom:400,width:56,height:70});more.click();let menu=w.document.querySelector('.lmpf-popover');assert.ok(menu);assert.equal(menu.dataset.side,'below');assert.equal(menu.querySelector('.lmpf-menubody').style.top,'407px');assert.equal(more.getAttribute('aria-expanded'),'true');menu.querySelector('[role=menuitem]').click();assert.ok(w.document.querySelector('.lmpf-popover'));assert.equal(w.document.querySelector('.lmpf-popover').dataset.side,'below');w.document.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));assert.equal(w.document.querySelector('.lmpf-popover'),null);more.getBoundingClientRect=()=>({left:310,right:366,top:730,bottom:800,width:56,height:70});more.click();menu=w.document.querySelector('.lmpf-popover');assert.equal(menu.dataset.side,'above');assert.ok(parseFloat(menu.querySelector('.lmpf-menubody').style.top)<730);assert.ok(p.classList.contains('lmpf-profile-view'));assert.ok(p.querySelector('.lmpf-nav'));assert.ok(p.querySelector('.lmpf-hero'));w.lumoNativeProfile.close();assert.equal(w.document.getElementById('lmpf-profile'),null);w.openUser('user-b');p=w.document.getElementById('lmpf-profile');assert.equal(p.querySelector('h2').textContent,'Мой профиль');assert.equal(p.querySelectorAll('.lmpf-tabs button').length,2);w.lumoNativeProfile.close();console.log('Native profile navigation and actions: passed');
           }
           dom.window.close();
+          JS
+
+      - name: Test native web search navigation
+        run: |
+          NODE_PATH=/tmp/lumo-dom-test/node_modules node - <<'JS'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const {JSDOM}=require('jsdom');
+          const dom=new JSDOM('<aside id="side"><div id="qbox"><label class="search"><input id="q"></label><button id="newBtn"></button></div><div id="list"></div><div id="folders"></div><nav id="tabs"></nav></aside><div id="chat"><header id="chathead"><button id="hSearch"></button></header><div id="insearch" class="hidden"><label class="search"><input id="iq"></label><span id="iqn"></span><button id="iqUp"></button><button id="iqDown"></button><button id="iqX"></button></div><div id="msgs"><div id="mw"></div></div></div>',{runScripts:'outside-only',url:'https://lumomess.ru'});
+          const w=dom.window;
+          w.$=s=>w.document.querySelector(s);
+          const person={chat_id:'a',type:'private',peer_id:'peer',last_id:1,peer_username:'alice',last_body:'hello',title:'Alice'};
+          const channel={chat_id:'b',type:'channel',last_id:2,last_body:'news',title:'News'};
+          w.S={me:{id:'me'},tab:'chats',cur:'a',chats:[person,channel],chatMap:new Map([['a',person],['b',channel]]),msgs:new Map(),more:new Map(),hidden:new Set()};
+          w.cur=()=>w.S.chatMap.get(w.S.cur);
+          w.ic=()=>'<svg></svg>';w.chatAv=w.avatar=()=>'<div class="av"></div>';w.chatName=c=>c.title;w.headStatus=()=>({t:'недавно'});
+          w.renderList=()=>{};w.renderHead=()=>{};w.openChat=()=>{};w.closeChat=()=>{};w.closeInSearch=()=>{};w.setTab=t=>w.S.tab=t;
+          w.setInterval=()=>0;w.sb={from:()=>({select(){return this},eq(){return this},order(){return this},limit(){return Promise.resolve({data:[{chat_id:'a'}]})}})};
+          const script=fs.readFileSync('web/settings-flow.js','utf8');
+          w.eval(script.slice(script.indexOf('/* LUMO_WEB_NATIVE_SEARCH_20261215 */')));
+          w.lumoNativeSearch.beginGlobal();
+          assert.equal(w.document.querySelectorAll('.lmsrch-category button').length,4);
+          assert.match(w.document.querySelector('.lmsrch-results').textContent,/Частые контакты/);
+          w.document.querySelector('[data-cat="Каналы"]').click();
+          assert.match(w.document.querySelector('.lmsrch-results').textContent,/News/);
+          assert.doesNotMatch(w.document.querySelector('.lmsrch-results').textContent,/Alice/);
+          w.lumoNativeSearch.endGlobal();
+          w.lumoNativeSearch.open();
+          assert.equal(w.$('#iq').placeholder,'Поиск по переписке');
+          assert.equal(w.$('#lmsrch-nav').hidden,false);
+          assert.equal(w.$('#chat').classList.contains('lmsrch-inline'),true);
+          w.lumoNativeSearch.close();
+          w.S.cur='b';w.lumoNativeSearch.open();
+          assert.equal(w.$('#iq').placeholder,'Поиск по каналу');
+          w.lumoNativeSearch.close();
+          assert.equal(w.$('#lmsrch-nav').hidden,true);
+          dom.window.close();
+          console.log('Native search categories, channel and private search navigation: passed');
           JS
