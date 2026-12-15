@@ -71,6 +71,7 @@ dependencies {
     implementation("androidx.media3:media3-database:1.4.1")
     implementation("io.getstream:stream-webrtc-android:1.3.7")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
     // ядро обхода замедления (скачивается в CI в app/libs/libXray.aar)
     implementation(files("libs/libXray.aar"))
     val camx = "1.3.4"

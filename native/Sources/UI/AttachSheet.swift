@@ -323,7 +323,7 @@ struct AttachSheet: View {
         Task {
             let parts = await AttachLoader.parts(chosen) { model.say($0) }
             sending = false
-            guard !parts.isEmpty else { return }
+            guard !parts.isEmpty, parts.count == chosen.count else { model.say("Не удалось подготовить весь альбом"); return }
             onSend(parts, cap.isEmpty ? nil : cap)
             dismiss()
         }

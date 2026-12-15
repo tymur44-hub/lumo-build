@@ -290,7 +290,9 @@ fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
                     Text("${s.views} просмотров", color = Color.White, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.weight(1f))
-                RoundIcon(Icons.Filled.Delete, tint = Color.White, bg = Color.White.copy(alpha = 0.15f)) { confirmDelete = true }
+                if(!s.noShot)RoundIcon(Icons.Filled.Shortcut,tint=Color.White,bg=Color.White.copy(alpha=.14f)){shareStory=s}
+                RoundIcon(Icons.Filled.Add,tint=Color.White,bg=Color.White.copy(alpha=.14f)){onClose();Ui.addStory=true}
+                RoundIcon(Icons.Filled.MoreHoriz,tint=Color.White,bg=Color.White.copy(alpha=.14f)){confirmDelete=true}
             } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(Color(0xFF222222)).padding(horizontal = 14.dp, vertical = 12.dp)) {
                     if (reply.isEmpty()) Text("Ответить сообщением…", color = Color.White.copy(alpha = 0.6f))
@@ -362,7 +364,6 @@ fun AddStoryScreen(onClose: () -> Unit) {
                     if(d!=null){restoredDraft=d;uri=d.source;isVideo=true;textOnly=false}else AppModel.say("Не удалось открыть черновик")
                 }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.History,null,tint=Color.White);Spacer(Modifier.width(10.dp));Text("Продолжить черновик видео",color=Color.White,fontWeight=FontWeight.Bold)}
             }
-            Spacer(Modifier.weight(1f))
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(Color(0xFF9573EF),Color(0xFF7653DB)))).bouncy {
                 val bitmap=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
                 val c=android.graphics.Canvas(bitmap)
@@ -524,6 +525,9 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
     val layers=remember(uri){StoryLayerState(restoredDraft?.options?.resolvedLayers() ?: emptyList()).apply{if(textOnly)add("Мой момент")}}
     var tool by remember { mutableStateOf("") }
     var drawing by remember { mutableStateOf(false) }
+    var creative by remember { mutableStateOf(false) }
+    var musicRequest by remember { mutableIntStateOf(0) }
+    val musicPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){runCatching{ctx.contentResolver.takePersistableUriPermission(u,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)};videoOptions.music=u}}
     BackHandler(!share) { if(layers.selected!=null)layers.clear() else onRetake() }
     val player = remember(uri) {
         if (!isVideo) null else ExoPlayer.Builder(ctx).build().apply { setMediaItem(MediaItem.fromUri(uri)); repeatMode = Player.REPEAT_MODE_ALL; prepare(); playWhenReady = true }
@@ -532,8 +536,8 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
     LaunchedEffect(share,busy) { player?.playWhenReady = !share && !busy }
     LaunchedEffect(muted,videoOptions.volume) { player?.volume = if (muted) 0f else videoOptions.volume }
     LaunchedEffect(videoOptions.speed) { player?.setPlaybackSpeed(videoOptions.speed) }
-    Column(Modifier.fillMaxSize().background(Color.Black).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 10.dp, vertical = 4.dp)) {
-        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF141414))) {
+    Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=6.dp,vertical=4.dp)) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Color(0xFF141414))) {
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
                 BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
                     val canvasWidth=minOf(maxWidth,maxHeight*9f/16f)
@@ -548,13 +552,10 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
             if (isVideo) RoundIcon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f),
                 modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) { muted = !muted }
         }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha=.28f)).padding(8.dp)){
         StoryLayerToolbar(layers)
         if(layers.editing==null){
         if (isVideo) {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){layers.add();drawing=false}
-                StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){tool="stickers"}
-            }
             StoryVideoTools(videoOptions,duration,uri,onSeek={s->player?.seekTo((s*1000).toLong())},onSave={
                 if(!busy){busy=true;scope.launch{
                     videoOptions.layers.clear();videoOptions.layers.addAll(layers.layers);videoOptions.title="";videoOptions.sticker=""
@@ -565,14 +566,13 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
             })
         } else {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){layers.add();drawing=false}
-                StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){tool="stickers"}
                 StoryEditorTool(Icons.Filled.Filter,"Фильтры",Modifier.weight(1f)){tool="filters"}
                 StoryEditorTool(if(drawing)Icons.Filled.Check else Icons.Filled.Edit,if(drawing)"Готово" else "Рисовать",Modifier.weight(1f)){layers.clear();drawing=!drawing}
                 if(drawing) StoryEditorTool(Icons.Filled.Undo,"Отменить",Modifier.weight(1f)){if(design.strokes.isNotEmpty())design.strokes.removeAt(design.strokes.lastIndex)}
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().pointerInput(Unit){var dy=0f;detectVerticalDragGestures(onDragStart={dy=0f},onDragEnd={if(dy< -20f)creative=true}){change,d->change.consume();dy+=d}}.bouncy{creative=true}.padding(6.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.KeyboardArrowUp,null,tint=Color.White);Text("Добавить элементы",color=Color.White,fontSize=11.sp)}
+        Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 12.dp)) {
             if (caption.isEmpty()) Text("Добавить подпись…", color = Color.White.copy(alpha = 0.5f))
             BasicTextField(caption, { caption = it.take(300) }, textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Color.White), maxLines = 4, modifier = Modifier.fillMaxWidth())
@@ -587,7 +587,9 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
             }
         }
         }
+        }
     }
+    if(creative)AlertDialog(onDismissRequest={creative=false},title={Text("Добавить на историю")},text={Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){creative=false;layers.add();drawing=false};StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){creative=false;tool="stickers"};if(isVideo)StoryEditorTool(Icons.Filled.MusicNote,"Музыка",Modifier.weight(1f)){creative=false;musicPicker.launch(arrayOf("audio/*"))}}},confirmButton={TextButton(onClick={creative=false}){Text("Закрыть")}})
     if(tool.isNotEmpty()) StoryToolDialog(tool,design,onSticker={e->if(e!="×"){layers.add(e,true);drawing=false}}){tool=""}
     androidx.compose.animation.AnimatedVisibility(share, enter = androidx.compose.animation.slideInVertically { it / 3 } + androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) {
@@ -1055,6 +1057,7 @@ private fun StoryForwardPicker(story:StoryItem,onClose:()->Unit){
     val p=P;val scope=rememberCoroutineScope()
     var q by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
+    var comment by remember{mutableStateOf("")}
     val picked=remember{mutableStateListOf<String>()}
     androidx.compose.ui.window.Dialog(onDismissRequest={if(!busy)onClose()},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
         Column(Modifier.fillMaxWidth().fillMaxHeight(.85f).clip(RoundedCornerShape(26.dp)).background(p.bg).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -1069,9 +1072,10 @@ private fun StoryForwardPicker(story:StoryItem,onClose:()->Unit){
                     }
                 }
             }
-            GradientButton("Переслать",loading=busy,enabled=picked.isNotEmpty()){busy=true;scope.launch{
-                var count=0;for(cid in picked.toList())if(AppModel.shareStory(story,cid))count++
-                busy=false;if(count>0){AppModel.say("История переслана");onClose()}
+            SearchBox(comment,{comment=it},Modifier.fillMaxWidth())
+            GradientButton("Переслать · ${picked.size}",loading=busy,enabled=picked.isNotEmpty()){busy=true;scope.launch{
+                var count=0;for(cid in picked.toList())if(AppModel.shareStory(story,cid,comment))count++
+                busy=false;if(count==picked.size){AppModel.say("История переслана");onClose()}else AppModel.say("Отправлено: $count из ${picked.size}")
             }}
         }
     }

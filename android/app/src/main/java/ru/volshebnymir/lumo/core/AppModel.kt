@@ -1593,10 +1593,10 @@ object AppModel {
         } catch(e:Exception){say(e.message ?: "Ошибка");false}
     }
 
-    suspend fun shareStory(s:StoryItem,cid:String):Boolean {
+    suspend fun shareStory(s:StoryItem,cid:String,comment:String=""):Boolean {
         val fresh=resolveStory(s.id)
         if(fresh==null || fresh.noShot || chat(cid)?.canPost!=true){say("История недоступна для пересылки");return false}
-        return send(cid,"text","История",meta=jsonOf("story" to jsonOf("id" to s.id,"kind" to s.kind,"owner" to s.userId,"mode" to "share")))
+        return send(cid,"text",comment.trim().take(1000).ifEmpty{"История"},meta=jsonOf("story" to jsonOf("id" to s.id,"kind" to s.kind,"owner" to s.userId,"mode" to "share")))
     }
 
     /** Вход на компьютере по QR-коду */

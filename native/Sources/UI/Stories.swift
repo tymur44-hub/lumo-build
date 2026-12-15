@@ -82,6 +82,9 @@ struct StoryViewer: View {
 
     @State private var orderedIDs: [String] = []
     @State private var shareItem: StoryItem?
+    @State private var addingStory=false
+    @State private var ownArchive=false
+    @State private var ownMenu=false
     @State private var sendingReply = false
     @State private var gi = 0
     @State private var ii = 0
@@ -105,7 +108,7 @@ struct StoryViewer: View {
     private var group: StoryGroup? { groups.indices.contains(gi) ? groups[gi] : nil }
     private var item: StoryItem? { group.flatMap { $0.items.indices.contains(ii) ? $0.items[ii] : nil } }
     private var mine: Bool { group?.userId == model.myId }
-    private var isPaused: Bool { paused || manualPause || replyFocused || viewers != nil || confirmDelete || closing || shareItem != nil || sendingReply }
+    private var isPaused: Bool { paused || manualPause || replyFocused || viewers != nil || confirmDelete || closing || shareItem != nil || sendingReply || addingStory || ownArchive || ownMenu }
 
     var body: some View {
         ZStack {
@@ -129,6 +132,7 @@ struct StoryViewer: View {
                         }
                         .onEnded { v in
                             paused = false
+                            if mine && v.translation.height < -65 && abs(v.translation.height)>abs(v.translation.width) { Task { viewers=ViewersList(rows:await model.storyViewers(s)) }; return }
                             if dragY > 0 && (v.translation.height > 90 || v.predictedEndTranslation.height > 280) { closeFlow(); return }
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { dragY = 0 }
                             if abs(v.translation.width) > 70 && abs(v.translation.width) > abs(v.translation.height) {
@@ -205,7 +209,9 @@ struct StoryViewer: View {
         .onReceive(tick) { _ in step() }
         .onChange(of: isPaused) { value in if value { player?.pause() } else { player?.play() } }
         .onDisappear { loadTask?.cancel(); loadTask = nil; player?.pause(); player = nil }
-        .sheet(item: $shareItem) { item in StoryForwardSheet(story:item).environmentObject(model).presentationDetents([.large]) }
+        .sheet(item: $shareItem) { item in StoryForwardSheet(story:item).environmentObject(model).presentationDetents([.fraction(0.72),.large]).presentationDragIndicator(.visible) }
+        .fullScreenCover(isPresented:$addingStory){AddStoryView().environmentObject(model)}
+        .sheet(isPresented:$ownArchive){StoryArchiveView(postsOnly:false).environmentObject(model)}
         .sheet(item: $viewers, onDismiss: { paused = false }) { v in
             ViewersSheet(rows: v.rows)
         }
@@ -245,7 +251,10 @@ struct StoryViewer: View {
                     Label("\(s.views) просмотров", systemImage: "eye").font(.subheadline.weight(.bold)).foregroundColor(.white)
                         .padding(.horizontal, 14).padding(.vertical, 10).background(Capsule().fill(Color.white.opacity(0.15)))
                 }
-                Spacer()
+                Spacer(minLength:0)
+                if !s.noShot {Button{shareItem=s}label:{Image(systemName:"arrowshape.turn.up.right").font(.title3).frame(width:40,height:40).lumoGlass(Circle(),interactive:true)}.buttonStyle(BouncyButtonStyle(drop:true))}
+                Button{addingStory=true}label:{Image(systemName:"plus").font(.title3).frame(width:40,height:40).lumoGlass(Circle(),interactive:true)}.buttonStyle(BouncyButtonStyle(drop:true))
+                Menu {Button("Архив историй",systemImage:"archivebox"){ownArchive=true};Button("Удалить",systemImage:"trash",role:.destructive){confirmDelete=true}}label:{Image(systemName:"ellipsis").font(.title3).frame(width:40,height:40).lumoGlass(Circle(),interactive:true)}
             } else {
                 TextField("Ответить сообщением…", text: $reply)
                     .focused($replyFocused)
@@ -427,6 +436,7 @@ struct AddStoryView: View {
     @State private var duration: Double = 0
     @State private var videoOptions = StoryVideoOptions()
     @State private var videoPanel = false
+    @State private var creativeSheet=false
     @State private var clipPick: PhotosPickerItem?
     @State private var musicPick = false
     @StateObject private var cam = StoryCam()
@@ -643,7 +653,7 @@ struct AddStoryView: View {
     private var editorView: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            VStack(spacing: 10) {
+            ZStack(alignment:.bottom) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.08))
                     if let i = image, !isVideo {
@@ -671,16 +681,13 @@ struct AddStoryView: View {
                         .padding(12)
                     }
                 }
+                VStack(spacing:7){
                 if selectedLayer != nil {
                     StoryLayerToolbar(layers:$layers,selected:$selectedLayer,editing:$editingLayer)
                         .transition(.scale(scale:0.95,anchor:.top).combined(with:.opacity))
                 }
                 if editingLayer == nil {
                 if isVideo {
-                    HStack(spacing:5) {
-                        editorTool("textformat","Текст"){addLayer(text:"Текст",sticker:false)}
-                        editorTool("face.smiling","Стикеры"){tool="stickers"}
-                    }
                     StoryVideoTools(options:$videoOptions, duration:duration, source:videoURL, expanded:$videoPanel,
                         onSeek:{ seconds in editPlayer?.seek(to:CMTime(seconds:seconds,preferredTimescale:600)) },
                         onMusic:{musicPick=true},onSave:{
@@ -692,13 +699,12 @@ struct AddStoryView: View {
                         .onChange(of:videoOptions.volume){v in editPlayer?.volume=Float(v)}
                 } else {
                     HStack(spacing: 5) {
-                        editorTool("textformat", "Текст") { addLayer(text:"Текст",sticker:false) }
-                        editorTool("face.smiling", "Стикеры") { tool = "stickers" }
                         editorTool("camera.filters", "Фильтры") { tool = "filters" }
                         editorTool(drawing ? "checkmark" : "pencil.tip", drawing ? "Готово" : "Рисовать") { selectedLayer=nil;editingLayer=nil;drawing.toggle() }
                         if drawing { editorTool("arrow.uturn.backward", "Отменить") { if !design.strokes.isEmpty { design.strokes.removeLast() } } }
                     }
                 }
+                Button{creativeSheet=true}label:{VStack(spacing:3){Image(systemName:"chevron.up").font(.caption.bold());Text("Добавить элементы").font(.caption2.weight(.semibold))}.frame(maxWidth:.infinity).padding(5)}.buttonStyle(BouncyButtonStyle(drop:true)).simultaneousGesture(DragGesture(minimumDistance:12).onEnded{v in if v.translation.height < -12{creativeSheet=true}})
                 HStack(spacing: 8) {
                     TextField("Добавить подпись…", text: $caption, axis: .vertical)
                         .lineLimit(1...4)
@@ -733,10 +739,13 @@ struct AddStoryView: View {
                 }
                 }
             }
+                .padding(8).background(.black.opacity(0.24),in:RoundedRectangle(cornerRadius:22))
+            }
             .animation(reducedMotion ? nil : .spring(response:0.32,dampingFraction:0.88),value:editingLayer != nil)
-            .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 6)
+            .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 6)
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented:$creativeSheet){VStack(spacing:20){Text("Добавить на историю").font(.title2.bold());LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:16){editorTool("textformat","Текст"){creativeSheet=false;addLayer(text:"Текст",sticker:false)};editorTool("face.smiling","Стикеры"){creativeSheet=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.35){tool="stickers"}};if isVideo {editorTool("music.note","Музыка"){creativeSheet=false;DispatchQueue.main.asyncAfter(deadline:.now()+0.35){musicPick=true}}}};Spacer()}.padding(20).presentationDetents([.medium]).presentationDragIndicator(.visible).preferredColorScheme(.dark)}
         .onAppear { startEditPlayer() }
         .onDisappear { editPlayer?.pause() }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { n in
@@ -1165,16 +1174,19 @@ private struct StoryForwardSheet: View {
     @State private var search = ""
     @State private var selected: Set<String> = []
     @State private var busy = false
+    @State private var comment=""
     var body: some View {
         NavigationStack {
             VStack(spacing:12) {
-                TextField("Поиск чатов",text:$search).padding(12).background(Theme.panel,in:RoundedRectangle(cornerRadius:16)).padding(.horizontal)
+                HStack{Image(systemName:"circle.dashed.inset.filled").font(.title).foregroundColor(Theme.a1);VStack(alignment:.leading){Text("История").font(.headline);Text(story.kind=="video" ? "Видео":"Фото").font(.caption).foregroundColor(Theme.muted)};Spacer()}.padding(12).lumoGlass(RoundedRectangle(cornerRadius:16)).padding(.horizontal)
+                TextField("Поиск чатов",text:$search).padding(12).lumoGlass(Capsule(),interactive:true).padding(.horizontal)
                 Text("Историю смогут открыть только пользователи, которым она доступна.").font(.caption).foregroundColor(Theme.muted).padding(.horizontal)
                 ScrollView {
                     LazyVStack(spacing:3) {
                         ForEach(model.chats.filter { $0.canPost && (search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search)) }) { c in
                             Button { if selected.contains(c.id) { selected.remove(c.id) } else { selected.insert(c.id) } } label: {
                                 HStack {
+                                    AvatarView(name:c.displayName,url:c.displayAvatar,color:c.displayColor,size:44)
                                     Text(c.displayName).foregroundColor(Theme.text)
                                     Spacer()
                                     Image(systemName:selected.contains(c.id) ? "checkmark.circle.fill":"circle").foregroundColor(selected.contains(c.id) ? Theme.a1 : Theme.muted)
@@ -1183,13 +1195,14 @@ private struct StoryForwardSheet: View {
                         }
                     }.padding(.horizontal)
                 }
+                TextField("Добавить комментарий…",text:$comment).padding(12).lumoGlass(Capsule(),interactive:true).padding(.horizontal)
                 Button {
                     busy=true
                     Task {
                         var count=0
-                        for id in selected { if await model.shareStory(story,to:id) { count += 1 } }
+                        for id in selected { if await model.shareStory(story,to:id,comment:comment) { count += 1 } }
                         busy=false
-                        if count>0 { model.say("История переслана"); dismiss() }
+                        if count==selected.count { model.say("История переслана"); dismiss() } else { model.say("Отправлено: \(count) из \(selected.count)") }
                     }
                 } label: { Text(busy ? "Отправляем…" : "Переслать").font(.headline).foregroundColor(.white).frame(maxWidth:.infinity).padding(15).background(Theme.accent,in:Capsule()) }
                     .disabled(selected.isEmpty || busy).opacity(selected.isEmpty ? 0.5:1).padding()

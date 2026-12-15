@@ -1405,12 +1405,12 @@ final class AppModel: ObservableObject {
         } catch { say(error.localizedDescription); return false }
     }
 
-    func shareStory(_ s: StoryItem, to cid: String) async -> Bool {
+    func shareStory(_ s: StoryItem, to cid: String, comment:String = "") async -> Bool {
         guard let fresh = await resolveStory(s.id), !fresh.noShot, chat(cid)?.canPost == true else {
             say("История недоступна для пересылки"); return false
         }
         // A reference, not a media copy: the recipient must independently have access to the story.
-        return await send(chatId: cid, kind: "text", body: "История",
+        return await send(chatId: cid, kind: "text", body: comment.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? "История" : String(comment.prefix(1000)),
             meta: ["story": ["id": s.id, "kind": s.kind, "owner": s.userId, "mode": "share"]])
     }
 

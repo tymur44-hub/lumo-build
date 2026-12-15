@@ -321,7 +321,7 @@ private struct StoryTrimStrip:View {
                     Rectangle().fill(.black.opacity(0.6)).frame(width:l)
                     Rectangle().fill(.black.opacity(0.6)).frame(width:w-r).offset(x:r)
                     RoundedRectangle(cornerRadius:5).strokeBorder(Theme.a1,lineWidth:2).frame(width:max(1,r-l)).offset(x:l)
-                    ForEach([l,r],id:\.self){x in RoundedRectangle(cornerRadius:4).fill(Theme.a1).frame(width:12).overlay{Capsule().fill(.white).frame(width:2,height:16)}.offset(x:max(0,min(w-12,x-6)))}
+                    ForEach(Array([l,r].enumerated()),id:\.offset){_,x in RoundedRectangle(cornerRadius:4).fill(Theme.a1).frame(width:12).overlay{Capsule().fill(.white).frame(width:2,height:16)}.offset(x:max(0,min(w-12,x-6)))}
                     Rectangle().fill(.white).frame(width:2).offset(x:max(0,min(w-2,w*cursor/total)))
                 }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged{v in
                     if edge == nil {edge=abs(v.startLocation.x-l)<20 ? 0:abs(v.startLocation.x-r)<20 ? 1:2}

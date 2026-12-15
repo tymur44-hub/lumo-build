@@ -75,19 +75,16 @@ fun SpecialCard(sp: SpecialMsg, fg: Color, mine: Boolean) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     when (sp) {
-        is SpecialMsg.Loc -> Row(Modifier.widthIn(min = 220.dp).clip(RoundedCornerShape(12.dp)).clickable {
-            val u = Uri.parse("geo:${sp.lat},${sp.lng}?q=${sp.lat},${sp.lng}(${Uri.encode(sp.title)})")
-            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, u).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-        }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        is SpecialMsg.Loc -> {var open by remember{mutableStateOf(false)}; Row(Modifier.widthIn(min = 220.dp).clip(RoundedCornerShape(12.dp)).clickable { open=true }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(Color(0xFFE5484D)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.LocationOn, null, tint = Color.White)
             }
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(sp.title, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("Открыть на карте", color = fg.copy(alpha = 0.7f), fontSize = 13.sp)
+                Text("Открыть карту Lumo", color = fg.copy(alpha = 0.7f), fontSize = 13.sp)
             }
-        }
+        };if(open)LumoLocationMap(sp){open=false}}
         is SpecialMsg.Contact -> {
             LaunchedEffect(sp.id) { if (AppModel.profiles[sp.id] == null) AppModel.loadProfiles(listOf(sp.id)) }
             val pr = AppModel.profiles[sp.id]
@@ -223,6 +220,37 @@ fun FilesPanel(audio: Boolean, onPickFile: () -> Unit, onGallery: () -> Unit, on
                     Text(listOfNotNull(m.fileSize?.let { Fmt.size(it) }, Fmt.day(m.createdAt)).joinToString(" · "), color = p.muted, fontSize = 14.sp)
                 }
             }
+        }
+    }
+}
+
+/** Interactive map within Lumo. Tiles requested only on explicit map opening. */
+@Composable
+private fun LumoLocationMap(sp:SpecialMsg.Loc,onClose:()->Unit){
+    val ctx=LocalContext.current;val p=P
+    androidx.compose.ui.window.Dialog(onDismissRequest=onClose,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        val map=remember(sp.lat,sp.lng){
+            val config=org.osmdroid.config.Configuration.getInstance()
+            config.userAgentValue="Lumo/2.28 (https://github.com/tymur44-hub/lumo-build)"
+            config.osmdroidBasePath=java.io.File(ctx.cacheDir,"lumo-map").apply{mkdirs()}
+            config.osmdroidTileCache=java.io.File(config.osmdroidBasePath,"tiles").apply{mkdirs()}
+            config.expirationAdder=0L
+            org.osmdroid.views.MapView(ctx).apply{
+                setTileSource(org.osmdroid.tileprovider.tilesource.XYTileSource("OpenStreetMap",0,19,256,".png",arrayOf("https://tile.openstreetmap.org/"),"© OpenStreetMap contributors"))
+                setMultiTouchControls(true);controller.setZoom(16.0)
+                val point=org.osmdroid.util.GeoPoint(sp.lat,sp.lng)
+                controller.setCenter(point)
+                overlays.add(org.osmdroid.views.overlay.Marker(this).apply{position=point;title=sp.title;setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER,org.osmdroid.views.overlay.Marker.ANCHOR_BOTTOM)})
+            }
+        }
+        DisposableEffect(map){map.onResume();onDispose{map.onPause();map.onDetach()}}
+        Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding()){
+            Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){RoundIcon(Icons.Filled.Close){onClose()};Text(sp.title,color=p.text,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).padding(horizontal=12.dp));RoundIcon(Icons.Filled.MyLocation){map.controller.animateTo(org.osmdroid.util.GeoPoint(sp.lat,sp.lng))}}
+            Box(Modifier.weight(1f).fillMaxWidth()){
+                androidx.compose.ui.viewinterop.AndroidView(factory={map},modifier=Modifier.fillMaxSize())
+                Text("© OpenStreetMap contributors",color=Color.Black,fontSize=10.sp,modifier=Modifier.align(Alignment.BottomEnd).background(Color.White.copy(alpha=.85f)).padding(5.dp))
+            }
+            Text("Карта внутри Lumo • данные OpenStreetMap",color=p.muted,fontSize=12.sp,modifier=Modifier.padding(10.dp))
         }
     }
 }

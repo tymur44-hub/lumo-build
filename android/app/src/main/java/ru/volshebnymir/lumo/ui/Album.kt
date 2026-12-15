@@ -129,7 +129,7 @@ suspend fun buildAlbumParts(ctx: Context, uris: List<Uri>, chatId: String? = nul
         val type = ctx.contentResolver.getType(u) ?: ""
         val size = withContext(Dispatchers.IO) { MediaUtil.size(ctx, u) }
         if (size > AppModel.uploadLimit()) { AppModel.say("Пропущен файл больше " + AppModel.limitText()); continue }
-        if (size > AppModel.bigChunk && chatId != null) {
+        if (size > AppModel.bigChunk && chatId != null && uris.size == 1) {
             // большое видео уходит отдельным сообщением частями
             val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: if (type.startsWith("video")) "mp4" else "bin"
             AppModel.sendBigFile(ctx, chatId, if (type.startsWith("video")) "video" else "file", u, (if (type.startsWith("video")) "video." else "file.") + ext, ext, size)
