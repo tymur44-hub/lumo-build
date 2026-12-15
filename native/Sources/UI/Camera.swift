@@ -8,10 +8,19 @@ struct MyQRView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scan = false
-    @State private var tone = 13
+    @AppStorage("lm_qr_tone_v2") private var tone = 0
     @State private var previousTone: Int?
     @State private var wave: CGFloat = 1
-    @State private var emoji = "😘"
+    @AppStorage("lm_qr_pattern_v2") private var pattern = "😘"
+    @State private var drift = CGSize.zero
+    private var emojis: [String] { pattern.split(separator: "|").map(String.init) }
+    private func toggleEmoji(_ item: String) {
+        if item.isEmpty { pattern = ""; return }
+        var next = emojis
+        if let i = next.firstIndex(of: item) { next.remove(at: i) }
+        else { if next.count >= 6 { next.removeFirst() }; next.append(item) }
+        pattern = next.joined(separator: "|")
+    }
     @State private var panel = QRPanel.colors
     @State private var panelOpen = false
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.3, dampingFraction: 0.9)))
@@ -26,7 +35,8 @@ struct MyQRView: View {
         0x5d873b, 0x4c8c42, 0x358754, 0x368879, 0x317888, 0x34678c,
         0x435b88, 0x505781, 0x635687, 0x79578a, 0x8e5985, 0x975073
     ]
-    private static let emojis = ["", "😘","😇","🥰","🤭","✨","🎉","😎","🔥","🥳","💜","🌟","😂","🤩","😍","🫶","🚀","🎵","❤️","🌈","👑","💎","🍀","⚡️","🦋","🪐","🌙","🌷","🐾","🎈"]
+    private static let emojis = ["", "😘","❤️","🔥","😎","😲","❄️","🌸","🎉","🚀","🏆","👻","💎","🥰","🤭","✨","🥳","💜","🌟","😂","🤩","😍","🫶","🎵","🌈","👑","🍀","⚡️","🦋","🪐","🌙","🌷","🐾","🎈"]
+    private static let winter = ["🎄","🍬","☕️","🎁","⛄️","🧸","🎅","🦌","🔔","🧦","⭐️","🕯️"]
     private var color: Color { Color(hex: Self.tones[tone]) }
     private var spring: Animation { reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.38, dampingFraction: 0.88) }
 
@@ -54,13 +64,21 @@ struct MyQRView: View {
                     } else {
                         backdrop(Self.tones[tone])
                     }
-                    if !emoji.isEmpty {
-                        QRPattern(emoji: emoji, still: reduceMotion)
-                            .id(emoji).transition(.opacity)
+                    if !emojis.isEmpty {
+                        QRPattern(emojis: emojis, still: reduceMotion, drift: drift)
+                            .id(pattern).transition(.opacity)
                     }
                 }
                 .ignoresSafeArea()
+                .contentShape(Rectangle())
                 .onTapGesture { select(nil) }
+                .gesture(DragGesture(minimumDistance: 8)
+                    .onChanged { value in
+                        guard !reduceMotion, !panelOpen else { return }
+                        drift = CGSize(width: max(-100, min(100, value.translation.width * 0.55)),
+                                       height: max(-100, min(100, value.translation.height * 0.55)))
+                    }
+                    .onEnded { _ in withAnimation(.spring(response: 0.7, dampingFraction: 0.72)) { drift = .zero } })
 
                 card(width: width, reveal: revealed)
                     .position(x: geo.size.width / 2, y: fullHeight * (0.465 - 0.125 * progress) - geo.safeAreaInsets.top)
@@ -166,7 +184,7 @@ struct MyQRView: View {
             ZStack {
                 if let code {
                     Image(uiImage: code).resizable().interpolation(.none).scaledToFit()
-                    color.blendMode(.screen)
+                    // Keep the QR modules black for reliable scanning.
                 }
             }
             .compositingGroup()
@@ -213,11 +231,10 @@ struct MyQRView: View {
                         }
                     } else {
                         ForEach(Self.emojis, id: \.self) { item in
-                            Button { withAnimation(spring) { emoji = item } } label: {
-                                Text(item.isEmpty ? "∅" : item).font(.system(size: 28))
-                                    .frame(maxWidth: .infinity, minHeight: 40)
-                                    .background(emoji == item ? Color.secondary.opacity(0.15) : .clear, in: Circle())
-                            }
+                            emojiChoice(item)
+                        }
+                        Section(header: Text("Новогодние").font(.caption.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading)) {
+                            ForEach(Self.winter, id: \.self) { item in emojiChoice(item) }
                         }
                     }
                 }.buttonStyle(.plain).padding(10)
@@ -227,8 +244,21 @@ struct MyQRView: View {
         .clipShape(RoundedRectangle(cornerRadius: 28))
     }
 
+    private func emojiChoice(_ item: String) -> some View {
+        Button { withAnimation(spring) { toggleEmoji(item) } } label: {
+            Text(item.isEmpty ? "∅" : item).font(.system(size: 28))
+                .frame(maxWidth: .infinity, minHeight: 42)
+                .background(emojis.contains(item) || (item.isEmpty && emojis.isEmpty) ? Color.secondary.opacity(0.18) : .clear, in: Circle())
+        }
+        .accessibilityLabel(item.isEmpty ? "Без эмодзи" : item)
+    }
+
     @MainActor private func share(width: CGFloat) {
-        let renderer = ImageRenderer(content: card(width: width).padding(20).background(color))
+        let renderer = ImageRenderer(content: ZStack {
+            backdrop(Self.tones[tone])
+            QRPattern(emojis: emojis, still: true, drift: .zero)
+            card(width: width)
+        }.frame(width: width + 80, height: width * 1.65))
         renderer.scale = 3
         if code != nil, let image = renderer.uiImage {
             shareImage = ShareImageItem(item: image)
@@ -239,23 +269,25 @@ struct MyQRView: View {
 }
 
 private struct QRPattern: View {
-    let emoji: String
+    let emojis: [String]
     let still: Bool
+    var drift: CGSize
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { time in
             Canvas { context, size in
-                let phase = still ? 0 : time.date.timeIntervalSinceReferenceDate * 0.65
+                guard !emojis.isEmpty else { return }
+                let phase = still ? 0 : time.date.timeIntervalSinceReferenceDate * 0.85
                 let step = max(43, size.width / 5)
-                let symbols = [0.19, 0.225, 0.26, 0.295, 0.145].map { ratio in
-                    context.resolve(Text(emoji).font(.system(size: step * CGFloat(ratio))))
-                }
-                for row in 0...Int(size.height / step) {
-                    for col in 0..<5 {
-                        let shift = CGFloat(sin(phase + Double(row + col))) * 3
-                        let x = (CGFloat(col) + 0.25) * step + shift
-                        let y = (CGFloat(row) + 0.22) * step + shift
-                        context.draw(symbols[(row + col * 2) % 4], at: CGPoint(x: x, y: y))
-                        context.draw(symbols[4], at: CGPoint(x: x + step / 2, y: y + step / 2))
+                let ratios: [CGFloat] = [0.28, 0.35, 0.42, 0.20]
+                let symbols = emojis.map { emoji in ratios.map { context.resolve(Text(emoji).font(.system(size: step * $0))) } }
+                for row in -2...Int(size.height / step) + 2 {
+                    for col in -2...6 {
+                        let n = abs(row * 7 + col * 3)
+                        let shift = CGFloat(sin(phase + Double(row + col))) * 4
+                        let x = (CGFloat(col) + 0.25) * step + shift + drift.width * 0.75
+                        let y = (CGFloat(row) + 0.22) * step + shift + drift.height * 0.75
+                        context.draw(symbols[n % symbols.count][n % 3], at: CGPoint(x: x, y: y))
+                        context.draw(symbols[(n + 1) % symbols.count][3], at: CGPoint(x: x + step / 2 - drift.width * 0.28, y: y + step / 2 - drift.height * 0.28))
                     }
                 }
             }

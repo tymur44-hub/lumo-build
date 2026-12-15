@@ -1,5 +1,9 @@
 package ru.volshebnymir.lumo.ui
 
+import androidx.compose.ui.draw.clipToBounds
+
+import androidx.compose.ui.graphics.nativeCanvas
+
 import android.graphics.Bitmap
 import android.graphics.Color as AColor
 import androidx.activity.compose.BackHandler
@@ -694,7 +698,17 @@ private fun qrCardBitmap(link: String, name: String, user: String, bg: List<Colo
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     paint.shader = android.graphics.LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), bg[0].toArgb(), bg[1].toArgb(), android.graphics.Shader.TileMode.CLAMP)
     c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
-    paint.shader = null; paint.color = AColor.WHITE
+    paint.shader = null
+    val symbols = emoji.split("|").filter { it.isNotBlank() }
+    if (symbols.isNotEmpty()) {
+        paint.textAlign = android.graphics.Paint.Align.CENTER
+        for (row in 0..8) for (col in 0..5) {
+            val n = row * 7 + col * 3
+            paint.textSize = (42 + n % 3 * 12).toFloat()
+            c.drawText(symbols[n % symbols.size], 65f + col * 200f, 60f + row * 185f, paint)
+        }
+    }
+    paint.color = AColor.WHITE
     val card = android.graphics.RectF(120f, 220f, w - 120f, h - 200f)
     c.drawRoundRect(card, 80f, 80f, paint)
     val qr = qrBitmap(link, 660)
@@ -706,10 +720,6 @@ private fun qrCardBitmap(link: String, name: String, user: String, bg: List<Colo
     c.drawText("@$user", w / 2f, 1150f, paint)
     paint.textSize = 40f; paint.color = AColor.WHITE
     c.drawText("Lumo", w / 2f, h - 110f, paint)
-    if (emoji.isNotEmpty()) {
-        paint.color = AColor.WHITE; c.drawCircle(w - 170f, 250f, 95f, paint)
-        paint.textSize = 100f; c.drawText(emoji, w - 170f, 285f, paint)
-    }
     return out
 }
 
@@ -721,8 +731,21 @@ fun MyQRScreen(onClose: () -> Unit) {
     val link = AppModel.profileLink
     val bmp = remember(link) { qrBitmap(link) }
     val pref = remember { ctx.getSharedPreferences("lumo_qr", 0) }
-    var bg by remember { mutableIntStateOf(pref.getInt("bg", 0).coerceIn(0, QR_BG.size - 1)) }
+    var bg by remember { mutableIntStateOf(pref.getInt("bg", 8).coerceIn(0, QR_BG.size - 1)) }
     var emoji by remember { mutableStateOf(pref.getString("emoji", "😘") ?: "") }
+    val symbols = emoji.split("|").filter { it.isNotBlank() }
+    fun toggleEmoji(item: String) {
+        if (item.isEmpty()) { emoji = ""; return }
+        val next = symbols.toMutableList()
+        if (!next.remove(item)) { if (next.size >= 6) next.removeAt(0); next.add(item) }
+        emoji = next.joinToString("|")
+    }
+    val winter = listOf("🎄","🍬","☕️","🎁","⛄️","🧸","🎅","🦌","🔔","🧦","⭐️","🕯️")
+    var driftX by remember { mutableFloatStateOf(0f) }
+    var driftY by remember { mutableFloatStateOf(0f) }
+    var draggingPattern by remember { mutableStateOf(false) }
+    val animatedX by androidx.compose.animation.core.animateFloatAsState(driftX, androidx.compose.animation.core.spring(0.78f, 180f), label = "qrX")
+    val animatedY by androidx.compose.animation.core.animateFloatAsState(driftY, androidx.compose.animation.core.spring(0.78f, 180f), label = "qrY")
     LaunchedEffect(bg, emoji) { pref.edit().putInt("bg", bg).putString("emoji", emoji).apply() }
     val c0 by androidx.compose.animation.animateColorAsState(QR_BG[bg][0], androidx.compose.animation.core.tween(450), label = "c0")
     val c1 by androidx.compose.animation.animateColorAsState(QR_BG[bg][1], androidx.compose.animation.core.tween(450), label = "c1")
@@ -750,16 +773,33 @@ fun MyQRScreen(onClose: () -> Unit) {
         val travel = with(androidx.compose.ui.platform.LocalDensity.current) { tray.toPx() }
         val progress = (amount - drag / travel).coerceIn(0f,1f)
         val card = minOf(width * 0.74f, height * 0.45f, 360.dp)
-        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { panel = "" }) {
-            if (emoji.isNotEmpty()) {
-                val step = width / 5
-                for (row in 0..(height / step).toInt()) {
-                    for (col in 0..4) {
-                        val x = step * (col + 0.1f)
-                        val y = step * row
-                        Text(emoji, fontSize = (16 + (row+col)%5).sp, modifier = Modifier.offset(x,y)
-                            .graphicsLayer { translationY = kotlin.math.sin(phase + row + col) * 4.dp.toPx() })
-                        Text(emoji, fontSize = 12.sp, modifier = Modifier.offset(x + step/2, y + step/2))
+        Box(Modifier.fillMaxSize().clipToBounds()
+            .clickable(remember { MutableInteractionSource() }, null) { panel = "" }
+            .pointerInput(panel) {
+                if (panel.isEmpty()) androidx.compose.foundation.gestures.detectDragGestures(
+                    onDragStart = { draggingPattern = true },
+                    onDragEnd = { draggingPattern = false; driftX = 0f; driftY = 0f },
+                    onDragCancel = { draggingPattern = false; driftX = 0f; driftY = 0f }
+                ) { change, delta ->
+                    change.consume()
+                    driftX = (driftX + delta.x * .55f).coerceIn(-100.dp.toPx(), 100.dp.toPx())
+                    driftY = (driftY + delta.y * .55f).coerceIn(-100.dp.toPx(), 100.dp.toPx())
+                }
+            }) {
+            if (symbols.isNotEmpty()) {
+                val paint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER } }
+                androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                    val step = (size.width / 5f).coerceAtLeast(43.dp.toPx())
+                    val native = drawContext.canvas.nativeCanvas
+                    for (row in -2..(size.height / step).toInt()+2) for (col in -2..6) {
+                        val n = kotlin.math.abs(row * 7 + col * 3)
+                        val shift = kotlin.math.sin(phase + row + col) * 4.dp.toPx()
+                        val x = step * (col + .25f) + shift + animatedX * .75f
+                        val y = step * (row + .22f) + shift + animatedY * .75f
+                        paint.textSize = step * (.28f + (n % 3) * .07f)
+                        native.drawText(symbols[n % symbols.size], x, y, paint)
+                        paint.textSize = step * .20f
+                        native.drawText(symbols[(n+1) % symbols.size], x + step/2 - animatedX*.28f, y + step/2 - animatedY*.28f, paint)
                     }
                 }
             }
@@ -806,16 +846,17 @@ fun MyQRScreen(onClose: () -> Unit) {
                         }) { change, delta -> change.consume(); drag = (drag + delta).coerceIn(0f,travel) }
                     }.padding(12.dp))
                 val colors = shown == "Цвета"
+                val choices = (QR_EMOJI + winter).distinct()
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
-                    val count = if (colors) QR_BG.size else QR_EMOJI.size
+                    val count = if (colors) QR_BG.size else choices.size
                     for (line in (0 until count).chunked(6)) {
                         Row {
                             for (i in line) {
                                 Box(Modifier.size((width - 30.dp) / 6).padding(5.dp).clip(CircleShape)
                                     .then(if (colors) Modifier.background(Brush.linearGradient(QR_BG[i])) else Modifier)
-                                    .border(2.dp, if (if (colors) i == bg else QR_EMOJI[i] == emoji) p.a1 else Color.Transparent,CircleShape)
-                                    .bouncy { if (colors) bg = i else emoji = QR_EMOJI[i] }, contentAlignment = Alignment.Center) {
-                                    if (!colors) Text(QR_EMOJI[i].ifEmpty { "∅" }, color = p.text, fontSize = 24.sp)
+                                    .border(2.dp, if (if (colors) i == bg else choices[i] in symbols || (choices[i].isEmpty() && symbols.isEmpty())) p.a1 else Color.Transparent,CircleShape)
+                                    .bouncy { if (colors) bg = i else toggleEmoji(choices[i]) }, contentAlignment = Alignment.Center) {
+                                    if (!colors) Text(choices[i].ifEmpty { "∅" }, color = p.text, fontSize = 24.sp)
                                 }
                             }
                         }
