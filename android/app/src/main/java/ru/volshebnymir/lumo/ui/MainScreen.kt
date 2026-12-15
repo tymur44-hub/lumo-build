@@ -549,8 +549,9 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
             Box(Modifier.fillMaxWidth().height((112 * spread).dp).clipToBounds()) {
                 Box(Modifier.requiredHeight(112.dp).graphicsLayer {
                     alpha = spread
-                    scaleX = 0.82f + 0.18f * spread
-                    scaleY = 0.82f + 0.18f * spread
+                    scaleX = 0.88f + 0.12f * spread
+                    scaleY = 0.66f + 0.34f * spread
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                 }) { StoriesBar() }
             }
         }

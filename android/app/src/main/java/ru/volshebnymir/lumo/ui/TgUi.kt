@@ -502,7 +502,7 @@ fun StoryArchiveScreen(postsOnly: Boolean, onClose: () -> Unit) {
 
 private val SBG = Color(0xFF121217)
 private val SPANEL = Color(0xFF212128)
-private val SBLUE = Color(0xFF2F8CFF)
+private val SBLUE = Color(0xFF8465E6)
 
 @Composable
 fun PeoplePickDialog(title: String, initial: Set<String>, onDone: (Set<String>) -> Unit, onDismiss: () -> Unit) {

@@ -9,7 +9,7 @@ enum StoryUI {
     static let panel = Color(red: 0.13, green: 0.13, blue: 0.16)
     static let line = Color.white.opacity(0.08)
     static let sub = Color.white.opacity(0.55)
-    static let blue = Color(hex: 0x2f8cff)
+    static let blue = Color(hex: 0x8465E6)
 }
 
 /// Кадр из видео для превью публикации

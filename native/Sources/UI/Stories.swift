@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import PhotosUI
+import CoreImage
 
 /// Кольцо вокруг аватара истории (цветное — есть новые)
 struct StoryRing: View {
@@ -82,6 +83,10 @@ struct StoryViewer: View {
     @State private var ii = 0
     @State private var progress: Double = 0
     @State private var paused = false
+    @State private var manualPause = false
+    @State private var entered = false
+    @State private var closing = false
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @State private var reply = ""
     @State private var player: AVPlayer?
     @State private var loaded = false
@@ -95,6 +100,7 @@ struct StoryViewer: View {
     private var group: StoryGroup? { groups.indices.contains(gi) ? groups[gi] : nil }
     private var item: StoryItem? { group.flatMap { $0.items.indices.contains(ii) ? $0.items[ii] : nil } }
     private var mine: Bool { group?.userId == model.myId }
+    private var isPaused: Bool { paused || manualPause || replyFocused || viewers != nil || confirmDelete || closing }
 
     var body: some View {
         ZStack {
@@ -103,6 +109,9 @@ struct StoryViewer: View {
                 Group {
                     if s.noShot && !mine { ScreenShield { media(s) } } else { media(s) }
                 }
+                    .id(s.id)
+                    .transition(.opacity)
+                    .animation(reducedMotion ? nil : .easeInOut(duration: 0.18), value: s.id)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0)
@@ -112,7 +121,7 @@ struct StoryViewer: View {
                         }
                         .onEnded { v in
                             paused = false
-                            if dragY > 0 && (v.translation.height > 90 || v.predictedEndTranslation.height > 280) { dismiss(); return }
+                            if dragY > 0 && (v.translation.height > 90 || v.predictedEndTranslation.height > 280) { closeFlow(); return }
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { dragY = 0 }
                             if abs(v.translation.width) > 70 && abs(v.translation.width) > abs(v.translation.height) {
                                 v.translation.width < 0 ? nextGroup() : prevGroup()
@@ -140,12 +149,15 @@ struct StoryViewer: View {
                             Text(ago(s.createdAt)).font(.caption).foregroundColor(.white.opacity(0.85))
                         }
                         Spacer()
+                        Button { manualPause.toggle() } label: {
+                            Image(systemName: manualPause ? "play.fill" : "pause.fill").font(.system(size: 15, weight: .semibold)).foregroundColor(.white).frame(width: 40, height: 40).background(Circle().fill(.white.opacity(0.13)))
+                        }.buttonStyle(BouncyButtonStyle(drop: true))
                         if mine {
                             Button { paused = true; confirmDelete = true } label: {
                                 Image(systemName: "trash").foregroundColor(.white).frame(width: 40, height: 40)
                             }
                         }
-                        Button { dismiss() } label: {
+                        Button { closeFlow() } label: {
                             Image(systemName: "xmark").font(.headline).foregroundColor(.white).frame(width: 40, height: 40).background(Circle().fill(Color.white.opacity(0.14)))
                         }
                     }
@@ -164,15 +176,18 @@ struct StoryViewer: View {
             }
         }
         .mask(RoundedRectangle(cornerRadius: dragY > 0 ? 28 : 0, style: .continuous).ignoresSafeArea())
-        .scaleEffect(1 - min(0.18, dragY / 1400))
-        .offset(y: dragY)
+        .scaleEffect(reducedMotion ? 1 : (entered && !closing ? 1 - min(0.18, dragY / 1400) : 0.91))
+        .opacity(entered && !closing ? 1 : 0)
+        .offset(y: reducedMotion ? 0 : dragY)
         .background(StoryClearBackground())
         .onAppear {
+            withAnimation(reducedMotion ? nil : .spring(response: 0.38, dampingFraction: 0.87)) { entered = true }
             gi = groups.firstIndex { $0.userId == startUser } ?? 0
             if let g = group, g.userId != model.myId { ii = g.items.firstIndex { !$0.seen } ?? 0 }
             show()
         }
         .onReceive(tick) { _ in step() }
+        .onChange(of: isPaused) { value in if value { player?.pause() } else { player?.play() } }
         .onDisappear { player?.pause(); player = nil }
         .sheet(item: $viewers, onDismiss: { paused = false }) { v in
             ViewersSheet(rows: v.rows)
@@ -184,6 +199,14 @@ struct StoryViewer: View {
             Button("Отмена", role: .cancel) { paused = false }
         }
         .statusBarHidden(true)
+    }
+
+    private func closeFlow() {
+        guard !closing else { return }
+        closing = true; player?.pause()
+        if reducedMotion { dismiss(); return }
+        withAnimation(.easeOut(duration: 0.22)) { entered = false }
+        Task { try? await Task.sleep(nanoseconds: 220_000_000); dismiss() }
     }
 
     @ViewBuilder private func media(_ s: StoryItem) -> some View {
@@ -267,7 +290,7 @@ struct StoryViewer: View {
                 guard item?.id == s.id else { return }
                 let p = AVPlayer(url: lu)
                 player = p
-                p.play()
+                if !isPaused { p.play() }
                 loaded = true
             }
             return
@@ -276,8 +299,8 @@ struct StoryViewer: View {
     }
 
     private func step() {
-        guard loaded, !paused, let s = item else {
-            if paused { player?.pause() }
+        guard loaded, !isPaused, let s = item else {
+            if isPaused { player?.pause() }
             return
         }
         if s.kind == "video", let p = player {
@@ -294,7 +317,7 @@ struct StoryViewer: View {
     }
 
     private func next() {
-        guard let g = group else { dismiss(); return }
+        guard let g = group else { closeFlow(); return }
         if ii < g.items.count - 1 { ii += 1; show() } else { nextGroup() }
     }
 
@@ -308,7 +331,7 @@ struct StoryViewer: View {
             let g = groups[gi]
             ii = g.userId == model.myId ? 0 : (g.items.firstIndex { !$0.seen } ?? 0)
             show()
-        } else { dismiss() }
+        } else { closeFlow() }
     }
 
     private func prevGroup() {
@@ -377,16 +400,53 @@ struct AddStoryView: View {
     @State private var videoMode = false
     @State private var grid = false
     @State private var secs = 0
+    @State private var cameraOpen = false
+    @State private var design = StoryPhotoDesign()
+    @State private var drawing = false
+    @State private var tool: String?
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
         Group {
-            if data == nil { cameraView } else { editorView.transition(.opacity) }
+            if data != nil { editorView.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .center))) }
+            else if cameraOpen { cameraView.transition(.opacity) }
+            else { startView.transition(.opacity) }
         }
-        .animation(.easeInOut(duration: 0.22), value: data == nil)
+        .animation(reducedMotion ? nil : .spring(response: 0.36, dampingFraction: 0.88), value: data == nil)
+        .animation(reducedMotion ? nil : .easeInOut(duration: 0.2), value: cameraOpen)
         .onChange(of: pick) { item in
             guard let item = item else { return }
             Task { await load(item) }
         }
+    }
+
+    private var startView: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack { circleBtn("xmark") { dismiss() }; Spacer(); Text("Новая история").font(.headline); Spacer(); Color.clear.frame(width: 46) }
+            Text("Поделись моментом.").font(.system(size: 32, weight: .bold))
+            Text("Создай историю по-своему").font(.subheadline).foregroundColor(.white.opacity(0.65))
+            HStack(spacing: 10) {
+                Button { videoMode = false; cameraOpen = true } label: { startTile("camera.fill", "Камера") }
+                Button { videoMode = true; cameraOpen = true } label: { startTile("video.fill", "Видео") }
+                PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos])) { startTile("photo.on.rectangle", "Галерея") }
+            }.buttonStyle(BouncyButtonStyle(drop: true))
+            Spacer()
+            Button {
+                let img = StoryPhotoDesign.textBackground()
+                image = img; data = img.jpegData(compressionQuality: 0.9); isVideo = false
+                design = StoryPhotoDesign(); design.text = "Мой момент"
+                tool = "text"
+            } label: {
+                Label("Создать текстовую историю", systemImage: "textformat").font(.headline).frame(maxWidth: .infinity).padding(17)
+                    .background(Theme.accent, in: Capsule())
+            }.buttonStyle(BouncyButtonStyle(drop: true))
+        }.padding(20).foregroundColor(.white).background(StoryUI.bg.ignoresSafeArea()).preferredColorScheme(.dark)
+    }
+    private func startTile(_ icon: String, _ name: String) -> some View {
+        VStack(spacing: 12) { Image(systemName: icon).font(.system(size: 26, weight: .semibold)); Text(name).font(.caption.weight(.semibold)) }
+            .foregroundColor(.white).frame(maxWidth: .infinity).frame(height: 110)
+            .background(StoryUI.panel, in: RoundedRectangle(cornerRadius: 23))
+            .overlay(RoundedRectangle(cornerRadius: 23).strokeBorder(.white.opacity(0.12)))
     }
 
     // MARK: камера (ФОТО / ВИДЕО, сетка, вспышка, галерея, переворот)
@@ -503,8 +563,10 @@ struct AddStoryView: View {
             VStack(spacing: 10) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.08))
-                    if let i = image { Image(uiImage: i).resizable().scaledToFit() }
-                    else if let p = editPlayer { PlayerLayerView(player: p, fill: false) }
+                    if let i = image, !isVideo {
+                        StoryPhotoCanvas(image: i, design: $design, drawing: drawing)
+                            .aspectRatio(9.0 / 16.0, contentMode: .fit)
+                    } else if let p = editPlayer { PlayerLayerView(player: p, fill: false) }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .overlay(alignment: .topTrailing) {
@@ -523,7 +585,15 @@ struct AddStoryView: View {
                         .padding(12)
                     }
                 }
-                .onTapGesture { captionFocused = false }
+                if !isVideo {
+                    HStack(spacing: 5) {
+                        editorTool("textformat", "Текст") { tool = "text" }
+                        editorTool("face.smiling", "Стикеры") { tool = "stickers" }
+                        editorTool("camera.filters", "Фильтры") { tool = "filters" }
+                        editorTool(drawing ? "checkmark" : "pencil.tip", drawing ? "Готово" : "Рисовать") { drawing.toggle() }
+                        if drawing { editorTool("arrow.uturn.backward", "Отменить") { if !design.strokes.isEmpty { design.strokes.removeLast() } } }
+                    }
+                }
                 HStack(spacing: 8) {
                     TextField("Добавить подпись…", text: $caption, axis: .vertical)
                         .lineLimit(1...4)
@@ -548,11 +618,11 @@ struct AddStoryView: View {
                     Spacer()
                     Button { captionFocused = false; editPlayer?.pause(); share = true } label: {
                         HStack(spacing: 6) {
-                            Text("ДАЛЕЕ").font(.system(size: 15, weight: .bold))
+                            Text("Далее").font(.system(size: 16, weight: .bold))
                             Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold))
                         }
                         .foregroundColor(.white).padding(.horizontal, 20).frame(height: 44)
-                        .background(Capsule().fill(StoryUI.blue))
+                        .background(Theme.accent, in: Capsule())
                     }
                     .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
                 }
@@ -565,12 +635,52 @@ struct AddStoryView: View {
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { n in
             if let p = editPlayer, (n.object as? AVPlayerItem) === p.currentItem { p.seek(to: .zero); p.play() }
         }
+        .sheet(isPresented: Binding(get: { tool != nil }, set: { if !$0 { tool = nil } })) {
+            if let tool {
+                VStack(alignment: .leading, spacing: 18) {
+                    Capsule().fill(.white.opacity(0.25)).frame(width: 34, height: 4).frame(maxWidth: .infinity)
+                    Text(tool == "text" ? "Текст истории" : tool == "stickers" ? "Стикеры и эмоции" : "Фильтры").font(.title2.bold())
+                    if tool == "text" {
+                        TextField("Напишите что-нибудь…", text: $design.text, axis: .vertical).lineLimit(1...4).padding(12).background(StoryUI.panel, in: RoundedRectangle(cornerRadius: 15))
+                        HStack(spacing: 15) {
+                            ForEach(StoryPhotoDesign.colors.indices, id: \.self) { i in
+                                Button { design.colorIndex = i } label: {
+                                    Circle().fill(Color(uiColor: StoryPhotoDesign.colors[i])).frame(width: 32, height: 32)
+                                        .overlay(Circle().strokeBorder(design.colorIndex == i ? Theme.a1 : .white.opacity(0.18), lineWidth: 3))
+                                }
+                            }
+                        }
+                        Slider(value: $design.textSize, in: 0.045...0.105).tint(Theme.a1)
+                        HStack { ForEach(0..<3) { i in Button { design.alignment = i } label: { Image(systemName: ["text.alignleft","text.aligncenter","text.alignright"][i]).padding(12).background(design.alignment == i ? Theme.a1 : StoryUI.panel, in: RoundedRectangle(cornerRadius: 12)) } } }
+                    } else if tool == "stickers" {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5)) {
+                            ForEach(["✨","🤍","🌙","❄️","☕","🎄","💜","⭐","🌸","🫶","🎁","🔥","🥰","🌈",""], id: \.self) { emoji in
+                                Button { design.sticker = emoji; self.tool = nil } label: { Text(emoji.isEmpty ? "×" : emoji).font(.system(size: 28)).frame(maxWidth: .infinity).frame(height: 48).background(StoryUI.panel, in: RoundedRectangle(cornerRadius: 13)) }
+                            }
+                        }
+                    } else {
+                        HStack { ForEach(0..<4) { i in Button { design.filter = i } label: { VStack { if let image { Image(uiImage: image).resizable().scaledToFill().frame(height: 72).clipped().saturation(StoryPhotoDesign.saturation(i)).clipShape(RoundedRectangle(cornerRadius: 12)) }; Text(["Оригинал","Яркий","Моно","Мягкий"][i]).font(.caption2) }.foregroundColor(design.filter == i ? Theme.a1 : .white).frame(maxWidth: .infinity) } } }
+                    }
+                    Button("Готово") { self.tool = nil }.font(.headline).frame(maxWidth: .infinity).padding(14).background(Theme.accent, in: Capsule())
+                }.padding(20).foregroundColor(.white).presentationDetents([.medium, .large]).presentationDragIndicator(.hidden).preferredColorScheme(.dark)
+            }
+        }
         .sheet(isPresented: $share, onDismiss: { if !busy { editPlayer?.play() } }) {
             StoryShareSheet(choice: $choice, excl: $excl, sel: $sel, pinned: $pinned, shots: $shots, hours: $hours, busy: busy) { publish() }
                 .environmentObject(model)
                 .presentationDetents([.large])
                 .interactiveDismissDisabled(busy)
         }
+    }
+
+    private func editorTool(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).frame(width: 42, height: 42)
+                    .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 15))
+                Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1)
+            }.foregroundColor(.white).frame(maxWidth: .infinity)
+        }.buttonStyle(BouncyButtonStyle(drop: true))
     }
 
     private func startEditPlayer() {
@@ -582,6 +692,7 @@ struct AddStoryView: View {
     }
 
     private func resetEditor() {
+        design = StoryPhotoDesign(); drawing = false; tool = nil; cameraOpen = false
         editPlayer?.pause(); editPlayer = nil
         data = nil; image = nil; videoURL = nil; pick = nil; isVideo = false; caption = ""
     }
@@ -618,10 +729,17 @@ struct AddStoryView: View {
         }()
         var meta: JSON = isVideo ? ["dur": duration] : [:]
         if !shots { meta["noshot"] = true }
+        let photoDesign = design
         Task {
+            var payload = d
             var thumb: Data? = nil
             if isVideo, let v = videoURL { thumb = await StoryThumb.make(v) }
-            let ok = await model.addStory(kind: isVideo ? "video" : "image", data: d, ext: isVideo ? "mov" : "jpg",
+            if !isVideo {
+                let rendered = await Task.detached(priority: .userInitiated) { photoDesign.render(d) }.value
+                guard let rendered else { busy = false; model.say("Не удалось обработать фото"); return }
+                payload = rendered
+            }
+            let ok = await model.addStory(kind: isVideo ? "video" : "image", data: payload, ext: isVideo ? "mov" : "jpg",
                                           contentType: isVideo ? "video/quicktime" : "image/jpeg",
                                           caption: caption, meta: meta, hours: hours, aud: aud, allow: Array(allow),
                                           pinned: pinned, thumb: thumb)
@@ -769,4 +887,111 @@ struct StoryClearBackground: UIViewRepresentable {
         return v
     }
     func updateUIView(_ v: UIView, context: Context) {}
+}
+
+
+/// Photo composition is flattened to a standard 9:16 JPEG at publication.
+/// Only the current editor preview uses live layers; no server or playback renderer is required.
+private struct StoryPhotoDesign {
+    var text = ""
+    var sticker = ""
+    var textSize: Double = 0.065
+    var alignment = 1
+    var colorIndex = 0
+    var filter = 0
+    var textPos = CGPoint(x: 0.5, y: 0.55)
+    var stickerPos = CGPoint(x: 0.5, y: 0.30)
+    var strokes: [[CGPoint]] = []
+    static let colors: [UIColor] = [.white, .black, UIColor(red: 0.9, green: 0.68, blue: 1, alpha: 1), UIColor(red: 1, green: 0.8, blue: 0.55, alpha: 1), UIColor(red: 0.65, green: 1, blue: 0.9, alpha: 1)]
+    static func saturation(_ i: Int) -> Double { [1.0, 1.45, 0.0, 0.65][max(0,min(i,3))] }
+    static func textBackground() -> UIImage {
+        let fmt = UIGraphicsImageRendererFormat(); fmt.scale = 1; fmt.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width:720,height:1280), format:fmt).image { r in
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let g = CGGradient(colorsSpace:cs, colors:[UIColor(red:0.18,green:0.12,blue:0.40,alpha:1).cgColor, UIColor(red:0.51,green:0.31,blue:0.84,alpha:1).cgColor] as CFArray, locations:[0,1])!
+            r.cgContext.drawLinearGradient(g,start:.zero,end:CGPoint(x:720,y:1280),options:[])
+        }
+    }
+    func render(_ data: Data) -> Data? {
+        guard let original = UIImage(data:data) else { return nil }
+        let source: UIImage
+        if filter != 0, let ci = CIImage(data:data,options:[.applyOrientationProperty:true]),
+           let cg = CIContext().createCGImage(ci.applyingFilter("CIColorControls",parameters:[kCIInputSaturationKey:Self.saturation(filter)]),from:ci.extent) {
+            source = UIImage(cgImage:cg)
+        } else { source = original }
+        let size=CGSize(width:720,height:1280)
+        let fmt=UIGraphicsImageRendererFormat(); fmt.scale=1; fmt.opaque=true
+        let image=UIGraphicsImageRenderer(size:size,format:fmt).image { r in
+            UIColor.black.setFill(); r.fill(CGRect(origin:.zero,size:size))
+            let k=min(size.width/max(source.size.width,1),size.height/max(source.size.height,1))
+            let w=source.size.width*k,h=source.size.height*k
+            source.draw(in:CGRect(x:(size.width-w)/2,y:(size.height-h)/2,width:w,height:h))
+            let ctx=r.cgContext
+            ctx.setStrokeColor(UIColor.white.cgColor); ctx.setLineWidth(7); ctx.setLineCap(.round); ctx.setLineJoin(.round)
+            for stroke in strokes where stroke.count>1 {
+                ctx.beginPath(); ctx.move(to:CGPoint(x:stroke[0].x*size.width,y:stroke[0].y*size.height))
+                for p in stroke.dropFirst() { ctx.addLine(to:CGPoint(x:p.x*size.width,y:p.y*size.height)) }; ctx.strokePath()
+            }
+            let paragraph=NSMutableParagraphStyle()
+            paragraph.alignment=[NSTextAlignment.left,.center,.right][max(0,min(alignment,2))]
+            let shadow=NSShadow(); shadow.shadowColor=UIColor.black.withAlphaComponent(0.6); shadow.shadowBlurRadius=6; shadow.shadowOffset=CGSize(width:0,height:2)
+            let attr:[NSAttributedString.Key:Any]=[.font:UIFont.boldSystemFont(ofSize:CGFloat(textSize)*size.width),.foregroundColor:Self.colors[max(0,min(colorIndex,Self.colors.count-1))],.paragraphStyle:paragraph,.shadow:shadow]
+            let textWidth=size.width*0.86
+            let str=String(text.prefix(300)) as NSString
+            let rect=str.boundingRect(with:CGSize(width:textWidth,height:size.height*0.6),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:attr,context:nil)
+            str.draw(with:CGRect(x:max(0,min(size.width-textWidth,textPos.x*size.width-textWidth/2)),y:max(0,min(size.height-rect.height,textPos.y*size.height-rect.height/2)),width:textWidth,height:ceil(rect.height)+8),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:attr,context:nil)
+            if !sticker.isEmpty {
+                let em=String(sticker.prefix(4)) as NSString
+                let ea:[NSAttributedString.Key:Any]=[.font:UIFont.systemFont(ofSize:100)]
+                let es=em.size(withAttributes:ea)
+                em.draw(at:CGPoint(x:stickerPos.x*size.width-es.width/2,y:stickerPos.y*size.height-es.height/2),withAttributes:ea)
+            }
+        }
+        return image.jpegData(compressionQuality:0.88)
+    }
+}
+
+private struct StoryPhotoCanvas: View {
+    let image: UIImage
+    @Binding var design: StoryPhotoDesign
+    let drawing: Bool
+    var body: some View {
+        GeometryReader { geo in
+            let size=geo.size
+            ZStack {
+                Color.black
+                Image(uiImage:image).resizable().scaledToFit().saturation(StoryPhotoDesign.saturation(design.filter))
+                    .frame(width:size.width,height:size.height)
+                Canvas { ctx,_ in
+                    for points in design.strokes where points.count>1 {
+                        var p=Path(); p.move(to:CGPoint(x:points[0].x*size.width,y:points[0].y*size.height))
+                        for v in points.dropFirst(){p.addLine(to:CGPoint(x:v.x*size.width,y:v.y*size.height))}
+                        ctx.stroke(p,with:.color(.white),style:StrokeStyle(lineWidth:max(2,size.width*7/720),lineCap:.round,lineJoin:.round))
+                    }
+                }.allowsHitTesting(false)
+                if !design.text.isEmpty {
+                    Text(design.text).font(.system(size:CGFloat(design.textSize)*size.width,weight:.bold))
+                        .multilineTextAlignment([TextAlignment.leading,.center,.trailing][max(0,min(design.alignment,2))])
+                        .foregroundColor(Color(uiColor:StoryPhotoDesign.colors[design.colorIndex])).shadow(color:.black.opacity(0.6),radius:3,y:1)
+                        .frame(width:size.width*0.86).position(x:design.textPos.x*size.width,y:design.textPos.y*size.height)
+                        .gesture(DragGesture(coordinateSpace:.named("storyDesign")).onChanged { v in design.textPos = point(v.location,size) })
+                        .allowsHitTesting(!drawing)
+                }
+                if !design.sticker.isEmpty {
+                    Text(design.sticker).font(.system(size:size.width*100/720)).position(x:design.stickerPos.x*size.width,y:design.stickerPos.y*size.height)
+                        .gesture(DragGesture(coordinateSpace:.named("storyDesign")).onChanged { v in design.stickerPos = point(v.location,size) })
+                        .allowsHitTesting(!drawing)
+                }
+                if drawing {
+                    Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("storyDesign")).onChanged { v in
+                        if design.strokes.isEmpty || v.translation == .zero { if design.strokes.count < 50 { design.strokes.append([point(v.location,size)]) } }
+                        else if let i=design.strokes.indices.last,design.strokes[i].count<600 { design.strokes[i].append(point(v.location,size)) }
+                    })
+                }
+            }.coordinateSpace(name:"storyDesign").clipped()
+        }
+    }
+    private func point(_ p: CGPoint,_ size:CGSize) -> CGPoint {
+        CGPoint(x:max(0,min(1,p.x/max(1,size.width))),y:max(0,min(1,p.y/max(1,size.height))))
+    }
 }
