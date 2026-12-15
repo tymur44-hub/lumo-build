@@ -936,6 +936,9 @@ struct NotificationsView: View {
                 Text("Если смахнуть Lumo из списка открытых приложений, iOS его закроет — тогда уведомления придут только через Telegram-бота.")
                     .font(.footnote).foregroundColor(Theme.muted).padding(.horizontal, 24)
 
+                SectionTitle(text: "Экспериментальные уведомления")
+                APNsDiagnosticsView()
+
                 SectionTitle(text: "Режим тишины")
                 SettingsGroup {
                     NavigationLink(value: SettingsPage.dnd) { DNDSettingsRow() }

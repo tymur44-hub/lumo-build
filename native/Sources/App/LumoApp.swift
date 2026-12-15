@@ -81,6 +81,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in APNsDiagnostics.shared.registered(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        let detail = (error as NSError).localizedDescription
+        let code = (error as NSError).code
+        Task { @MainActor in APNsDiagnostics.shared.failed(detail: detail, code: code) }
+    }
+
     // приложение открыто: в открытом чате уведомление не показываем, в остальных — баннер
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
