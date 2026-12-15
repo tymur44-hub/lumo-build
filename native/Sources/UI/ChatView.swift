@@ -795,7 +795,7 @@ struct ChatView: View {
                 .background { if peek { Color.clear.contentShape(Rectangle()).onTapGesture { onPeekExpand() } } }
             }
             .background { if peek { Color.clear.contentShape(Rectangle()).onTapGesture { onPeekExpand() } } }
-            .simultaneousGesture(TapGesture().onEnded { if peek && !peekExpanding { onPeekExpand() } })
+            .simultaneousGesture(TapGesture().onEnded { if peek && !peekExpanding { onPeekExpand() } }, including: peek ? .all : .none)
             .coordinateSpace(name: "chatViewport")
             .background(GeometryReader { g in Color.clear.preference(key: ChatViewportSize.self, value: g.size) })
             .onPreferenceChange(ChatViewportSize.self) { scrollInfo.viewport = $0 }
