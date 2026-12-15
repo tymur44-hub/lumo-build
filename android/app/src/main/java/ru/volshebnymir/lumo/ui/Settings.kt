@@ -76,7 +76,7 @@ fun SectionTitle(t: String) {
 }
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(bottomPadding: androidx.compose.ui.unit.Dp = 12.dp) {
     val p=P; val ctx=LocalContext.current; val scope=rememberCoroutineScope();val me=AppModel.me
     var query by remember{mutableStateOf("")};var accounts by remember{mutableStateOf(false)};var invite by remember{mutableStateOf(false)};var logout by remember{mutableStateOf(false)}
     LaunchedEffect(Unit){AppModel.loadExtras();Lumens.load()}
@@ -125,7 +125,7 @@ fun SettingsScreen() {
                 Text("Проверить обновления",color=p.a1,modifier=Modifier.fillMaxWidth().bouncy{scope.launch{val updater=ru.volshebnymir.lumo.core.AndroidUpdater;updater.check(force=true);if(updater.available)updater.install(ctx)else AppModel.say("Установлена последняя версия Lumo")}}.padding(10.dp),textAlign=TextAlign.Center)
                 Text("Lumo · Android",color=p.muted,fontSize=12.sp,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.Center)
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(bottomPadding))
         }
         val blend=(scroll.value/140f).coerceIn(0f,1f)
         Row(Modifier.fillMaxWidth().background(p.bg.copy(alpha=blend)).statusBarsPadding().padding(horizontal=10.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
@@ -147,7 +147,7 @@ private fun Chip(icon: ImageVector, t: String, onClick: () -> Unit) {
 // ---------------- звонки ----------------
 
 @Composable
-fun CallsHistoryScreen(tab: Boolean = false) {
+fun CallsHistoryScreen(tab: Boolean = false, bottomPadding: androidx.compose.ui.unit.Dp = 8.dp) {
     val p = P
     val call = rememberCallStarter()
     var loading by remember { mutableStateOf(true) }
@@ -189,7 +189,7 @@ fun CallsHistoryScreen(tab: Boolean = false) {
             }
             if (Vice.on) Text("ЗВОНКИ", style = viceTitleStyle, fontSize = 32.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
         } else TopBar("Звонки")
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (tab) 8.dp else 0.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (tab) bottomPadding else 0.dp)) {
             if (tab) item {
                 Row(Modifier.fillMaxWidth().bouncy { showNew = true }.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.AddIcCall, null, tint = p.a1, modifier = Modifier.size(26.dp))

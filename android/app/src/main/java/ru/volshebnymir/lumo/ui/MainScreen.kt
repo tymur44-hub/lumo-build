@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.graphics.graphicsLayer
@@ -350,23 +353,29 @@ fun Tabs() {
     val p = P
     var searching by remember(AppModel.tab) { mutableStateOf(false) }
     val showDecorHeader = !searching && activeDecor()?.header == true
-    Column(Modifier.fillMaxSize().background(p.bg).then(if(showDecorHeader) Modifier.statusBarsPadding() else Modifier)) {
-        if(showDecorHeader) SeasonalHeader()
-        // Reserve the actual measured height of the dock (including system navigation insets).
-        // Scrollable content ends above the dock instead of sliding underneath it.
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().then(if (searching) Modifier.navigationBarsPadding() else Modifier)) {
-            AnimatedContent(AppModel.tab, modifier = Modifier.fillMaxSize(), transitionSpec = {
-                (fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.985f)) togetherWith fadeOut(tween(120))
-            }, label = "tabs") { t ->
-                when (t) {
-                    Tab.Chats -> ChatListScreen { searching = it }
-                    Tab.Contacts -> ContactsScreen()
-                    Tab.Calls -> CallsHistoryScreen(tab = true)
-                    Tab.Settings -> SettingsScreen()
+    val density = LocalDensity.current
+    var dockHeightPx by remember { mutableIntStateOf(0) }
+    // Keep a full-height viewport like iOS. Only the scroll content's trailing
+    // padding reserves the measured dock height; rows can draw behind the dock.
+    val dockClearance = if (dockHeightPx > 0) with(density) { dockHeightPx.toDp() } + 8.dp else 120.dp
+    Box(Modifier.fillMaxSize().background(p.bg)) {
+        Column(Modifier.fillMaxSize().then(if(showDecorHeader) Modifier.statusBarsPadding() else Modifier)) {
+            if(showDecorHeader) SeasonalHeader()
+            Box(Modifier.weight(1f).fillMaxWidth().then(if (searching) Modifier.navigationBarsPadding() else Modifier)) {
+                AnimatedContent(AppModel.tab, modifier = Modifier.fillMaxSize(), transitionSpec = {
+                    (fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.985f)) togetherWith fadeOut(tween(120))
+                }, label = "tabs") { t ->
+                    when (t) {
+                        Tab.Chats -> ChatListScreen(bottomPadding = dockClearance) { searching = it }
+                        Tab.Contacts -> ContactsScreen(bottomPadding = dockClearance)
+                        Tab.Calls -> CallsHistoryScreen(tab = true, bottomPadding = dockClearance)
+                        Tab.Settings -> SettingsScreen(bottomPadding = dockClearance)
+                    }
                 }
             }
         }
-        if (!searching) TabBar(Modifier.fillMaxWidth().padding(top = 5.dp))
+        if (!searching) TabBar(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .onSizeChanged { dockHeightPx = it.height }.padding(top = 8.dp))
     }
 }
 
@@ -377,7 +386,7 @@ fun TabBar(modifier: Modifier) {
     Box(modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }) {
         Row(
             Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth()
-                .clip(RoundedCornerShape(36.dp)).background(p.panel.copy(alpha = 0.96f)).padding(6.dp),
+                .clip(RoundedCornerShape(36.dp)).background(p.panel.copy(alpha = 0.90f)).padding(6.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             TabItem(Tab.Contacts, Icons.Filled.AccountCircle, "Контакты", 0)
@@ -458,7 +467,7 @@ fun NetStatusBar() {
 // ---------------- список чатов ----------------
 
 @Composable
-fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
+fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}) {
     var searching by remember { mutableStateOf(false) }
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val p = P
@@ -605,7 +614,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
             if (folder == "all") AnnounceCard()
             // нажали «Чаты» на панели — наверх списка
             LaunchedEffect(AppModel.chatsTopTick) { if (AppModel.chatsTopTick > 0) listState.animateScrollToItem(0) }
-            LazyColumn(Modifier.fillMaxSize().nestedScroll(pull), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
+            LazyColumn(Modifier.fillMaxSize().nestedScroll(pull), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottomPadding)) {
                 if (folder == "all" && Reminders.list.isNotEmpty()) item(key = "reminders") { RemindersBar() }
                 if (folder == "all" && archivedList.isNotEmpty()) item(key = "archive") { ArchiveRow(archivedList) }
                 if (!AppModel.chatsLoaded) items(8) { i -> SkeletonChatRow(i) }
@@ -800,7 +809,7 @@ fun kindIcon(kind: String?): ImageVector? = when (kind) {
 // ---------------- контакты ----------------
 
 @Composable
-fun ContactsScreen() {
+fun ContactsScreen(bottomPadding: Dp = 8.dp) {
     val p = P
     var q by remember { mutableStateOf("") }
     val results = remember { mutableStateListOf<SearchResult>() }
@@ -811,7 +820,7 @@ fun ContactsScreen() {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text("Контакты", color = p.text, fontWeight = FontWeight.Black, fontSize = 28.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
         SearchBox(q, { q = it }, Modifier.padding(horizontal = 14.dp).fillMaxWidth())
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 8.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = bottomPadding)) {
             if (q.isBlank()) item {
                 val ctx = LocalContext.current
                 Row(Modifier.fillMaxWidth().bouncy {
