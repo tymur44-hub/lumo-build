@@ -385,9 +385,9 @@ fun TabBar(modifier: Modifier) {
             TabItem(Tab.Chats, Icons.Filled.ChatBubble, "Чаты", AppModel.unreadTotal)
             TabItem(Tab.Settings, Icons.Filled.AccountCircle, "Профиль", 0)
         }
-        if(activeDecor()?.let { it.dock && it.holiday } == true) {
-            SeasonalSprig(Modifier.align(Alignment.TopStart).offset(x=20.dp,y=(-5).dp))
-            SeasonalSprig(Modifier.align(Alignment.TopEnd).offset(x=(-20).dp,y=(-5).dp).graphicsLayer { scaleX = -1f })
+        if(activeDecor()?.dock == true) {
+            SeasonalEdge("edge_left",Modifier.align(Alignment.TopStart).offset(x=20.dp,y=(-5).dp))
+            SeasonalEdge("edge_right",Modifier.align(Alignment.TopEnd).offset(x=(-20).dp,y=(-5).dp))
         }
     }
 }

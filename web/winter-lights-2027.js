@@ -17,9 +17,32 @@
   }catch{}
   // A restricted data-only server manifest, shared by every supported client.
   const CONFIG_KEY='lm_ui_decor_manifest_v1';
+  // Restricted vector drawings: no HTML, URLs, CSS or remote executable code.
+  const decorSlots={header:[360,36],calls:[40,40],chats:[40,40],settings:[40,40],contacts:[40,40],edge_left:[48,25],edge_right:[48,25]};
+  function parseDecorArt(raw){
+    const art={};
+    if(!raw||typeof raw!=='object')return art;
+    const hex=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:null;
+    const counts={M:2,L:2,Q:4,C:6,Z:0};
+    for(const [slot,[width,height]] of Object.entries(decorSlots)){
+      const arr=raw[slot];if(!Array.isArray(arr)||arr.length>24)continue;
+      let budget=0;const paths=[];
+      for(const s of arr){
+        if(!s||!Array.isArray(s.commands)||s.commands.length<2||s.commands.length>48||s.commands[0]?.[0]!=='M')continue;
+        if((budget+=s.commands.length)>192)break;
+        const fill=hex(s.fill),stroke=hex(s.stroke);if(!fill&&!stroke)continue;
+        const sw=typeof s.width==='number'&&Number.isFinite(s.width)?Math.max(.25,Math.min(4,s.width)):1;
+        const opacity=typeof s.opacity==='number'&&Number.isFinite(s.opacity)?Math.max(0,Math.min(1,s.opacity)):1;
+        if(!s.commands.every(c=>Array.isArray(c)&&Object.prototype.hasOwnProperty.call(counts,c[0])&&c.length===counts[c[0]]+1&&c.slice(1).every((n,i)=>typeof n==='number'&&Number.isFinite(n)&&n>=-12&&n<=(i%2?height:width)+12)))continue;
+        paths.push('<path d="'+s.commands.map(c=>c[0]+c.slice(1).join(' ')).join(' ')+'" fill="'+(fill||'none')+'" stroke="'+(stroke||'none')+'" stroke-width="'+sw+'" stroke-linecap="round" stroke-linejoin="round" opacity="'+opacity+'"/>');
+      }
+      if(paths.length)art[slot]='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+width+' '+height+'" aria-hidden="true" focusable="false">'+paths.join('')+'</svg>';
+    }
+    return art;
+  }
   function parseManifest(v){
-    if(!v||v.version!==1||v.enabled!==true||!['golden_holiday','celebration'].includes(v.preset))return null;
-    return {version:1,enabled:true,preset:v.preset,header:v.header!==false,dock:v.dock!==false,stories:v.stories!==false,gifts:v.gifts!==false,motion:v.motion!==false};
+    if(!v||v.version!==1||v.enabled!==true||!['golden_holiday','celebration','custom'].includes(v.preset))return null;
+    return {version:1,enabled:true,preset:v.preset,header:v.header!==false,dock:v.dock!==false,stories:v.stories!==false,gifts:v.gifts!==false,motion:v.motion!==false,art:parseDecorArt(v.art)};
   }
   let manifest=null;
   try{manifest=parseManifest(JSON.parse(localStorage.getItem(CONFIG_KEY)||'null'))}catch{}
@@ -93,8 +116,8 @@ body.lmwinter-enabled #side:not(.lmsrch-active) #tabs .lmwinter-dock-fx{display:
 #tabs .lmwinter-dock-fx{z-index:2;overflow:visible}
 #tabs .lmwinter-dock-fx svg{width:40px!important;height:40px!important;display:block;overflow:visible;pointer-events:none}
 #tabs .lmwinter-fx-light,#tabs .lmwinter-fx-star{opacity:0;transform-box:fill-box;transform-origin:center}
-body.lmwinter-enabled.lmwinter-motion #tabs button[data-tab]>.ti.tbump,
-body.lmwinter-enabled.lmwinter-motion #tabs button.on>.ti{animation:none!important}
+body.lmwinter-enabled.lmwinter-motion:not(.lmwinter-custom):not(.lmwinter-celebration) #tabs button[data-tab]>.ti.tbump,
+body.lmwinter-enabled.lmwinter-motion:not(.lmwinter-custom):not(.lmwinter-celebration) #tabs button.on>.ti{animation:none!important}
 body.lmwinter-enabled.lmwinter-motion #tabs .tind{transition:transform 650ms cubic-bezier(.25,.72,.24,1),width 650ms cubic-bezier(.25,.72,.24,1)!important}
 body.lmwinter-enabled.lmwinter-motion #tabs button:active{transform:scale(.97)}
 #tabs .lmwinter-sweep-shell{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;display:none}
@@ -109,6 +132,18 @@ body.lmwinter-celebration #tabs::before,body.lmwinter-celebration #tabs::after,b
 body.lmwinter-celebration:not(.lmwinter-no-dock) #side:not(.lmsrch-active) #tabs button[data-tab]>.ti::after{display:block!important;content:"✧";background:none;color:#d5a74e;font-size:17px;width:18px;height:18px;left:auto;top:0;right:-8px;transform:none;line-height:18px;pointer-events:none}
 body.lmwinter-celebration #lmwinter-strip svg{display:none}
 body.lmwinter-celebration #lmwinter-strip::after{content:"✧     ·     ✦     ·     ✧";display:block;text-align:center;letter-spacing:8px;color:#d5a74e;font-size:20px;line-height:34px}
+/* CUSTOM_VECTOR_DECOR_V1 */
+body.lmwinter-custom #tabs .lmwinter-dock-decor{background-image:var(--lmwinter-custom-art,none)}
+body.lmwinter-custom #tabs button[data-tab="chats"]>.ti{--lmwinter-custom-art:var(--lmwinter-custom-chats,none)}
+body.lmwinter-custom #tabs button[data-tab="calls"]>.ti{--lmwinter-custom-art:var(--lmwinter-custom-calls,none)}
+body.lmwinter-custom #tabs button[data-tab="settings"]>.ti{--lmwinter-custom-art:var(--lmwinter-custom-settings,none)}
+body.lmwinter-custom #tabs button[data-tab="contacts"]>.ti{--lmwinter-custom-art:var(--lmwinter-custom-contacts,none)}
+body.lmwinter-custom #tabs .ti::after{display:none!important}
+body.lmwinter-custom #tabs::before{background-image:var(--lmwinter-custom-edge_left,none);transform:none}
+body.lmwinter-custom #tabs::after{background-image:var(--lmwinter-custom-edge_right,none);transform:none}
+body.lmwinter-custom #side #list>.stbar .stit:first-child .stav{outline:none!important}
+body.lmwinter-custom #side #tghead .cmp{box-shadow:none}
+body.lmwinter-custom #lxg .lxsec::before,body.lmwinter-custom #empty>.pill::before{display:none!important}
 .lmwinter-settings{padding:0!important;overflow:hidden}
 .lmwinter-settings-intro{display:flex;gap:12px;align-items:center;padding:13px 14px 12px}
 .lmwinter-settings-icon{width:42px;height:42px;border-radius:14px;background:linear-gradient(145deg,#69548a,#3a365e);color:#ffe0a2;display:grid;place-items:center;flex:none;font-size:24px}
@@ -229,7 +264,23 @@ body.lmwinter-celebration #lmwinter-strip::after{content:"✧     ·     ✦    
   });
   reduced?.addEventListener?.('change',()=>{if(reduced.matches)stopDockMotion()});
   function visible(tab,page){
-    return active()&&manifest.header&&(tab==='chats'||tab==='calls'||tab==='contacts'||(tab==='settings'&&(page==='main'||!page||page==='look')));
+    return active()&&manifest.header&&(manifest.preset!=='custom'||!!manifest.art.header)&&(tab==='chats'||tab==='calls'||tab==='contacts'||(tab==='settings'&&(page==='main'||!page||page==='look')));
+  }
+  let lastArtSignature='';
+  function syncArt(){
+    const custom=active()&&manifest.preset==='custom';
+    document.body.classList.toggle('lmwinter-custom',custom);
+    const art=custom?manifest.art:{};
+    const signature=JSON.stringify([custom,art]);
+    if(signature===lastArtSignature)return;
+    lastArtSignature=signature;
+    strip.innerHTML=custom?(art.header||''):garlandSVG();
+    for(const slot of Object.keys(decorSlots)){
+      if(slot==='header')continue;
+      const key='--lmwinter-custom-'+slot;
+      if(art[slot])dock?.style.setProperty(key,'url("data:image/svg+xml,'+encodeURIComponent(art[slot]).replaceAll("'","%27")+'")');
+      else dock?.style.removeProperty(key);
+    }
   }
   function sync(){
     const tab=S.tab||'chats',page=SP.page||'main';
@@ -242,6 +293,7 @@ body.lmwinter-celebration #lmwinter-strip::after{content:"✧     ·     ✦    
     document.body.classList.toggle('lmwinter-no-gifts',active()&&!manifest.gifts);
     document.body.classList.toggle('lmwinter-celebration',active()&&manifest.preset==='celebration');
     prepareDock();
+    syncArt();
     document.body.classList.toggle('lmwinter-inactive',document.hidden);
     if(!animated()||!manifest.dock||document.hidden)stopDockMotion();
   }
@@ -272,16 +324,29 @@ body.lmwinter-celebration #lmwinter-strip::after{content:"✧     ·     ✦    
     group.addEventListener('click',e=>{const b=e.target.closest('button[data-lmwinter-option]');if(!b||b.disabled)return;e.stopPropagation();save(b.dataset.lmwinterOption)});
     updateOptions();
   }
+  let lastDecorFetch=0,decorBusy=false;
+  function acceptDecor(raw){
+    lastDecorFetch=Date.now();
+    const next=parseManifest(raw);
+    if(JSON.stringify(next)===JSON.stringify(manifest))return;
+    manifest=next;
+    try{localStorage.setItem(CONFIG_KEY,JSON.stringify(raw||null))}catch{}
+    sync();
+  }
   const beforeLoadCfg=loadCfg;
   loadCfg=async function(){
     const r=await beforeLoadCfg.apply(this,arguments);
-    if(S.cfg&&S.cfg.app&&typeof S.cfg.app==='object'){
-      manifest=parseManifest(S.cfg.app.decorations);
-      try{localStorage.setItem(CONFIG_KEY,JSON.stringify(manifest))}catch{}
-      sync();
-    }
+    if(S.cfg&&S.cfg.app&&typeof S.cfg.app==='object')acceptDecor(S.cfg.app.decorations);
     return r;
   };
+  async function refreshDecor(){
+    if(decorBusy||!S.me||document.hidden||Date.now()-lastDecorFetch<60000)return;
+    decorBusy=true;
+    try{const {data,error}=await sb.rpc('lm_get_config');if(!error&&data&&data.app)acceptDecor(data.app.decorations)}catch{}finally{decorBusy=false}
+  }
+  const beforeDecorStories=loadStories;
+  loadStories=function(){if(Date.now()-lastDecorFetch>=300000)void refreshDecor();return beforeDecorStories.apply(this,arguments)};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshDecor()});
   const beforeTab=setTab;
   setTab=function(){const r=beforeTab.apply(this,arguments);sync();return r};
   const beforeSettings=renderSettings;

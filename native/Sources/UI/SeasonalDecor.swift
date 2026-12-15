@@ -1,5 +1,78 @@
 import SwiftUI
 
+struct ServerDecorShape {
+    let path: Path
+    let fill: Color?
+    let stroke: Color?
+    let width: CGFloat
+    let opacity: Double
+}
+private let serverDecorSlots: [String: CGSize] = [
+    "header":CGSize(width:360,height:36),"calls":CGSize(width:40,height:40),"chats":CGSize(width:40,height:40),
+    "settings":CGSize(width:40,height:40),"contacts":CGSize(width:40,height:40),
+    "edge_left":CGSize(width:48,height:25),"edge_right":CGSize(width:48,height:25)
+]
+private func parseServerDecorArt(_ input: Any?) -> [String:[ServerDecorShape]] {
+    guard let raw=input as? JSON else {return [:]}
+    var result:[String:[ServerDecorShape]]=[:]
+    func color(_ v:Any?) -> Color? {
+        guard let s=v as? String,s.count==7,s.first=="#",let rgb=UInt32(s.dropFirst(),radix:16) else {return nil}
+        return Color(hex:rgb)
+    }
+    for (slot,dims) in serverDecorSlots {
+        guard let arr=raw[slot] as? [JSON],arr.count<=24 else {continue}
+        var out:[ServerDecorShape]=[];var budget=0
+        for shape in arr {
+            guard let commands=shape["commands"] as? [[Any]],commands.count>=2,commands.count<=48,(commands.first?.first as? String)=="M" else {continue}
+            budget+=commands.count;if budget>192 {break}
+            let fill=color(shape["fill"]),stroke=color(shape["stroke"])
+            guard fill != nil || stroke != nil else {continue}
+            var path=Path();var good=true
+            let lengths=["M":2,"L":2,"Q":4,"C":6,"Z":0]
+            for c in commands {
+                guard let cmd=c.first as? String,let count=lengths[cmd],c.count==count+1 else {good=false;break}
+                var n:[CGFloat]=[]
+                for (i,v) in c.dropFirst().enumerated() {
+                    guard let d=v as? Double,d.isFinite,d >= -12,d <= Double(i%2==0 ? dims.width:dims.height)+12 else {good=false;break}
+                    n.append(CGFloat(d))
+                }
+                if !good {break}
+                switch cmd {
+                case "M":path.move(to:CGPoint(x:n[0],y:n[1]))
+                case "L":path.addLine(to:CGPoint(x:n[0],y:n[1]))
+                case "Q":path.addQuadCurve(to:CGPoint(x:n[2],y:n[3]),control:CGPoint(x:n[0],y:n[1]))
+                case "C":path.addCurve(to:CGPoint(x:n[4],y:n[5]),control1:CGPoint(x:n[0],y:n[1]),control2:CGPoint(x:n[2],y:n[3]))
+                case "Z":path.closeSubpath()
+                default:good=false
+                }
+            }
+            guard good else {continue}
+            let w=shape["width"] as? Double ?? 1, o=shape["opacity"] as? Double ?? 1
+            out.append(ServerDecorShape(path:path,fill:fill,stroke:stroke,width:CGFloat(w.isFinite ? min(4,max(0.25,w)):1),opacity:o.isFinite ? min(1,max(0,o)):1))
+        }
+        if !out.isEmpty {result[slot]=out}
+    }
+    return result
+}
+struct ServerDecorArt: View {
+    let slot:String
+    let shapes:[ServerDecorShape]
+    var body: some View {
+        Canvas { original,size in
+            guard let dims=serverDecorSlots[slot] else {return}
+            var ctx=original
+            ctx.scaleBy(x:size.width/dims.width,y:size.height/dims.height)
+            for s in shapes {
+                if let c=s.fill {ctx.fill(s.path,with:.color(c.opacity(s.opacity)))}
+                if let c=s.stroke {ctx.stroke(s.path,with:.color(c.opacity(s.opacity)),style:StrokeStyle(lineWidth:s.width,lineCap:.round,lineJoin:.round))}
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+private func decorSlot(_ t:AppTab) -> String {
+    switch t {case .chats:return "chats";case .calls:return "calls";case .settings:return "settings";case .contacts:return "contacts"}
+}
+
 // Only known native vector presets are accepted. Never execute server code.
 struct DecorManifest {
     let preset: String
@@ -8,20 +81,23 @@ struct DecorManifest {
     let stories: Bool
     let gifts: Bool
     let motion: Bool
+    let art: [String:[ServerDecorShape]]
     init?(_ config: JSON) {
         guard let app = config["app"] as? JSON,
               let v = app["decorations"] as? JSON,
               v["version"] as? Int == 1, v["enabled"] as? Bool == true,
               let preset = v["preset"] as? String,
-              ["golden_holiday", "celebration"].contains(preset) else { return nil }
+              ["golden_holiday", "celebration", "custom"].contains(preset) else { return nil }
         self.preset = preset
         header = v["header"] as? Bool ?? true
         dock = v["dock"] as? Bool ?? true
         stories = v["stories"] as? Bool ?? true
         gifts = v["gifts"] as? Bool ?? true
         motion = v["motion"] as? Bool ?? true
+        art = parseServerDecorArt(v["art"])
     }
     var holiday: Bool { preset == "golden_holiday" }
+    var custom: Bool { preset == "custom" }
 }
 
 private let decorGold = Color(hex: 0xffd08a)
@@ -56,8 +132,9 @@ struct SeasonalHeader: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scene
     var body: some View {
-        if enabled, let m = DecorManifest(rc.cfg), m.header {
+        if enabled, let m = DecorManifest(rc.cfg), m.header, !m.custom || m.art["header"] != nil {
             ZStack {
+                if m.custom { ServerDecorArt(slot:"header",shapes:m.art["header"] ?? []) } else {
                 Canvas { original, size in
                     var ctx=original
                     ctx.scaleBy(x:size.width/360,y:size.height/34)
@@ -81,6 +158,7 @@ struct SeasonalHeader: View {
                     ForEach(0..<4) { phase in
                         DecorWaveLayer(phase:phase,animated:motion && m.motion && !reduced && scene == .active)
                     }
+                }
                 }
             }
             .frame(height:34).padding(.horizontal,7)
@@ -139,9 +217,14 @@ struct SeasonalDockEdges: View {
     @ObservedObject private var rc=RemoteConfig.shared
     @AppStorage("lm_decor_enabled") private var enabled=true
     var body: some View {
-        if enabled, let m=DecorManifest(rc.cfg),m.dock,m.holiday {
-            HStack { SeasonalSprig();Spacer();SeasonalSprig().scaleEffect(x:-1,y:1) }
-                .padding(.horizontal,10).offset(y:-10).allowsHitTesting(false).accessibilityHidden(true)
+        if enabled, let m=DecorManifest(rc.cfg),m.dock {
+            if m.holiday {
+                HStack { SeasonalSprig();Spacer();SeasonalSprig().scaleEffect(x:-1,y:1) }
+                    .padding(.horizontal,10).offset(y:-10).allowsHitTesting(false).accessibilityHidden(true)
+            } else if m.custom {
+                HStack { ServerDecorArt(slot:"edge_left",shapes:m.art["edge_left"] ?? []).frame(width:43,height:23);Spacer();ServerDecorArt(slot:"edge_right",shapes:m.art["edge_right"] ?? []).frame(width:43,height:23) }
+                    .padding(.horizontal,10).offset(y:-10).allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
     }
 }
@@ -197,7 +280,7 @@ struct SeasonalDockIcon<Base: View>: View {
     @State private var scale: CGFloat=1
     @State private var shine=false
     private var manifest: DecorManifest? { enabled ? DecorManifest(rc.cfg):nil }
-    private var active: Bool { manifest?.dock == true }
+    private var active: Bool { guard let m=manifest,m.dock else {return false}; return !m.custom || m.art[decorSlot(tab)] != nil }
     private var animate: Bool { active && motion && manifest?.motion == true && !reduced }
     var body: some View {
         base
@@ -205,7 +288,8 @@ struct SeasonalDockIcon<Base: View>: View {
             .overlay {
                 if active, let m=manifest {
                     if lit { Circle().strokeBorder(decorGold.opacity(shine ? 0.9:0.45),lineWidth:1).frame(width:38,height:38).allowsHitTesting(false) }
-                    SeasonalDockArt(tab:tab,holiday:m.holiday).offset(y:shine ? -2:0).rotationEffect(.degrees(shine ? -5:0))
+                    if m.custom { ServerDecorArt(slot:decorSlot(tab),shapes:m.art[decorSlot(tab)] ?? []).frame(width:40,height:40).offset(y:shine ? -2:0) }
+                    else { SeasonalDockArt(tab:tab,holiday:m.holiday).offset(y:shine ? -2:0).rotationEffect(.degrees(shine ? -5:0)) }
                     if m.holiday && tab == .chats {
                         HStack(spacing:3) {
                             ForEach(0..<5) { i in
@@ -232,7 +316,7 @@ struct SeasonalStoryRing: View {
     @ObservedObject private var rc=RemoteConfig.shared
     @AppStorage("lm_decor_enabled") private var enabled=true
     var body: some View {
-        if enabled,DecorManifest(rc.cfg)?.stories == true {
+        if enabled,let m=DecorManifest(rc.cfg),m.stories,!m.custom {
             Circle().strokeBorder(Color(hex:0xd5b16b),lineWidth:1.5).padding(-2).allowsHitTesting(false).accessibilityHidden(true)
         }
     }
@@ -241,7 +325,7 @@ struct SeasonalGiftMark: View {
     @ObservedObject private var rc=RemoteConfig.shared
     @AppStorage("lm_decor_enabled") private var enabled=true
     var body: some View {
-        if enabled,DecorManifest(rc.cfg)?.gifts == true { Image(systemName:"sparkle").font(.system(size:14,weight:.semibold)).foregroundColor(decorGold).accessibilityHidden(true) }
+        if enabled,let m=DecorManifest(rc.cfg),m.gifts,!m.custom { Image(systemName:"sparkle").font(.system(size:14,weight:.semibold)).foregroundColor(decorGold).accessibilityHidden(true) }
     }
 }
 struct SeasonalSettings: View {
@@ -253,7 +337,7 @@ struct SeasonalSettings: View {
             SectionTitle(text:"Праздничное оформление")
             SettingsGroup {
                 VStack(alignment:.leading,spacing:12) {
-                    Text(m.holiday ? "Golden Holiday":"Celebration").font(.headline).foregroundColor(Theme.text)
+                    Text(m.holiday ? "Golden Holiday":m.custom ? "Декор Lumo":"Celebration").font(.headline).foregroundColor(Theme.text)
                     Toggle("Декоративные детали",isOn:$enabled).tint(Theme.a1)
                     Toggle("Плавные анимации",isOn:$motion).tint(Theme.a1).disabled(!enabled || !m.motion)
                 }.padding(14)
