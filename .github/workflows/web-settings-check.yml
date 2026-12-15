@@ -87,7 +87,7 @@ jobs:
           const from=script.indexOf('/* LUMO_WEB_FEATURE_PARITY_20261215 */');
           const to=script.indexOf('/* LUMO_WEB_STORY_NATIVE_EDITOR_20261215 */',from);
           w.eval(script.slice(from,to<0?undefined:to));
-          if(to>=0){w.addStory=()=>{};w.eval(script.slice(to));assert.equal(typeof w.lumoWebStory.start,'function');assert.equal(typeof w.lumoWebStory.tools,'function');}
+          if(to>=0){w.addStory=()=>{};w.eval(script.slice(to));assert.equal(typeof w.lumoWebStory.start,'function');assert.equal(typeof w.lumoWebStory.tools,'function');w.addStory();const start=w.document.getElementById('lsn-start');assert.ok(start);assert.match(start.textContent,/Новая история/);assert.match(start.textContent,/Создать текстовую историю/);start.querySelector('.lsn-start-head button:last-child').click();assert.equal(w.document.getElementById('lsn-start'),null);}
           const org=w.lumoWebOrg;
           const chats=[{chat_id:'a',type:'private',unread:2},{chat_id:'b',type:'group'},{chat_id:'c',type:'private'}];
           w.S.chats=chats;
