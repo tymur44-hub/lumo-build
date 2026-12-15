@@ -423,6 +423,10 @@ struct AddStoryView: View {
     @FocusState private var captionFocused: Bool
     @State private var busy = false
     @State private var duration: Double = 0
+    @State private var videoOptions = StoryVideoOptions()
+    @State private var videoPanel = false
+    @State private var clipPick: PhotosPickerItem?
+    @State private var musicPick = false
     @StateObject private var cam = StoryCam()
     @State private var videoMode = false
     @State private var grid = false
@@ -445,6 +449,31 @@ struct AddStoryView: View {
             guard let item = item else { return }
             Task { await load(item) }
         }
+        .onChange(of: clipPick) { item in
+            guard let item else { return }
+            Task {
+                guard videoOptions.clips.count < 5, let bytes = try? await item.loadTransferable(type: Data.self), bytes.count <= 60*1024*1024 else { model.say("Не удалось добавить фрагмент"); return }
+                let video = item.supportedContentTypes.contains { $0.conforms(to: .movie) }
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("lumo-story-\(UUID().uuidString)." + (video ? "mov" : "jpg"))
+                do {
+                    if video { try bytes.write(to:url) }
+                    else { guard let img=UIImage(data:bytes),let jpeg=img.jpegData(compressionQuality:0.87) else { throw CocoaError(.fileReadCorruptFile) }; try jpeg.write(to:url) }
+                    videoOptions.clips.append(StoryVideoClip(url:url,photo:!video))
+                } catch { model.say("Не удалось добавить фрагмент") }
+                clipPick=nil
+            }
+        }
+        .fileImporter(isPresented:$musicPick,allowedContentTypes:[.audio]) { result in
+            if case .success(let url)=result {
+                let allowed=url.startAccessingSecurityScopedResource()
+                defer { if allowed { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let target=FileManager.default.temporaryDirectory.appendingPathComponent("lumo-music-\(UUID().uuidString)." + url.pathExtension)
+                    try FileManager.default.copyItem(at:url,to:target)
+                    videoOptions.music=target
+                } catch { model.say("Не удалось открыть аудио") }
+            }
+        }
     }
 
     private var startView: some View {
@@ -457,6 +486,14 @@ struct AddStoryView: View {
                 Button { videoMode = true; cameraOpen = true } label: { startTile("video.fill", "Видео") }
                 PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos])) { startTile("photo.on.rectangle", "Галерея") }
             }.buttonStyle(BouncyButtonStyle(drop: true))
+            if StoryVideoDraft.exists(model.myId) {
+                Button {
+                    if let draft=StoryVideoDraft.load(model.myId),let bytes=try? Data(contentsOf:draft.source) {
+                        videoURL=draft.source;isVideo=true;duration=draft.duration;videoOptions=draft.options;caption=draft.caption;muted=draft.muted;data=bytes
+                    } else { model.say("Не удалось открыть черновик") }
+                } label: { Label("Продолжить черновик видео",systemImage:"clock.arrow.circlepath").font(.headline).frame(maxWidth:.infinity).padding(14).background(StoryUI.panel,in:RoundedRectangle(cornerRadius:18)) }
+                    .buttonStyle(BouncyButtonStyle(drop:true))
+            }
             Spacer()
             Button {
                 let img = StoryPhotoDesign.textBackground()
@@ -579,7 +616,7 @@ struct AddStoryView: View {
         let dur = (try? await asset.load(.duration))?.seconds ?? 0
         guard let d = try? Data(contentsOf: u) else { model.say("Не удалось открыть видео"); return }
         if d.count > 60 * 1024 * 1024 { model.say("Видео слишком большое (до 60 МБ)"); return }
-        isVideo = true; duration = dur; videoURL = u; data = d
+        isVideo = true; duration = dur; videoOptions.end=min(dur,60); videoURL = u; data = d
     }
 
     // MARK: подготовка и публикация (как в Telegram: полноэкранный предпросмотр, подпись, «Далее»)
@@ -612,7 +649,17 @@ struct AddStoryView: View {
                         .padding(12)
                     }
                 }
-                if !isVideo {
+                if isVideo {
+                    StoryVideoTools(options:$videoOptions, duration:duration, expanded:$videoPanel,
+                        onSeek:{ seconds in editPlayer?.seek(to:CMTime(seconds:seconds,preferredTimescale:600)) },
+                        onMusic:{musicPick=true},onSave:{
+                            guard let url=videoURL else {return}
+                            do { try StoryVideoDraft.save(model.myId,source:url,duration:duration,options:videoOptions,caption:caption,muted:muted);model.say("Черновик сохранён");dismiss() }
+                            catch {model.say("Не удалось сохранить черновик")}
+                        },clipPick:$clipPick)
+                        .onChange(of:videoOptions.speed){v in editPlayer?.rate=Float(v)}
+                        .onChange(of:videoOptions.volume){v in editPlayer?.volume=Float(v)}
+                } else {
                     HStack(spacing: 5) {
                         editorTool("textformat", "Текст") { tool = "text" }
                         editorTool("face.smiling", "Стикеры") { tool = "stickers" }
@@ -660,7 +707,7 @@ struct AddStoryView: View {
         .onAppear { startEditPlayer() }
         .onDisappear { editPlayer?.pause() }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { n in
-            if let p = editPlayer, (n.object as? AVPlayerItem) === p.currentItem { p.seek(to: .zero); p.play() }
+            if let p = editPlayer, (n.object as? AVPlayerItem) === p.currentItem { p.seek(to:CMTime(seconds:videoOptions.start,preferredTimescale:600)); p.rate=Float(videoOptions.speed) }
         }
         .sheet(isPresented: Binding(get: { tool != nil }, set: { if !$0 { tool = nil } })) {
             if let tool {
@@ -714,12 +761,14 @@ struct AddStoryView: View {
         guard isVideo, let v = videoURL else { return }
         let p = AVPlayer(url: v)
         p.isMuted = muted
+        p.volume=Float(videoOptions.volume)
         editPlayer = p
-        p.play()
+        p.seek(to:CMTime(seconds:videoOptions.start,preferredTimescale:600))
+        p.rate=Float(videoOptions.speed)
     }
 
     private func resetEditor() {
-        design = StoryPhotoDesign(); drawing = false; tool = nil; cameraOpen = false
+        design = StoryPhotoDesign(); drawing = false; tool = nil; cameraOpen = false; videoOptions=StoryVideoOptions(); videoPanel=false
         editPlayer?.pause(); editPlayer = nil
         data = nil; image = nil; videoURL = nil; pick = nil; isVideo = false; caption = ""; muted = false
     }
@@ -733,8 +782,9 @@ struct AddStoryView: View {
             try? d.write(to: u)
             let asset = AVURLAsset(url: u.px)
             let dur = (try? await asset.load(.duration))?.seconds ?? 0
-            if dur > 61 { model.say("Видео для истории — не длиннее 60 секунд"); return }
+            guard dur.isFinite && dur>0 else { model.say("Не удалось определить длительность"); return }
             duration = dur
+            videoOptions.end = min(dur,60)
             videoURL = u
             data = d
         } else if let img = UIImage(data: d), let res = Media.jpeg(img) {
@@ -761,10 +811,17 @@ struct AddStoryView: View {
             var payload = d
             var thumb: Data? = nil
             if isVideo, let v = videoURL {
-                thumb = await StoryThumb.make(v)
-                if muted {
-                    guard let silent = await StorySilentVideo.export(v) else { busy = false; model.say("Не удалось удалить звук из видео"); return }
-                    payload = silent
+                do {
+                    let output=try await StoryVideoExport.render(source:v,options:videoOptions,muted:muted)
+                    defer { try? FileManager.default.removeItem(at:output) }
+                    payload=try Data(contentsOf:output)
+                    let asset=AVURLAsset(url:output)
+                    let seconds=try await asset.load(.duration).seconds
+                    guard seconds<=60.5,payload.count<=60*1024*1024 else { throw StoryVideoError.invalidLength }
+                    meta["dur"]=seconds
+                    thumb=StoryVideoExport.cover(output,at:videoOptions.cover)
+                } catch {
+                    busy=false;model.say("Не удалось подготовить видео: "+error.localizedDescription);return
                 }
             }
             if !isVideo {
@@ -777,7 +834,7 @@ struct AddStoryView: View {
                                           caption: caption, meta: meta, hours: hours, aud: aud, allow: Array(allow),
                                           pinned: pinned, thumb: thumb)
             busy = false
-            if ok { share = false; editPlayer?.pause(); dismiss() }
+            if ok { if isVideo { StoryVideoDraft.remove(model.myId) };share = false; editPlayer?.pause(); dismiss() }
         }
     }
 }
