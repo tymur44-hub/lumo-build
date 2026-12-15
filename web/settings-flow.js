@@ -369,3 +369,91 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
   // Clear a stale screen when the active account changes; never let a previous account submit.
   setInterval(()=>{if(root&&stack[0]?.uid!==S.me?.id){for(const s of stack)try{s.onClose?.()}catch{}root?.remove();root=null;stack.length=0}},1000);
 })();
+
+/* LUMO_WEB_STABLE_MESSAGES_20261215 */
+;(function(){
+  const states=new WeakMap(),aliases=new Map();
+  let context='';
+  const st=document.createElement('style');st.textContent='#mw>.m.lm-new-message{animation:lm-message-arrive .25s cubic-bezier(.2,.8,.25,1) both}@keyframes lm-message-arrive{from{opacity:0;transform:translateY(7px) scale(.985)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){#mw>.m.lm-new-message{animation:none!important}}';document.head.append(st);
+  const parse=h=>{const t=document.createElement('template');t.innerHTML=h;return t.content};
+  const keyOf=(e,i)=>e.hasAttribute('data-id')?'m:'+e.getAttribute('data-id'):e.id?'i:'+e.id:e.classList.contains('day')?'day:'+e.textContent:'misc:'+i;
+  const snapshot=e=>e.cloneNode(true);
+  function aliasesFor(chat,from,to){if(!chat||from>=0||to<=0)return;const ctx=(S.me?.id||'')+':'+chat; if(ctx===context)aliases.set('m:'+to,'m:'+from)}
+  function classDiff(node,prev,next){
+    for(const c of prev.classList)if(!next.classList.contains(c))node.classList.remove(c);
+    for(const c of next.classList)if(!prev.classList.contains(c))node.classList.add(c);
+  }
+  function onlyStatus(node,prev,next){
+    if(node.tagName!==next.tagName||!node.classList.contains('m')||prev.tagName!==next.tagName)return false;
+    const a=prev.cloneNode(true),b=next.cloneNode(true);
+    a.removeAttribute('class');b.removeAttribute('class');a.removeAttribute('data-id');b.removeAttribute('data-id');
+    const am=a.querySelector('.meta'),bm=b.querySelector('.meta');
+    if(am&&bm){am.remove();bm.remove()}
+    const av1=a.querySelector('.avs'),av2=b.querySelector('.avs');
+    if(av1&&av2){av1.remove();av2.remove()}
+    if(a.outerHTML!==b.outerHTML)return false;
+    classDiff(node,prev,next);
+    const oldId=prev.getAttribute('data-id'),newId=next.getAttribute('data-id');
+    if(oldId!==newId)node.setAttribute('data-id',newId);
+    const pm=prev.querySelector('.meta'),nm=next.querySelector('.meta'),live=node.querySelector('.meta');
+    if(pm&&nm&&live&&pm.outerHTML!==nm.outerHTML)live.replaceWith(nm.cloneNode(true));
+    const pa=prev.querySelector('.avs'),na=next.querySelector('.avs'),la=node.querySelector('.avs');
+    if(pa&&na&&la&&pa.outerHTML!==na.outerHTML)la.replaceWith(na.cloneNode(true));
+    return true;
+  }
+  function reconcile(mw,html,chat,list){
+    const ctx=(S.me?.id||'')+':'+chat;
+    const desired=[...parse(html).children],prev=states.get(mw);
+    if(!prev||prev.ctx!==ctx||(!mw.childElementCount&&prev.items.size)){
+      mw.replaceChildren(...desired);
+      states.set(mw,{ctx,items:new Map(desired.map((n,i)=>[keyOf(n,i),{node:n,raw:snapshot(n)}])),albums:new Map()});
+      context=ctx;aliases.clear();
+      // Initialize album fingerprints so the first ordinary send does not rebuild existing albums.
+      const state=states.get(mw);for(const m of list||[]){const a=m.meta?.album;if(a&&!m.deleted){const k=String(a);state.albums.set(k,(state.albums.get(k)||'')+'|'+m.id)}}
+      return;
+    }
+    const albums=new Map(),albumById=new Map();for(const m of list||[]){const a=m.meta?.album;if(a&&!m.deleted){const k=String(a);albumById.set('m:'+m.id,k);albums.set(k,(albums.get(k)||'')+'|'+m.id)}}
+    const changedAlbums=new Set([...albums].filter(([k,v])=>prev.albums.get(k)!==v).map(([k])=>k));
+    // Include old album membership when a photo is removed or an album becomes empty.
+    for(const [k,v] of prev.albums)if(albums.get(k)!==v){changedAlbums.add(k);for(const id of v.split('|').filter(Boolean))if(!albumById.has('m:'+id))albumById.set('m:'+id,k)}
+    const nextItems=new Map(),ordered=[],used=new Set();
+    for(let i=0;i<desired.length;i++){
+      const n=desired[i],key=keyOf(n,i),alt=aliases.get(key),entry=prev.items.get(key)||prev.items.get(alt);
+      let node=n;
+      const rebuild=changedAlbums.has(albumById.get(key));
+      if(entry&&entry.node.parentNode===mw&&!used.has(entry.node)&&!rebuild){
+        const p=entry.raw;
+        if(p.outerHTML===n.outerHTML||onlyStatus(entry.node,p,n))node=entry.node;
+        else{
+          // Changed content (edit, reaction, or attachment) is replaced only for this message.
+          // Keep the actual media node if its source and attributes did not change.
+          for(const media of n.querySelectorAll('video,audio,img')){
+            const src=media.getAttribute('src')||media.getAttribute('data-lsrc');
+            if(!src)continue;
+            const candidate=[...entry.node.querySelectorAll(media.tagName)].find(x=>(x.getAttribute('data-lsrc')||x.getAttribute('src'))===src&&x.className===media.className);
+            if(candidate)media.replaceWith(candidate);
+          }
+          // No entrance animation for an already existing row.
+          node.style.animation='none';
+        }
+      }else if(!entry&&!rebuild&&n.classList.contains('m')&&i===desired.length-1){
+        n.classList.add('lm-new-message');n.addEventListener('animationend',()=>n.classList.remove('lm-new-message'),{once:true});
+      }
+      ordered.push(node);used.add(node);nextItems.set(key,{node,raw:snapshot(n)});
+      if(node===n){const raw=nextItems.get(key).raw;raw.classList.remove('lm-new-message');if(raw.style.animation==='none'){raw.style.removeProperty('animation');if(!raw.getAttribute('style'))raw.removeAttribute('style')}}
+    }
+    for(const child of [...mw.children])if(!used.has(child))child.remove();
+    let cursor=mw.firstElementChild;
+    for(const node of ordered){if(node===cursor)cursor=cursor.nextElementSibling;else mw.insertBefore(node,cursor)}
+    states.set(mw,{ctx,items:nextItems,albums});aliases.clear();context=ctx;
+  }
+  function one(mw,id,html){
+    const state=states.get(mw),key='m:'+id,entry=state?.items.get(key),n=parse(html).firstElementChild;
+    if(!n)return false;
+    if(!entry||entry.node.parentNode!==mw)return false;
+    if(entry.raw.outerHTML===n.outerHTML)return true;
+    if(onlyStatus(entry.node,entry.raw,n)){entry.raw=snapshot(n);return true}
+    return false;
+  }
+  window.lumoStableMessages={reconcile,alias:aliasesFor,one};
+})();
