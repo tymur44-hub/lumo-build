@@ -39,32 +39,46 @@ private struct LumoPeekPanel: View {
 
     var body: some View {
         GeometryReader { g in
-            let showMenu = !request.fromBanner && !keyboard && !expanding
+            let showMenu = !request.fromBanner && !keyboard
             let menuHeight: CGFloat = showMenu ? 224 : 0
-            let panelHeight = expanding ? g.size.height : max(180,min(g.size.height-menuHeight-34,g.size.height * (showMenu ? 0.59 : 0.83)))
-            ZStack(alignment: request.fromBanner ? .top : .center) {
+            let previewHeight = max(120, min(g.size.height - menuHeight - 34, g.size.height * (showMenu ? 0.59 : 0.83)))
+            let previewWidth = max(1, g.size.width - 26)
+            let previewTop = request.fromBanner ? CGFloat(5) : max(0, (g.size.height - previewHeight - (showMenu ? menuHeight + 8 : 0)) / 2)
+            let radius: CGFloat = expanding ? 0 : 27
+            ZStack(alignment: .topLeading) {
                 Color.black.opacity(shown && !expanding ? 0.42 : 0).ignoresSafeArea()
                     .contentShape(Rectangle()).onTapGesture { close() }
-                VStack(spacing: 8) {
-                    NavigationStack {
-                        ChatView(chatId: request.chatId,pushed: false,peek: true,onPeekExpand: { expand() })
-                            .id(request.chatId)
-                    }
-                    .frame(height: panelHeight)
-                    .background(Theme.bg)
-                    .clipShape(RoundedRectangle(cornerRadius: expanding ? 0 : 27,style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: expanding ? 0 : 27).stroke(.white.opacity(expanding ? 0 : 0.14),lineWidth: 0.7).allowsHitTesting(false) }
-                    if showMenu, let c = chat { actions(c).transition(.opacity.combined(with: .scale(scale: 0.95,anchor: .top))) }
+                // The live ChatView is laid out at its animated bounds. No
+                // scaleEffect on text, photos, controls or the scroll view.
+                NavigationStack {
+                    ChatView(chatId: request.chatId, pushed: true, peek: true,
+                             onPeekExpand: { expand() }, onPeekClose: { close() }, peekExpanding: expanding)
+                        .id(request.chatId)
                 }
-                .padding(.horizontal,expanding ? 0 : 13)
-                .padding(.top, request.fromBanner && !expanding ? 5 : 0)
-                .scaleEffect(x: shown ? 1 : 0.65,y: shown ? 1 : 0.12,anchor: request.fromBanner ? .top : .center)
+                .frame(width: expanding ? g.size.width : previewWidth,
+                       height: expanding ? g.size.height : previewHeight)
+                .background(Theme.bg)
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(.white.opacity(expanding ? 0 : 0.14), lineWidth: 0.7).allowsHitTesting(false) }
+                .position(x: g.size.width / 2,
+                          y: expanding ? g.size.height / 2 : previewTop + previewHeight / 2)
+                .offset(y: shown ? 0 : 15)
                 .opacity(shown ? 1 : 0)
-                .shadow(color: .black.opacity(expanding ? 0 : 0.27),radius: 22,y: 10)
+                .shadow(color: .black.opacity(expanding ? 0 : 0.20), radius: expanding ? 0 : 14, y: 7)
+                .allowsHitTesting(!expanding)
+                if showMenu, let c = chat {
+                    actions(c)
+                        .frame(width: previewWidth, height: menuHeight)
+                        .position(x: g.size.width / 2, y: previewTop + previewHeight + 8 + menuHeight / 2)
+                        .offset(y: shown && !expanding ? 0 : 12)
+                        .opacity(shown && !expanding ? 1 : 0)
+                        .allowsHitTesting(shown && !expanding)
+                        .accessibilityHidden(expanding)
+                }
             }
-            .frame(maxWidth: .infinity,maxHeight: .infinity)
+            .frame(width: g.size.width, height: g.size.height)
         }
-        .onAppear { withAnimation(reduced ? nil : .spring(response: 0.44,dampingFraction: 0.84)) { shown = true } }
+        .onAppear { withAnimation(reduced ? nil : .spring(response: 0.34, dampingFraction: 0.90)) { shown = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in withAnimation(.easeOut(duration: 0.2)) { keyboard = true } }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in withAnimation(.easeOut(duration: 0.2)) { keyboard = false } }
         .chatDeletion($deleting,onDone: { close() })
@@ -81,10 +95,21 @@ private struct LumoPeekPanel: View {
     private func expand() {
         guard !expanding else { return }
         UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        withAnimation(reduced ? nil : .spring(response: 0.38,dampingFraction: 0.86)) { expanding = true }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (reduced ? 0 : 0.36)) {
-            guard model.peekRequest == request else { return }
-            model.peekRequest = nil; model.open(request.chatId)
+        let owner = model.myId
+        withAnimation(reduced ? nil : .timingCurve(0.22, 0.74, 0.24, 1, duration: 0.32)) { expanding = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduced ? 0 : 0.33)) {
+            guard model.peekRequest == request, model.myId == owner else { return }
+            if let owner = owner, model.messages[request.chatId] != nil {
+                PeekNavigationHandoff.prepare(owner: owner, chat: request.chatId)
+            }
+            // The card has already reached its final bounds. Do not push
+            // a second horizontal navigation transition underneath it.
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                model.open(request.chatId)
+                model.peekRequest = nil
+            }
         }
     }
     private func action(_ title: String,_ symbol: String, danger: Bool = false, perform: @escaping () -> Void) -> some View {
@@ -132,5 +157,17 @@ private struct LumoPeekPanel: View {
             }.navigationTitle("Добавить в папку").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.cancellationAction) { LumoToolbarIcon(symbol:"xmark",label:"Закрыть") { addFolder = false } } }
         }
+    }
+}
+
+/// One-shot, account-scoped marker for a just-prepared preview.
+@MainActor
+enum PeekNavigationHandoff {
+    private static var entry: (owner: String, chat: String, at: Date)?
+    static func prepare(owner: String, chat: String) { entry = (owner, chat, Date()) }
+    static func take(owner: String?, chat: String) -> Bool {
+        guard let value = entry, value.owner == owner, value.chat == chat else { return false }
+        entry = nil
+        return Date().timeIntervalSince(value.at) < 3
     }
 }
