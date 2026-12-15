@@ -54,7 +54,7 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.GiftCard
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.CheckCircle
@@ -278,7 +278,7 @@ fun PremiumScreen() {
             }
             PremiumFlowPurchase(months)
             Row(Modifier.fillMaxWidth().glassChip(RoundedCornerShape(22.dp)).bouncy{recipient=true}.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(p.a1.copy(alpha=.12f)),contentAlignment=Alignment.Center){ Icon(Icons.Filled.GiftCard,null,tint=p.a1,modifier=Modifier.size(25.dp)) }
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(p.a1.copy(alpha=.12f)),contentAlignment=Alignment.Center){ Icon(Icons.Filled.CardGiftcard,null,tint=p.a1,modifier=Modifier.size(25.dp)) }
                 Column(Modifier.weight(1f).padding(horizontal=12.dp)){ Text("Подарить Premium",color=p.text,fontWeight=FontWeight.Bold,fontSize=16.sp); Text("Подарите подписку другу",color=p.muted,fontSize=12.sp) }
                 Icon(Icons.Filled.ChevronRight,null,tint=p.muted)
             }
