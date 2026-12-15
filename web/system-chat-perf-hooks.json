@@ -1,0 +1,125 @@
+{
+  "name": "LUMO_WEB_SYSTEM_CHAT_PERF_V4",
+  "replacements": [
+    {
+      "before": "function reactsHtml(m){\nconst a=",
+      "after": "function reactsHtml(m){\nif(lmWebSystemOfficial(cur()))return '';\nconst a="
+    },
+    {
+      "before": "async function react(id,emoji){\nconst m=",
+      "after": "async function react(id,emoji){\nif(lmWebSystemOfficial(cur()))return;\nconst m="
+    },
+    {
+      "before": "function selStart(id){ S.sel=",
+      "after": "function selStart(id){ if(lmWebSystemOfficial(cur()))return;S.sel="
+    },
+    {
+      "before": "function forwardMsg(m){ if(Array.isArray(m))",
+      "after": "function forwardMsg(m){ if(lmWebSystemOfficial(cur()))return;if(Array.isArray(m))"
+    },
+    {
+      "before": "function forwardMany(list){ const src=cur();",
+      "after": "function forwardMany(list){ const src=cur();if(lmWebSystemOfficial(src))return;"
+    },
+    {
+      "before": "function clearChat(c){ confirmBox(",
+      "after": "function clearChat(c){ if(lmWebSystemOfficial(c))return;confirmBox("
+    },
+    {
+      "before": "async function delChat(c,all){\ntry{",
+      "after": "async function delChat(c,all){\nif(lmWebSystemOfficial(c))return;\ntry{"
+    },
+    {
+      "before": "leaveChat=function(){\nconst c=cur(); if(!c) return;",
+      "after": "leaveChat=function(){\nconst c=cur(); if(!c||lmWebSystemOfficial(c)) return;"
+    },
+    {
+      "before": "function lxViewsLoad(c){ if(!c||c.type!=='channel') return;",
+      "after": "function lxViewsLoad(c){ if(!c||c.type!=='channel'||lmWebSystemOfficial(c)) return;"
+    },
+    {
+      "before": "async function lxChanTip(id){ const c=cur(); const owner=",
+      "after": "async function lxChanTip(id){ const c=cur();if(lmWebSystemOfficial(c))return;const owner="
+    },
+    {
+      "before": "async function lxComments(post){\n  const close=",
+      "after": "async function lxComments(post){\n  if(lmWebSystemOfficial(cur()))return;\n  const close="
+    },
+    {
+      "before": "const c=cur(); lxViewsLoad(c);",
+      "after": "const c=cur(); if(!c||lmWebSystemOfficial(c)){document.querySelectorAll('#mw .lxrow,#mw .lxtip,#mw .lxcm').forEach(n=>n.remove());return;}lxViewsLoad(c);"
+    },
+    {
+      "before": "const old=b.querySelector('.lxrow'); if(old) old.remove(); const vv=LX.views&&LX.views.get(id); b.insertAdjacentHTML('beforeend',`<div class=\"lxrow\"><button class=\"lxreact\" data-lxr=\"${id}\">${gem(15)}${n?`<b>${n}</b>`:''}</button>${vv?`<span class=\"lxviews\" style=\"display:inline-flex;align-items:center;gap:3px\">${ic('eye','mini')}${vShort(vv)}</span>`:''}</div>`);",
+      "after": "const old=b.querySelector('.lxrow');const vv=LX.views&&LX.views.get(id),key=String(n||0)+':'+String(vv||0);if(!old||old.dataset.lxKey!==key){const markup=`<div class=\"lxrow\" data-lx-key=\"${key}\"><button class=\"lxreact\" data-lxr=\"${id}\">${gem(15)}${n?`<b>${n}</b>`:''}</button>${vv?`<span class=\"lxviews\" style=\"display:inline-flex;align-items:center;gap:3px\">${ic('eye','mini')}${vShort(vv)}</span>`:''}</div>`;if(old){old.outerHTML=markup}else b.insertAdjacentHTML('beforeend',markup);}"
+    },
+    {
+      "before": "new MutationObserver(decorate).observe(document.body,{childList:true,subtree:true});",
+      "after": "new MutationObserver(records=>{if(records.some(r=>{const t=r.target;if(t.closest?.('.lxrow,.lxcm,.lxtip'))return false;return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.matches?.('.lxrow,.lxcm,.lxtip'))})){decorate()}}).observe(document.body,{childList:true,subtree:true});"
+    },
+    {
+      "before": "const ids=arr.map(m=>m.id); if(ids.length){ const {data:rs}",
+      "after": "const ids=arr.map(m=>m.id); if(ids.length&&!lmWebSystemOfficial(S.chatMap.get(id))){ const {data:rs}"
+    },
+    {
+      "before": "iq.placeholder=c.type==='channel'?'Поиск по каналу':'Поиск по переписке';",
+      "after": "iq.placeholder=lmWebSystemOfficial(c)?'Поиск по чату':c.type==='channel'?'Поиск по каналу':'Поиск по переписке';"
+    },
+    {
+      "before": "const hint=c.type==='channel'?'Поиск по каналу':'Поиск по переписке';",
+      "after": "const hint=lmWebSystemOfficial(c)?'Поиск по чату':c.type==='channel'?'Поиск по каналу':'Поиск по переписке';"
+    },
+    {
+      "before": "$('#back').onclick=closeChat;",
+      "after": "$('#back').onclick=()=>closeChat();"
+    },
+    {
+      "before": "const c=cur(); const items=[['info','Информация'",
+      "after": "const c=cur(); if(!c)return;if(lmWebSystemOfficial(c)){dropMenu(e.currentTarget,[['search','Поиск по чату',()=>$('#hSearch').click()],[c.muted?'bell':'belloff',c.muted?'Включить уведомления':'Без звука',toggleMute],['pin',c.pinned?'Открепить чат':'Закрепить чат',togglePinChat],['flag','Пожаловаться',()=>reportDlg({chat:c.chat_id,user:null})]]);return;}const items=[['info','Информация'"
+    },
+    {
+      "before": "function closeChat(fromPop){ if(fromPop!==true&&history.state&&history.state.lumoChat){ history.back(); return; } if(S.cur) saveDraft();",
+      "after": "let lmBackPending=false;\nfunction closeChat(fromPop){ if(fromPop!==true&&history.state&&history.state.lumoChat){lmBackPending=true;try{history.back()}catch{lmBackPending=false}} if(S.cur) saveDraft();"
+    },
+    {
+      "before": "window.addEventListener('popstate',()=>{ $('#lightbox')?.remove(); document.querySelector('.ov')?.remove(); if(S.cur) closeChat(true); });",
+      "after": "window.addEventListener('popstate',()=>{ if(lmBackPending){lmBackPending=false;if(S.cur&&innerWidth<=800&&!history.state?.lumoChat){try{history.pushState({lumoChat:1},'')}catch{}}return;}$('#lightbox')?.remove(); document.querySelector('.ov')?.remove(); if(S.cur) closeChat(true); });"
+    },
+    {
+      "before": "{ const ch=$('#chat'); ch.classList.remove('cin'); void ch.offsetWidth; ch.classList.add('cin'); }",
+      "after": "{ const ch=$('#chat'); ch.classList.remove('cin'); requestAnimationFrame(()=>{if(S.cur===id)ch.classList.add('cin')}); }"
+    },
+    {
+      "before": "const c=cur(); if(!c) return; const st=headStatus(c);\n$('#who').innerHTML=",
+      "after": "const c=cur(); if(!c) return; const st=headStatus(c);$('#chat').classList.toggle('lmsys-chat',lmWebSystemOfficial(c));\n$('#who').innerHTML="
+    },
+    {
+      "before": "const c=cur(); const me=m.sender_id===S.me.id; const grp=c.type==='group';",
+      "after": "const c=cur();const system=lmWebSystemOfficial(c); const me=!system&&m.sender_id===S.me.id; const grp=c.type==='group';"
+    },
+    {
+      "before": "(c.type==='channel'&&!samePrev?",
+      "after": "(c.type==='channel'&&!system&&!samePrev?"
+    },
+    {
+      "before": "${inner}${kbHtml(m)}${reactsHtml(m)}",
+      "after": "${inner}${system?'':kbHtml(m)}${reactsHtml(m)}"
+    },
+    {
+      "before": "const st = me && c.type!=='channel'",
+      "after": "const st = !lmWebSystemOfficial(c) && me && c.type!=='channel'"
+    },
+    {
+      "before": "return f==='all'?l:f==='unread'?l.filter(c=>c.unread>0):l.filter(c=>c.type===f)",
+      "after": "return f==='all'?l:f==='unread'?l.filter(c=>c.unread>0):l.filter(c=>c.type===f&&!lmWebSystemOfficial(c))"
+    },
+    {
+      "before": "cat==='Каналы'?c.type==='channel':cat==='Приложения'",
+      "after": "cat==='Каналы'?c.type==='channel'&&!lmWebSystemOfficial(c):cat==='Приложения'"
+    },
+    {
+      "before": "cat==='Посты'?c.type==='channel'&&!!c.last_body",
+      "after": "cat==='Посты'?c.type==='channel'&&!lmWebSystemOfficial(c)&&!!c.last_body"
+    }
+  ]
+}
