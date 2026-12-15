@@ -418,7 +418,7 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
     for(const [k,v] of prev.albums)if(albums.get(k)!==v){changedAlbums.add(k);for(const id of v.split('|').filter(Boolean))if(!albumById.has('m:'+id))albumById.set('m:'+id,k)}
     const nextItems=new Map(),ordered=[],used=new Set();
     for(let i=0;i<desired.length;i++){
-      const n=desired[i],key=keyOf(n,i),alt=aliases.get(key),entry=prev.items.get(key)||prev.items.get(alt);
+      const n=desired[i],raw=snapshot(n),key=keyOf(n,i),alt=aliases.get(key),entry=prev.items.get(key)||prev.items.get(alt);
       let node=n;
       const rebuild=changedAlbums.has(albumById.get(key));
       if(entry&&entry.node.parentNode===mw&&!used.has(entry.node)&&!rebuild){
@@ -439,8 +439,7 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
       }else if(!entry&&!rebuild&&n.classList.contains('m')&&i===desired.length-1){
         n.classList.add('lm-new-message');n.addEventListener('animationend',()=>n.classList.remove('lm-new-message'),{once:true});
       }
-      ordered.push(node);used.add(node);nextItems.set(key,{node,raw:snapshot(n)});
-      if(node===n){const raw=nextItems.get(key).raw;raw.classList.remove('lm-new-message');if(raw.style.animation==='none'){raw.style.removeProperty('animation');if(!raw.getAttribute('style'))raw.removeAttribute('style')}}
+      ordered.push(node);used.add(node);nextItems.set(key,{node,raw});
     }
     for(const child of [...mw.children])if(!used.has(child))child.remove();
     let cursor=mw.firstElementChild;
