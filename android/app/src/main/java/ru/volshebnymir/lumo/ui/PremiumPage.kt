@@ -54,6 +54,12 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material.icons.filled.GiftCard
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Schedule
@@ -205,109 +211,115 @@ fun ShimmerButton(text: String, modifier: Modifier = Modifier, onClick: () -> Un
 @Composable
 fun PremiumScreen() {
     val p = P
-    val scope = rememberCoroutineScope()
     var plan by remember { mutableStateOf("year") }
     var until by remember { mutableStateOf<String?>(null) }
     var owner by remember { mutableStateOf(false) }
     var emo by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<Int?>(null) }
+    var recipient by remember { mutableStateOf(false) }
+    val months = when(plan) { "year" -> 12; "half" -> 6; else -> 1 }
+    val heroFeatures = listOf(0,4,13,9)
     LaunchedEffect(Unit) {
-        AppModel.loadMe() // статус Premium мог измениться (например, админ выдал подарок), пока экран был закрыт — обновляем перед показом
+        AppModel.loadMe()
         val r = runCatching { Api.rpc("lm_my_premium") }.getOrNull()
         val o = (r as? JSONObject) ?: (r as? JSONArray)?.optJSONObject(0)
         if (o != null) { owner = o.optBoolean("owner"); until = o.optString("until").takeIf { it.isNotEmpty() && it != "null" } }
     }
     if (emo) EmojiPickerDialog { emo = false }
-    detail?.let { i ->
-        PremiumDetailDialog(i, owner, onClose = { detail = null }) {
-            detail = null; Pay.showPlans()
+    if (recipient) FlowRecipientPicker(true,{recipient=false},{recipient=false;Pay.showPlans(it, months)})
+    detail?.let { i -> PremiumDetailDialog(i, owner, onClose = { detail = null }) { detail=null; Pay.showPlans(months=months) } }
+    Column(Modifier.fillMaxSize().background(p.bg)) {
+        TopBar("Premium")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Box(Modifier.fillMaxWidth().height(153.dp).clip(RoundedCornerShape(26.dp))
+                .background(Brush.linearGradient(if (p.dark) listOf(Color(0xFF161422),Color(0xFF36234C),Color(0xFF6949A3)) else listOf(Color(0xFFEBE1FF),Color(0xFFCDBBFF),Color(0xFFA99AF8))))
+                .border(1.dp,Color.White.copy(alpha=.28f),RoundedCornerShape(26.dp))) {
+                val ink = if (p.dark) Color.White else Color(0xFF302254)
+                androidx.compose.foundation.Canvas(Modifier.align(Alignment.CenterEnd).size(145.dp,116.dp)) {
+                    drawOval(Color.White.copy(alpha=.25f), style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                }
+                androidx.compose.foundation.Canvas(Modifier.align(Alignment.CenterEnd).padding(end=20.dp).size(83.dp)) {
+                    val w=size.width; val h=size.height
+                    val path=androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w*.07f,h*.24f); lineTo(w*.31f,h*.47f); lineTo(w*.5f,h*.08f); lineTo(w*.69f,h*.47f); lineTo(w*.93f,h*.24f); lineTo(w*.81f,h*.82f); lineTo(w*.19f,h*.82f); close()
+                    }
+                    drawPath(path,Brush.linearGradient(listOf(Color(0xFFFFF0AE),Color(0xFFB98BFF),Color(0xFF6E55DA))))
+                }
+                Column(Modifier.align(Alignment.CenterStart).padding(start=18.dp,end=103.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
+                    Text("Lumo Premium",color=ink,fontWeight=FontWeight.Bold,fontSize=21.sp,maxLines=1)
+                    Text(if (AppModel.isPremium) (if(owner) "Активен бессрочно" else until?.let{"До "+it.take(10)} ?: "Подписка активна") else "Не активен",
+                        color=ink,fontWeight=FontWeight.SemiBold,fontSize=12.sp,modifier=Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha=.22f)).padding(horizontal=11.dp,vertical=7.dp))
+                    Text("Больше свободы в общении",color=ink.copy(alpha=.78f),fontSize=12.sp)
+                }
+            }
+            PremiumFlowPurchase(months)
+            if (AppModel.isPremium) Row(Modifier.fillMaxWidth().glassChip(RoundedCornerShape(18.dp)).bouncy{emo=true}.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
+                Icon(Icons.Filled.EmojiEmotions,null,tint=p.a1)
+                Text("Мой эмодзи-статус",color=p.text,modifier=Modifier.weight(1f).padding(start=10.dp))
+                AppModel.me?.emojiStatus?.let { StatusEmoji(it,23.sp) }
+                Icon(Icons.Filled.ChevronRight,null,tint=p.muted)
+            }
+            Text("Преимущества Premium",color=p.text,fontWeight=FontWeight.Bold,fontSize=21.sp)
+            PremiumFlowGrid(heroFeatures) { detail=it }
+            Text("Тарифы",color=p.text,fontWeight=FontWeight.Bold,fontSize=21.sp)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                PLANS.reversed().forEach { pl ->
+                    val selected=plan==pl.id
+                    val period=when(pl.id) {"year"->"207,50 ₽/мес";"half"->"248,33 ₽/мес";else->"За месяц"}
+                    val outline by androidx.compose.animation.animateColorAsState(if(selected)p.a1 else p.line,label="plan")
+                    Column(Modifier.weight(1f).height(126.dp).clip(RoundedCornerShape(18.dp)).background(if(selected)p.a1.copy(alpha=.12f) else p.panel)
+                        .border(if(selected)1.5.dp else .7.dp,outline,RoundedCornerShape(18.dp)).bouncy{plan=pl.id}.padding(10.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text(pl.title,color=p.text,fontSize=12.sp,fontWeight=FontWeight.SemiBold,maxLines=1)
+                        Text(pl.price,color=p.text,fontSize=17.sp,fontWeight=FontWeight.Bold,maxLines=1)
+                        Text(period,color=p.muted,fontSize=10.sp,maxLines=1)
+                        Spacer(Modifier.weight(1f))
+                        Icon(if(selected)Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,null,tint=outline,modifier=Modifier.size(20.dp))
+                    }
+                }
+            }
+            PremiumFlowPurchase(months)
+            Row(Modifier.fillMaxWidth().glassChip(RoundedCornerShape(22.dp)).bouncy{recipient=true}.padding(13.dp),verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(15.dp)).background(p.a1.copy(alpha=.12f)),contentAlignment=Alignment.Center){ Icon(Icons.Filled.GiftCard,null,tint=p.a1,modifier=Modifier.size(25.dp)) }
+                Column(Modifier.weight(1f).padding(horizontal=12.dp)){ Text("Подарить Premium",color=p.text,fontWeight=FontWeight.Bold,fontSize=16.sp); Text("Подарите подписку другу",color=p.muted,fontSize=12.sp) }
+                Icon(Icons.Filled.ChevronRight,null,tint=p.muted)
+            }
+            Text("Все возможности",color=p.text,fontWeight=FontWeight.Bold,fontSize=21.sp)
+            PremiumFlowGrid(FEATURES.indices.filter{it !in heroFeatures}) {detail=it}
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.panel).padding(16.dp)) {
+                Text("О Lumo Premium",color=p.text,fontWeight=FontWeight.Bold,fontSize=18.sp)
+                ABOUT.forEach { (h,d) -> Text(h,color=p.a1,fontWeight=FontWeight.Bold,fontSize=13.sp,modifier=Modifier.padding(top=12.dp)); Text(d,color=p.muted,fontSize=14.sp) }
+            }
+            Spacer(Modifier.height(40.dp).navigationBarsPadding())
         }
     }
-    Column(Modifier.fillMaxSize().background(p.bg)) {
-        Box {
-            TopBar("")
-        }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth().height(230.dp).background(Brush.verticalGradient(listOf(Color(0xFF9B6BFF).copy(alpha = 0.22f), Color.Transparent))), contentAlignment = Alignment.TopCenter) {
-                SparkleField(Modifier.fillMaxSize())
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    StarEmitter(110.dp, Modifier.height(150.dp))
-                    Text("Lumo Premium", color = p.text, fontWeight = FontWeight.Black, fontSize = 26.sp)
-                    Text("Больше свободы и десятки эксклюзивных функций", color = p.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 40.dp, vertical = 4.dp))
-                }
-            }
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                if (AppModel.isPremium) {
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel).padding(14.dp)) {
-                        Text("У вас активен Premium", color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(if (owner) "Бессрочно — вы владелец Lumo" else until?.let { "Действует до " + it.take(10) } ?: "Подписка активна", color = p.muted, fontSize = 14.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.bouncy { emo = true }) {
-                            Text("Ваш смайлик-статус:", color = p.muted, fontSize = 14.sp)
-                            Spacer(Modifier.width(8.dp))
-                            AppModel.me?.emojiStatus?.let { StatusEmoji(it, 22.sp) } ?: Text("выбрать", color = p.a1, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel)) {
-                    PLANS.forEachIndexed { i, pl ->
-                        val on = plan == pl.id
-                        if (i > 0) Box(Modifier.padding(start = 50.dp).fillMaxWidth().height(1.dp).background(p.line))
-                        Row(Modifier.fillMaxWidth().bouncy { plan = pl.id }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(24.dp).clip(CircleShape).background(if (on) p.a1 else Color.Transparent).border(2.dp, if (on) p.a1 else p.muted, CircleShape), contentAlignment = Alignment.Center) {
-                                if (on) Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(pl.title, color = p.text, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                Text(pl.note, color = p.muted, fontSize = 12.5.sp)
-                            }
-                            Text(pl.price, color = p.text, fontWeight = FontWeight.Black, fontSize = 16.sp)
-                        }
+}
+@Composable
+private fun PremiumFlowPurchase(months:Int) {
+    val p=P
+    Box(Modifier.fillMaxWidth().height(51.dp).clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(Color(0xFF9573EF),Color(0xFF7653DB)))).border(1.dp,Color.White.copy(alpha=.27f),RoundedCornerShape(30.dp)).bouncy { Pay.showPlans(months=months) },contentAlignment=Alignment.Center) {
+        Text(if(AppModel.isPremium)"Продлить Premium" else "Подключить Premium",color=Color.White,fontWeight=FontWeight.Bold,fontSize=16.sp)
+    }
+}
+@Composable
+private fun PremiumFlowGrid(indices:List<Int>,onOpen:(Int)->Unit) {
+    val p=P
+    Column(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        indices.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                pair.forEach { i ->
+                    val f=FEATURES[i]
+                    Column(Modifier.weight(1f).height(140.dp).clip(RoundedCornerShape(18.dp)).background(p.panel).bouncy{onOpen(i)}.padding(11.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(35.dp).clip(RoundedCornerShape(10.dp)).background(p.a1.copy(alpha=.12f)),contentAlignment=Alignment.Center){Icon(f.icon,null,tint=p.a1,modifier=Modifier.size(20.dp))}
+                        Text(f.title,color=p.text,fontWeight=FontWeight.SemiBold,fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        Text(if(f.soon)"В разработке" else f.desc,color=p.muted,fontSize=11.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                     }
                 }
-                Text("ПРЕИМУЩЕСТВА ПОДПИСКИ", color = p.muted, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 14.dp, top = 18.dp, bottom = 8.dp))
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel)) {
-                    FEATURES.forEachIndexed { i, f ->
-                        if (i > 0) Box(Modifier.padding(start = 62.dp).fillMaxWidth().height(1.dp).background(p.line))
-                        Row(Modifier.fillMaxWidth().bouncy { detail = i }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(f.color), contentAlignment = Alignment.Center) {
-                                Icon(f.icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(f.title, color = p.text, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
-                                    if (f.soon) Text("в разработке", color = p.a1, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(start = 6.dp).clip(RoundedCornerShape(6.dp)).background(p.a1.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp))
-                                }
-                                Text(f.desc, color = p.muted, fontSize = 12.5.sp)
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(p.panel).padding(16.dp)) {
-                    Text("О Lumo Premium", color = p.text, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                    ABOUT.forEach { (h, d) ->
-                        Text(h, color = p.a1, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
-                        Text(d, color = p.muted, fontSize = 14.sp)
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
-            }
-        }
-        Box(Modifier.fillMaxWidth().background(p.panel).navigationBarsPadding().padding(12.dp)) {
-            Column {
-                ShimmerButton(if (AppModel.isPremium) "Продлить подписку" else "Оформить Premium") { Pay.showPlans() }
-                var recipient by remember { mutableStateOf(false) }
-                if(recipient) FlowRecipientPicker(true,{recipient=false},{recipient=false;Pay.showPlans(it)})
-                Text("Подарить Premium",color=p.a1,fontWeight=FontWeight.SemiBold,modifier=Modifier.fillMaxWidth().clickable { recipient=true }.padding(12.dp),textAlign=TextAlign.Center)
+                if(pair.size==1) Spacer(Modifier.weight(1f))
             }
         }
     }
 }
+
 
 // ---------------- эффекты сообщений ----------------
 

@@ -91,7 +91,7 @@ fun SettingsScreen() {
         }
     }
     val scroll=rememberScrollState()
-    val main=listOf(Triple(Icons.Filled.Palette,"Оформление",Screen.Appearance),Triple(Icons.Filled.Notifications,"Уведомления и звуки",Screen.Notifications),Triple(Icons.Filled.Lock,"Конфиденциальность и безопасность",Screen.Privacy),Triple(Icons.Filled.Storage,"Данные и память",Screen.DataStorage),Triple(Icons.Filled.Devices,"Устройства",Screen.Devices),Triple(Icons.Filled.Language,"Язык",Screen.Language))
+    val main=listOf(Triple(Icons.Filled.Palette,"Оформление",Screen.Appearance),Triple(Icons.Filled.Notifications,"Уведомления и звуки",Screen.Notifications),Triple(Icons.Filled.Lock,"Конфиденциальность",Screen.Privacy),Triple(Icons.Filled.Storage,"Данные и память",Screen.DataStorage),Triple(Icons.Filled.Devices,"Устройства",Screen.Devices),Triple(Icons.Filled.Language,"Язык",Screen.Language))
     val colors=listOf(0xFF9276E5,0xFFE48B95,0xFF649DE6,0xFF61BEA2,0xFFE9AD68,0xFFA08BDE)
     Box(Modifier.fillMaxSize().background(p.bg)){
         Column(Modifier.fillMaxSize().verticalScroll(scroll).statusBarsPadding(),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -350,62 +350,68 @@ fun PrivacyScreen() {
     val scope = rememberCoroutineScope()
     val p = P
     val me = AppModel.me
-    LaunchedEffect(Unit) { AppModel.loadBlocks(); AppModel.loadMe() }
-    Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TopBar("Lumo Security")
-        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(80.dp).clip(RoundedCornerShape(28.dp)).background(p.accent), contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.Shield, null, tint = Color.White, modifier = Modifier.size(42.dp))
-            }
-            Text("Lumo Security", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp))
-            Text("Защита аккаунта, переписки и устройств", color = p.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
-        }
-        Card {
-            SettingsRow(Icons.Filled.Shield, p.a1, "Защита входа", if (PhoneStore.tfa) "Двухэтапная" else "Настройте") { AppModel.push(Screen.TwoFa) }
-            SettingsRow(Icons.Filled.Devices, p.a1, "Активные сеансы", "Управление устройствами") { AppModel.push(Screen.Devices) }
-        }
-        Text("Статусы показывают текущие настройки, а не гарантируют отсутствие рисков.", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 24.dp))
-        Card {
-            SettingsRow(Icons.Filled.Block, p.danger, "Заблокированные", if (AppModel.blockedByMe.isEmpty()) "Никого" else "${AppModel.blockedByMe.size}") { AppModel.push(Screen.Blocked) }
-        }
-        Spacer(Modifier.height(6.dp))
-        Card {
-            SettingsRow(Icons.Filled.Lock, p.a1, "Сквозное шифрование",
-                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) (if (ru.volshebnymir.lumo.core.E2E.backedUp) "Личные чаты · копия ключей сохранена" else "Личные чаты · автоматическое сохранение") else "Личные чаты") {
-                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready) scope.launch { AppModel.say(if (ru.volshebnymir.lumo.core.E2E.autoBackup()) "Ключи сохранены автоматически" else "Не удалось сохранить ключи, попробуйте позже") } else if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.NeedRestore) ru.volshebnymir.lumo.core.E2E.promptBackup = true
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Card {
-            SettingsRow(Icons.Filled.Lock, Color(0xFFFF8A3D), "Двухэтапная аутентификация", if (PhoneStore.tfa) "Включена" else "Выключена") { AppModel.push(Screen.TwoFa) }
-        }
-        Spacer(Modifier.height(6.dp))
-        var lockDlg by remember { mutableStateOf(false) }
-        if (lockDlg) LockSettingsDialog { lockDlg = false }
-        Card {
-            SettingsRow(Icons.Filled.Lock, Color(0xFF5B6CFF), "Блокировка приложения", if (Extra.hasLock) "Включена" else "Код при входе в Lumo") { lockDlg = true }
-        }
-        Spacer(Modifier.height(6.dp))
+    var lockDlg by remember { mutableStateOf(false) }
+    var policyDlg by remember { mutableStateOf(false) }
+    if (lockDlg) LockSettingsDialog { lockDlg = false }
+    if (policyDlg) PolicyDialog { policyDlg = false }
+    LaunchedEffect(Unit) { AppModel.loadBlocks(); AppModel.loadMe(); PhoneStore.load() }
+    Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TopBar("Конфиденциальность")
         SectionTitle("Конфиденциальность")
-        Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.panel)) {
-            PRIVACY_ITEMS.forEachIndexed { i, it ->
-                Row(Modifier.fillMaxWidth().bouncy { AppModel.push(if (it.key == "messages") Screen.MsgPrivacy else Screen.PrivacyKey(it.key)) }.padding(horizontal = 20.dp, vertical = 17.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(it.title, color = p.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    Text(if (it.key == "messages") (if (me?.privacy?.optString("msg_prem") == "premium") "Контакты и Premium" else "Все") else privLabel(me?.priv(it.key) ?: "all"), color = p.muted, fontSize = 16.sp)
-                    Icon(Icons.Filled.ChevronRight, null, tint = p.muted.copy(alpha = 0.6f), modifier = Modifier.size(22.dp))
-                }
-                if (i < PRIVACY_ITEMS.size - 1) Box(Modifier.padding(start = 20.dp).fillMaxWidth().height(1.dp).background(p.line))
-            }
-        }
-        Text("Вы можете выбрать, кому разрешаете приглашать Вас в группы и каналы.", color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 30.dp))
-        Spacer(Modifier.height(6.dp))
-        var policyDlg by remember { mutableStateOf(false) }
-        if (policyDlg) PolicyDialog { policyDlg = false }
         Card {
-            SettingsRow(Icons.Filled.Lock, Color(0xFF13B0A5), "Политика конфиденциальности", "Какие данные обрабатывает Lumo и как их удалить") { policyDlg = true }
+            PRIVACY_ITEMS.forEach { it ->
+                val icon = when (it.key) {
+                    "phone", "calls" -> Icons.Filled.Call
+                    "seen" -> Icons.Filled.Schedule
+                    "photo" -> Icons.Filled.Photo
+                    "voice" -> Icons.Filled.Mic
+                    "birthday" -> Icons.Filled.Cake
+                    "invites" -> Icons.Filled.People
+                    "messages" -> Icons.Filled.ChatBubble
+                    else -> Icons.Filled.Person
+                }
+                val value = if (it.key == "messages") (if (me?.privacy?.optString("msg_prem") == "premium") "Контакты и Premium" else "Все")
+                    else privLabel(if (it.key == "phone") (me?.privacy?.optString("phone")?.takeIf { v -> v.isNotBlank() } ?: "contacts") else (me?.priv(it.key) ?: "all"))
+                PrivacyFlowRow(icon, p.a1, it.title, value) { AppModel.push(if (it.key == "messages") Screen.MsgPrivacy else Screen.PrivacyKey(it.key)) }
+                PrivacyFlowDivider()
+            }
+            PrivacyFlowRow(Icons.Filled.Block, p.danger, "Заблокированные", if (AppModel.blockedByMe.isEmpty()) "Никого" else "${AppModel.blockedByMe.size}") { AppModel.push(Screen.Blocked) }
         }
-        Spacer(Modifier.height(30.dp))
+        SectionTitle("Безопасность")
+        Card {
+            PrivacyFlowRow(Icons.Filled.Lock, p.a1, "Блокировка приложения", if (Extra.hasLock) "Включена" else "Код при входе") { lockDlg = true }
+            PrivacyFlowDivider()
+            PrivacyFlowRow(Icons.Filled.Shield, Color(0xFFFF8A3D), "Двухэтапная защита", if (PhoneStore.tfa) "Включена" else "Выключена") { AppModel.push(Screen.TwoFa) }
+            PrivacyFlowDivider()
+            PrivacyFlowRow(Icons.Filled.Lock, p.a1, "Сквозное шифрование",
+                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready)
+                    (if (ru.volshebnymir.lumo.core.E2E.backedUp) "Копия сохранена" else "Автоматически") else "Восстановить ключ") {
+                if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.Ready)
+                    scope.launch { AppModel.say(if (ru.volshebnymir.lumo.core.E2E.autoBackup()) "Ключи сохранены автоматически" else "Не удалось сохранить ключи, попробуйте позже") }
+                else if (ru.volshebnymir.lumo.core.E2E.status == ru.volshebnymir.lumo.core.E2E.Status.NeedRestore) ru.volshebnymir.lumo.core.E2E.promptBackup = true
+            }
+            PrivacyFlowDivider()
+            PrivacyFlowRow(Icons.Filled.Devices, p.a1, "Активные сеансы", "") { AppModel.push(Screen.Devices) }
+        }
+        Text("Настройки видимости применяются к вашему аккаунту.", color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp))
+        Card { PrivacyFlowRow(Icons.Filled.Description, Color(0xFF13B0A5), "Политика конфиденциальности", "") { policyDlg = true } }
+        Spacer(Modifier.height(32.dp))
+    }
+}
+@Composable
+private fun PrivacyFlowDivider() {
+    Box(Modifier.padding(start = 48.dp).fillMaxWidth().height(0.7.dp).background(P.line))
+}
+@Composable
+private fun PrivacyFlowRow(icon: ImageVector, tint: Color, title: String, value: String, onClick: () -> Unit) {
+    val p = P
+    Row(Modifier.fillMaxWidth().bouncy(onClick).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(34.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha=0.13f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
+        }
+        Text(title, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        if (value.isNotEmpty()) Text(value, color = p.muted, fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(0.74f), textAlign = TextAlign.End)
+        Icon(Icons.Filled.ChevronRight, null, tint = p.muted, modifier = Modifier.size(17.dp))
     }
 }
 
