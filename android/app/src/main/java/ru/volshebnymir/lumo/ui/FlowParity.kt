@@ -43,12 +43,10 @@ data class FlowBanner(val id:Int,val chatId:String,val title:String,val body:Str
 fun FlowNotificationHost(modifier:Modifier=Modifier) {
     val p=P
     val b=AppModel.flowBanner
-    var peek by remember { mutableStateOf<String?>(null) }
-    if(Extra.hasLock && Extra.locked) { LaunchedEffect(Unit) { AppModel.flowBanner=null;peek=null;AppModel.peekChatId=null };return }
-    peek?.let { id -> AppModel.chat(id)?.let { c -> ChatPreviewMenu(c,fromBanner=true) { peek=null } } }
+    if(Extra.hasLock && Extra.locked) { LaunchedEffect(Unit) { AppModel.flowBanner=null;ChatPeekHost.clear();AppModel.peekChatId=null };return }
     var retained by remember { mutableStateOf<FlowBanner?>(null) }
     LaunchedEffect(b) { if (b != null) retained = b }
-    androidx.compose.animation.AnimatedVisibility(visible = b != null && peek == null,
+    androidx.compose.animation.AnimatedVisibility(visible = b != null && !ChatPeekHost.showing,
         enter = androidx.compose.animation.fadeIn(tween(190)) + androidx.compose.animation.slideInVertically(tween(320)) { -it } + androidx.compose.animation.scaleIn(spring(dampingRatio = .8f, stiffness = 280f), initialScale = .78f, transformOrigin = TransformOrigin(.5f, 0f)),
         exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutVertically(tween(240)) { -it }) {
         val current = b ?: retained
@@ -65,7 +63,7 @@ fun FlowNotificationHost(modifier:Modifier=Modifier) {
             AppModel.flowBanner=null; if(LumoGames.open!=null) LumoGames.mini=true;AppModel.open(b.chatId)
         }.pointerInput(b.id) {
             detectVerticalDragGestures(onDragStart={held=true},onDragCancel={held=false;pull=0f},onDragEnd={
-                if(pull>24.dp.toPx()) { AppModel.flowBanner=null;peek=b.chatId;if(LumoGames.open!=null)LumoGames.mini=true }
+                if(pull>24.dp.toPx()) { AppModel.flowBanner=null;AppModel.chat(b.chatId)?.let { ChatPeekHost.show(it, fromBanner = true) };if(LumoGames.open!=null)LumoGames.mini=true }
                 else if(pull < -20.dp.toPx()) AppModel.flowBanner=null
                 pull=0f;held=false
             }) { change,dy -> change.consume();pull+=dy }

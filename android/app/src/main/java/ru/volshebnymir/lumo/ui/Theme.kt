@@ -41,8 +41,8 @@ object Look {
         theme = p.getString("theme", "dark") ?: "dark"
         accent = p.getInt("accent", 0)
         fontSize = p.getFloat("fs", 16f)
-        decorEnabled = p.getBoolean("decor_enabled", true)
-        decorMotion = p.getBoolean("decor_motion", true)
+        decorEnabled = true
+        decorMotion = true
     }
 
     fun save() {

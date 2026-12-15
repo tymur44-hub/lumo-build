@@ -94,6 +94,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -191,12 +194,13 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     val selected = remember { mutableStateListOf<Int>() }
     val prot = chat?.isSystemLumo == true || ru.volshebnymir.lumo.core.Prot.map[chatId] == true
     LaunchedEffect(chatId) { ru.volshebnymir.lumo.core.Prot.load(chatId) }
-    DisposableEffect(prot) {
+    DisposableEffect(prot, preview) {
         var ac: android.content.Context? = ctx
         while (ac is android.content.ContextWrapper && ac !is android.app.Activity) ac = ac.baseContext
         val w = (ac as? android.app.Activity)?.window
-        if (prot) w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        // A preview owns a separate secured dialog window; its disposal must not clear the real chat's flag.
+        if (prot && !preview) w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (prot && !preview) w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
     val list = rememberLazyListState()
     val followThreshold = with(LocalDensity.current) { 96.dp.roundToPx() }
@@ -330,6 +334,17 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         val i = rows.indexOfFirst { it.key == r.first }
         if (i >= 0) { list.scrollToItem(i, r.second); followLatest = i == 0 && r.second <= followThreshold; restore = null }
         else if (!refreshingHistory && loaded) { restore = null; followLatest = true; if (rows.isNotEmpty()) list.scrollToItem(0) }
+    }
+    // Keep the preview in front until the real list has a viewport and its scroll anchor is restored.
+    LaunchedEffect(chatId, preview, owner) {
+        if (preview || !PeekChatHandoff.isOpening(owner, chatId)) return@LaunchedEffect
+        snapshotFlow {
+            list.layoutInfo.viewportSize.height > 0 && restore == null &&
+                (AppModel.messages[chatId].isNullOrEmpty() || list.layoutInfo.visibleItemsInfo.isNotEmpty())
+        }.first { it }
+        withFrameNanos { }
+        withFrameNanos { }
+        PeekChatHandoff.markReady(owner, chatId)
     }
     // подгрузка старых
     LaunchedEffect(list, rows.size) {
@@ -1799,8 +1814,21 @@ private fun LockedMessage(chatId: String, fg: Color, mine: Boolean) {
 /** Fresh preview history is already in AppModel; avoid a second request at handoff. */
 object PeekChatHandoff {
     private var entry: Triple<String, String, Long>? = null
+    private var pending: Pair<String, String>? = null
+    private var ready: CompletableDeferred<Unit>? = null
     fun prepare(owner: String, chat: String) {
+        ready?.cancel()
+        pending = owner to chat
+        ready = CompletableDeferred()
         entry = Triple(owner, chat, android.os.SystemClock.elapsedRealtime())
+    }
+    fun isOpening(owner: String?, chat: String): Boolean = owner != null && pending == (owner to chat)
+    fun markReady(owner: String?, chat: String) { if (isOpening(owner, chat)) ready?.complete(Unit) }
+    suspend fun awaitReady(owner: String?, chat: String) {
+        if (isOpening(owner, chat)) withTimeoutOrNull(2000L) { ready?.await() }
+    }
+    fun finish(owner: String?, chat: String) {
+        if (isOpening(owner, chat)) { pending = null; ready?.cancel(); ready = null; entry = null }
     }
     fun take(owner: String?, chat: String): Boolean {
         val e = entry ?: return false

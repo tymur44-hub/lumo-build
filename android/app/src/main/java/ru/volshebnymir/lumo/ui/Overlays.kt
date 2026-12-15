@@ -115,7 +115,16 @@ object Ui {
     fun Overlays() {
         storyUser?.let { user -> key(user,storyId){StoryViewer(user,storyId){storyUser=null;storyId=null}} }
         androidx.compose.animation.AnimatedVisibility(addStory,enter=androidx.compose.animation.scaleIn(initialScale=.18f,transformOrigin=androidx.compose.ui.graphics.TransformOrigin(.16f,.2f),animationSpec=androidx.compose.animation.core.spring(dampingRatio=.83f,stiffness=300f))+androidx.compose.animation.fadeIn(),exit=androidx.compose.animation.scaleOut(targetScale=.18f,transformOrigin=androidx.compose.ui.graphics.TransformOrigin(.16f,.2f))+androidx.compose.animation.fadeOut()) { AddStoryScreen { addStory=false } }
-        storyArchive?.let { m -> StoryArchiveScreen(m == "posts") { storyArchive = null } }
+        val archiveMode = storyArchive
+        var lastArchiveMode by remember { mutableStateOf("posts") }
+        LaunchedEffect(archiveMode) { if (archiveMode != null) lastArchiveMode = archiveMode }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = archiveMode != null,
+            enter = androidx.compose.animation.scaleIn(initialScale = .2f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.16f, .20f), animationSpec = spring(dampingRatio = .84f, stiffness = 285f)) + androidx.compose.animation.fadeIn(tween(190)),
+            exit = androidx.compose.animation.scaleOut(targetScale = .2f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.16f, .20f), animationSpec = tween(260)) + androidx.compose.animation.fadeOut(tween(210))
+        ) {
+            StoryArchiveScreen((archiveMode ?: lastArchiveMode) == "posts") { storyArchive = null }
+        }
         androidx.compose.animation.AnimatedVisibility(qrMine, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(420), initialScale = 0.88f), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(220), targetScale = 0.92f)) { MyQRScreen { qrMine = false } }
         if (qrScan) QRScanScreen { qrScan = false }
         AppModel.miniApp?.let { MiniAppScreen(it) { AppModel.miniApp = null } }

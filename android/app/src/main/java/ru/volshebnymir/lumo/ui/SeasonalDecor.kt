@@ -266,16 +266,3 @@ fun SeasonalTabIcon(tab:Tab,icon:ImageVector,selected:Boolean,tap:Int,tint:Color
         }) { if(m.custom)drawServerDecor(decorSlot(tab),m.art[decorSlot(tab)].orEmpty()) else dockArt(tab,m.holiday,phase.value) }
     }
 }
-
-@Composable
-fun SeasonalSettings() {
-    val m=decorManifest() ?: return
-    val p=P
-    Card {
-        Text(if(m.holiday)"Golden Holiday" else if(m.custom)"Декор Lumo" else "Celebration",color=p.text,fontWeight=FontWeight.Bold,fontSize=16.sp,modifier=Modifier.padding(top=10.dp))
-        Row(Modifier.fillMaxWidth().padding(bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("Плавные анимации",color=p.text,modifier=Modifier.weight(1f))
-            Switch(Look.decorMotion,{Look.decorMotion=it;Look.save()},enabled=m.motion)
-        }
-    }
-}
