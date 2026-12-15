@@ -139,6 +139,45 @@ struct DayLabel: View {
     }
 }
 
+/// A row always fits the measured message width, including many narrow buttons.
+private struct BotButtonRowLayout: Layout {
+    private func cellWidth(_ width: CGFloat, _ count: Int) -> CGFloat {
+        max(0, (width - CGFloat(max(0, count - 1)) * 5) / CGFloat(max(1, count)))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 250
+        let cell = cellWidth(width, subviews.count)
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let cell = cellWidth(bounds.width, subviews.count)
+        for (i, view) in subviews.enumerated() {
+            view.place(at: CGPoint(x: bounds.minX + CGFloat(i) * (cell + 5), y: bounds.midY), anchor: .leading,
+                       proposal: ProposedViewSize(width: cell, height: bounds.height))
+        }
+    }
+}
+
+/// Measure the message independently. Buttons cannot propose a wider size back to the bubble.
+private struct BotMessageLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let limit = max(1, min(proposal.width ?? 320, min(UIScreen.main.bounds.width * 0.78, 560)))
+        let bubble = subviews[0].sizeThatFits(ProposedViewSize(width: limit, height: nil))
+        let width = min(limit, bubble.width)
+        let buttons = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: width, height: bubble.height + 4 + buttons.height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let p = ProposedViewSize(width: bounds.width, height: nil)
+        let bubble = subviews[0].sizeThatFits(p)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: p)
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + bubble.height + 4), anchor: .topLeading, proposal: p)
+    }
+}
+
 /// Одна строка ленты: сообщение с учётом группировки (как на сайте: «хвостик» у последнего, аватар в группах)
 struct MessageRow: View {
     @Environment(\.chatSearchTerm) private var searchTerm
@@ -173,8 +212,6 @@ struct MessageRow: View {
     @ObservedObject private var lumens = Lumens.shared
     @State private var lumenSheet = false
     @State private var swipe: CGFloat = 0
-    /// ширина пузыря — кнопки бота ровно по ней, как в Telegram
-    @State private var bubbleW: CGFloat = 0
     @State private var pressing = false
     @State private var swipeHit = false
     @State private var swipeActive = false
@@ -285,35 +322,17 @@ struct MessageRow: View {
                 }
                 VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                     if m.meta.bool("urgent") { UrgentTag() }
-                    content
-                        .background(GeometryReader { g in Color.clear.onAppear { bubbleW = g.size.width }.onChange(of: g.size.width) { bubbleW = $0 } })
-                        .task(id: m.id) { if m.id > 0 && !m.deleted { lumens.request(m.id, withComments: chat?.isChannel == true && lumens.linked(chat?.id) != nil) } }
-                        .contentShape(Rectangle())
-                        .onTapGesture(count: 2) { Task { await model.react(m, "❤️") } }
-                        .scaleEffect(pressing ? 0.96 : 1)
-                        .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 14, pressing: { p in
-                            guard !selecting, !m.deleted, m.id > 0 else { return }
-                            withAnimation(.easeOut(duration: 0.18)) { pressing = p }
-                        }, perform: {
-                            guard !selecting, !m.deleted, m.id > 0 else { return }
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            withAnimation(.easeOut(duration: 0.12)) { pressing = false }
-                            onMenu(m)
-                        })
-                        // настоящие реакции — поверх места, оставленного в пузыре, и вне его жестов
-                        .overlayPreferenceValue(ReactAnchorKey.self) { a in
-                            GeometryReader { g in
-                                if let a = a {
-                                    let r = g[a]
-                                    reactionsRow.fixedSize().frame(width: r.width, height: r.height, alignment: .leading)
-                                        .position(x: r.midX, y: r.midY)
-                                }
-                            }
+                    if !m.buttons.isEmpty && !m.deleted {
+                        BotMessageLayout {
+                            interactiveContent
+                            botButtons
                         }
+                    } else {
+                        interactiveContent
+                    }
                     if !reactionsInBubble { reactionsRow }
 
                     if chat?.isChannel != true { TipPill(id: m.id) }
-                    botButtons
                 }
                 if !mine { Spacer(minLength: 44) }
             }
@@ -358,6 +377,33 @@ struct MessageRow: View {
         }
     }
 
+    private var interactiveContent: some View {
+        content
+        .task(id: m.id) { if m.id > 0 && !m.deleted { lumens.request(m.id, withComments: chat?.isChannel == true && lumens.linked(chat?.id) != nil) } }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { Task { await model.react(m, "❤️") } }
+        .scaleEffect(pressing ? 0.96 : 1)
+        .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 14, pressing: { p in
+            guard !selecting, !m.deleted, m.id > 0 else { return }
+            withAnimation(.easeOut(duration: 0.18)) { pressing = p }
+        }, perform: {
+            guard !selecting, !m.deleted, m.id > 0 else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            withAnimation(.easeOut(duration: 0.12)) { pressing = false }
+            onMenu(m)
+        })
+        // настоящие реакции — поверх места, оставленного в пузыре, и вне его жестов
+        .overlayPreferenceValue(ReactAnchorKey.self) { a in
+            GeometryReader { g in
+                if let a = a {
+                    let r = g[a]
+                    reactionsRow.fixedSize().frame(width: r.width, height: r.height, alignment: .leading)
+                        .position(x: r.midX, y: r.midY)
+                }
+            }
+        }
+    }
+
     /// Свайп влево по сообщению — ответить
     private var canSwipe: Bool { swipeEnabled && !selecting && !m.deleted && m.id > 0 && (chat?.canPost ?? true) }
 
@@ -396,11 +442,11 @@ struct MessageRow: View {
         if !rows.isEmpty && !m.deleted {
             VStack(spacing: 5) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: 5) {
+                    BotButtonRowLayout {
                         ForEach(row, id: \.self) { b in
                             Button { model.botPress(m, b) } label: {
-                                Text(b.text).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                                    .foregroundColor(Theme.a1).frame(maxWidth: .infinity).padding(.vertical, 9).padding(.horizontal, 8)
+                                Text(b.text).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                                    .foregroundColor(Theme.a1).frame(maxWidth: .infinity).padding(.vertical, 9)
                                     .background(Theme.muted.opacity(0.18), in: RoundedRectangle(cornerRadius: 10))
                             }
                             .buttonStyle(BouncyButtonStyle())
@@ -408,7 +454,8 @@ struct MessageRow: View {
                     }
                 }
             }
-            .frame(width: bubbleW > 0 ? bubbleW : nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .clipped()
         }
     }
 
@@ -567,17 +614,27 @@ struct MessageRow: View {
                         let isBot = (model.chat(m.chatId)?.peerBot == true) || (m.senderId.flatMap { model.profiles[$0]?.isBot } ?? false) || (model.chat(m.chatId)?.peerId.flatMap { model.profiles[$0]?.isBot } ?? false)
                         let segs = quoteSegments(b)
                         if segs.count == 1 && !segs[0].quote {
-                            (Text(searchMarked(richText(b, cmds: isBot, spoilerKey: "\(m.id)"), searchTerm)).foregroundColor(mine ? .white : Theme.text)
-                             + (timeInReacts ? Text("") : timeReserveText))
+                            let styled = Text(searchMarked(richText(b, cmds: isBot, spoilerKey: "\(m.id)"), searchTerm))
+                                .foregroundColor(mine ? .white : Theme.text)
                                 .font(.system(size: look.fontSize))
-                                .tint(mine ? .white : Theme.a2)
-                                .fixedSize(horizontal: false, vertical: true)
+                            if timeInReacts {
+                                styled.tint(mine ? .white : Theme.a2).fixedSize(horizontal: false, vertical: true)
+                            } else {
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(alignment: .lastTextBaseline, spacing: 7) {
+                                        styled.fixedSize(horizontal: true, vertical: false)
+                                        timeLine(onMedia: false).fixedSize()
+                                    }
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        styled.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                                        timeLine(onMedia: false).fixedSize()
+                                    }
+                                }.tint(mine ? .white : Theme.a2)
+                            }
                         } else {
                             VStack(alignment: .leading, spacing: 5) {
                                 ForEach(Array(segs.enumerated()), id: \.offset) { k, sg in
-                                    let isLast = k == segs.count - 1
-                                    let t = (Text(searchMarked(richText(sg.text, cmds: isBot, spoilerKey: "\(m.id)"), searchTerm)).foregroundColor(mine ? .white : Theme.text)
-                                             + (isLast && !timeInReacts ? timeReserveText : Text("")))
+                                    let t = Text(searchMarked(richText(sg.text, cmds: isBot, spoilerKey: "\(m.id)"), searchTerm)).foregroundColor(mine ? .white : Theme.text)
                                         .font(.system(size: look.fontSize))
                                         .tint(mine ? .white : Theme.a2)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -595,6 +652,7 @@ struct MessageRow: View {
                                         t
                                     }
                                 }
+                                if !timeInReacts { HStack { Spacer(minLength: 0); timeLine(onMedia: false).fixedSize() } }
                             }
                         }
                     } else if m.kind == "image" || m.kind == "video" {
@@ -603,13 +661,13 @@ struct MessageRow: View {
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 7).padding(.vertical, 3)
                                 .background(Capsule().fill(Color.black.opacity(0.45)))
-                                .padding(6) }
+                                .padding(.trailing, 6).padding(.bottom, 3) }
                         }
                     } else if m.kind == "voice" {
                         // у голосового время на отдельной строке справа, чтобы не налезало на кнопку расшифровки
                         VStack(alignment: .trailing, spacing: 0) {
                             media
-                            timeLine(onMedia: false).padding(.top, -6)
+                            timeLine(onMedia: false).padding(.top, 1)
                         }
                     } else {
                         HStack(alignment: .bottom, spacing: 8) {
@@ -620,16 +678,13 @@ struct MessageRow: View {
                 }
                 // в посте с комментариями пузырь во всю ширину — время и просмотры прижимаем к правому краю
                 .frame(maxWidth: showComments && m.kind != "image" && m.kind != "video" ? .infinity : nil, alignment: .leading)
-                // время и галочка — у правого нижнего угла всего пузыря (а не у конца короткого текста под цитатой)
-                .overlay(alignment: .bottomTrailing) {
-                    if timeOnBubble && !timeInReacts { timeLine(onMedia: false).offset(y: 4) }
-                }
+
             }
         }
     }
 
     private var timeOnBubble: Bool {
-        guard m.kind != "call", let b = m.body, !b.isEmpty else { return false }
+        guard m.kind != "call", let b = m.body, !b.isEmpty, b != E2E.locked else { return false }
         return !(m.kind == "text" && SpecialMsg.parse(b) != nil)
     }
 
@@ -652,20 +707,20 @@ struct MessageRow: View {
                 c().padding(.horizontal, mediaOnly ? 2.5 : 11).padding(.top, mediaOnly ? 2.5 : 6).padding(.bottom, mediaOnly ? 2.5 : 6)
                 // реакции — внутри пузыря, как в Telegram
                 if hasReacts && reactionsInBubble {
-                    HStack(alignment: .bottom, spacing: 10) {
+                    HStack(alignment: .bottom, spacing: 6) {
                         reactions(ghost: true).opacity(0).allowsHitTesting(false)
                             .anchorPreference(key: ReactAnchorKey.self, value: .bounds) { $0 }
-                        if timeInReacts { timeLine(onMedia: false).hidden() }   // место под время
+                        if timeInReacts {
+                            Spacer(minLength: 4)
+                            timeLine(onMedia: false).fixedSize()
+                        }
                     }
-                    .padding(.horizontal, mediaOnly ? 6 : 9).padding(.top, mediaOnly ? 4 : 0).padding(.bottom, 7)
+                    .padding(.horizontal, mediaOnly ? 6 : 9).padding(.top, mediaOnly ? 4 : 0).padding(.bottom, 4)
                     .transition(.opacity)
                 }
                 if showComments { commentsFooter.frame(minWidth: 240).frame(maxWidth: m.kind == "image" || m.kind == "video" ? 250 : nil) }
             }
-            // время всегда в самом низу пузыря справа
-            .overlay(alignment: .bottomTrailing) {
-                if timeInReacts { timeLine(onMedia: false).padding(.trailing, 10).padding(.bottom, 5) }
-            }
+            .frame(maxWidth: min(UIScreen.main.bounds.width * 0.78, 560), alignment: .leading)
             .background(
                 Group {
                     if mine { shape.fill(ex.bubFill(m.chatId)) } else { shape.fill(Theme.bubble) }
@@ -673,22 +728,6 @@ struct MessageRow: View {
                 .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
             )
             .opacity(m.pending ? 0.7 : 1)
-            .frame(maxWidth: min(UIScreen.main.bounds.width * 0.78, 560), alignment: mine ? .trailing : .leading)
-    }
-
-    /// Невидимый «запас» под время в конце текста — должен совпадать по ширине
-    /// с реальной timeLine(), иначе счётчик просмотров в каналах налезает на текст
-    /// (т.к. раньше запас не учитывал глаз+число просмотров)
-    /// Собирается из тех же элементов и шрифтов, что и timeLine(): иконка глаза, число, время, галочка
-    private var timeReserveText: Text {
-        var t = Text("\u{2002}\u{2009}").font(.system(size: 11.5))
-        if m.editedAt != nil { t = t + Text("изм.\u{2009}").font(.system(size: 11)) }
-        if chat?.isChannel == true, let v = model.msgViews[m.id], v > 0 {
-            t = t + Text(Image(systemName: "eye")).font(.system(size: 11)) + Text("\u{2009}" + viewsText(v) + "\u{2009}\u{2009}\u{2009}").font(.system(size: 11.5))
-        }
-        t = t + Text(Fmt.clock(m.createdAt)).font(.system(size: 11.5))
-        if mine { t = t + Text("\u{2009}").font(.system(size: 11.5)) + Text(Image(systemName: "checkmark.circle.fill")).font(.system(size: 10.5, weight: .bold)) }
-        return t.foregroundColor(.clear)
     }
 
     private func timeLine(onMedia: Bool) -> some View {
@@ -713,6 +752,7 @@ struct MessageRow: View {
         }
         .foregroundColor(onMedia ? Theme.muted : (mine ? .white.opacity(0.72) : Theme.muted))
         .padding(onMedia ? .horizontal : [], 6)
+        .fixedSize(horizontal: true, vertical: true)
     }
 
     @ViewBuilder private func replyQuote(_ id: Int) -> some View {
@@ -880,18 +920,17 @@ private struct StoryReplyQuote: View {
                     Image(systemName: kind == "video" ? "play.rectangle" : "photo").font(.title2)
                         .frame(width: 36,height: 46)
                 }
-                VStack(alignment:.leading,spacing:3) {
-                    Text("История").font(.system(size:13,weight:.bold))
-                    Text(story == nil ? "Открыть историю" : (kind == "video" ? "Видео" : "Фото"))
-                        .font(.system(size:12)).opacity(0.8)
+                if shared {
+                    Text("История").font(.system(size:13,weight:.semibold))
                 }
-                Spacer(minLength:0)
+                if shared { Spacer(minLength: 0) }
                 if loading { ProgressView().tint(mine ? .white : Theme.a1) }
                 else { Image(systemName:"chevron.right").font(.caption2) }
             }.foregroundColor(mine ? .white : Theme.a1).padding(7)
                 .background((mine ? Color.white : Theme.a1).opacity(0.13),in:RoundedRectangle(cornerRadius:10))
                 .frame(minHeight:56).fixedSize(horizontal:false,vertical:true)
         }.buttonStyle(.plain)
+        .accessibilityLabel("Открыть историю")
         .fullScreenCover(item:$selected) { s in StoryViewer(startUser:s.userId,startId:s.id).environmentObject(model) }
     }
 }

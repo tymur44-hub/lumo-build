@@ -23,7 +23,10 @@ final class AppModel: ObservableObject {
     /// непросмотренные реакции на мои сообщения, по чатам (как в Telegram: «Реакция ... на Ваше сообщение» и сердечко в списке)
     @Published var unseenReact: [String: UnseenReaction] = [:]
     @Published var chatsLoaded = false
-    @Published var messages: [String: [Message]] = [:]
+    private(set) var messageFeedRevision: UInt64 = 0
+    @Published var messages: [String: [Message]] = [:] {
+        didSet { messageFeedRevision &+= 1 }
+    }
     @Published var hasMore: [String: Bool] = [:]
     @Published var profiles: [String: Profile] = [:]
     @Published var chatSearchActive = false

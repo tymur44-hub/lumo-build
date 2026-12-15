@@ -368,7 +368,7 @@ struct Message: Identifiable, Equatable {
         if deleted { return "Сообщение удалено" }
         if let story = meta["story"] as? JSON {
             if story.str("mode") == "share" { return "Поделились историей" }
-            if story.str("mode") == "reply" { return "Ответ на историю" }
+            // Story replies use the actual message text below, not a synthetic label.
         }
         if meta.str("notice_type") == "location" { return "Поделились геопозицией" }
         if meta.str("notice_type") == "live_location" { return "Геопозиция в реальном времени" }

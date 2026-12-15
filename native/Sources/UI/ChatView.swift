@@ -13,6 +13,13 @@ struct FeedItem: Identifiable {
     var album: [Message] = []
 }
 
+private final class ChatFeedCache {
+    var revision: UInt64?
+    var chatId: String?
+    var owner: String?
+    var items: [FeedItem] = []
+}
+
 struct ChatView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var e2e = E2E.shared
@@ -86,6 +93,7 @@ struct ChatView: View {
     @State private var translateText: String?
     /// плавающая дата и упоминания — отдельный объект, чтобы прокрутка не перерисовывала весь чат
     @State private var scrollInfo = ChatScrollInfo()
+    @State private var feedCache = ChatFeedCache()
     @State private var scrollOwner: String?
     @State private var reopeningHistory = false
     @State private var initialHistoryReady = false
@@ -126,6 +134,8 @@ struct ChatView: View {
 
     /// Лента: новые сообщения первыми (список перевёрнут — открывается сразу на последнем сообщении)
     private var feed: [FeedItem] {
+        let revision = model.messageFeedRevision
+        if feedCache.revision == revision && feedCache.chatId == chatId && feedCache.owner == model.myId { return feedCache.items }
         let raw = (model.messages[chatId] ?? []).filter { !$0.deleted }
         // альбомы: подряд идущие фото/видео с общим meta.album сворачиваем в одно сообщение (по последнему)
         var albums: [Int: [Message]] = [:]
@@ -163,6 +173,10 @@ struct ChatView: View {
             }
             out.append(FeedItem(id: m.id, message: m, first: first, last: last, showDay: newDay, album: albums[m.id] ?? []))
         }
+        feedCache.revision = revision
+        feedCache.chatId = chatId
+        feedCache.owner = model.myId
+        feedCache.items = out
         return out
     }
 
@@ -735,14 +749,15 @@ struct ChatView: View {
     // MARK: - лента
 
     private var messagesList: some View {
-        ScrollViewReader { proxy in
+        let rows = feed
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
                     Color.clear.frame(height: 6).contentShape(Rectangle()).onTapGesture { if peek { onPeekExpand() } }.id("bottom")
                         .background(GeometryReader { g in Color.clear.preference(key: ChatRowFrames.self, value: [Int.min: g.frame(in: .named("chatViewport"))]) })
                         .onAppear { atBottom = true; newBelow = 0 }
                         .onDisappear { atBottom = false }
-                    if feed.isEmpty, model.hasMore[chatId] != nil {
+                    if rows.isEmpty, model.hasMore[chatId] != nil {
                         VStack(spacing: 14) {
                             if chat?.isPrivate == true {
                                 EmptyChatMascotView(size: 104)
@@ -759,7 +774,7 @@ struct ChatView: View {
                         .rotationEffect(.degrees(180))
                         .scaleEffect(x: -1, y: 1)
                     }
-                    ForEach(feed) { f in
+                    ForEach(rows) { f in
                         VStack(spacing: 2) {
                             if f.showDay { DayLabel(date: f.message.createdAt) }
                             MessageRow(m: f.message, chat: chat, first: f.first, last: f.last, album: f.album,
@@ -866,7 +881,6 @@ struct ChatView: View {
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
-            .animation(.easeOut(duration: 0.18), value: atBottom)
             .onChange(of: highlight) { id in
                 guard let id = id else { return }
                 restoreSpot = nil
@@ -1999,6 +2013,7 @@ final class ChatScrollInfo: ObservableObject {
     }
     private var seen = Set<Int>()
     private var hide: DispatchWorkItem?
+    private var lastDayUpdate: TimeInterval = 0
     private let born = Date()
 
     func appear(_ id: Int, _ d: Date) {
@@ -2018,6 +2033,9 @@ final class ChatScrollInfo: ObservableObject {
     private func update() {
         // первые мгновения после открытия чата — без плашки
         guard Date().timeIntervalSince(born) > 1, let d = visible.values.min() else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastDayUpdate < 0.06 { return }
+        lastDayUpdate = now
         let t = Fmt.day(d)
         if t != day { day = t }
         if !showDay { showDay = true }

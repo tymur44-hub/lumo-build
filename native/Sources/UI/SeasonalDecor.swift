@@ -127,7 +127,6 @@ private func decorLamp(_ ctx: GraphicsContext, _ x: CGFloat, _ y: CGFloat, _ col
 
 struct SeasonalHeader: View {
     @ObservedObject private var rc = RemoteConfig.shared
-    @AppStorage("lm_decor_motion") private var motion = true
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scene
     var body: some View {
@@ -155,7 +154,7 @@ struct SeasonalHeader: View {
                 }
                 if m.holiday {
                     ForEach(0..<4) { phase in
-                        DecorWaveLayer(phase:phase,animated:motion && m.motion && !reduced && scene == .active)
+                        DecorWaveLayer(phase:phase,animated:m.motion && !reduced && scene == .active)
                     }
                 }
                 }
@@ -270,7 +269,6 @@ struct SeasonalDockIcon<Base: View>: View {
     let pop: Int
     let base: Base
     @ObservedObject private var rc=RemoteConfig.shared
-    @AppStorage("lm_decor_motion") private var motion=true
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var tilt: Double=0
     @State private var lift: CGFloat=0
@@ -278,7 +276,7 @@ struct SeasonalDockIcon<Base: View>: View {
     @State private var shine=false
     private var manifest: DecorManifest? { DecorManifest(rc.cfg) }
     private var active: Bool { guard let m=manifest,m.dock else {return false}; return !m.custom || m.art[decorSlot(tab)] != nil }
-    private var animate: Bool { active && motion && manifest?.motion == true && !reduced }
+    private var animate: Bool { active && manifest?.motion == true && !reduced }
     var body: some View {
         base
             .rotationEffect(.degrees(active ? tilt:0)).offset(y:active ? lift:0).scaleEffect(active ? scale:1)
@@ -321,20 +319,5 @@ struct SeasonalGiftMark: View {
     @ObservedObject private var rc=RemoteConfig.shared
     var body: some View {
         if let m=DecorManifest(rc.cfg),m.gifts,!m.custom { Image(systemName:"sparkle").font(.system(size:14,weight:.semibold)).foregroundColor(decorGold).accessibilityHidden(true) }
-    }
-}
-struct SeasonalSettings: View {
-    @ObservedObject private var rc=RemoteConfig.shared
-    @AppStorage("lm_decor_motion") private var motion=true
-    var body: some View {
-        if let m=DecorManifest(rc.cfg) {
-            SectionTitle(text:"Праздничное оформление")
-            SettingsGroup {
-                VStack(alignment:.leading,spacing:12) {
-                    Text(m.holiday ? "Golden Holiday":m.custom ? "Декор Lumo":"Celebration").font(.headline).foregroundColor(Theme.text)
-                    Toggle("Плавные анимации",isOn:$motion).tint(Theme.a1).disabled(!m.motion)
-                }.padding(14)
-            }
-        }
     }
 }
