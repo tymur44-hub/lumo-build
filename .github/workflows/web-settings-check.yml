@@ -26,3 +26,43 @@ jobs:
           if(!production.includes(patch)) throw Error('Production settings script differs from repository');
           console.log('Production JavaScript is syntactically valid and contains the exact settings update.');
           JS
+
+      - name: Test stable chat rendering
+        run: |
+          npm install --prefix /tmp/lumo-dom-test --no-audit --no-fund jsdom@26.1.0
+          NODE_PATH=/tmp/lumo-dom-test/node_modules node - <<'JS'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const {JSDOM}=require('jsdom');
+          const dom=new JSDOM('<div id="mw"></div>',{runScripts:'outside-only'});
+          const w=dom.window;
+          w.S={me:{id:'user-a'}};
+          const script=fs.readFileSync('web/settings-flow.js','utf8');
+          w.eval(script.slice(script.indexOf('/* LUMO_WEB_STABLE_MESSAGES_20261215 */')));
+          const r=w.lumoStableMessages,mw=w.document.getElementById('mw');
+          const row=(id,body,receipt='sent',cls='m me tail')=>'<div class="'+cls+'" data-id="'+id+'"><div class="b">'+body+'<span class="meta">'+receipt+'</span></div></div>';
+          const history=row(1,'<video src="sample.mp4"></video>')+row(2,'<span class="txt">old</span>');
+          const msg=(id)=>({id,meta:{}});
+          r.reconcile(mw,history,'chat-a',[msg(1),msg(2)]);
+          const video=mw.querySelector('video'),old=mw.children[1];
+          r.reconcile(mw,history+row(-3,'<span class="txt">new</span>','pending'),'chat-a',[msg(1),msg(2),msg(-3)]);
+          assert.equal(mw.querySelector('video'),video);
+          assert.equal(mw.children[1],old);
+          const pending=mw.children[2];
+          r.alias('chat-a',-3,3);
+          r.reconcile(mw,history+row(3,'<span class="txt">new</span>'),'chat-a',[msg(1),msg(2),msg(3)]);
+          assert.equal(mw.children[2],pending);
+          assert.equal(pending.dataset.id,'3');
+          assert.equal(pending.querySelector('.meta').textContent,'sent');
+          assert.equal(r.one(mw,3,row(3,'<span class="txt">new</span>','read')),true);
+          assert.equal(mw.children[2],pending);
+          assert.equal(pending.querySelector('.meta').textContent,'read');
+          r.reconcile(mw,history+row(3,'<span class="txt">edited</span>','read'),'chat-a',[msg(1),msg(2),msg(3)]);
+          assert.equal(mw.querySelector('video'),video);
+          assert.equal(mw.children[1],old);
+          assert.equal(mw.children[2].querySelector('.txt').textContent,'edited');
+          r.reconcile(mw,row(1,'other chat'),'chat-b',[msg(1)]);
+          assert.equal(mw.children.length,1);
+          assert.equal(mw.querySelector('video'),null);
+          console.log('Existing nodes, media, pending confirmation, receipts, edits and chat switching: passed');
+          JS
