@@ -103,6 +103,8 @@ final class AppModel: ObservableObject {
         didSet { if oldValue != openChatId { syncTypingChannels() } }
     }
     private(set) var isActive = true
+    private var backgroundSince: Date?
+    private var recoveringBackgroundMessages = false
     private var started = false
     private var reloadTask: Task<Void, Never>?
     private var presenceTimer: Timer?
@@ -248,6 +250,7 @@ final class AppModel: ObservableObject {
                     await self.loadStories()
                     if let c = self.openChatId { await self.loadMessages(c) }
                 }
+                if !self.isActive { await self.recoverBackgroundMessages() }
             }
         }
         if let id = myId {
@@ -442,6 +445,7 @@ final class AppModel: ObservableObject {
     }
 
     func resetAfterLogout() {
+        backgroundSince = nil
         AudioPlayer.shared.stop()
         MiniNotePlayer.shared.stop()
         AudioManager.shared.stop()
@@ -482,6 +486,8 @@ final class AppModel: ObservableObject {
         if active { Task { await Net.pick() } }
         if active && loggedIn && demo == nil { Task { await checkBan() } }
         if active && loggedIn && demo == nil { Task { await DNDStore.shared.checkEnded(); await Reminders.shared.load(); await Streaks.shared.load() } }
+        if active { backgroundSince = nil }
+        else if isActive { backgroundSince = Date() }
         isActive = active
         if !loggedIn || demo != nil { return }
         if active {
@@ -501,6 +507,38 @@ final class AppModel: ObservableObject {
             if let oc = onlineChannel { Realtime.shared.untrack(oc) }
             presence(false)
             BackgroundKeeper.shared.start()
+        }
+    }
+
+    // Realtime does not replay INSERT events lost while the socket was disconnected.
+    // Reconcile unread messages after a background reconnect, using the same deduplication
+    // and notification settings as the live path.
+    private func recoverBackgroundMessages() async {
+        guard !isActive, !recoveringBackgroundMessages, let owner = myId, let since = backgroundSince else { return }
+        recoveringBackgroundMessages = true
+        defer { recoveringBackgroundMessages = false }
+        let candidates = chats.filter { !$0.muted && !$0.isSystemLumo && $0.unread > 0 && ($0.lastAt ?? .distantPast) >= since }
+        for c in candidates {
+            guard owner == myId, !isActive, backgroundSince == since else { return }
+            let cutoff = max(since, c.lastReadAt ?? .distantPast)
+            var cursor: Int?
+            while !isActive, owner == myId, backgroundSince == since {
+                var query = ["select": "*", "chat_id": "eq." + c.id, "deleted": "eq.false",
+                             "created_at": "gt." + DateParser.string(cutoff), "order": "id.asc", "limit": "100"]
+                if let cursor { query["id"] = "gt.\(cursor)" }
+                guard let rows = try? await API.shared.select("lm_messages", query), owner == myId,
+                      !isActive, backgroundSince == since else { break }
+                if c.isPrivate { await E2E.shared.prepare(c.id, peer: c.peerId) }
+                guard owner == myId, !isActive, backgroundSince == since else { return }
+                for row in rows {
+                    let message = dec(Message(json: row))
+                    guard message.senderId != owner, !hidden.contains(message.id), !notified.contains(message.id),
+                          !message.meta.bool("silent"), !message.deleted else { continue }
+                    incoming(message)
+                }
+                guard rows.count == 100, let last = rows.last?.int("id"), last != cursor else { break }
+                cursor = last
+            }
         }
     }
 
