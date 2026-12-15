@@ -818,7 +818,7 @@ fun MyQRScreen(onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().clipToBounds()
             .clickable(remember { MutableInteractionSource() }, null) { panel = "" }
             .pointerInput(panel) {
-                if (panel.isEmpty()) androidx.compose.foundation.gestures.detectDragGestures(
+                if (panel.isEmpty()) detectDragGestures(
                     onDragEnd = { driftX = 0f; driftY = 0f },
                     onDragCancel = { driftX = 0f; driftY = 0f }
                 ) { change, delta ->
