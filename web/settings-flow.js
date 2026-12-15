@@ -687,8 +687,8 @@ const B=(txt,fn,cls='lmpf-btn')=>{const b=E('button',cls,txt);b.type='button';b.
 const css=E('style');css.textContent=String.raw`
 .lmpf-root{position:fixed!important;inset:0!important;width:100%!important;height:100%!important;max-width:none!important;z-index:99010!important;border:0!important;background:var(--bg)!important;color:var(--text);overflow-y:auto!important;overflow-x:hidden!important;display:block;overscroll-behavior:contain;animation:lmpf-in .28s cubic-bezier(.2,.8,.25,1) both}
 .lmpf-root.hidden,.lmpf-root [hidden]{display:none!important}
-.lmpf-root.lmpf-island-motion,#info.lmpf-profile-view{animation:none!important;transition:none!important;transform-origin:0 0;backface-visibility:hidden}
-#info.lmpf-island-animating{overflow:hidden!important;will-change:transform,opacity}
+.lmpf-root.lmpf-island-motion,#info.lmpf-profile-view{animation:none!important;transition:none!important;transform:none!important;transform-origin:0 0;backface-visibility:hidden}
+#info.lmpf-island-animating{overflow:hidden!important;will-change:clip-path,opacity}
 #info.lmpf-island-animating .lmpf-nav,#info.lmpf-island-animating .lmpf-nav .lmpf-btn{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 .lmpf-root.lmpf-island-closing>*{pointer-events:none}
 @media(prefers-reduced-motion:reduce){.lmpf-root.lmpf-island-motion{will-change:auto}}
@@ -835,22 +835,24 @@ function islandReset(root){islandCancel(root);root?.classList.remove('lmpf-islan
 function islandAnimate(root,closing,done,sourceRect){
  const target=sourceRect||islandRect($('#who')),cid=S.cur,uid=S.me?.id;
  if(!root?.classList.contains('lmpf-root')||!target||typeof root.animate!=='function'||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){islandReset(root);return false}
- let interrupted=null;if(closing&&islandTransition?.root===root){const cs=getComputedStyle(root);interrupted={transform:cs.transform,borderRadius:cs.borderRadius,opacity:cs.opacity}}
+ let interrupted=null;if(closing&&islandTransition?.root===root){const cs=getComputedStyle(root);interrupted={clipPath:cs.clipPath==='none'?'inset(0px 0px 0px 0px round 0px)':cs.clipPath,opacity:cs.opacity}}
  islandCancel(root);root.classList.add('lmpf-island-motion');const full=islandRect(root);
  if(!full||target.width>full.width*1.05||!cid||!uid){islandReset(root);return false}
- const dx=target.left-full.left,dy=target.top-full.top,sx=target.width/full.width,sy=target.height/full.height,rr=Math.min(target.height/2,28,target.width/2);
- const capsule={transform:'translate3d('+dx+'px,'+dy+'px,0) scale('+sx+','+sy+')',borderRadius:(rr/sx)+'px / '+(rr/sy)+'px',opacity:.05};
- const expanded={transform:'translate3d(0,0,0) scale(1,1)',borderRadius:'0px / 0px',opacity:1};
- const frames=closing?[{...(interrupted||expanded),offset:0},{...capsule,offset:1}]:[{...capsule,offset:0},{...expanded,offset:1}];
+ const left=Math.max(0,target.left-full.left),top=Math.max(0,target.top-full.top),right=Math.max(0,full.left+full.width-target.left-target.width),bottom=Math.max(0,full.top+full.height-target.top-target.height);
+ if(left+right>=full.width||top+bottom>=full.height){islandReset(root);return false}
+ const rr=Math.min(target.height/2,target.width/2,30);
+ const capsule={clipPath:'inset('+top+'px '+right+'px '+bottom+'px '+left+'px round '+rr+'px)',opacity:.08};
+ const expanded={clipPath:'inset(0px 0px 0px 0px round 0px)',opacity:1};
+ const frames=closing?[{...(interrupted||expanded),offset:0},{...capsule,offset:1}]:[{...capsule,offset:0},{clipPath:'inset('+(top*.15)+'px '+(right*.15)+'px '+(bottom*.12)+'px '+(left*.15)+'px round 15px)',opacity:1,offset:.67},{...expanded,offset:1}];
  root.classList.add('lmpf-island-animating');root.classList.toggle('lmpf-island-closing',closing);
- let animation;try{animation=root.animate(frames,{duration:closing?300:350,easing:closing?'cubic-bezier(.36,.02,.28,1)':'cubic-bezier(.18,.78,.26,1)',fill:'both'})}catch{islandReset(root);return false}
+ let animation;try{animation=root.animate(frames,{duration:closing?285:340,easing:closing?'cubic-bezier(.36,.02,.28,1)':'cubic-bezier(.18,.78,.26,1)',fill:'both'})}catch{islandReset(root);return false}
  const t={root,animation,closing,cid,uid};islandTransition=t;
  const finish=()=>{if(islandTransition!==t)return;islandTransition=null;if(closing&&S.cur===cid&&S.me?.id===uid&&root.isConnected)done?.();try{animation.cancel()}catch{}root.classList.remove('lmpf-island-animating','lmpf-island-closing');if(closing)root.classList.remove('lmpf-island-motion')};
  Promise.resolve(animation.finished).then(finish,finish);return true
 }
 const oldInfo=renderInfo;renderInfo=function(){const c=cur(),root=$('#info');if(c?.type==='private'&&c.peer_id&&c.peer_id!==S.me?.id&&!root.classList.contains('hidden')){render(root,c.peer_id,c,false,animated=>toggleInfo(false,animated===true));return}if(root){islandReset(root);clean(root);root.classList.remove('lmpf-root','lmpf-profile-view');root.ontouchstart=root.ontouchend=root.onscroll=null}return oldInfo.apply(this,arguments)};
 const oldToggle=toggleInfo;
-function finishInfoClose(root){const r=oldToggle(false);islandReset(root);if(root){clean(root);root.classList.remove('lmpf-root','lmpf-profile-view');root.ontouchstart=root.ontouchend=root.onscroll=null}return r}
+function finishInfoClose(root){const prior=root?.style.getPropertyValue('visibility'),priority=root?.style.getPropertyPriority('visibility');root?.style.setProperty('visibility','hidden','important');try{const r=oldToggle(false);islandReset(root);if(root){clean(root);root.classList.remove('lmpf-root','lmpf-profile-view');root.ontouchstart=root.ontouchend=root.onscroll=null}return r}finally{if(prior)root?.style.setProperty('visibility',prior,priority);else root?.style.removeProperty('visibility')}}
 toggleInfo=function(force,animated=false){const root=$('#info');if(!root)return oldToggle(force);const opening=force??root.classList.contains('hidden');
  if(!opening){if(islandTransition?.root===root&&islandTransition.closing&&animated===true)return;if((animated===true||force===undefined)&&!root.classList.contains('hidden')&&islandAnimate(root,true,()=>finishInfoClose(root)))return;return finishInfoClose(root)}
  const already=!root.classList.contains('hidden');if(already&&!islandTransition?.closing)return oldToggle(true);
