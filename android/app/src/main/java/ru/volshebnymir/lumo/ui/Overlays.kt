@@ -335,11 +335,12 @@ fun AddStoryScreen(onClose: () -> Unit) {
     var camera by remember { mutableStateOf(false) }
     var videoMode by remember { mutableStateOf(false) }
     var textOnly by remember { mutableStateOf(false) }
+    var restoredDraft by remember { mutableStateOf<StoryVideoDraft?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) { uri=u; isVideo=ctx.contentResolver.getType(u)?.startsWith("video")==true; textOnly=false }
     }
     val u=uri
-    if (u != null) StoryEdit(u,isVideo,onClose,{uri=null;camera=false},textOnly)
+    if (u != null) StoryEdit(u,isVideo,onClose,{uri=null;camera=false;restoredDraft=null},textOnly,restoredDraft)
     else if (camera) StoryCamera({camera=false},videoMode) { x,v -> uri=x;isVideo=v;textOnly=false }
     else {
         BackHandler { onClose() }
@@ -351,6 +352,12 @@ fun AddStoryScreen(onClose: () -> Unit) {
                 StoryStartTile(Icons.Filled.CameraAlt,"Камера",Modifier.weight(1f)){videoMode=false;camera=true}
                 StoryStartTile(Icons.Filled.Videocam,"Видео",Modifier.weight(1f)){videoMode=true;camera=true}
                 StoryStartTile(Icons.Filled.PhotoLibrary,"Галерея",Modifier.weight(1f)){pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))}
+            }
+            if(StoryVideoDraft.exists(ctx,AppModel.myId)) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF242432)).bouncy{
+                    val d=StoryVideoDraft.load(ctx,AppModel.myId)
+                    if(d!=null){restoredDraft=d;uri=d.source;isVideo=true;textOnly=false}else AppModel.say("Не удалось открыть черновик")
+                }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.History,null,tint=Color.White);Spacer(Modifier.width(10.dp));Text("Продолжить черновик видео",color=Color.White,fontWeight=FontWeight.Bold)}
             }
             Spacer(Modifier.weight(1f))
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Brush.linearGradient(listOf(Color(0xFF9573EF),Color(0xFF7653DB)))).bouncy {
@@ -497,15 +504,18 @@ private fun storyAgo(d: java.util.Date): String {
 
 /** Подготовка истории как в Telegram: полноэкранный предпросмотр, подпись, «Далее» → «Поделиться историей» */
 @Composable
-private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -> Unit, onRetake: () -> Unit, textOnly:Boolean=false) {
+private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -> Unit, onRetake: () -> Unit, textOnly:Boolean=false, restoredDraft:StoryVideoDraft?=null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val uri = first
     val isVideo = firstVideo
-    var caption by remember { mutableStateOf("") }
+    var caption by remember { mutableStateOf(restoredDraft?.caption.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
-    var muted by remember { mutableStateOf(false) }
+    var muted by remember { mutableStateOf(restoredDraft?.muted ?: false) }
+    val videoOptions=remember(uri){restoredDraft?.options ?: StoryVideoOptions()}
+    var duration by remember(uri){mutableFloatStateOf(0f)}
+    LaunchedEffect(uri){if(isVideo){duration=withContext(Dispatchers.IO){storyDuration(ctx,uri).toFloat()};if(restoredDraft==null)videoOptions.end=minOf(duration,60f)}}
     val st = remember { StoryShareState() }
     val design = remember(uri) { StoryPhotoDesign().apply { if (textOnly) text="Мой момент" } }
     var tool by remember { mutableStateOf(if(textOnly) "text" else "") }
@@ -515,8 +525,9 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
         if (!isVideo) null else ExoPlayer.Builder(ctx).build().apply { setMediaItem(MediaItem.fromUri(uri)); repeatMode = Player.REPEAT_MODE_ALL; prepare(); playWhenReady = true }
     }
     DisposableEffect(uri) { onDispose { player?.release() } }
-    LaunchedEffect(share) { player?.playWhenReady = !share }
-    LaunchedEffect(muted) { player?.volume = if (muted) 0f else 1f }
+    LaunchedEffect(share,busy) { player?.playWhenReady = !share && !busy }
+    LaunchedEffect(muted,videoOptions.volume) { player?.volume = if (muted) 0f else videoOptions.volume }
+    LaunchedEffect(videoOptions.speed) { player?.setPlaybackSpeed(videoOptions.speed) }
     Column(Modifier.fillMaxSize().background(Color.Black).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 10.dp, vertical = 4.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF141414))) {
             if (player != null) AndroidView({ PlayerView(it).apply { useController = false; this.player = player } }, Modifier.fillMaxSize())
@@ -525,7 +536,15 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
             if (isVideo) RoundIcon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f),
                 modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) { muted = !muted }
         }
-        if (!isVideo) {
+        if (isVideo) {
+            StoryVideoTools(videoOptions,duration,onSeek={s->player?.seekTo((s*1000).toLong())},onSave={
+                if(!busy){busy=true;scope.launch{
+                    val saved=withContext(Dispatchers.IO){StoryVideoDraft.save(ctx,AppModel.myId,uri,videoOptions,caption,muted)}
+                    busy=false
+                    if(saved){AppModel.say("Черновик сохранён");onClose()}else AppModel.say("Не удалось сохранить черновик")
+                }}
+            })
+        } else {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
                 StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){tool="text"}
                 StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){tool="stickers"}
@@ -555,26 +574,36 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
         StoryShareScreen(st, busy, onBack = { share = false }) {
             busy = true
             scope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    val raw = if (isVideo && muted) silentStoryVideo(ctx,uri) else MediaUtil.read(ctx, uri)
-                    if(raw==null) return@withContext null
-                    if (isVideo) {
-                        val type = if(muted) "video/mp4" else ctx.contentResolver.getType(uri) ?: "video/mp4"
-                        Triple(raw, android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "mp4", type) to JSONObject()
-                    } else MediaUtil.jpeg(raw)?.let {
+                var exported:java.io.File?=null
+                var thumb:ByteArray?=null
+                val ok = if(isVideo) {
+                    try{
+                        exported=StoryVideoExport.render(ctx,uri,videoOptions,muted)
+                        val file=exported ?: error("Экспорт не завершён")
+                        val result=withContext(Dispatchers.IO){
+                            val seconds=storyDuration(ctx,android.net.Uri.fromFile(file))
+                            if(file.length()>50L*1024*1024 || seconds>60.5 || seconds<=0) error("Итоговая история должна быть до 60 секунд и 50 МБ")
+                            thumb=storyVideoCover(ctx,android.net.Uri.fromFile(file),videoOptions.cover)
+                            Triple(file.readBytes(),"mp4","video/mp4") to jsonOf("dur" to seconds)
+                        }
+                        result
+                    }catch(e:Exception){AppModel.say(e.message ?: "Не удалось подготовить видео");busy=false;exported?.delete();return@launch}
+                    finally{exported?.delete()}
+                } else withContext(Dispatchers.IO){
+                    val raw=MediaUtil.read(ctx,uri) ?: return@withContext null
+                    MediaUtil.jpeg(raw)?.let{
                         val rendered=design.render(it.first) ?: return@withContext null
-                        Triple(rendered, "jpg", "image/jpeg") to jsonOf("w" to 720, "h" to 1280)
+                        Triple(rendered,"jpg","image/jpeg") to jsonOf("w" to 720,"h" to 1280)
                     }
                 }
-                if (ok == null) { AppModel.say(if(isVideo && muted) "Не удалось удалить звук из видео" else "Не удалось открыть файл"); busy = false; return@launch }
-                if (ok.first.first.size > 50 * 1024 * 1024) { AppModel.say("Файл больше 50 МБ"); busy = false; return@launch }
-                val meta = ok.second
-                if (!st.shots) meta.put("noshot", true)
-                val thumb = if (isVideo) withContext(Dispatchers.IO) { videoThumb(ctx, uri) } else null
+                if(ok==null){AppModel.say("Не удалось открыть файл");busy=false;return@launch}
+                if(ok.first.first.size>50*1024*1024){AppModel.say("Файл больше 50 МБ");busy=false;return@launch}
+                val meta=ok.second
+                if(!st.shots)meta.put("noshot",true)
                 val (aud, allow) = st.resolve()
                 val done = AppModel.addStory(if (isVideo) "video" else "image", ok.first.first, ok.first.second, ok.first.third, caption.trim(), meta, st.hours, aud, allow, st.pinned, thumb)
                 busy = false
-                if (done) onClose()
+                if (done) { if(restoredDraft!=null)StoryVideoDraft.remove(ctx,AppModel.myId);onClose() }
             }
         }
     }
