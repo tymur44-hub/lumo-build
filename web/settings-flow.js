@@ -749,7 +749,7 @@ function render(root,uid,c,mine,close){
  const owner=S.me?.id;if(!owner||!uid)return;const prev=states.get(root);const oldTab=prev?.uid===uid?prev.tab:null;const scroll=prev?.uid===uid?root.scrollTop:0;
  clean(root);root.classList.add('lmpf-root','lmpf-profile-view');const state={uid,owner,tab:oldTab||'posts',dead:false,seq:0};states.set(root,state);const active=()=>!state.dead&&root.isConnected&&S.me?.id===owner&&(root.id!=='info'||S.cur===c?.chat_id&&!root.classList.contains('hidden'));const guard=fn=>(...args)=>{if(active())fn(...args)};const profileMenu=(title,items)=>{state.menu?.();state.menu=menu(title,items,active,state.menuAnchor);return state.menu};
  const p=mine?S.me:(S.profiles.get(uid)||{id:uid,name:c?.peer_name||'Пользователь',avatar_url:c?.peer_avatar,color:c?.peer_color,username:c?.peer_username,premium:c?.peer_premium,verified:c?.peer_verified});const bot=!mine&&(p.is_bot||c?.peer_bot||isBotUser(uid));const blocked=!mine&&(p.banned||S.blocks.mine.has(uid)||S.blocks.me.has(uid));const name=mine?p.name:c?chatName(c):S.alias.get(uid)||p.name||'Пользователь';
- const nav=E('div','lmpf-nav'),right=E('div','lmpf-navend'),compact=E('b','lmpf-navname',name);nav.append(glyph('back',()=>close(true),'Назад'),compact,right);
+ const nav=E('div','lmpf-nav'),right=E('div','lmpf-navend'),compact=E('b','lmpf-navname',name);nav.append(glyph('back',e=>{e?.preventDefault();e?.stopImmediatePropagation();close(true)},'Назад'),compact,right);
  const inner=E('div','lmpf-inner'),hero=E('div','lmpf-hero'),portrait=B('',null,'lmpf-portrait');portrait.innerHTML=avatar({name,avatar:p.avatar_url||c?.peer_avatar,color:p.color??c?.peer_color},'l');portrait.setAttribute('aria-label','Фото профиля');const av=p.avatar_url||c?.peer_avatar;let expanded=!!prev?.expanded;
  function expand(v){expanded=v;state.expanded=v;hero.classList.toggle('expanded',v)}
  portrait.onclick=guard(()=>{if(!av){if(mine){close();openSettings();setSPage('profile')}return}if(expanded||mine)lightbox(av);else expand(true)});
@@ -852,7 +852,12 @@ function islandAnimate(root,closing,done,sourceRect){
 }
 const oldInfo=renderInfo;renderInfo=function(){const c=cur(),root=$('#info');if(c?.type==='private'&&c.peer_id&&c.peer_id!==S.me?.id&&!root.classList.contains('hidden')){render(root,c.peer_id,c,false,animated=>toggleInfo(false,animated===true));return}if(root){islandReset(root);clean(root);root.classList.remove('lmpf-root','lmpf-profile-view');root.ontouchstart=root.ontouchend=root.onscroll=null}return oldInfo.apply(this,arguments)};
 const oldToggle=toggleInfo;
-function finishInfoClose(root){const prior=root?.style.getPropertyValue('visibility'),priority=root?.style.getPropertyPriority('visibility');root?.style.setProperty('visibility','hidden','important');try{const r=oldToggle(false);islandReset(root);if(root){clean(root);root.classList.remove('lmpf-root','lmpf-profile-view');root.ontouchstart=root.ontouchend=root.onscroll=null}return r}finally{if(prior)root?.style.setProperty('visibility',prior,priority);else root?.style.removeProperty('visibility')}}
+function finishInfoClose(root){
+ if(!root?.classList.contains('lmpf-profile-view')){const r=oldToggle(false);islandReset(root);return r}
+ // Close the new private profile directly. Do not call the legacy animated close path.
+ root.classList.add('hidden');islandReset(root);clean(root);
+ root.classList.remove('lmpf-root','lmpf-profile-view','out','closing');root.ontouchstart=root.ontouchend=root.onscroll=null;root.replaceChildren();
+}
 toggleInfo=function(force,animated=false){const root=$('#info');if(!root)return oldToggle(force);const opening=force??root.classList.contains('hidden');
  if(!opening){if(islandTransition?.root===root&&islandTransition.closing&&animated===true)return;if((animated===true||force===undefined)&&!root.classList.contains('hidden')&&islandAnimate(root,true,()=>finishInfoClose(root)))return;return finishInfoClose(root)}
  const already=!root.classList.contains('hidden');if(already&&!islandTransition?.closing)return oldToggle(true);
