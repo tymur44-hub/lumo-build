@@ -1,0 +1,28 @@
+name: Web settings check
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/settings-flow.js'
+      - '.github/workflows/web-settings-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check web/settings-flow.js
+      - name: Check production JavaScript
+        run: |
+          curl --retry 3 --retry-delay 4 --max-time 60 -fsSL "https://foniukmpiukuwpcdvdhp.supabase.co/functions/v1/lumo?t=$(date +%s)" -o /tmp/lumo-production.js
+          grep -q 'LUMO_WEB_SETTINGS_FLOW_20261215' /tmp/lumo-production.js
+          node --check /tmp/lumo-production.js
+          node - <<'JS'
+          const fs=require('fs');
+          const production=fs.readFileSync('/tmp/lumo-production.js','utf8');
+          const patch=fs.readFileSync('web/settings-flow.js','utf8');
+          if(!production.includes(patch)) throw Error('Production settings script differs from repository');
+          console.log('Production JavaScript is syntactically valid and contains the exact settings update.');
+          JS
