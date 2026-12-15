@@ -481,7 +481,7 @@ fun GiftsScreen() {
         Text("Редкие подарки с ограниченным тиражом. Купите себе или подарите другу из его профиля.", color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
         CatalogGrid { pick = it }
         if (Gifts.mine.isNotEmpty()) {
-            Text("МОИ ПОДАРКИ", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
+            Text(if(activeDecor()?.gifts == true) "✧  МОИ ПОДАРКИ" else "МОИ ПОДАРКИ", color = p.muted, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp))
             OwnedGrid(Gifts.mine.toList()) { view = it }
         }
         Spacer(Modifier.height(30.dp))

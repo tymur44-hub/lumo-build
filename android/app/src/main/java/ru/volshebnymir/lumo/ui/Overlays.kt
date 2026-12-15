@@ -147,6 +147,7 @@ fun StoriesBar() {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Архив историй") }, leadingIcon = { Icon(Icons.Filled.Archive, null) }, onClick = { myMenu = false; Ui.storyArchive = "archive" })
             }
             Box {
+                if (activeDecor()?.stories == true) Canvas(Modifier.matchParentSize()) { drawCircle(Color(0xFFD5B16B), radius=size.minDimension/2-1.dp.toPx(), style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx())) }
                 if (mine != null) Ring(false, true) { Avatar(me?.name ?: "", me?.avatarUrl, me?.color ?: 0, 54.dp) }
                 else Box(Modifier.padding(8.dp)) { Avatar(me?.name ?: "", me?.avatarUrl, me?.color ?: 0, 54.dp) }
                 Box(Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(p.bg).padding(2.dp).clip(CircleShape).background(p.a1)

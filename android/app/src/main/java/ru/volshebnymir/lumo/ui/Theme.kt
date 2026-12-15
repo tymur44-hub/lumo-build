@@ -22,6 +22,8 @@ object Look {
     var theme by mutableStateOf("dark")
     var accent by mutableIntStateOf(0)
     var fontSize by mutableFloatStateOf(16f)
+    var decorEnabled by mutableStateOf(true)
+    var decorMotion by mutableStateOf(true)
 
     val accents: List<Pair<Long, Long>> get() = baseAccents + ru.volshebnymir.lumo.core.RemoteConfig.accents.map { it.first to it.second }
     fun accentPremium(i: Int) = if (i < baseAccents.size) i >= 6 else (ru.volshebnymir.lumo.core.RemoteConfig.accents.getOrNull(i - baseAccents.size)?.third ?: false)
@@ -39,11 +41,14 @@ object Look {
         theme = p.getString("theme", "dark") ?: "dark"
         accent = p.getInt("accent", 0)
         fontSize = p.getFloat("fs", 16f)
+        decorEnabled = p.getBoolean("decor_enabled", true)
+        decorMotion = p.getBoolean("decor_motion", true)
     }
 
     fun save() {
         ctx.getSharedPreferences("lumo_look", Context.MODE_PRIVATE).edit()
-            .putString("theme", theme).putInt("accent", accent).putFloat("fs", fontSize).apply()
+            .putString("theme", theme).putInt("accent", accent).putFloat("fs", fontSize)
+            .putBoolean("decor_enabled", decorEnabled).putBoolean("decor_motion", decorMotion).apply()
     }
 }
 

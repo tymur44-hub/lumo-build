@@ -349,7 +349,11 @@ fun MainScreen() {
 fun Tabs() {
     val p = P
     var searching by remember(AppModel.tab) { mutableStateOf(false) }
+    val showDecorHeader = !searching && activeDecor()?.header == true
     Box(Modifier.fillMaxSize().background(p.bg)) {
+        Column(Modifier.fillMaxSize().then(if(showDecorHeader) Modifier.statusBarsPadding() else Modifier)) {
+        if(showDecorHeader) SeasonalHeader()
+        Box(Modifier.weight(1f)) {
         AnimatedContent(AppModel.tab, transitionSpec = {
             (fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.985f)) togetherWith fadeOut(tween(120))
         }, label = "tabs") { t ->
@@ -359,6 +363,8 @@ fun Tabs() {
                 Tab.Calls -> CallsHistoryScreen(tab = true)
                 Tab.Settings -> SettingsScreen()
             }
+        }
+        }
         }
         if (!searching) TabBar(Modifier.align(Alignment.BottomCenter))
     }
@@ -379,6 +385,10 @@ fun TabBar(modifier: Modifier) {
             TabItem(Tab.Chats, Icons.Filled.ChatBubble, "Чаты", AppModel.unreadTotal)
             TabItem(Tab.Settings, Icons.Filled.AccountCircle, "Профиль", 0)
         }
+        if(activeDecor()?.let { it.dock && it.holiday } == true) {
+            SeasonalSprig(Modifier.align(Alignment.TopStart).offset(x=20.dp,y=(-5).dp))
+            SeasonalSprig(Modifier.align(Alignment.TopEnd).offset(x=(-20).dp,y=(-5).dp).graphicsLayer { scaleX = -1f })
+        }
     }
 }
 
@@ -390,23 +400,28 @@ fun androidx.compose.foundation.layout.RowScope.TabItem(t: Tab, icon: ImageVecto
     val pop = remember { Animatable(1f) }
     val rot = remember { Animatable(0f) }
     val dy = remember { Animatable(0f) }
+    val decorated = activeDecor()?.dock == true
+    var seasonalTap by remember { mutableIntStateOf(0) }
     Box(
         Modifier.weight(1f).clip(RoundedCornerShape(30.dp)).background(if (on) p.a1.copy(alpha = 0.16f) else Color.Transparent)
             .bouncy {
                 if (t == Tab.Chats) AppModel.chatsTopTick++
                 AppModel.tab = t
+                if (decorated) seasonalTap++ else {
                 scope.launch { pop.animateTo(1.1f, tween(200)); pop.animateTo(1f, spring(0.85f, Spring.StiffnessLow)) }
                 when (t) {
                     Tab.Settings -> scope.launch { rot.animateTo(rot.value + 120f, spring(0.85f, Spring.StiffnessVeryLow)) }
                     Tab.Chats -> scope.launch { for (a in listOf(-7f, 6f, 0f)) rot.animateTo(a, tween(200)) }
                     Tab.Contacts, Tab.Calls -> scope.launch { dy.animateTo(-3f, tween(200)); dy.animateTo(0f, spring(0.85f, Spring.StiffnessLow)) }
                 }
+                }
             }
             .padding(vertical = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = if (on) p.a1 else p.text, modifier = Modifier.size(25.dp).offset(y = dy.value.dp).scale(pop.value).rotate(rot.value))
+            if(decorated) SeasonalTabIcon(t,icon,on,seasonalTap,if(on)p.a1 else p.text)
+            else Icon(icon, null, tint = if (on) p.a1 else p.text, modifier = Modifier.size(25.dp).offset(y = dy.value.dp).scale(pop.value).rotate(rot.value))
             Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (on) p.a1 else p.text)
         }
         if (badge > 0) Box(Modifier.align(Alignment.TopCenter).offset(x = 18.dp).clip(CircleShape).background(p.danger).padding(horizontal = 6.dp, vertical = 1.dp)) {
