@@ -7,6 +7,7 @@
  st.textContent+=' .lmpeekOverlay,.lmpeekOverlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none}.lmpeekMsgs{cursor:pointer;touch-action:pan-y}.lmpeekMsgs img{-webkit-user-drag:none}.lmpeekOverlay.lmpeekOpening{background:transparent;pointer-events:auto}.lmpeekOverlay.lmpeekOpening .lmpeekStack{filter:none!important;transform:none!important;max-height:none}.lmpeekOverlay.lmpeekOpening .lmpeekPanel{position:fixed;flex:none;min-height:0;max-height:none;transition:none!important;transform-origin:top left;will-change:transform;pointer-events:none}.lmpeekOverlay.lmpeekOpening .lmpeekActions{visibility:hidden}.lmpeekOverlay.lmpeekOpening .lmpeekFoot{pointer-events:none}';
  st.textContent+=' .lmpeekOverlay.lmpeekSharedOpening{pointer-events:auto}.lmpeekOverlay.lmpeekSharedOpening .lmpeekStack{filter:none;transform:none}.lmpeekOverlay.lmpeekSharedOpening .lmpeekActions{pointer-events:none}.lmpeekOverlay.lmpeekSharedOpening .lmpeekPanel{pointer-events:none}.lmpeekSharedMoving #chat{isolation:isolate;will-change:clip-path}.lmpeekDirect #chat #mw .b,.lmpeekDirect #chat #mw .m,.lmpeekDirect #chat #mw .day{animation:none!important}.lmpeekSharedMoving #chathead,.lmpeekSharedMoving #pinbar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.lmpeekSharedMoving #chathead .who,.lmpeekSharedMoving #chathead .ib{transition:none!important}';
  st.textContent+=' .lmpeekOverlay.lmpeekContinuous{pointer-events:auto;background:#0007}.lmpeekOverlay.lmpeekContinuous .lmpeekStack{filter:none!important;transform:none!important;max-height:none;pointer-events:none}.lmpeekOverlay.lmpeekContinuous .lmpeekPanel{position:fixed;flex:none;min-height:0;max-height:none;transition:none!important;transform:none!important;contain:layout paint;will-change:clip-path;pointer-events:none;box-shadow:none}.lmpeekOverlay.lmpeekContinuous .lmpeekMsgs{scroll-behavior:auto!important;overflow:hidden}.lmpeekOverlay.lmpeekContinuous .lmpeekActions{pointer-events:none}.lmpeekOverlay.lmpeekContinuous .lmpeekHead,.lmpeekOverlay.lmpeekContinuous .lmpeekFoot{pointer-events:none}.lmpeekDirect #chat #mw .b,.lmpeekDirect #chat #mw .m,.lmpeekDirect #chat #mw .day{animation:none!important}';
+ st.textContent+=' .lmpeekPanel .lmpeekRealWrap{width:100%;margin-top:auto;padding:0 14px;flex:none;pointer-events:none;overflow-anchor:none}.lmpeekRealWrap *{animation:none!important;pointer-events:none!important}.lmpeekRealWrap .day{position:static}.lmpeekRealWrap .m{flex-shrink:0}.lmpeekRealWrap .b{max-width:86%}.lmpeekRealWrap img,.lmpeekRealWrap video{max-width:100%;max-height:300px;object-fit:contain}.lmpeekMsgs:has(.lmpeekRealWrap){gap:0;padding:12px 0 8px;display:flex;background:var(--chatbg)}.lmpeekMsgs:has(.lmpeekRealWrap):before{display:none}.lmpeekHead{background:var(--chatbg);border:0;gap:7px;padding:8px 9px;min-height:62px}.lmpeekWho,.lmpeekHeadControl,.lmpeekInput{display:flex;align-items:center;gap:8px;min-width:0;background:var(--panel);border-radius:28px;box-shadow:0 2px 7px #0001}.lmpeekWho{flex:1;padding:5px 9px 5px 5px;height:50px}.lmpeekHeadControl{flex:none;padding:10px;justify-content:center;height:42px}.lmpeekHeadControl svg{width:19px;height:19px}.lmpeekTitle b{display:flex;align-items:center;gap:4px;font-size:15px}.lmpeekMark{display:inline-flex;align-items:center}.lmpeekFoot{background:var(--chatbg);border:0;min-height:54px;padding:7px 10px;gap:7px}.lmpeekInput{padding:10px 12px;min-height:42px;flex:1}.lmpeekInput>span{flex:1}.lmpeekInput svg{width:19px;height:19px;flex:none}.lmpeekSend{display:grid!important;place-items:center;flex:none!important;width:44px;height:44px;border-radius:50%;background:var(--out);color:var(--out-text,#fff)}.lmpeekOverlay.lmpeekPreparing .lmpeekStack{filter:none;transform:none}.lmpeekOverlay.lmpeekPreparing .lmpeekActions{pointer-events:none}.lmpeekOverlay.lmpeekLiveHandoff{background:transparent;pointer-events:auto}.lmpeekOverlay.lmpeekLiveHandoff .lmpeekStack{filter:none;transform:none;pointer-events:none}.lmpeekGeometry #main{background:transparent!important;overflow:visible!important}.lmpeekGeometry #main:before{content:"";position:absolute;inset:0;background:#0007;pointer-events:none}.lmpeekGeometry #side{transform:none!important;filter:none!important}.lmpeekGeometry #chat{z-index:2;isolation:isolate;contain:layout paint}.lmpeekGeometry #chathead,.lmpeekGeometry #pinbar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.lmpeekGeometry #msgs{scroll-behavior:auto!important;overflow-anchor:none}.lmpeekGeometry #chat .b,.lmpeekGeometry #chat .m,.lmpeekGeometry #chat .day{animation:none!important}';
  document.head.append(st);
  const make=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n};
  const button=(cls,txt,icon,fn)=>{const b=make('button',cls);b.type='button';b.append(make('span','',txt));if(icon){const i=make('i');i.innerHTML=ic(icon);b.append(i)}b.onclick=fn;return b};
@@ -52,75 +53,66 @@
    }
    return loadMembersBeforePeek.apply(this,arguments)
  };
+ /* LUMO_PEEK_LIVE_GEOMETRY_20261215 */
  function expand(p){
    if(shown!==p||!valid(p)||p.expanding)return;
    p.expanding=true;swallow=false;
-   const app=$('#app'),chat=$('#chat');
-   const rect=n=>{if(!n)return null;const r=n.getBoundingClientRect();return r.width>0&&r.height>0?{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height}:null};
-   const snapshot=()=>{
-     const nodes=new Map(),area=rect(p.messages);
-     for(const n of p.panel.querySelectorAll('.lmpeekHead .av,.lmpeekTitle b,.lmpeekTitle small,.lmpeekHead>i,.lmpeekFoot>span,.lmpeekFoot>i,.lmpeekMsgs [data-peek-mid] .lmpeekBubble,.lmpeekMsgs .lmpeekDate,.lmpeekMsgs .lmpeekState')){
-       const r=rect(n);if(!r)continue;if(n.closest('.lmpeekMsgs')&&area&&(r.bottom<=area.top||r.top>=area.bottom))continue;nodes.set(n,r)
-     }
-     return {panel:rect(p.panel),head:rect(p.panel.querySelector('.lmpeekHead')),foot:rect(p.panel.querySelector('.lmpeekFoot')),nodes}
-   };
-   // Read the displayed geometry before cancelling the entrance spring.
-   const before=snapshot();if(!before.panel){close(p,true);return}
+   const app=$('#app'),chat=$('#chat'),main=$('#main'),msgs=$('#msgs');
+   const from=p.panel.getBoundingClientRect(),menuRect=p.actions.getBoundingClientRect();
    p.anim?.cancel();
-   const main=rect($('#main')),mobile=innerWidth<=800;
-   const dest=mobile?{left:0,top:0,width:document.documentElement.clientWidth,height:innerHeight}:
-     (main||{left:0,top:0,width:innerWidth,height:innerHeight});
-   const from=before.panel,duration=320,easing='cubic-bezier(.22,.72,.24,1)',animations=[];
-   const reduced=rm()||!p.panel.animate;
-   const run=(n,frames,opts={})=>{if(!n||reduced||!n.animate)return null;try{const a=n.animate(frames,{duration,easing,fill:'both',...opts});animations.push(a);return a}catch{return null}};
-   const scrollGap=Math.max(0,p.messages.scrollHeight-p.messages.clientHeight-p.messages.scrollTop);
-   // Place the actual preview at its final layout exactly once. Only its
-   // clipping boundary and individual child translations animate; no scale.
-   p.o.classList.add('lmpeekContinuous');
-   Object.assign(p.panel.style,{left:dest.left+'px',top:dest.top+'px',width:dest.width+'px',height:dest.height+'px',margin:'0',borderRadius:'0'});
-   p.messages.scrollTop=Math.max(0,p.messages.scrollHeight-p.messages.clientHeight-scrollGap);
-   const after=snapshot();
-   const inset=(v,max)=>Math.max(0,Math.min(max,v));
-   const t=inset(from.top-dest.top,dest.height),l=inset(from.left-dest.left,dest.width),b=inset(dest.top+dest.height-from.bottom,dest.height-t),r=inset(dest.left+dest.width-from.right,dest.width-l);
-   const clip='inset('+t+'px '+r+'px '+b+'px '+l+'px round 27px)';
-   const edge=run(p.panel,[{clipPath:clip},{clipPath:'inset(0px 0px 0px 0px round 0px)'}]);
-   // Read all geometry before writing animations to avoid layout thrashing.
-   const moves=[];
-   for(const [n,to] of after.nodes){
-     const old=before.nodes.get(n);
-     if(!old){moves.push([n,[{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:225,delay:35}]);continue}
-     const bubble=n.closest('.lmpeekMsg'),left=bubble&&!bubble.classList.contains('mine')||n.matches('.lmpeekTitle b,.lmpeekTitle small,.lmpeekHead .av'),right=bubble?.classList.contains('mine');
-     const x=left?old.left-to.left:right?old.right-to.right:(old.left+old.right-to.left-to.right)/2;
-     const y=(old.top+old.bottom-to.top-to.bottom)/2;
-     moves.push([n,[{transform:'translate('+x+'px,'+y+'px)'},{transform:'none'}],{}])
-   }
-   for(const [n,frames,opts] of moves)run(n,frames,opts);
-   run(p.actions,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(9px)'}],{duration:125});
-   // Keep the frame visible all the way through loading the actual chat.
-   // The real chat opens underneath, without its usual horizontal transition.
+   const duration=340,easing='cubic-bezier(.22,.74,.24,1)';
+   const reduced=rm()||!chat?.animate;
+   let staged=false,done=false,frame=0,deadline=0,geometry=null,menuAnim=null,headerAnim=null,footAnim=null,styleBackup=null;
+   const keys=['position','left','top','width','height','flex','minHeight','maxHeight','borderRadius','overflow','background','boxShadow'];
+   const restore=()=>{
+     cancelAnimationFrame(frame);clearTimeout(deadline);
+     if(styleBackup)for(const k of keys)chat.style[k]=styleBackup[k];
+     for(const a of [geometry,menuAnim,headerAnim,footAnim])try{a?.cancel()}catch{}
+     app?.classList.remove('lmpeekGeometry');chat?.classList.remove('cin');app?.classList.remove('lmpeekDirect');
+   };
+   const finish=()=>{if(done)return;done=true;restore();if(shown===p)close(p,true)};
+   // Freeze the menu BEFORE removing the card from flex layout; otherwise
+   // Safari moves the menu to the centre for one or two frames.
+   Object.assign(p.actions.style,{position:'fixed',left:menuRect.left+'px',top:menuRect.top+'px',width:menuRect.width+'px',height:menuRect.height+'px',margin:'0'});
+   p.o.classList.add('lmpeekPreparing');
    app?.classList.add('lmpeekDirect');chat?.classList.remove('cin');
-   let motionDone=reduced||!edge,realReady=false,finished=false,deadline=0;
-   const cleanup=()=>{for(const a of animations)try{a.cancel()}catch{}chat?.classList.remove('cin');app?.classList.remove('lmpeekDirect')};
-   const finish=()=>{
-     if(finished||!motionDone||!realReady)return;finished=true;clearTimeout(deadline);
-     if(shown!==p||!valid(p)||S.cur!==p.cid){if(shown===p)close(p,true);cleanup();return}
-     const remove=()=>{if(shown===p)close(p,true);cleanup()};
-     if(reduced||!p.o.animate)return remove();
-     // Both surfaces now occupy the same geometry. Briefly crossfade
-     // only at the end, never while the panel is still opening.
-     const a=p.o.animate([{opacity:1},{opacity:0}],{duration:100,easing:'ease-out',fill:'forwards'});a.finished.then(remove,remove)
+   const stage=()=>{
+     if(staged||done)return;staged=true;clearTimeout(deadline);
+     if(shown!==p||!valid(p)||S.cur!==p.cid||!chat||!main||!msgs){finish();return}
+     if(reduced){finish();return}
+     const end=chat.getBoundingClientRect(),host=main.getBoundingClientRect();
+     if(!end.width||!end.height||!from.width||!from.height){finish();return}
+     // The live conversation is the only moving surface. Its own flex
+     // layout moves header, bubbles and composer as the bounds grow.
+     const gap=Math.max(0,msgs.scrollHeight-msgs.clientHeight-msgs.scrollTop);
+     const head=$('#chathead'),foot=[$('#composer'),$('#readonly')].find(n=>n&&n.getBoundingClientRect().height>0);
+     const hs=head&&getComputedStyle(head),fs=foot&&getComputedStyle(foot);
+     const headerEnd=hs?{paddingTop:hs.paddingTop,minHeight:hs.minHeight}:null,footEnd=fs?{paddingBottom:fs.paddingBottom}:null;
+     const background=getComputedStyle(main).background;
+     styleBackup=Object.fromEntries(keys.map(k=>[k,chat.style[k]]));
+     app?.classList.add('lmpeekGeometry');
+     const a={left:(from.left-host.left)+'px',top:(from.top-host.top)+'px',width:from.width+'px',height:from.height+'px',borderRadius:'27px'};
+     const b={left:(end.left-host.left)+'px',top:(end.top-host.top)+'px',width:end.width+'px',height:end.height+'px',borderRadius:'0px'};
+     Object.assign(chat.style,{position:'absolute',flex:'none',minHeight:'0',maxHeight:'none',overflow:'hidden',background,boxShadow:'0 12px 30px #0002',...b});
+     try{
+       geometry=chat.animate([a,b],{duration,easing,fill:'both'});
+       if(head&&headerEnd)headerAnim=head.animate([{paddingTop:'8px',minHeight:'58px'},headerEnd],{duration,easing,fill:'both'});
+       if(foot&&footEnd)footAnim=foot.animate([{paddingBottom:'7px'},footEnd],{duration,easing,fill:'both'});
+       // No overlay crossfade at fullscreen: reveal the real chat at the
+       // starting card bounds, then animate that exact DOM to the end.
+       p.o.classList.add('lmpeekLiveHandoff');p.panel.style.visibility='hidden';
+       menuAnim=p.actions.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(12px)'}],{duration:140,easing:'ease-out',fill:'both'});
+       const anchor=()=>{if(done)return;msgs.scrollTop=Math.max(0,msgs.scrollHeight-msgs.clientHeight-gap);frame=requestAnimationFrame(anchor)};
+       anchor();geometry.finished.then(finish,finish);
+     }catch(e){finish()}
    };
-   if(edge)edge.finished.then(()=>{motionDone=true;finish()},()=>{motionDone=true;finish()});
-   const openReal=()=>{
-     if(shown!==p||!valid(p)){realReady=true;motionDone=true;finish();return}
-     p.reuseMembers=!!p.prepared;
-     deadline=setTimeout(()=>{realReady=true;finish()},1200);
-     try{Promise.resolve(openChat(p.cid)).then(()=>{realReady=true;finish()},()=>{realReady=true;finish();toast('Не удалось открыть чат')})}
-     catch(e){realReady=true;finish();toast('Не удалось открыть чат')}
-   };
-   // Let the browser paint the first frame of the motion before heavier
-   // real-chat rendering begins. This keeps the initial tap responsive.
-   if(reduced)openReal();else requestAnimationFrame(()=>requestAnimationFrame(openReal));
+   p.reuseMembers=!!p.prepared;
+   // Prepared previews open in a microtask; do not wait an extra frame
+   // before running the live transition. A slow connection keeps the
+   // existing preview visible until the real messages are available.
+   deadline=setTimeout(()=>{if(!staged&&!done&&S.cur===p.cid&&$('#mw')?.childElementCount)stage()},1500);
+   try{Promise.resolve(openChat(p.cid)).then(stage,()=>{finish();toast('Не удалось открыть чат')})}
+   catch(e){finish();toast('Не удалось открыть чат')}
  }
  function bindPreviewTap(p){
    const area=p.messages;let press=null,lastTap=0;
@@ -177,7 +169,7 @@
    else{if(owner)menuItem(p,channel?'Удалить канал у всех':'Удалить группу у всех','trash',warn,true);menuItem(p,channel?'Отписаться':'Покинуть группу','logout',()=>run(false),true)}
  }
  function actions(p){const c=S.chatMap.get(p.cid);if(!c)return close(p,true);p.actions.replaceChildren();menuItem(p,c.pinned?'Открепить':'Закрепить','pin',()=>setMember(p,'pinned',!c.pinned));const add=!p.folder||p.folder==='all';menuItem(p,add?'Добавить в папку':'Убрать из папки',null,()=>folders(p),false,folderIcon(add));menuItem(p,c.muted?'Включить уведомления':'Без звука',c.muted?'bell':'belloff',()=>setMember(p,'muted',!c.muted));menuItem(p,'Отметить прочитанным','checks',()=>read(p));if(!isOfficial(c))menuItem(p,'Удалить чат','trash',()=>askDelete(p),true)}
- function paint(p,arr){if(shown!==p||!valid(p)||p.expanding)return;const c=S.chatMap.get(p.cid);p.messages.replaceChildren();if(!arr.length){p.messages.append(make('div','lmpeekState','Сообщений пока нет'));return}
+ function paintSimple(p,arr){if(shown!==p||!valid(p)||p.expanding)return;const c=S.chatMap.get(p.cid);p.messages.replaceChildren();if(!arr.length){p.messages.append(make('div','lmpeekState','Сообщений пока нет'));return}
    let lastDay='';for(const m of arr){const date=fmtDay(m.created_at);if(date!==lastDay){lastDay=date;const day=make('div','lmpeekDate',date);day.dataset.peekDay=date;p.messages.append(day)}
      if(m.kind==='system'){p.messages.append(make('div','lmpeekDate',plain(m.body)));continue}
      const mine=m.sender_id===p.uid,r=make('div','lmpeekMsg'+(mine?' mine':'')),b=make('div','lmpeekBubble');r.dataset.peekMid=String(m.id);
@@ -188,6 +180,31 @@
      const body=plain(m.body);if(body&&(!kind||!['sticker','call','voice','video_note'].includes(m.kind)))b.append(make('span','',body.slice(0,2000)));if(!kind&&!body)b.append(make('span','','Сообщение'));
      b.append(make('time','lmpeekTime',fmtT(m.created_at)));r.append(b);p.messages.append(r)
    }p.messages.scrollTop=p.messages.scrollHeight
+ }
+ function paint(p,arr){
+   if(shown!==p||!valid(p)||p.expanding)return;
+   if(!arr.length){paintSimple(p,arr);return}
+   const previous=S.cur;let html='';
+   // msgHtml is the same synchronous renderer used in the live chat.
+   // Scope its current-chat lookup to the preview and restore immediately.
+   try{
+     S.cur=p.cid;let last=null;
+     for(let i=0;i<arr.length;i++){
+       const m=arr[i];if(!last||!sameDay(last.created_at,m.created_at))html+='<div class="day"><span>'+esc(fmtDay(m.created_at))+'</span></div>';
+       html+=msgHtml(m,arr[i-1],arr[i+1]);last=m
+     }
+   }catch(e){html=''}finally{S.cur=previous}
+   if(!html){paintSimple(p,arr);return}
+   const wrap=make('div','lmpeekRealWrap wrap'),t=document.createElement('template');t.innerHTML=html;
+   // Render real media, replies, receipts and text, but keep the preview
+   // noninteractive: tapping opens the chat; scrolling remains native.
+   for(const n of t.content.querySelectorAll('[id]'))n.removeAttribute('id');
+   for(const n of t.content.querySelectorAll('a,button,input,textarea,select,[tabindex]'))n.setAttribute('tabindex','-1');
+   for(const v of t.content.querySelectorAll('video')){v.removeAttribute('autoplay');v.preload='none';v.muted=true}
+   wrap.append(t.content);p.messages.replaceChildren(wrap);
+   try{const idx=bubMap()[p.cid],b=S.me?.premium&&idx?BUBS[idx]:null;if(b)p.panel.style.setProperty('--out','linear-gradient(135deg,'+b[0]+','+b[1]+')')}catch{}
+   p.messages.scrollTop=p.messages.scrollHeight;
+   p.messages.addEventListener('load',()=>{if(shown===p&&!p.expanding&&p.messages.scrollHeight-p.messages.clientHeight-p.messages.scrollTop<180)p.messages.scrollTop=p.messages.scrollHeight},true)
  }
  async function preview(p){
    try{
@@ -201,15 +218,15 @@
      if(shown!==p||!valid(p)||p.expanding)return;
      if(!S.msgs.has(p.cid))throw Error('Не удалось загрузить переписку');
      p.prepared=true;
-     paint(p,(S.msgs.get(p.cid)||[]).slice(-35));
+     paint(p,S.msgs.get(p.cid)||[]);
    }catch(e){if(shown===p&&valid(p)&&!p.expanding){p.messages.replaceChildren(make('div','lmpeekState','Не удалось загрузить переписку'));const b=button('','Повторить','',()=>preview(p));p.messages.append(b)}}
  }
  function open(p){
    if(!valid(p))return;if(shown)close(shown,true);initFilters();closeDrops();const c=S.chatMap.get(p.cid);
    const o=make('div','lmpeekOverlay'),stack=make('section','lmpeekStack'),panel=make('div','lmpeekPanel'),head=make('button','lmpeekHead');head.type='button';
-   head.innerHTML=chatAv(c,'s');const title=make('div','lmpeekTitle');title.append(make('b','',chatName(c)),make('small','',isOfficial(c)?'Системное уведомление':headStatus(c).t));head.append(title);const ico=make('i');ico.innerHTML=ic('right');head.append(ico);head.onclick=()=>expand(p);head.setAttribute('aria-label','Открыть чат '+chatName(c));
+   const back=make('span','lmpeekHeadControl');back.innerHTML=ic('back');const who=make('span','lmpeekWho');who.innerHTML=chatAv(c,'s');const title=make('div','lmpeekTitle');const name=make('b','',chatName(c));try{const mark=c.type==='private'?pMark(S.profiles.get(c.peer_id)):vMark(c.peer_verified);if(mark){const m=make('span','lmpeekMark');m.innerHTML=mark;name.append(m)}}catch{}title.append(name,make('small','',isOfficial(c)?'Системное уведомление':headStatus(c).t));who.append(title);head.append(back,who);const ico=make('span','lmpeekHeadControl');ico.innerHTML=c.type==='private'&&!isOfficial(c)&&!c.peer_bot&&c.peer_id!==p.uid?ic('phone')+ic('video'):ic('search');head.append(ico);head.onclick=()=>expand(p);head.setAttribute('aria-label','Открыть чат '+chatName(c));
    const messages=make('div','lmpeekMsgs');messages.append(make('div','lmpeekState','Загрузка…'));
-   const foot=button('lmpeekFoot','Открыть чат','right',()=>expand(p));if(isOfficial(c))foot.firstChild.textContent='Открыть системные уведомления';
+   const foot=make('button','lmpeekFoot');foot.type='button';foot.onclick=()=>expand(p);foot.setAttribute('aria-label','Открыть чат');const readOnly=isOfficial(c)||(c.type==='channel'&&!['owner','admin'].includes(c.role));if(readOnly)foot.append(make('span','lmpeekInput',isOfficial(c)?'Системные уведомления':'Открыть канал'));else{const input=make('span','lmpeekInput');input.innerHTML=ic('attach')+'<span>Сообщение</span>'+ic('smile');const send=make('span','lmpeekSend');send.innerHTML=ic('mic');foot.append(input,send)}
    panel.append(head,messages,foot);const a=make('div','lmpeekActions');stack.append(panel,a);o.append(stack);o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-label','Предпросмотр: '+chatName(c));
    Object.assign(p,{o,stack,panel,messages,actions:a});shown=p;bindPreviewTap(p);try{window.getSelection()?.removeAllRanges()}catch{}o.onclick=e=>{if(e.target===o&&!p.expanding)close(p)};document.body.append(o);actions(p);
    if(!rm()&&stack.animate){const t=stack.getBoundingClientRect(),r=p.rect||t,dx=r.left+r.width/2-t.left-t.width/2,dy=r.top+r.height/2-t.top-t.height/2;p.anim=stack.animate([{transform:'translate('+dx+'px,'+dy+'px) scale(.65,.12)',opacity:.12},{transform:'translate('+dx*.18+'px,'+dy*.18+'px) scale(.92,.78)',opacity:.95,offset:.46},{transform:'scale(1.015,1.012)',opacity:1,offset:.82},{transform:'none',opacity:1}],{duration:440,easing:'cubic-bezier(.18,.75,.22,1)',fill:'none'})}
