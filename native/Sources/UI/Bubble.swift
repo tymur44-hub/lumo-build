@@ -557,6 +557,7 @@ struct MessageRow: View {
                             switch sp {
                             case .location(let t, let la, let lo): LocationCard(title: t, lat: la, lng: lo, mine: mine)
                             case .contact(let n, let id): ContactCard(name: n, id: id, mine: mine)
+                            case .live(let id): LumoLiveCard(id:id,chat:m.chatId,mine:mine)
                             }
                             HStack { Spacer(minLength: 0); timeLine(onMedia: false) }
                         }

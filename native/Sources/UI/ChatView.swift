@@ -1366,7 +1366,7 @@ struct ComposerView: View {
                         .sheet(item: $sendLumensTo) { t in SendLumensSheet(userId: t.id).environmentObject(model) }
                         .sheet(item: $flowGiftTarget) { t in GiftShopSheet(user: t.id).environmentObject(model) }
                         .sheet(isPresented: $showAttach) {
-                            AttachSheet(canLumens: lumensPeer != nil,
+                            AttachSheet(canLumens: lumensPeer != nil, chatId:chatId,
                                         onSend: { parts, cap in
                                             let r = reply?.id
                                             reply = nil

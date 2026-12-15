@@ -49,7 +49,7 @@ targets:
           UIColorName: LaunchBg
           UIImageName: LaunchLogo
           UIImageRespectsSafeAreaInsets: true
-        UIBackgroundModes: [audio, voip]
+        UIBackgroundModes: [audio, voip, location]
         NSUserActivityTypes: [INSendMessageIntent]
         NSMotionUsageDescription: "Датчики движения используются только для реакции карты Lumo Wallet на наклон телефона."
         NSCameraUsageDescription: "Камера нужна для видеозвонков, фото и видео"
@@ -57,7 +57,7 @@ targets:
         NSSpeechRecognitionUsageDescription: "Распознавание речи нужно для расшифровки голосовых сообщений и кружков"
         NSMicrophoneUsageDescription: "Микрофон нужен для звонков и голосовых сообщений"
         NSPhotoLibraryUsageDescription: "Доступ к фото нужен, чтобы отправлять фото и видео и ставить аватарку"
-        NSLocationWhenInUseUsageDescription: "Геопозиция нужна, чтобы отправлять своё местоположение и находить места рядом"
+        NSLocationWhenInUseUsageDescription: "Геопозиция используется для отправки места, маршрутов и выбранной вами трансляции. Трансляцию можно остановить в любой момент."
         NSContactsUsageDescription: "Контакты нужны, чтобы найти друзей, которые уже в Lumo, и пригласить остальных"
         NSPhotoLibraryAddUsageDescription: "Чтобы сохранять фото и видео из чатов"
         NSAppTransportSecurity:

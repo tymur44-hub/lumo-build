@@ -9,6 +9,7 @@ import VisionKit
 enum SpecialMsg {
     case location(title: String, lat: Double, lng: Double)
     case contact(name: String, id: String)
+    case live(id:String)
 
     static func locationBody(title: String?, lat: Double, lng: Double) -> String {
         "📍 \((title?.isEmpty == false ? title! : "Геопозиция"))\nhttps://maps.apple.com/?ll=\(String(format: "%.6f", lat)),\(String(format: "%.6f", lng))"
@@ -21,6 +22,7 @@ enum SpecialMsg {
         let lines = b.components(separatedBy: "\n")
         guard lines.count >= 2, let last = lines.last else { return nil }
         let head = lines.dropLast().joined(separator: "\n")
+        if head == "Геопозиция в реальном времени",last.hasPrefix("lumo://live-location/"),let id=UUID(uuidString:String(last.dropFirst("lumo://live-location/".count))){return .live(id:id.uuidString.lowercased())}
         if head.hasPrefix("📍 "), last.hasPrefix("https://maps.apple.com/?ll=") {
             let c = last.dropFirst("https://maps.apple.com/?ll=".count).split(separator: ",")
             if c.count == 2, let la = Double(c[0]), let lo = Double(c[1]) {
@@ -52,7 +54,7 @@ struct LocationCard: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { mapOpen=true }
-        .fullScreenCover(isPresented:$mapOpen){LumoLocationMap(title:title,lat:lat,lng:lng)}
+        .fullScreenCover(isPresented:$mapOpen){LumoLiveMap(title:title,point:CLLocationCoordinate2D(latitude:lat,longitude:lng))}
 
     }
 }
@@ -96,6 +98,7 @@ struct ContactCard: View {
 final class OneShotLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var coord: CLLocationCoordinate2D?
     @Published var denied = false
+    @Published var accuracy:Double?
     private let mgr = CLLocationManager()
 
     override init() {
@@ -120,7 +123,7 @@ final class OneShotLocation: NSObject, ObservableObject, CLLocationManagerDelega
         }
     }
 
-    func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) { coord = l.last?.coordinate }
+    func locationManager(_ m: CLLocationManager, didUpdateLocations l: [CLLocation]) { if let last=l.last,last.horizontalAccuracy>=0,abs(last.timestamp.timeIntervalSinceNow)<60 {coord=last.coordinate;accuracy=last.horizontalAccuracy} }
     func locationManager(_ m: CLLocationManager, didFailWithError e: Error) {}
 }
 
@@ -129,7 +132,10 @@ struct NearbyPlace: Identifiable { let id = UUID(); let name: String; let addr: 
 /// Вкладка «Геопозиция»
 struct LocationPanel: View {
     var onPick: (String?, Double, Double) -> Void
-    var onSoon: (String) -> Void
+    var onLive: (Int) -> Void
+    @State private var liveDialog=false
+    @State private var query=""
+    @State private var selectedRegion=false
     @StateObject private var loc = OneShotLocation()
     @State private var region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 55.75, longitude: 37.62),
                                                    span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05))
@@ -139,14 +145,13 @@ struct LocationPanel: View {
         VStack(spacing: 0) {
             Map(coordinateRegion: $region, showsUserLocation: true).frame(height: 230).overlay{Image(systemName:"plus").foregroundColor(Theme.a1).allowsHitTesting(false)}
             Button{onPick(nil,region.center.latitude,region.center.longitude)}label:{Label("Отправить точку на карте",systemImage:"mappin.circle").font(.subheadline.bold()).padding(10)}.buttonStyle(BouncyButtonStyle(drop:true))
+            HStack{TextField("Найти адрес или место",text:$query).textFieldStyle(.roundedBorder).onSubmit{Task{await findPlace()}};Button("Найти"){Task{await findPlace()}}}.padding(.horizontal,16)
             ScrollView {
                 VStack(spacing: 0) {
                     row("mappin", .blue, "Отправить геопозицию", "С точностью до \(accuracy)") {
                         if let c = loc.coord { onPick(nil, c.latitude, c.longitude) }
                     }
-                    row("dot.radiowaves.left.and.right", .green, "Транслировать геопозицию", "Обновляется в реальном времени · в разработке") {
-                        onSoon("Трансляция геопозиции")
-                    }
+                    row("dot.radiowaves.left.and.right", Theme.a1, "Транслировать геопозицию", "Только участникам этого чата"){liveDialog=true}
                     if loc.denied {
                         Text("Разрешите доступ к геопозиции в настройках iPhone").font(.subheadline).foregroundColor(Theme.muted).padding(20)
                     }
@@ -161,6 +166,7 @@ struct LocationPanel: View {
                 }
             }
         }
+        .confirmationDialog("Делиться координатами с участниками этого чата?",isPresented:$liveDialog,titleVisibility:.visible){ForEach([15,60,480,0],id:\.self){m in Button(m==0 ? "До отключения (не более 24 ч)" : m==15 ? "15 минут":m==60 ? "1 час":"8 часов"){onLive(m)}};Button("Отмена",role:.cancel){}}
         .onAppear { loc.start() }
         .onReceive(loc.$coord.compactMap { $0 }) { c in
             region = MKCoordinateRegion(center: c, latitudinalMeters: 800, longitudinalMeters: 800)
@@ -168,7 +174,8 @@ struct LocationPanel: View {
         }
     }
 
-    private var accuracy: String { loc.coord == nil ? "…" : "20 м" }
+    private var accuracy: String {loc.accuracy.map{"\(Int($0)) м"} ?? "…"}
+    private func findPlace() async {let q=query.trimmingCharacters(in:.whitespacesAndNewlines);guard !q.isEmpty else{return};let req=MKLocalSearch.Request();req.naturalLanguageQuery=q;req.region=region;guard let result=try? await MKLocalSearch(request:req).start() else{return};places=result.mapItems.prefix(15).map{NearbyPlace(name:$0.name ?? "Место",addr:$0.placemark.title ?? "",c:$0.placemark.coordinate)}}
 
     private func row(_ icon: String, _ color: Color, _ title: String, _ sub: String, _ act: @escaping () -> Void) -> some View {
         Button(action: act) {

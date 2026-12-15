@@ -74,6 +74,7 @@ struct AttachSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let canLumens: Bool
+    var chatId:String
     var onSend: ([AppModel.AlbumPart], String?) -> Void
     var onFile: (URL) -> Void
     /// отправка готового сообщения: (вид, текст, ссылка на файл, meta)
@@ -143,7 +144,7 @@ struct AttachSheet: View {
             } else if tab == "Геопозиция" {
                 LocationPanel(onPick: { t, la, lo in
                     onPost("text", SpecialMsg.locationBody(title: t, lat: la, lng: lo), nil, [:]); dismiss()
-                }, onSoon: { model.say($0 + ": в разработке") })
+                }, onLive:{ minutes in Task { if await LumoLiveLocation.shared.start(chat:chatId,minutes:minutes){dismiss()} } })
             } else if tab == "Контакт" {
                 ContactsPanel(onPick: { p in
                     onPost("text", SpecialMsg.contactBody(name: model.aliases[p.id] ?? p.name, id: p.id), nil, [:]); dismiss()

@@ -16,6 +16,7 @@ enum ChatFolder: String, CaseIterable {
 struct ChatListView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var vice = ViceState.shared
+    @ObservedObject private var liveLocation=LumoLiveLocation.shared
     @ObservedObject private var rcfg = RemoteConfig.shared
     @State private var query = ""
     @State private var results: [SearchResult] = []
@@ -84,10 +85,10 @@ struct ChatListView: View {
 
     var body: some View {
         if sidebar {
-            listContent
+            listContent.safeAreaInset(edge:.top,spacing:0){LiveLocationBanner()}
         } else {
             NavigationStack(path: $model.path) {
-                listContent
+                listContent.safeAreaInset(edge:.top,spacing:0){LiveLocationBanner()}
                     .toolbar(.hidden, for: .navigationBar)
                     .background(SwipeBackInstaller().frame(width: 0, height: 0))
                     .navigationDestination(for: String.self) { id in ChatView(chatId: id).id(id) }

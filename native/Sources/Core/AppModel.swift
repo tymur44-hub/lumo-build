@@ -346,6 +346,7 @@ final class AppModel: ObservableObject {
     }
 
     func logout() async {
+        await LumoLiveLocation.shared.stopAll()
         presence(false)
         AudioManager.shared.stop()
         if let u = API.shared.userId { Accounts.shared.remove(u) }
@@ -359,6 +360,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func addAccount() -> Bool {
         if Accounts.shared.list.count >= Accounts.shared.limit() { return false }
+        LumoLiveLocation.shared.halt()
         presence(false)
         resetAfterLogout()
         API.shared.forgetSession()
@@ -371,7 +373,7 @@ final class AppModel: ObservableObject {
         // снимок старого аккаунта — потом он «перелистнётся», как страница книги
         guard id != myId, !AccountFlip.shared.switching else { return }
         AccountFlip.shared.begin(name: acc.name, avatar: acc.avatar)
-        if loggedIn { presence(false); resetAfterLogout() }
+        if loggedIn { await LumoLiveLocation.shared.stopAll(); presence(false); resetAfterLogout() }
         API.shared.restore(acc.session)
         loggedIn = true
         let started = Task { @MainActor in await self.start() }
