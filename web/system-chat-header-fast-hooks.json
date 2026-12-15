@@ -1,0 +1,41 @@
+{
+  "name": "LUMO_WEB_SYSTEM_CHAT_FAST_CSS_V4",
+  "replacements": [
+    {
+      "before": "function renderHead(){\nconst c=cur(); if(!c) return; const st=headStatus(c);$('#chat').classList.toggle('lmsys-chat',lmWebSystemOfficial(c));\n$('#who').innerHTML=`${chatAv(c,'s')}<div style=\"min-width:0\"><div class=\"nm\">${esc(chatName(c))}${c.type==='private'?pMark(S.profiles.get(c.peer_id)):vMark(c.peer_verified)}${c.type==='private'&&window.lfBadge?window.lfBadge(c.chat_id,true):''}${c.muted?ic('belloff','mini'):''}${c.type==='private'&&E2E.active(c.chat_id)?`<span class=\"e2elk\" title=\"Сквозное шифрование\">${ic('lock','mini')}</span>`:''}</div><div class=\"st ${st.live?'live':''}\">${esc(st.t)}${st.dots?'<span class=\"typingdots\"><i></i><i></i><i></i></span>':''}</div></div>`;\n",
+      "after": "function renderHead(){\nconst c=cur(); if(!c) return; const st=headStatus(c);$('#chat').classList.toggle('lmsys-chat',lmWebSystemOfficial(c));$('#chat').classList.toggle('lm-channel-fast',c.type==='channel');\nconst who=$('#who'),markup=`${chatAv(c,'s')}<div style=\"min-width:0\"><div class=\"nm\">${esc(chatName(c))}${c.type==='private'?pMark(S.profiles.get(c.peer_id)):vMark(c.peer_verified)}${c.type==='private'&&window.lfBadge?window.lfBadge(c.chat_id,true):''}${c.muted?ic('belloff','mini'):''}${c.type==='private'&&E2E.active(c.chat_id)?`<span class=\"e2elk\" title=\"Сквозное шифрование\">${ic('lock','mini')}</span>`:''}</div><div class=\"st ${st.live?'live':''}\">${esc(st.t)}${st.dots?'<span class=\"typingdots\"><i></i><i></i><i></i></span>':''}</div></div>`;\nif(who._lmHeadMarkup!==markup||!who.firstElementChild){who._lmHeadMarkup=markup;who.innerHTML=markup;}\n"
+    },
+    {
+      "before": "if(fromPop!==true&&history.state&&history.state.lumoChat){lmBackPending=true;",
+      "after": "if(fromPop!==true&&!lmBackPending&&history.state&&history.state.lumoChat){lmBackPending=true;"
+    },
+    {
+      "before": "if(!c||!c.pinned_message_id){ pb.classList.add('hidden'); return; }",
+      "after": "if(!c||lmWebSystemOfficial(c)||!c.pinned_message_id){ pb.classList.add('hidden'); return; }"
+    },
+    {
+      "before": "function lxQuick(){ try{ const c=cur();",
+      "after": "function lxQuick(){ try{ const c=cur();if(lmWebSystemOfficial(c))return [];"
+    },
+    {
+      "before": "$('#mw').addEventListener('dblclick',e=>{ const m=",
+      "after": "$('#mw').addEventListener('dblclick',e=>{ if(lmWebSystemOfficial(cur()))return;const m="
+    },
+    {
+      "before": "$('#mw').addEventListener('touchstart',e=>{ const m=",
+      "after": "$('#mw').addEventListener('touchstart',e=>{ if(lmWebSystemOfficial(cur()))return;const m="
+    },
+    {
+      "before": "const c=cur(); if(!c) return; const el=$('#info');\nconst isDM=",
+      "after": "const c=cur(); if(!c) return; const el=$('#info');\nif(lmWebSystemOfficial(c)){el.innerHTML=`<div class=\"top tgtop\"><button class=\"ib\" id=\"infX\" aria-label=\"Назад\">${ic('back')}</button><span style=\"flex:1\"></span></div><div class=\"ihead tgh\"><div class=\"ibig\">${chatAv(c,'l')}</div><h2>Lumo ${vMark(true)}</h2><div class=\"st\">Системное уведомление</div></div><div class=\"iblock\"><div class=\"ikv\"><div class=\"v\">${ic('shield')} Официальный системный чат Lumo</div><div class=\"k\">Только Lumo может отправлять уведомления.</div></div></div>`;$('#infX').onclick=()=>toggleInfo(false);return;}\nconst isDM="
+    },
+    {
+      "before": "if(lmWebSystemOfficial(c)){ $('#composer').classList.add('hidden');const ro=$('#readonly');ro.classList.remove('hidden');ro.innerHTML='<div style=\"padding:8px;color:var(--muted);font-size:13px\">Официальный системный чат Lumo</div>';return; }",
+      "after": "if(lmWebSystemOfficial(c)){ $('#composer').classList.add('hidden');const ro=$('#readonly');ro.classList.remove('hidden');if(!ro.querySelector('.lmsys-codepanel')&&!ro.querySelector('.lm-system-fallback'))ro.innerHTML='<div class=\"lm-system-fallback\" style=\"padding:12px;color:var(--muted);font-size:13px\">Официальный системный чат Lumo</div>';return; }"
+    },
+    {
+      "before": "/* LUMO_WEB_SYSTEM_CHAT_INIT_V3 */",
+      "after": "/* LUMO_WEB_SYSTEM_CHAT_FAST_CSS_V4 */\n;(()=>{try{const st=document.createElement('style');st.textContent='#chat.lmsys-chat #mw .lxrow,#chat.lmsys-chat #mw .lxtip,#chat.lmsys-chat #mw .lxcm,#chat.lmsys-chat #mw .reacts,#chat.lmsys-chat #mw [data-react],#chat.lmsys-chat #pinbar{display:none!important}#chat.lm-channel-fast #chathead button,#chat.lm-channel-fast #who,#chat.lm-channel-fast #readonly button,#chat.lm-channel-fast .lxreact,#chat.lm-channel-fast .lxcm,#info .ib,#info .iact button,.drop button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}#chat.lm-channel-fast #chathead>.ib,#chat.lm-channel-fast #chathead .who{backdrop-filter:blur(8px) saturate(1.25)!important;-webkit-backdrop-filter:blur(8px) saturate(1.25)!important;box-shadow:0 3px 12px rgba(0,0,0,.13),inset 0 1px 0 rgba(255,255,255,.1)!important;transition:transform .24s cubic-bezier(.22,1.3,.4,1)!important}@media(prefers-reduced-motion:reduce){#chat.lm-channel-fast #chathead>.ib,#chat.lm-channel-fast #chathead .who{transition:none!important}}';document.head.append(st)}catch{}})();\n/* LUMO_WEB_SYSTEM_CHAT_INIT_V3 */"
+    }
+  ]
+}
