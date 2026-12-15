@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -164,7 +165,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     BackHandler(searching) { searching = false }
     LaunchedEffect(chatId) {
         val owner = AppModel.myId ?: return@LaunchedEffect
-        if (AppModel.pendingDraft(chatId)) return@LaunchedEffect
+        if (preview || AppModel.pendingDraft(chatId)) return@LaunchedEffect
         val before = text
         val raw = runCatching { E2E.syncDraft(chatId, owner) }.getOrNull() ?: return@LaunchedEffect
         if (text == before && editing == null && reply == null && AppModel.myId == owner && !AppModel.pendingDraft(chatId)) {
@@ -176,7 +177,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         }
     }
     LaunchedEffect(chatId, text) {
-        if (editing == null && AppModel.draft(chatId).orEmpty() != text) {
+        if (!preview && editing == null && AppModel.draft(chatId).orEmpty() != text) {
             AppModel.setDraft(chatId, text)
             AppModel.queueDraft(chatId, text, reply?.id)
         }
@@ -199,6 +200,14 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     val list = rememberLazyListState()
     val owner = AppModel.myId
     val spotKey = (owner ?: "local") + ":" + chatId
+    fun expandPreview() {
+        if (!preview) return
+        if (owner != null && AppModel.myId == owner) {
+            val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
+            ChatSpots.save(spotKey, first?.let { it.key to list.firstVisibleItemScrollOffset })
+        }
+        onPreviewExpand()
+    }
     DisposableEffect(spotKey) {
         onDispose {
             if (!preview && AppModel.myId == owner) {
@@ -246,7 +255,9 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     LaunchedEffect(chatId) {
         if (ru.volshebnymir.lumo.core.Demo.openMenu) { ru.volshebnymir.lumo.core.Demo.openMenu = false; delay(600); menuFor = AppModel.messages[chatId]?.firstOrNull { it.id == 2 } }
         if (!preview) AppModel.openChatId = chatId else AppModel.peekChatId = chatId
-        AppModel.loadMessages(chatId,preserveHistory=refreshingHistory); loaded = true; refreshingHistory = false
+        val prepared = !preview && PeekChatHandoff.take(AppModel.myId, chatId) && AppModel.messages.containsKey(chatId)
+        if (!prepared) AppModel.loadMessages(chatId,preserveHistory=refreshingHistory)
+        loaded = true; refreshingHistory = false
         if (!preview) { AppModel.markRead(chatId); AppModel.loadViews(chatId) }
     }
     DisposableEffect(chatId) { onDispose { if (!preview && AppModel.openChatId == chatId) AppModel.openChatId = null; if (preview && AppModel.peekChatId == chatId) AppModel.peekChatId = null } }
@@ -348,7 +359,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                 },
                 onForward = { if (prot) { AppModel.say("В защищённом чате пересылка запрещена"); selected.clear() } else forwarding = msgs.filter { it.id in selected } },
                 onDelete = { deleting = msgs.filter { it.id in selected }.takeIf { it.isNotEmpty() } },
-            ) else ChatHeader(chatId, chat,onSearch = { if (!preview) searching = true },preview = preview,onPreviewClose = onPreviewClose,onPreviewExpand = onPreviewExpand)
+            ) else ChatHeader(chatId, chat,onSearch = { if (!preview) searching = true },preview = preview,onPreviewClose = onPreviewClose,onPreviewExpand = { expandPreview() })
             NetStatusBar()
             MiniPlayerBar(compact = true)
             if(!preview) VoiceFlowBar()
@@ -356,15 +367,17 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
             PinnedBar(chat, chatId) { scrollTo(it) }
             PaidBar(chat, chatId)
             Box(Modifier.weight(1f)) {
-                LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-                    if (preview) item(key = "peek-space") { Spacer(Modifier.fillMaxWidth().height(24.dp).clickable { onPreviewExpand() }) }
+                LazyColumn(Modifier.fillMaxSize().then(if (preview) Modifier.pointerInput(chatId) {
+                    detectTapGestures(onTap = { expandPreview() })
+                } else Modifier), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
                     items(rows, key = { it.key }) { r ->
                         when (r) {
                             is Row2.Day -> Box { DayChip(r.d) }
                             is Row2.Msg -> CompositionLocalProvider(FlowSearchTerm provides if (searching) searchText else "") { MessageRow(modifier = if (freshId == r.m.id) Modifier.flowMessageDrop(r.m.senderId == AppModel.myId,r.m.id) else Modifier,
-                                m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
+                                m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
-                                    if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }
+                                    if (preview) expandPreview()
+                                    else if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }
                                     else if (m.parts.isNotEmpty()) scope.launch {
                                         val f = AppModel.fetchBig(ctx, m)
                                         if (f != null) MediaUtil.openInLumo(ctx, f, m.fileName)
@@ -377,7 +390,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                                         if (f != null) MediaUtil.openInLumo(ctx, f, m.fileName) else AppModel.say("Не удалось скачать файл")
                                     } }
                                 },
-                                onLong = { m -> if (selecting) { if (m.id > 0 && m.id !in selected) selected.add(m.id) } else if (m.kind != "system") menuFor = m },
+                                onLong = { m -> if (!preview) { if (selecting) { if (m.id > 0 && m.id !in selected) selected.add(m.id) } else if (m.kind != "system") menuFor = m } },
                                 onReply = { m -> if (chat?.canPost != false && m.id > 0) { reply = m; editing = null } },
                                 onReplyTap = { scrollTo(it) },
                             ) }
@@ -1694,6 +1707,20 @@ private fun LockedMessage(chatId: String, fg: Color, mine: Boolean) {
 
 
 /** Место в чате, где остановился (держим 2 минуты) */
+/** Fresh preview history is already in AppModel; avoid a second request at handoff. */
+object PeekChatHandoff {
+    private var entry: Triple<String, String, Long>? = null
+    fun prepare(owner: String, chat: String) {
+        entry = Triple(owner, chat, android.os.SystemClock.elapsedRealtime())
+    }
+    fun take(owner: String?, chat: String): Boolean {
+        val e = entry ?: return false
+        if (e.first != owner || e.second != chat) return false
+        entry = null
+        return android.os.SystemClock.elapsedRealtime() - e.third < 3_000
+    }
+}
+
 object ChatSpots {
     private val spots = HashMap<String, Triple<Any, Int, Long>>()
     fun save(chat: String, spot: Pair<Any, Int>?) {
