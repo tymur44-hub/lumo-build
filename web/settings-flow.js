@@ -136,3 +136,103 @@
     return result;
   };
 })();
+
+/* LUMO_WEB_NATIVE_PARITY_20261215 */
+;(function(){
+  const style=document.createElement('style');style.id='lumo-native-parity';
+  style.textContent=String.raw`
+#pane:has(>.lmsflow){padding-inline:0!important;background:var(--bg)!important;overflow-x:hidden}
+.spage.lmsflow{--lms-gutter:14px;width:100%;padding-inline:var(--lms-gutter)!important;min-height:100%;background:var(--bg)}
+.lmsflow .lmsbar,.lmsflow .sphead,.lmsflow .pmtop,.lmsflow .petop2{margin-inline:calc(-1 * var(--lms-gutter))!important;padding:8px var(--lms-gutter) 12px!important;background:var(--bg)!important;position:sticky;top:0;z-index:9;min-height:60px;animation:none!important;transform:none!important;opacity:1!important;box-shadow:none}
+.lmsflow .lmsbar{display:grid;grid-template-columns:minmax(44px,1fr) minmax(0,auto) minmax(44px,1fr);gap:8px}
+.lmsflow .lmsbar b{max-width:none;text-align:center;min-width:0}
+.lmsflow .lmsbar>:first-child{justify-self:start}.lmsflow .lmsbar>:last-child{justify-self:end}
+.lmsflow .lmsglass,.lmsflow .sphead .hbtn,.lmsflow .pmtop .hbtn,.lmsflow .petop2 .pebtn{min-height:44px;border-radius:999px;background:var(--panel2,var(--panel));border:1px solid var(--line);box-shadow:none}
+.lmsflow .lmscircle,.lmsflow .sphead .hbtn,.lmsflow .pmtop .hbtn{width:44px;height:44px;flex:none}
+.lmsflow .lmsquick button{min-height:60px}.lmsflow .setgrp,.lmsflow .pecard{border-radius:22px!important}
+.lmsflow input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),.lmsflow textarea,.lmsflow select{max-width:100%;min-width:0;border-radius:16px}
+.lmsflow .setgrp .set .sic{border-radius:10px}.lmsflow .setgrp .set .sl{overflow-wrap:anywhere}
+body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
+.lmsflow .pmpage{padding-bottom:30px}
+.lmsflow .pmtop{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center;font-size:17px;font-weight:700}
+.lmsflow .pmhero{margin:8px 0 16px;padding:20px 96px 20px 18px;min-height:153px;display:flex;flex-direction:column;justify-content:center;text-align:left;background:linear-gradient(135deg,#30234c,#6949a3);border-radius:26px;color:white}
+:root[data-theme=light] .lmsflow .pmhero{background:linear-gradient(135deg,#ebe1ff,#cdbbff,#a99af8);color:#302254}
+.lmsflow .pmhero svg.pmstar{position:absolute;right:10px;top:50%;width:82px;height:82px;transform:translateY(-50%) rotate(-9deg);animation:none;filter:none}
+.lmsflow .pmhero .pmsp{display:none}.lmsflow .pmhero h1{font-size:21px;line-height:1.15;letter-spacing:0;margin:0 0 8px}.lmsflow .pmhero p{font-size:13px;color:inherit;opacity:.8;margin:0}
+.lmsflow .lmp-status{align-self:flex-start;border-radius:99px;background:rgba(255,255,255,.25);padding:6px 10px;margin-bottom:8px;font-size:12px;font-weight:650;line-height:1.3}
+.lmsflow .pmsec{font-size:20px;text-transform:none;color:var(--text);font-weight:750;letter-spacing:0;margin:20px 0 10px}
+.lmsflow .pmplans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;background:none;margin:0;overflow:visible}
+.lmsflow .pmplan{display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:11px 9px;border-radius:18px;border:1px solid var(--line);background:var(--panel);min-width:0}
+.lmsflow .pmplan.on{border:2px solid var(--a1);padding:10px 8px;background:var(--active)}.lmsflow .pmplan+.pmplan::before{display:none}
+.lmsflow .pmplan .pt{width:100%;flex:1}.lmsflow .pmplan .pt b{font-size:14px;overflow-wrap:anywhere}.lmsflow .pmplan .pt small{font-size:11px;line-height:1.35}.lmsflow .pmplan .pp{white-space:normal;font-size:12px;line-height:1.25}
+.lmsflow .pmbadge{margin:4px 0 0;display:table;font-size:10px}.lmsflow .pmrad{width:18px;height:18px}.lmsflow .pmplan.on .pmrad::after{width:7px;height:7px}
+.lmsflow .pmfeats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;background:none;margin:0;overflow:visible}
+.lmsflow .pmf{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:18px;background:var(--panel);border:1px solid var(--line);min-height:114px;min-width:0}.lmsflow .pmf+.pmf::before{display:none}.lmsflow .pmf b{font-size:14px;overflow-wrap:anywhere}.lmsflow .pmf span.d{font-size:12px;line-height:1.35}.lmsflow .pmf .pi{width:35px;height:35px}
+.lmsflow .pmabout{margin:0;background:var(--panel);border-radius:22px;font-size:14px}
+.lmsflow .pmbtn{position:static;margin:12px 0;z-index:auto}.lmsflow .pmbtn button{min-height:50px;height:auto;padding:12px;font-size:16px;box-shadow:none}
+.lmsflow .lmp-gift{width:100%;text-align:left;display:flex;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--line);border-radius:22px;padding:14px;min-height:64px}.lmp-gift span{flex:1}.lmp-gift small{display:block;color:var(--muted);margin-top:4px}
+.ov .modal.lxw2m{background:var(--bg);border-radius:26px;max-width:calc(100vw - 20px);width:520px}
+.lxw2m .mh{position:sticky;top:0;z-index:4;background:var(--bg);padding-block:8px}.lxw2m .mh h3{font-size:17px}.lxw2m .mh .ib{border-radius:50%;background:var(--panel2);min-width:44px;min-height:44px}
+.lxw2.lmw-native{padding:0 0 12px;text-align:left;color:var(--text)}.lmw-native *{box-sizing:border-box}
+.lmw-native .bc{padding:0;background:none;margin:4px 0 0;border-radius:28px;overflow:visible}
+.lmw-card{width:100%;min-height:180px;display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:8px;position:relative;overflow:hidden;padding:18px;border-radius:28px;color:#fff;background:linear-gradient(135deg,#514de3,#7759e9,#9388ff);border:1px solid rgba(255,255,255,.22)}
+:root:not([data-theme=light]) .lmw-card{background:linear-gradient(135deg,#141526,#332454,#5351bd)}
+.lmw-card:after{content:'';position:absolute;right:-58px;bottom:2px;width:205px;height:84px;border:1px solid rgba(255,255,255,.32);border-radius:50%;transform:rotate(-30deg);pointer-events:none}
+.lmw-card .lmw-cardbrand{font-size:16px;font-weight:700}.lmw-card .lmw-cardhint{margin-top:auto;font-size:12px;opacity:.78}.lmw-card .bn{justify-content:flex-start;font-size:clamp(25px,8vw,39px);max-width:100%;gap:5px}.lmw-card .bn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lmw-card .bl{color:#fff;font-size:12px;opacity:.78}.lmw-card .lmw-reverse{display:none;font-size:14px;line-height:1.4;margin:auto 0}.lmw-card.is-reverse .lmw-reverse{display:block}.lmw-card.is-reverse .bn,.lmw-card.is-reverse .lmw-cardhint,.lmw-card.is-reverse .bl{display:none}.lmw-card .lmw-flip{position:absolute;top:16px;right:16px;font-size:11px;opacity:.8}
+.lmw-native .lmw-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:12px 0 20px}
+.lmw-native .lmw-actions button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:17px;min-width:0;min-height:65px;font-size:11px;font-weight:650;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:7px 2px;white-space:normal}
+.lmw-native .lmw-actions svg{width:23px;height:23px}.lmw-native .lmw-actions button:active,.lmp-gift:active{transform:scale(.97)}
+.lmw-native .bb{display:block;margin:10px 0}.lmw-native .bb #w2Cl{width:100%;height:48px;border-radius:999px}.lmw-native .cp,.lmw-native .lmw-history-title{color:var(--text);font-size:19px;font-weight:750;letter-spacing:0;text-transform:none;margin:18px 0 10px}.lmw-native .cd,.lmw-native .pr{border-radius:22px;background:var(--panel);border:1px solid var(--line)}
+.lmw-native .op{min-width:0}.lmw-native .op .t{min-width:0;overflow-wrap:anywhere}.lmw-native .sg{margin:8px 0}.lmw-native .sg button{font-size:11px;min-width:0}
+.lmw-native:not(.lmw-all) #w2Ops .op:nth-child(n+4),.lmw-native:not(.lmw-all) .sg{display:none}
+.lmw-native .lmw-more{width:100%;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--a1);min-height:44px;font-weight:650;margin:10px 0}
+@media(max-width:360px){.spage.lmsflow{--lms-gutter:9px}.lmsflow .pmplan .pt b{font-size:12px}.lmsflow .pmhero{padding-right:75px}.lmsflow .pmhero svg.pmstar{width:62px;height:62px}.lmw-native .lmw-actions button{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.lmw-native *, .lmsflow *{animation:none!important;transition:none!important}}
+`;document.head.appendChild(style);
+  const el=(tag,cls,label)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(label!==undefined)n.textContent=label;return n};
+  const action=(icon,label,fn)=>{const b=el('button','');b.type='button';b.innerHTML=ic(icon);b.append(el('span','',label));b.onclick=fn;return b};
+  function giftPremium(){
+    const plan=PM_PLANS[pmPlan];if(!plan||![1,6,12].includes(plan.m))return toast('Выберите тариф');
+    const me=S.me?.id;if(!me)return;
+    const close=modal('Подарить Premium','<input id="lmpGiftSearch" type="search" placeholder="Поиск по чатам" autocomplete="off" style="width:100%"><div id="lmpGiftList" style="max-height:50vh;overflow:auto"></div>',[]);
+    const q=document.getElementById('lmpGiftSearch'),list=document.getElementById('lmpGiftList');
+    if(!q||!list)return;
+    const draw=()=>{list.replaceChildren();const term=q.value.trim().toLocaleLowerCase('ru');const chats=(S.chats||[]).filter(c=>c.type==='private'&&c.peer_id&&c.peer_id!==me&&!c.peer_bot&&chatName(c).toLocaleLowerCase('ru').includes(term));
+      for(const c of chats){const name=chatName(c),b=el('button','lmp-gift');b.type='button';b.append(el('span','',name),el('small','',plan.price));b.onclick=()=>{if(S.me?.id!==me)return close();close();confirmBox('Подарить Premium пользователю '+esc(name)+' за '+esc(plan.price)+'?','Продолжить',()=>{if(S.me?.id===me)payCreate('prem',plan.m,c.peer_id)})};list.append(b)}
+      if(!chats.length)list.append(el('p','', 'Нет подходящих личных чатов'));
+    };q.addEventListener('input',draw);draw();
+  }
+  function premium(box){
+    const p=box.querySelector('.pmpage');if(!p||p.dataset.lmpNative)return;p.dataset.lmpNative='1';
+    const top=p.querySelector('.pmtop'),hero=p.querySelector('.pmhero'),plans=p.querySelector('.pmplans'),features=p.querySelector('.pmfeats'),buy=p.querySelector('.pmbtn');
+    if(top){top.append(el('b','','Premium'),el('span',''));top.querySelector('button')?.setAttribute('aria-label','Назад')}
+    if(hero){const status=p.querySelector('#pmSt')||el('div','','Не активен');status.classList.add('lmp-status');hero.querySelector('h1')?.after(status);const desc=hero.querySelector('p');if(desc)desc.textContent='Больше свободы в общении'}
+    if(plans&&features){const title=features.previousElementSibling;if(title)title.textContent='Преимущества Premium';const all=[...features.children];const first=all.slice(0,4);const rest=el('div','pmfeats');for(const item of all.slice(4))rest.append(item);if(title)plans.before(title,features);else plans.before(features);plans.before(el('div','pmsec','Тарифы'));if(buy){plans.after(buy);const gift=action('gift','Подарить Premium',giftPremium);gift.className='lmp-gift';gift.querySelector('span').append(el('small','','Подарите подписку другу'));buy.after(gift);gift.after(el('div','pmsec','Все возможности'),rest)}else plans.after(el('div','pmsec','Все возможности'),rest);
+      const buttons=[...plans.querySelectorAll('[data-pp]')];for(const b of buttons){b.setAttribute('role','button');b.tabIndex=0;b.setAttribute('aria-pressed',String(b.classList.contains('on')));b.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();b.click()}})}
+    }
+    const purchase=p.querySelector('#pmBuy');if(purchase){const selected=PM_PLANS[pmPlan];if(selected&&[1,6,12].includes(selected.m)){purchase.onclick=async()=>{if(purchase.disabled)return;purchase.disabled=true;try{await payCreate('prem',selected.m)}finally{purchase.disabled=false}}}}
+  }
+  const original=renderSettings;
+  renderSettings=function(){const r=original.apply(this,arguments);if(S.tab==='settings'&&SP.page==='premium'){try{const box=document.querySelector('#pane .lmsflow');if(box)premium(box)}catch(e){console.warn('Lumo Premium layout',e)}}return r};
+  function wallet(){
+    const w=document.getElementById('lxw2'),bc=w?.querySelector('.bc');if(!w||!bc||bc.querySelector('.lmw-card'))return;
+    const bn=bc.querySelector('.bn'),bl=bc.querySelector('.bl'),bb=bc.querySelector('.bb'),buy=w.querySelector('#w2Buy'),claim=w.querySelector('#w2Cl'),send=w.querySelector('#w2Fr'),gifts=w.querySelector('#w2G'),sg=w.querySelector('.sg'),ops=w.querySelector('#w2Ops');
+    if(!bn||!bl||!bb||!buy||!send||!sg||!ops)return;
+    w.classList.add('lmw-native');w.classList.remove('lmw-all');const mh=w.closest('.modal')?.querySelector('.mh h3');if(mh)mh.textContent='Кошелёк';
+    const h=w.querySelector('h2'),ds=w.querySelector('.ds');if(h)h.hidden=true;if(ds)ds.hidden=true;
+    const card=el('button','lmw-card');card.type='button';card.setAttribute('aria-label','Перевернуть виртуальную карту Lumo');card.setAttribute('aria-pressed','false');
+    card.append(el('span','lmw-cardbrand','Lumo Wallet'),el('span','lmw-flip','Перевернуть'),el('span','lmw-cardhint','Доступно сейчас'),bn,bl,el('span','lmw-reverse','Виртуальный кошелёк Lumo. Люмены — внутренний баланс для подарков и общения.'));
+    bl.textContent='Внутренний баланс Lumo';const turn=()=>{const flipped=card.classList.toggle('is-reverse');card.setAttribute('aria-pressed',String(flipped))};card.onclick=turn;bc.prepend(card);
+    let sx=0;card.addEventListener('pointerdown',e=>{sx=e.clientX});card.addEventListener('pointerup',e=>{if(Math.abs(e.clientX-sx)>55&&e.pointerType!=='mouse'){e.preventDefault();turn()}});
+    const buttons=el('div','lmw-actions');buy.replaceChildren();buy.innerHTML=ic('plus');buy.append(el('span','','Пополнить'));buttons.append(buy);
+    buttons.append(action('send','Отправить',()=>send.click()));if(gifts)buttons.append(action('gift','Подарки',()=>gifts.click()));
+    const more=el('button','lmw-more','Показать все операции');more.type='button';
+    const heading=el('div','lmw-history-title','Последние операции');
+    const toggle=()=>{const all=w.classList.toggle('lmw-all');heading.textContent=all?'История операций':'Последние операции';more.textContent=all?'Свернуть историю':'Показать все операции';if(!all)sg.querySelector('[data-tb="0"]')?.click();else heading.scrollIntoView({block:'nearest',behavior:'auto'})};
+    more.onclick=toggle;buttons.append(action('clock','История',()=>{if(!w.classList.contains('lmw-all'))toggle();else heading.scrollIntoView({block:'nearest'})}));
+    send.hidden=true;send.style.display='none';bc.after(buttons,heading,sg,ops,more);if(claim)more.after(bb);
+    if(!bb.childElementCount)bb.remove();
+  }
+  let scheduled=false;const observer=new MutationObserver(records=>{if(scheduled||!document.getElementById('lxw2'))return;if(!records.some(r=>r.type==='childList'&&(r.target.id==='lxw2'||[...r.addedNodes].some(n=>n.nodeType===1&&(n.id==='lxw2'||n.querySelector?.('#lxw2'))))))return;scheduled=true;queueMicrotask(()=>{scheduled=false;try{wallet()}catch(e){console.warn('Lumo Wallet layout',e)}})});
+  observer.observe(document.body,{childList:true,subtree:true});
+})();
