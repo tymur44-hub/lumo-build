@@ -487,6 +487,7 @@ object AppModel {
         loggedIn = false
         E2E.forget()
         me = null
+        liveArrivals.clear()
         chats.clear(); messages.clear(); profiles.clear(); reactions.clear(); stack.clear(); contacts.clear(); aliases.clear()
         chatsLoaded = false
         netStatus = null
@@ -908,7 +909,7 @@ object AppModel {
     suspend fun send(chatId: String, kind: String, body: String? = null, media: String? = null, meta: JSONObject = JSONObject(),
                      replyTo: Int? = null, forwardedFrom: String? = null, pendingId: Int? = null, queueOffline: Boolean = true): Boolean {
         val me = myId ?: return false
-        val pid = pendingId ?: Message.pending(chatId, me, kind, body, meta, replyTo).also { messages[chatId] = (messages[chatId] ?: emptyList()) + it }.id
+        val pid = pendingId ?: Message.pending(chatId, me, kind, body, meta, replyTo).also { if (openChatId == chatId && isActive) markLiveArrival(chatId, it.id); messages[chatId] = (messages[chatId] ?: emptyList()) + it }.id
         return try {
             suspend fun insertRow(): JSONObject? {
                 var wire = body
@@ -1261,11 +1262,24 @@ object AppModel {
         }
     }
 
+    // Monotonic local arrival time, not the sender/server timestamp. Bounded and
+    // scoped to this account; populated before publishing the new message list.
+    private val liveArrivals = LinkedHashMap<Pair<String, Int>, Long>()
+    private fun markLiveArrival(chatId: String, id: Int) {
+        liveArrivals[chatId to id] = android.os.SystemClock.elapsedRealtime()
+        while (liveArrivals.size > 128) liveArrivals.remove(liveArrivals.keys.first())
+    }
+    fun isRecentLiveArrival(chatId: String, id: Int): Boolean {
+        val time = liveArrivals[chatId to id] ?: return false
+        return android.os.SystemClock.elapsedRealtime() - time < 1200L
+    }
+
     private fun incoming(m: Message) {
         messages[m.chatId]?.let { list ->
             if (list.none { it.id == m.id }) {
                 var l = list
                 if (m.senderId == myId) { val i = l.indexOfFirst { it.pending && it.kind == m.kind && it.body == m.body }; if (i >= 0) l = l.filterIndexed { k, _ -> k != i } }
+                if (m.senderId != myId && openChatId == m.chatId && isActive) markLiveArrival(m.chatId, m.id)
                 messages[m.chatId] = sorted(l + m)
             }
         }

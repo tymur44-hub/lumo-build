@@ -74,10 +74,19 @@ fun FlowNotificationHost(modifier:Modifier=Modifier) {
 }
 
 @Composable
-fun Modifier.flowMessageDrop(mine:Boolean,id:Int):Modifier {
-    val a=remember(id){ Animatable(0f) }
-    LaunchedEffect(id){a.animateTo(1f,spring(dampingRatio=.76f,stiffness=390f))}
-    return graphicsLayer { val k=a.value; alpha=k.coerceIn(0f,1f);scaleX=.46f+.54f*k;scaleY=.25f+.75f*k;translationY=(1f-k)*18f;transformOrigin=TransformOrigin(if(mine)1f else 0f,1f) }
+fun Modifier.flowMessageDrop(mine:Boolean,id:Int,animateArrival:Boolean):Modifier {
+    // Capture on first composition, so unrelated recompositions cannot restart the drop.
+    val play=remember(id){animateArrival}
+    val a=remember(id){ Animatable(if(play) 0f else 1f) }
+    LaunchedEffect(id){if(play) a.animateTo(1f,spring(dampingRatio=.82f,stiffness=260f))}
+    return graphicsLayer {
+        val k=a.value
+        alpha=(k*1.6f).coerceIn(0f,1f)
+        scaleX=.38f+.62f*k
+        scaleY=.30f+.70f*k
+        translationY=(1f-k)*14.dp.toPx()
+        transformOrigin=TransformOrigin(if(mine)1f else 0f,1f)
+    }
 }
 
 object FlowRecents {

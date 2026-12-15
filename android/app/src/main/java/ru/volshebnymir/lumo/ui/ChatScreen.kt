@@ -298,13 +298,6 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
 
     // новое сообщение: прочитать и прокрутить вниз, если мы внизу
     val newest = msgs.lastOrNull()?.id
-    var previousNewest by remember(chatId) { mutableStateOf(newest) }
-    var freshId by remember(chatId) { mutableStateOf<Int?>(null) }
-    LaunchedEffect(newest) {
-        if (previousNewest != null && newest != null && newest != previousNewest && msgs.size > 1 && (newest < 0 || System.currentTimeMillis()-msgs.last().createdAt.time < 10000)) freshId = newest
-        previousNewest = newest
-        if (freshId != null) { delay(650); freshId = null }
-    }
     // A reverse lazy list preserves the old item's key on inserts, moving it to index 1+.
     // Remember that we were following the latest message before the new rows were measured.
     var followedNewest by remember(chatId) { mutableStateOf(newest) }
@@ -398,8 +391,13 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                 } else Modifier), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
                     items(rows, key = { it.key }) { r ->
                         when (r) {
-                            is Row2.Day -> Box { DayChip(r.d) }
-                            is Row2.Msg -> CompositionLocalProvider(FlowSearchTerm provides if (searching) searchText else "") { MessageRow(modifier = if (freshId == r.m.id) Modifier.flowMessageDrop(r.m.senderId == AppModel.myId,r.m.id) else Modifier,
+                            is Row2.Day -> Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)) { DayChip(r.d) }
+                            is Row2.Msg -> {
+                                val animateArrival = !preview && AppModel.isRecentLiveArrival(r.m.chatId, r.m.id)
+                                Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
+                                    placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f))
+                                    .flowMessageDrop(r.m.senderId == AppModel.myId, r.m.id, animateArrival)) {
+                                CompositionLocalProvider(FlowSearchTerm provides if (searching) searchText else "") { MessageRow(
                                 m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
                                     if (preview) expandPreview()
@@ -420,6 +418,8 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                                 onReply = { m -> if (chat?.canPost != false && m.id > 0) { reply = m; editing = null } },
                                 onReplyTap = { scrollTo(it) },
                             ) }
+                                }
+                            }
                         }
                     }
                     if (!loaded && msgs.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { androidx.compose.material3.CircularProgressIndicator(color = p.a1) } }
@@ -955,18 +955,9 @@ private fun MessageRow(
     val limit = with(density) { 70.dp.toPx() }
     val bgTarget = when { isSelected -> p.a1.copy(alpha = 0.18f); flash -> p.a2.copy(alpha = 0.18f); else -> Color.Transparent }
     val bg by androidx.compose.animation.animateColorAsState(bgTarget, tween(300), label = "bg")
-    // новое сообщение «выпрыгивает» снизу
-    val fresh = remember(m.id) { (m.pending || (m.senderId != AppModel.myId && System.currentTimeMillis() - m.createdAt.time < 5000)) }
-    val enter = remember(m.id) { Animatable(if (fresh) 0f else 1f) }
-    LaunchedEffect(m.id) { if (fresh) enter.animateTo(1f, androidx.compose.animation.core.spring(0.62f, 380f)) }
+    // One insertion animation is owned by the lazy-list item, not by the bubble itself.
     Row(
         modifier.fillMaxWidth().background(bg)
-            .graphicsLayer {
-                val k = enter.value
-                alpha = k.coerceIn(0f, 1f); translationY = (1 - k) * 60f
-                scaleX = 0.85f + 0.15f * k; scaleY = 0.85f + 0.15f * k
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (mine) 1f else 0f, 1f)
-            }
             .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
                 onClick = { onTap(m) }, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) })
             .pointerInput(m.id, selecting) {
@@ -1494,19 +1485,32 @@ private fun Composer(
     DisposableEffect(Unit) { onDispose { if (recording) recorder.cancel() } }
     val haptic = LocalHapticFeedback.current
 
+    // Retain the last preview while its exit animation is running; clear the actual
+    // reply/edit state immediately so a cancelled reply can never be sent.
+    val target = editing ?: reply
+    var lastTarget by remember { mutableStateOf(target) }
+    var lastWasEditing by remember { mutableStateOf(editing != null) }
+    SideEffect {
+        if (target != null) { lastTarget = target; lastWasEditing = editing != null }
+    }
     Column(Modifier.fillMaxWidth().background(p.panel.copy(alpha = 0.97f)).navigationBarsPadding()) {
-        if (reply != null || editing != null) {
-            val m = editing ?: reply!!
-            Row(Modifier.popIn(0.9f).fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (editing != null) Icons.Filled.Edit else Icons.AutoMirrored.Filled.Reply, null, tint = p.a1)
+        AnimatedVisibility(
+            visible = target != null,
+            enter = androidx.compose.animation.expandVertically(expandFrom = Alignment.Bottom, animationSpec = tween(240)) + fadeIn(tween(190)),
+            exit = androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom, animationSpec = tween(220)) + fadeOut(tween(160))
+        ) {
+            val m = target ?: lastTarget
+            val isEditing = if (target != null) editing != null else lastWasEditing
+            if (m != null) Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (isEditing) Icons.Filled.Edit else Icons.AutoMirrored.Filled.Reply, null, tint = p.a1)
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.width(3.dp).height(34.dp).background(p.a1))
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(if (editing != null) "Редактирование" else "Ответ: " + AppModel.displayName(m.senderId), color = p.a1, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                    Text(if (isEditing) "Редактирование" else "Ответ: " + AppModel.displayName(m.senderId), color = p.a1, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                     Text(m.preview, color = p.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                RoundIcon(Icons.Filled.Close, 38.dp) { onCancel() }
+                RoundIcon(Icons.Filled.Close, 38.dp) { if (target != null) onCancel() }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
