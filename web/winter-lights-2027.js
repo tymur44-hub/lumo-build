@@ -15,6 +15,16 @@
       if(typeof x.motion==='boolean')prefs.motion=x.motion;
     }
   }catch{}
+  // A restricted data-only server manifest, shared by every supported client.
+  const CONFIG_KEY='lm_ui_decor_manifest_v1';
+  function parseManifest(v){
+    if(!v||v.version!==1||v.enabled!==true||!['golden_holiday','celebration'].includes(v.preset))return null;
+    return {version:1,enabled:true,preset:v.preset,header:v.header!==false,dock:v.dock!==false,stories:v.stories!==false,gifts:v.gifts!==false,motion:v.motion!==false};
+  }
+  let manifest=null;
+  try{manifest=parseManifest(JSON.parse(localStorage.getItem(CONFIG_KEY)||'null'))}catch{}
+  function active(){return prefs.enabled&&!!manifest}
+  function animated(){return active()&&prefs.motion&&manifest.motion}
   const colors=['#ffc147','#ff646b','#52e2a2','#ffd36c','#8c9dff','#ffb54c','#ff7488','#53dfb5','#ffe07b','#a393ff','#ff8a70','#ffce68'];
   function garlandSVG(){
     const lights=[], phases=[[],[],[],[]];
@@ -39,7 +49,8 @@
 #side.lmwinter-visible:not(.lmsrch-active)>#tghead{padding-top:6px!important}
 #side.lmwinter-visible:not(.lmsrch-active)>#tophead{padding-top:8px!important}
 #side.lmwinter-visible:not(.lmsrch-active):not([data-lmwinter-tab="chats"])>#qbox{padding-top:6px!important}
-#side.lmwinter-visible #lmwinter-strip{background:radial-gradient(ellipse at 20% 0%,rgba(255,195,100,.085),transparent 66%),radial-gradient(ellipse at 83% 0%,rgba(168,181,255,.095),transparent 68%)}
+#side.lmwinter-visible #lmwinter-strip{background:transparent!important}
+#side.lmwinter-visible[data-lmwinter-tab="settings"] #lmwinter-strip{background:var(--bg)!important}
 .lmwinter-wire{opacity:.82}
 .lmwinter-glow{opacity:.9}
 body.lmwinter-motion #lmwinter-strip .lmwinter-glow{animation:lmwinter-wave 4.8s ease-in-out infinite}
@@ -74,7 +85,7 @@ body.lmwinter-inactive #tabs button.on>.ti::before{animation-play-state:paused!i
 @media(max-width:800px){#app.inchat #tabs button.on>.ti::before{animation-play-state:paused!important}}
 @media(prefers-reduced-motion:reduce){#tabs button.on>.ti::before{animation:none!important}}
 /* HOLIDAY_TAP_MOTION_2027 — short, interruptible motion; the existing tab navigation owns selection. */
-body.lmwinter-enabled #tabs .ti[data-lmwinter-ready]::after{display:none!important}
+body.lmwinter-enabled #tabs .ti:has(>.lmwinter-dock-decor)::after{display:none!important}
 #tabs .lmwinter-dock-decor,#tabs .lmwinter-dock-fx{display:none}
 body.lmwinter-enabled #side:not(.lmsrch-active) #tabs .lmwinter-dock-decor,
 body.lmwinter-enabled #side:not(.lmsrch-active) #tabs .lmwinter-dock-fx{display:block;position:absolute;left:50%;top:50%;margin:-20px 0 0 -20px;width:40px;height:40px;pointer-events:none;transform-origin:50% 50%;z-index:1}
@@ -90,6 +101,14 @@ body.lmwinter-enabled.lmwinter-motion #tabs button:active{transform:scale(.97)}
 body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
 #tabs .lmwinter-sweep{position:absolute;inset:0;border-radius:inherit;background:linear-gradient(112deg,transparent 15%,rgba(255,215,140,.13) 37%,rgba(255,236,190,.47) 50%,rgba(255,215,140,.13) 63%,transparent 85%);opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){body.lmwinter-enabled #tabs button[data-tab]>.ti,body.lmwinter-enabled #tabs .tind{animation:none!important;transition:none!important}}
+/* SERVER_DECOR_MANIFEST_V1 */
+body.lmwinter-no-dock #tabs .lmwinter-dock-decor,body.lmwinter-no-dock #tabs .lmwinter-dock-fx,body.lmwinter-no-dock #tabs .ti::before,body.lmwinter-no-dock #tabs .ti::after,body.lmwinter-no-dock #tabs::before,body.lmwinter-no-dock #tabs::after{display:none!important}
+body.lmwinter-no-stories #side #list>.stbar .stit:first-child .stav{outline:none!important}
+body.lmwinter-no-gifts #lxg .lxsec::before{display:none!important}
+body.lmwinter-celebration #tabs::before,body.lmwinter-celebration #tabs::after,body.lmwinter-celebration #tabs .lmwinter-dock-decor,body.lmwinter-celebration #tabs .lmwinter-dock-fx,body.lmwinter-celebration #tabs .ti::after{display:none!important}
+body.lmwinter-celebration:not(.lmwinter-no-dock) #side:not(.lmsrch-active) #tabs button[data-tab]>.ti::after{display:block!important;content:"✧";background:none;color:#d5a74e;font-size:17px;width:18px;height:18px;left:auto;top:0;right:-8px;transform:none;line-height:18px;pointer-events:none}
+body.lmwinter-celebration #lmwinter-strip svg{display:none}
+body.lmwinter-celebration #lmwinter-strip::after{content:"✧     ·     ✦     ·     ✧";display:block;text-align:center;letter-spacing:8px;color:#d5a74e;font-size:20px;line-height:34px}
 .lmwinter-settings{padding:0!important;overflow:hidden}
 .lmwinter-settings-intro{display:flex;gap:12px;align-items:center;padding:13px 14px 12px}
 .lmwinter-settings-icon{width:42px;height:42px;border-radius:14px;background:linear-gradient(145deg,#69548a,#3a365e);color:#ffe0a2;display:grid;place-items:center;flex:none;font-size:24px}
@@ -166,7 +185,7 @@ body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
     }
   }
   function holidayTap(button){
-    if(!prefs.enabled||!prefs.motion||document.hidden||reduced?.matches||side.classList.contains('lmsrch-active'))return;
+    if(!animated()||!manifest.dock||manifest.preset!=='golden_holiday'||document.hidden||reduced?.matches||side.classList.contains('lmsrch-active'))return;
     const tab=button.dataset.tab;
     if(!['calls','chats','settings'].includes(tab))return;
     stopDockMotion();
@@ -195,6 +214,14 @@ body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
     fx?.querySelectorAll('.lmwinter-fx-star').forEach((el,i)=>play(el,[{opacity:0,transform:'scale(.35)'},{opacity:1,transform:'scale(1.14)',offset:.32},{opacity:.85,transform:'scale(1)',offset:.62},{opacity:0,transform:'scale(.9)'}],290,(tab==='chats'?205:115)+i*50,'ease-in-out'));
   }
   prepareDock();
+  // Boot paints the original SVG icons using innerHTML after this module runs.
+  // Restore ornament nodes after such replacement, without observing the whole UI.
+  if(dock&&typeof MutationObserver==='function'){
+    const observer=new MutationObserver(()=>{
+      if([...dock.querySelectorAll('button[data-tab]>.ti')].some(t=>!t.querySelector('.lmwinter-dock-decor')||!t.querySelector('.lmwinter-dock-fx')))prepareDock();
+    });
+    observer.observe(dock,{childList:true,subtree:true});
+  }
   // Existing click listener runs first, selecting the tab immediately.
   dock?.addEventListener('click',e=>{
     const button=e.target.closest?.('button[data-tab]');
@@ -202,16 +229,21 @@ body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
   });
   reduced?.addEventListener?.('change',()=>{if(reduced.matches)stopDockMotion()});
   function visible(tab,page){
-    return prefs.enabled&&(tab==='chats'||tab==='calls'||tab==='contacts'||(tab==='settings'&&(page==='main'||!page||page==='look')));
+    return active()&&manifest.header&&(tab==='chats'||tab==='calls'||tab==='contacts'||(tab==='settings'&&(page==='main'||!page||page==='look')));
   }
   function sync(){
     const tab=S.tab||'chats',page=SP.page||'main';
     side.dataset.lmwinterTab=tab;
     side.classList.toggle('lmwinter-visible',visible(tab,page));
-    document.body.classList.toggle('lmwinter-enabled',prefs.enabled);
-    document.body.classList.toggle('lmwinter-motion',prefs.enabled&&prefs.motion);
+    document.body.classList.toggle('lmwinter-enabled',active());
+    document.body.classList.toggle('lmwinter-motion',animated());
+    document.body.classList.toggle('lmwinter-no-dock',active()&&!manifest.dock);
+    document.body.classList.toggle('lmwinter-no-stories',active()&&!manifest.stories);
+    document.body.classList.toggle('lmwinter-no-gifts',active()&&!manifest.gifts);
+    document.body.classList.toggle('lmwinter-celebration',active()&&manifest.preset==='celebration');
+    prepareDock();
     document.body.classList.toggle('lmwinter-inactive',document.hidden);
-    if(!prefs.enabled||!prefs.motion||document.hidden)stopDockMotion();
+    if(!animated()||!manifest.dock||document.hidden)stopDockMotion();
   }
   function save(key){
     if(key!=='enabled'&&key!=='motion')return;
@@ -240,6 +272,16 @@ body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
     group.addEventListener('click',e=>{const b=e.target.closest('button[data-lmwinter-option]');if(!b||b.disabled)return;e.stopPropagation();save(b.dataset.lmwinterOption)});
     updateOptions();
   }
+  const beforeLoadCfg=loadCfg;
+  loadCfg=async function(){
+    const r=await beforeLoadCfg.apply(this,arguments);
+    if(S.cfg&&S.cfg.app&&typeof S.cfg.app==='object'){
+      manifest=parseManifest(S.cfg.app.decorations);
+      try{localStorage.setItem(CONFIG_KEY,JSON.stringify(manifest))}catch{}
+      sync();
+    }
+    return r;
+  };
   const beforeTab=setTab;
   setTab=function(){const r=beforeTab.apply(this,arguments);sync();return r};
   const beforeSettings=renderSettings;
