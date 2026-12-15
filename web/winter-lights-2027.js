@@ -84,7 +84,7 @@ body.lmwinter-enabled #side:not(.lmsrch-active) #tabs .lmwinter-dock-fx{display:
 #tabs .lmwinter-fx-light,#tabs .lmwinter-fx-star{opacity:0;transform-box:fill-box;transform-origin:center}
 body.lmwinter-enabled.lmwinter-motion #tabs button[data-tab]>.ti.tbump,
 body.lmwinter-enabled.lmwinter-motion #tabs button.on>.ti{animation:none!important}
-body.lmwinter-enabled.lmwinter-motion #tabs .tind{transition:transform 370ms cubic-bezier(.22,.75,.22,1),width 370ms cubic-bezier(.22,.75,.22,1)!important}
+body.lmwinter-enabled.lmwinter-motion #tabs .tind{transition:transform 650ms cubic-bezier(.25,.72,.24,1),width 650ms cubic-bezier(.25,.72,.24,1)!important}
 body.lmwinter-enabled.lmwinter-motion #tabs button:active{transform:scale(.97)}
 #tabs .lmwinter-sweep-shell{position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;display:none}
 body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
@@ -118,10 +118,12 @@ body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
     for(const a of dockAnimations){try{a.cancel()}catch{}}
     dockAnimations=[];
   }
-  function play(el,frames,duration,delay=0,easing='cubic-bezier(.22,.75,.22,1)'){
+  // Holiday motion is deliberately leisurely; selection itself remains immediate.
+  const HOLIDAY_TAP_SPEED=1.85;
+  function play(el,frames,duration,delay=0,easing='cubic-bezier(.37,0,.24,1)'){
     if(!el||typeof el.animate!=='function')return;
     try{
-      const a=el.animate(frames,{duration,delay,easing,fill:'none'});
+      const a=el.animate(frames,{duration:Math.round(duration*HOLIDAY_TAP_SPEED),delay:Math.round(delay*HOLIDAY_TAP_SPEED),easing,fill:'none'});
       dockAnimations.push(a);
       a.onfinish=()=>{dockAnimations=dockAnimations.filter(x=>x!==a)};
     }catch{}
@@ -178,19 +180,19 @@ body.lmwinter-enabled #tabs .lmwinter-sweep-shell{display:block}
     if(indicator&&typeof CSS!=='undefined'&&CSS.supports('scale','1')){
       play(indicator,[{scale:'1 1'},{scale:'1.045 .96',offset:.34},{scale:'.99 1.015',offset:.72},{scale:'1 1'}],390);
     }
-    play(shine,[{transform:'translateX(-55%)',opacity:0},{opacity:.83,offset:.29},{opacity:.48,offset:.68},{transform:'translateX(55%)',opacity:0}],440);
+    play(shine,[{transform:'translateX(-55%)',opacity:0},{transform:'translateX(-24%)',opacity:.83,offset:.29},{transform:'translateX(19%)',opacity:.48,offset:.68},{transform:'translateX(55%)',opacity:0}],440,0,'ease-in-out');
     if(tab==='calls'){
       play(base,[{transform:'scale(.93) rotate(0deg)'},{transform:'translateY(-1px) scale(1.05) rotate(-13deg)',offset:.38},{transform:'rotate(4deg)',offset:.72},{transform:'none'}],390);
       play(decor,[{transform:'none'},{transform:'translateY(-2px) rotate(7deg)',offset:.45},{transform:'none'}],390);
     }else if(tab==='chats'){
       play(base,[{transform:'scale(.91)'},{transform:'translateY(-3px) scale(1.065)',offset:.39},{transform:'translateY(1px) scale(.99)',offset:.73},{transform:'none'}],420);
       play(decor,[{transform:'none'},{transform:'translateY(-1px) rotate(-7deg)',offset:.30},{transform:'rotate(5deg)',offset:.65},{transform:'none'}],440);
-      fx?.querySelectorAll('.lmwinter-fx-light').forEach((el,i)=>play(el,[{opacity:0,transform:'scale(.85)'},{opacity:1,transform:'scale(1.18)',offset:.38},{opacity:0,transform:'scale(1)'}],240,45+i*42));
+      fx?.querySelectorAll('.lmwinter-fx-light').forEach((el,i)=>play(el,[{opacity:0,transform:'scale(.85)'},{opacity:1,transform:'scale(1.18)',offset:.32},{opacity:.92,transform:'scale(1.08)',offset:.62},{opacity:0,transform:'scale(1)'}],270,45+i*45,'ease-in-out'));
     }else{
       play(base,[{transform:'scale(.94) rotate(0deg)'},{transform:'scale(1.035) rotate(28deg)',offset:.45},{transform:'rotate(-4deg)',offset:.78},{transform:'none'}],430);
       play(decor,[{transform:'none'},{transform:'translateY(-4px) scale(1.08) rotate(-7deg)',offset:.36},{transform:'translateY(1px) rotate(3deg)',offset:.74},{transform:'none'}],440);
     }
-    fx?.querySelectorAll('.lmwinter-fx-star').forEach((el,i)=>play(el,[{opacity:0,transform:'scale(.35)'},{opacity:1,transform:'scale(1.14)',offset:.35},{opacity:.65,offset:.65},{opacity:0,transform:'scale(.9)'}],260,(tab==='chats'?205:115)+i*50));
+    fx?.querySelectorAll('.lmwinter-fx-star').forEach((el,i)=>play(el,[{opacity:0,transform:'scale(.35)'},{opacity:1,transform:'scale(1.14)',offset:.32},{opacity:.85,transform:'scale(1)',offset:.62},{opacity:0,transform:'scale(.9)'}],290,(tab==='chats'?205:115)+i*50,'ease-in-out'));
   }
   prepareDock();
   // Existing click listener runs first, selecting the tab immediately.
