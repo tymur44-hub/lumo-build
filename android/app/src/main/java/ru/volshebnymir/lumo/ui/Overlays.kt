@@ -196,10 +196,9 @@ fun StoryViewer(startUser: String, onClose: () -> Unit) {
     var videoDur by remember(s.id) { mutableLongStateOf(0L) }
     LaunchedEffect(s.id) { AppModel.viewStory(s); progress = 0f }
     val isPaused = paused || manualPause || closing || reply.isNotEmpty() || viewers != null || confirmDelete
-    LaunchedEffect(s.id, isPaused, videoDur) {
-        if (isPaused || (s.kind == "video" && videoDur <= 0)) return@LaunchedEffect
-        val total = if (s.kind == "video") videoDur else 5_000L
-        while (progress < 1f) { delay(50); progress += 50f / total }
+    LaunchedEffect(s.id, isPaused) {
+        if (isPaused || s.kind == "video") return@LaunchedEffect
+        while (progress < 1f) { delay(50); progress += 50f / 5000f }
         next()
     }
     var dragY by remember { mutableFloatStateOf(0f) }
@@ -235,7 +234,16 @@ fun StoryViewer(startUser: String, onClose: () -> Unit) {
                         })
                     }
                 }
-                LaunchedEffect(isPaused) { player.playWhenReady = !isPaused }
+                LaunchedEffect(s.id,isPaused) {
+                    player.playWhenReady = !isPaused
+                    if (!isPaused) {
+                        while (true) {
+                            if (player.playbackState == Player.STATE_ENDED) { next(); break }
+                            if (player.duration > 0) progress=(player.currentPosition.toFloat()/player.duration.toFloat()).coerceIn(0f,1f)
+                            delay(50)
+                        }
+                    }
+                }
                 DisposableEffect(s.id) { onDispose { player.release() } }
                 AndroidView({ PlayerView(it).apply { useController = false; this.player = player } }, Modifier.fillMaxSize(), update = { it.player = player })
             } else AsyncImage(coil.request.ImageRequest.Builder(ctx).data(s.mediaUrl).crossfade(180).build(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -537,16 +545,17 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
             busy = true
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    val raw = MediaUtil.read(ctx, uri) ?: return@withContext null
+                    val raw = if (isVideo && muted) silentStoryVideo(ctx,uri) else MediaUtil.read(ctx, uri)
+                    if(raw==null) return@withContext null
                     if (isVideo) {
-                        val type = ctx.contentResolver.getType(uri) ?: "video/mp4"
+                        val type = if(muted) "video/mp4" else ctx.contentResolver.getType(uri) ?: "video/mp4"
                         Triple(raw, android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: "mp4", type) to JSONObject()
                     } else MediaUtil.jpeg(raw)?.let {
                         val rendered=design.render(it.first) ?: return@withContext null
                         Triple(rendered, "jpg", "image/jpeg") to jsonOf("w" to 720, "h" to 1280)
                     }
                 }
-                if (ok == null) { AppModel.say("Не удалось открыть файл"); busy = false; return@launch }
+                if (ok == null) { AppModel.say(if(isVideo && muted) "Не удалось удалить звук из видео" else "Не удалось открыть файл"); busy = false; return@launch }
                 if (ok.first.first.size > 50 * 1024 * 1024) { AppModel.say("Файл больше 50 МБ"); busy = false; return@launch }
                 val meta = ok.second
                 if (!st.shots) meta.put("noshot", true)
@@ -937,4 +946,42 @@ private fun StoryToolDialog(tool:String,design:StoryPhotoDesign,onClose:()->Unit
             }
         }
     },confirmButton={TextButton(onClick=onClose){Text("Готово")}})
+}
+
+
+/** Copy the video track only; never upload the sound after mute was requested. */
+private fun silentStoryVideo(ctx:android.content.Context,uri:android.net.Uri):ByteArray? {
+    val source=android.media.MediaExtractor()
+    val file=java.io.File.createTempFile("lumo-silent-",".mp4",ctx.cacheDir)
+    var muxer:android.media.MediaMuxer?=null
+    var started=false
+    try {
+        source.setDataSource(ctx,uri,null)
+        val index=(0 until source.trackCount).firstOrNull{source.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/")==true}?:return null
+        val format=source.getTrackFormat(index)
+        source.selectTrack(index)
+        val writer=android.media.MediaMuxer(file.absolutePath,android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        muxer=writer
+        val rot=if(format.containsKey(android.media.MediaFormat.KEY_ROTATION))format.getInteger(android.media.MediaFormat.KEY_ROTATION) else 0
+        if(rot in listOf(0,90,180,270))writer.setOrientationHint(rot)
+        val out=writer.addTrack(format);writer.start();started=true
+        val capacity=if(format.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE))format.getInteger(android.media.MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(1024*1024,24*1024*1024) else 12*1024*1024
+        val bytes=java.nio.ByteBuffer.allocateDirect(capacity)
+        val info=android.media.MediaCodec.BufferInfo()
+        var firstTime=-1L
+        while(true){
+            bytes.clear()
+            val n=source.readSampleData(bytes,0)
+            if(n<0)break
+            if(n>capacity)return null
+            val t=source.sampleTime
+            if(firstTime<0)firstTime=t
+            info.set(0,n,(t-firstTime).coerceAtLeast(0L),if(source.sampleFlags and android.media.MediaExtractor.SAMPLE_FLAG_SYNC != 0) android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+            writer.writeSampleData(out,bytes,info)
+            if(!source.advance())break
+        }
+        writer.stop();started=false;writer.release();muxer=null
+        return file.takeIf{it.length()>0 && it.length()<=50L*1024*1024}?.readBytes()
+    }catch(_:Exception){return null}
+    finally{runCatching{source.release()};runCatching{if(started)muxer?.stop();muxer?.release()};file.delete()}
 }

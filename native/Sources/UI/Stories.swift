@@ -89,6 +89,7 @@ struct StoryViewer: View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @State private var reply = ""
     @State private var player: AVPlayer?
+    @State private var loadTask: Task<Void, Never>?
     @State private var loaded = false
     @State private var dragY: CGFloat = 0
     @State private var viewers: ViewersList?
@@ -176,8 +177,8 @@ struct StoryViewer: View {
             }
         }
         .mask(RoundedRectangle(cornerRadius: dragY > 0 ? 28 : 0, style: .continuous).ignoresSafeArea())
-        .scaleEffect(reducedMotion ? 1 : (entered && !closing ? 1 - min(0.18, dragY / 1400) : 0.91))
-        .opacity(entered && !closing ? 1 : 0)
+        .scaleEffect(reducedMotion ? 1 : (entered ? 1 - min(0.18, dragY / 1400) : 0.91))
+        .opacity(entered ? 1 : 0)
         .offset(y: reducedMotion ? 0 : dragY)
         .background(StoryClearBackground())
         .onAppear {
@@ -188,7 +189,7 @@ struct StoryViewer: View {
         }
         .onReceive(tick) { _ in step() }
         .onChange(of: isPaused) { value in if value { player?.pause() } else { player?.play() } }
-        .onDisappear { player?.pause(); player = nil }
+        .onDisappear { loadTask?.cancel(); loadTask = nil; player?.pause(); player = nil }
         .sheet(item: $viewers, onDismiss: { paused = false }) { v in
             ViewersSheet(rows: v.rows)
         }
@@ -203,15 +204,16 @@ struct StoryViewer: View {
 
     private func closeFlow() {
         guard !closing else { return }
-        closing = true; player?.pause()
+        closing = true; loadTask?.cancel(); player?.pause()
         if reducedMotion { dismiss(); return }
         withAnimation(.easeOut(duration: 0.22)) { entered = false }
         Task { try? await Task.sleep(nanoseconds: 220_000_000); dismiss() }
     }
 
     @ViewBuilder private func media(_ s: StoryItem) -> some View {
-        if s.kind == "video", let p = player {
-            PlayerLayerView(player: p, fill: false)
+        if s.kind == "video" {
+            if let p = player { PlayerLayerView(player: p, fill: false) }
+            else { ProgressView().tint(.white) }
         } else if let u = URL(string: s.mediaURL) {
             CachedImage(url: u) { img in img.resizable().scaledToFit() } placeholder: { ProgressView().tint(.white) }
         }
@@ -278,6 +280,7 @@ struct StoryViewer: View {
     private func show() {
         progress = 0
         loaded = false
+        loadTask?.cancel(); loadTask = nil
         player?.pause()
         player = nil
         guard let s = item else { return }
@@ -285,9 +288,9 @@ struct StoryViewer: View {
         if s.kind == "video", let u = URL(string: s.mediaURL) {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
             // видео скачивается один раз и потом играет с телефона
-            Task {
+            loadTask = Task {
                 let lu = await MediaCache.shared.fetch(u)
-                guard item?.id == s.id else { return }
+                guard !Task.isCancelled, !closing, item?.id == s.id else { return }
                 let p = AVPlayer(url: lu)
                 player = p
                 if !isPaused { p.play() }
@@ -694,7 +697,7 @@ struct AddStoryView: View {
     private func resetEditor() {
         design = StoryPhotoDesign(); drawing = false; tool = nil; cameraOpen = false
         editPlayer?.pause(); editPlayer = nil
-        data = nil; image = nil; videoURL = nil; pick = nil; isVideo = false; caption = ""
+        data = nil; image = nil; videoURL = nil; pick = nil; isVideo = false; caption = ""; muted = false
     }
 
     private func load(_ item: PhotosPickerItem) async {
@@ -733,7 +736,13 @@ struct AddStoryView: View {
         Task {
             var payload = d
             var thumb: Data? = nil
-            if isVideo, let v = videoURL { thumb = await StoryThumb.make(v) }
+            if isVideo, let v = videoURL {
+                thumb = await StoryThumb.make(v)
+                if muted {
+                    guard let silent = await StorySilentVideo.export(v) else { busy = false; model.say("Не удалось удалить звук из видео"); return }
+                    payload = silent
+                }
+            }
             if !isVideo {
                 let rendered = await Task.detached(priority: .userInitiated) { photoDesign.render(d) }.value
                 guard let rendered else { busy = false; model.say("Не удалось обработать фото"); return }
@@ -955,6 +964,7 @@ private struct StoryPhotoCanvas: View {
     let image: UIImage
     @Binding var design: StoryPhotoDesign
     let drawing: Bool
+    @State private var strokeIndex: Int?
     var body: some View {
         GeometryReader { geo in
             let size=geo.size
@@ -984,14 +994,41 @@ private struct StoryPhotoCanvas: View {
                 }
                 if drawing {
                     Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("storyDesign")).onChanged { v in
-                        if design.strokes.isEmpty || v.translation == .zero { if design.strokes.count < 50 { design.strokes.append([point(v.location,size)]) } }
-                        else if let i=design.strokes.indices.last,design.strokes[i].count<600 { design.strokes[i].append(point(v.location,size)) }
-                    })
+                        if strokeIndex == nil {
+                            if design.strokes.count < 50 { design.strokes.append([point(v.location,size)]); strokeIndex = design.strokes.indices.last }
+                        } else if let i=strokeIndex, design.strokes.indices.contains(i), design.strokes[i].count<600 { design.strokes[i].append(point(v.location,size)) }
+                    }.onEnded { _ in strokeIndex = nil })
                 }
             }.coordinateSpace(name:"storyDesign").clipped()
         }
     }
     private func point(_ p: CGPoint,_ size:CGSize) -> CGPoint {
         CGPoint(x:max(0,min(1,p.x/max(1,size.width))),y:max(0,min(1,p.y/max(1,size.height))))
+    }
+}
+
+
+/// Remove the actual audio track before uploading. A failure never publishes the original sound.
+private enum StorySilentVideo {
+    static func export(_ url: URL) async -> Data? {
+        let asset = AVURLAsset(url: url)
+        do {
+            guard let source = try await asset.loadTracks(withMediaType: .video).first else { return nil }
+            let duration = try await asset.load(.duration)
+            let composition = AVMutableComposition()
+            guard let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
+            try track.insertTimeRange(CMTimeRange(start: .zero, duration: duration), of: source, at: .zero)
+            track.preferredTransform = try await source.load(.preferredTransform)
+            guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough),
+                exporter.supportedFileTypes.contains(.mov) else { return nil }
+            let out = FileManager.default.temporaryDirectory.appendingPathComponent("lumo-silent-\(UUID().uuidString).mov")
+            defer { try? FileManager.default.removeItem(at:out) }
+            exporter.outputURL = out; exporter.outputFileType = .mov
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                exporter.exportAsynchronously { continuation.resume() }
+            }
+            guard exporter.status == .completed else { return nil }
+            return try Data(contentsOf:out)
+        } catch { return nil }
     }
 }
