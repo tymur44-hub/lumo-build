@@ -376,6 +376,7 @@ struct FloatingTabBar: View {
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
         .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { width = $0 } })
          .lumoGlass(Capsule())
+        .overlay(alignment: .top) { SeasonalDockEdges() }
         .shadow(color: .black.opacity(0.16), radius: 10, y: 6)
         .contentShape(Capsule())
         .gesture(
@@ -440,10 +441,13 @@ struct TabBarItem: View {
     @State private var bump = false
     @State private var spin: Double = 0
     @State private var tilt: Double = 0
+    @ObservedObject private var decorRC = RemoteConfig.shared
+    @AppStorage("lm_decor_enabled") private var decorEnabled = true
+    private var decorated: Bool { decorEnabled && DecorManifest(decorRC.cfg)?.dock == true }
 
     var body: some View {
         VStack(spacing: 2) {
-            icon
+            SeasonalDockIcon(tab: t, lit: lit, pop: pop, base: icon)
                 .frame(height: 28)
                 .scaleEffect(bump ? 1.12 : 1)
                 .offset(y: bump && t == .contacts ? -3 : 0)
@@ -462,7 +466,7 @@ struct TabBarItem: View {
                     .offset(x: 20, y: -2)
             }
         }
-        .onChange(of: pop) { _ in animate() }
+        .onChange(of: pop) { _ in if !decorated { animate() } }
     }
 
     @ViewBuilder private var icon: some View {

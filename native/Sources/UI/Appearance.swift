@@ -115,6 +115,7 @@ struct AppearanceView: View {
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: look.accent)
                 .padding(.horizontal, 14)
 
+                SeasonalSettings()
                 SectionTitle(text: "Тема")
                 HStack(spacing: 6) {
                     themeButton("light", "Светлая", "sun.max.fill")

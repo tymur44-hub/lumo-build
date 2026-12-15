@@ -221,7 +221,10 @@ struct MainView: View {
         if split {
             HStack(spacing: 0) {
                 ZStack(alignment: .bottom) {
-                    ChatListView(sidebar: true)
+                    VStack(spacing: 0) {
+                        if !model.chatSearchActive { SeasonalHeader() }
+                        ChatListView(sidebar: true)
+                    }
                     FloatingTabBar(tab: $model.tab,
                                    chatsBadge: model.chats.filter { !$0.muted }.reduce(0) { $0 + $1.unread },
                                    settingsBadge: 0)
@@ -240,6 +243,7 @@ struct MainView: View {
         ZStack(alignment: .bottom) {
             VStack(spacing: 0) {
                 if model.tab != .chats { VoicePlaybackBar() }
+                if tabBarVisible && (model.tab != .settings || model.settingsPath.isEmpty) { SeasonalHeader() }
                 Group {
                     switch model.tab {
                     case .chats: ChatListView()

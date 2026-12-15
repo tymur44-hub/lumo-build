@@ -425,7 +425,7 @@ struct GiftsView: View {
                 }.padding(4).lumoGlass(Capsule()).padding(.horizontal, 14)
                 CatalogGrid(rarityFilter: catalogFilter) { pick = $0 }
                 if !store.mine.isEmpty {
-                    Text("МОИ ПОДАРКИ").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.muted).padding(.horizontal, 20).padding(.top, 10)
+                    HStack(spacing: 5) { SeasonalGiftMark(); Text("МОИ ПОДАРКИ").font(.system(size: 12, weight: .bold)).foregroundColor(Theme.muted) }.padding(.horizontal, 20).padding(.top, 10)
                     OwnedGrid(list: store.mine) { view = $0 }
                 }
             }

@@ -33,6 +33,7 @@ struct StoriesBar: View {
                             AvatarView(name: model.me?.name ?? "", url: model.me?.avatarURL, color: model.me?.color ?? 0, size: 58)
                                 .padding(4)
                                 .overlay(Circle().strokeBorder(Theme.a1.opacity(0.65), style: StrokeStyle(lineWidth: 2, dash: mine == nil ? [5, 4] : [])))
+                                .overlay { SeasonalStoryRing() }
                         }.buttonStyle(.plain)
                         Button { add() } label: {
                             Image(systemName: "plus").font(.system(size: 12, weight: .bold)).foregroundColor(.white)
