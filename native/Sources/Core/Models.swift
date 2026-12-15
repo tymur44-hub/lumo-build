@@ -323,6 +323,14 @@ struct Message: Identifiable, Equatable {
     var isVideoCall: Bool { meta.bool("video") }
 
     static func previewText(kind: String, body: String?) -> String {
+        // Preserve the wire format and map cards; only the display preview is shortened.
+        if kind == "text", let special = SpecialMsg.parse(body) {
+            switch special {
+            case .location: return "Поделились геопозицией"
+            case .live: return "Геопозиция в реальном времени"
+            case .contact: break
+            }
+        }
         let b = (body ?? "").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
             .replacingOccurrences(of: "`", with: "").replacingOccurrences(of: "~~", with: "")
             .replacingOccurrences(of: #"\|\|[^|\n]+\|\|"#, with: "▒▒▒▒", options: .regularExpression)

@@ -88,6 +88,7 @@ struct ChatView: View {
     @State private var scrollInfo = ChatScrollInfo()
     @State private var scrollOwner: String?
     @State private var reopeningHistory = false
+    @State private var initialHistoryReady = false
     @State private var sendMenu = false
     @State private var showBubSheet = false
     @State private var showWall = false
@@ -287,10 +288,11 @@ struct ChatView: View {
             if !peek && model.openChatId == chatId { model.openChatId = nil }
         }
         .task {
-            if model.demo != nil { return }
+            if model.demo != nil { initialHistoryReady = true; return }
             let remembered = !peek && (reopeningHistory || ChatScrollMemory.recent(model.myId, chatId) != nil)
             let prepared = !peek && PeekNavigationHandoff.take(owner: model.myId, chat: chatId) && model.messages[chatId] != nil
             if !prepared { await model.loadMessages(chatId, preserveHistory: remembered) }
+            guard !Task.isCancelled else { return }
             if !peek { model.markRead(chatId); applyPending() }
             // Сдерживаем автоматическую прокрутку только на время восстановления, а не навсегда.
             if reopeningHistory {
@@ -298,6 +300,7 @@ struct ChatView: View {
                 reopeningHistory = false
                 if let id = restoreSpot?.id, !feed.contains(where: { $0.id == id }) { restoreSpot = nil }
             }
+            initialHistoryReady = true
             if let p = chat?.peerId, chat?.isPrivate == true { await dnd.loadPeers([p]) }
             if !peek { await model.loadViews(chatId) }
             if let p = chat?.peerId { await model.refreshProfile(p) }
@@ -789,6 +792,7 @@ struct ChatView: View {
                         ProgressView()
                             .padding(12)
                             .onAppear { loadOlder() }
+                            .onChange(of: initialHistoryReady) { ready in if ready { loadOlder() } }
                     }
                 }
                 .padding(.horizontal, 8)
@@ -814,7 +818,9 @@ struct ChatView: View {
             .onChange(of: model.messages[chatId]?.count ?? 0) { _ in tryRestore(proxy) }
             .onChange(of: model.messages[chatId]?.last?.id) { _ in
                 refreshMentions()
-                if showSearch || restoreSpot != nil || restoringScroll { return }
+                // The inverted list starts at the latest message already. Initial cache/server
+                // hydration is not a new outgoing message and must not animate a second scroll.
+                if !initialHistoryReady || showSearch || restoreSpot != nil || restoringScroll { return }
                 if model.messages[chatId]?.last?.senderId == model.myId && !reopeningHistory {
                     withAnimation(Motion.snappy) { proxy.scrollTo("bottom", anchor: .top) }
                 } else if !atBottom {
@@ -934,7 +940,7 @@ struct ChatView: View {
     }
 
     private func loadOlder() {
-        guard !loadingOlder, !jumpingSearch else { return }
+        guard initialHistoryReady, !loadingOlder, !jumpingSearch else { return }
         loadingOlder = true
         Task {
             await model.loadMessages(chatId, older: true)

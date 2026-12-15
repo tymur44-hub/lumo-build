@@ -117,6 +117,7 @@ struct ChatListView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
                 if !model.chatSearchActive {
+                    SeasonalHeader()
                     header.padding(.horizontal, 14).padding(.top, 6)
                     if spread > 0 && rcfg.on("stories") {
                         StoriesBar(open: { storyStart = $0 }, add: { addStory = true }, menu: { archiveMode = $0 })
@@ -812,7 +813,7 @@ struct ChatPreviewCard: View {
                     let mine = m.senderId == model.myId
                     HStack {
                         if mine { Spacer(minLength: 40) }
-                        Text((m.body ?? "").isEmpty ? Message.previewText(kind: m.kind, body: m.body) : String((m.body ?? "").prefix(160)))
+                        Text(String(Message.previewText(kind: m.kind, body: m.body).prefix(160)))
                             .font(.system(size: 15)).foregroundColor(mine ? .white : Theme.text).lineLimit(4)
                             .padding(.horizontal, 12).padding(.vertical, 7)
                             .background(mine ? AnyShapeStyle(Theme.out) : AnyShapeStyle(Theme.panel), in: RoundedRectangle(cornerRadius: 18))
