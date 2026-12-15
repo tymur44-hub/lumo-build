@@ -19,6 +19,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.draw.blur
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.Animatable
@@ -526,6 +528,9 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
     var tool by remember { mutableStateOf("") }
     var drawing by remember { mutableStateOf(false) }
     var creative by remember { mutableStateOf(false) }
+    var cleanPreview by remember { mutableStateOf(false) }
+    var heldPreview by remember { mutableStateOf(false) }
+    fun toggleFrame(){if(isVideo)videoOptions.fillFrame=!videoOptions.fillFrame else {design.fillFrame=!design.fillFrame;design.zoom=1f;design.angle=0f;design.offset=Offset.Zero}}
     var musicRequest by remember { mutableIntStateOf(0) }
     val musicPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){u->if(u!=null){runCatching{ctx.contentResolver.takePersistableUriPermission(u,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)};videoOptions.music=u}}
     BackHandler(!share) { if(layers.selected!=null)layers.clear() else onRetake() }
@@ -536,25 +541,27 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
     LaunchedEffect(share,busy) { player?.playWhenReady = !share && !busy }
     LaunchedEffect(muted,videoOptions.volume) { player?.volume = if (muted) 0f else videoOptions.volume }
     LaunchedEffect(videoOptions.speed) { player?.setPlaybackSpeed(videoOptions.speed) }
-    Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=6.dp,vertical=4.dp)) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(22.dp)).background(Color(0xFF141414))) {
+    Column(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal=6.dp,vertical=4.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF141414))) {
             Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
                 BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
                     val canvasWidth=minOf(maxWidth,maxHeight*9f/16f)
-                    Box(Modifier.width(canvasWidth).aspectRatio(9f/16f).clip(RoundedCornerShape(20.dp))){
-                        if(player!=null)AndroidView({ PlayerView(it).apply { useController=false;this.player=player } },Modifier.fillMaxSize())
+                    Box(Modifier.width(canvasWidth).aspectRatio(9f/16f).clip(RoundedCornerShape(20.dp))
+                        .pointerInput(uri){detectTransformGestures{_,pan,zoom,rotation->if(!isVideo&&layers.selected==null&&!drawing&&!cleanPreview&&!heldPreview){design.zoom=(design.zoom*zoom).coerceIn(.35f,5f);design.angle+=rotation;design.offset=Offset((design.offset.x+pan.x/size.width.coerceAtLeast(1)).coerceIn(-1f,1f),(design.offset.y+pan.y/size.height.coerceAtLeast(1)).coerceIn(-1f,1f))}}}
+                        .pointerInput(uri,cleanPreview,drawing){detectTapGestures(onDoubleTap={if(layers.selected==null&&!drawing)toggleFrame()},onPress={if(layers.selected==null&&!drawing){val job=scope.launch{delay(450);heldPreview=true};try{tryAwaitRelease()}finally{job.cancel();heldPreview=false}}})}){
+                        if(player!=null)AndroidView({ PlayerView(it).apply { useController=false;this.player=player;resizeMode=if(videoOptions.fillFrame)androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT } },Modifier.fillMaxSize(),update={it.resizeMode=if(videoOptions.fillFrame)androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT})
                         else StoryPhotoCanvas(uri,design,drawing,Modifier.fillMaxSize())
-                        StoryLayerCanvas(layers,!drawing,Modifier.fillMaxSize())
+                        StoryLayerCanvas(layers,!drawing&&!cleanPreview&&!heldPreview,Modifier.fillMaxSize())
                     }
                 }
             }
-            RoundIcon(Icons.Filled.Close, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f), modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)) { onRetake() }
-            if (isVideo) RoundIcon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f),
+            if(!heldPreview)Row(Modifier.align(Alignment.TopEnd).padding(8.dp),horizontalArrangement=Arrangement.spacedBy(5.dp)){RoundIcon(if(cleanPreview)Icons.Filled.VisibilityOff else Icons.Filled.Visibility,size=36.dp,tint=Color.White,bg=Color.Black.copy(alpha=.45f)){layers.clear();cleanPreview=!cleanPreview};if(!cleanPreview)RoundIcon(Icons.Filled.Close,size=36.dp,tint=Color.White,bg=Color.Black.copy(alpha=.45f)){onRetake()}}
+            if (!cleanPreview&&!heldPreview&&isVideo) RoundIcon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f),
                 modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) { muted = !muted }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha=.28f)).padding(8.dp)){
-        StoryLayerToolbar(layers)
-        if(layers.editing==null){
+        if(!cleanPreview&&!heldPreview)Column(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
+        if(layers.selected!=null)StoryLayerToolbar(layers)
+        else if(layers.editing==null){
         if (isVideo) {
             StoryVideoTools(videoOptions,duration,uri,onSeek={s->player?.seekTo((s*1000).toLong())},onSave={
                 if(!busy){busy=true;scope.launch{
@@ -564,22 +571,19 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
                     if(saved){AppModel.say("Черновик сохранён");onClose()}else AppModel.say("Не удалось сохранить черновик")
                 }}
             })
-        } else {
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                StoryEditorTool(Icons.Filled.Filter,"Фильтры",Modifier.weight(1f)){tool="filters"}
-                StoryEditorTool(if(drawing)Icons.Filled.Check else Icons.Filled.Edit,if(drawing)"Готово" else "Рисовать",Modifier.weight(1f)){layers.clear();drawing=!drawing}
-                if(drawing) StoryEditorTool(Icons.Filled.Undo,"Отменить",Modifier.weight(1f)){if(design.strokes.isNotEmpty())design.strokes.removeAt(design.strokes.lastIndex)}
-            }
         }
-        Row(Modifier.fillMaxWidth().pointerInput(Unit){var dy=0f;detectVerticalDragGestures(onDragStart={dy=0f},onDragEnd={if(dy< -20f)creative=true}){change,d->change.consume();dy+=d}}.bouncy{creative=true}.padding(6.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.KeyboardArrowUp,null,tint=Color.White);Text("Добавить элементы",color=Color.White,fontSize=11.sp)}
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+            RoundIcon(Icons.Filled.AspectRatio,size=35.dp,tint=Color.White,bg=Color.White.copy(alpha=.12f)){toggleFrame()}
+            if(!isVideo){RoundIcon(Icons.Filled.Filter,size=35.dp,tint=Color.White,bg=Color.White.copy(alpha=.12f)){tool="filters"};RoundIcon(if(drawing)Icons.Filled.Check else Icons.Filled.Edit,size=35.dp,tint=Color.White,bg=Color.White.copy(alpha=.12f)){layers.clear();drawing=!drawing};if(drawing)RoundIcon(Icons.Filled.Undo,size=35.dp,tint=Color.White,bg=Color.White.copy(alpha=.12f)){if(design.strokes.isNotEmpty())design.strokes.removeAt(design.strokes.lastIndex)}}
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha=.10f)).pointerInput(Unit){var dy=0f;detectVerticalDragGestures(onDragStart={dy=0f},onDragEnd={if(dy< -20f)creative=true}){change,d->change.consume();dy+=d}}.bouncy{creative=true}.padding(8.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.KeyboardArrowUp,null,tint=Color.White,modifier=Modifier.size(18.dp));Text("Элементы",color=Color.White,fontSize=12.sp)}
+        }
         Spacer(Modifier.height(4.dp))
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 12.dp)) {
-            if (caption.isEmpty()) Text("Добавить подпись…", color = Color.White.copy(alpha = 0.5f))
-            BasicTextField(caption, { caption = it.take(300) }, textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Color.White), maxLines = 4, modifier = Modifier.fillMaxWidth())
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF292929)).border(1.dp,Color.White.copy(alpha=.12f),RoundedCornerShape(22.dp)).padding(horizontal=15.dp,vertical=9.dp)) {
+            if (caption.isEmpty()) Text("Добавить подпись…", color = Color.White.copy(alpha = 0.70f))
+            BasicTextField(caption, { caption = it.take(300) }, textStyle = TextStyle(color = Color.White, fontSize = 16.sp), cursorBrush = SolidColor(Color.White), maxLines = 2, modifier = Modifier.fillMaxWidth())
         }
-        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, tint = Color.White, bg = Color.White.copy(alpha = 0.12f)) { onRetake() }
             Spacer(Modifier.weight(1f))
             Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF9573EF),Color(0xFF7653DB)))).bouncy { layers.clear();drawing=false;share = true }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("ДАЛЕЕ", color = Color.White, fontWeight = FontWeight.Bold)
@@ -931,6 +935,10 @@ private class StoryPhotoDesign {
     var textColor by mutableIntStateOf(0)
     var align by mutableIntStateOf(1)
     var filter by mutableIntStateOf(0)
+    var fillFrame by mutableStateOf(true)
+    var zoom by mutableFloatStateOf(1f)
+    var angle by mutableFloatStateOf(0f)
+    var offset by mutableStateOf(Offset.Zero)
     var textPos by mutableStateOf(Offset(.5f,.55f))
     var stickerPos by mutableStateOf(Offset(.5f,.30f))
     val strokes=mutableStateListOf<List<Offset>>()
@@ -939,14 +947,19 @@ private class StoryPhotoDesign {
         fun saturation(i:Int)=listOf(1f,1.45f,0f,.65f)[i.coerceIn(0,3)]
     }
     fun render(data:ByteArray,layers:List<StoryLayer> = emptyList()):ByteArray? {
-        val src=android.graphics.BitmapFactory.decodeByteArray(data,0,data.size)?:return null
+        val src=if(android.os.Build.VERSION.SDK_INT>=28)runCatching{android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))){decoder,_,_->decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE}}.getOrNull() ?: android.graphics.BitmapFactory.decodeByteArray(data,0,data.size) else android.graphics.BitmapFactory.decodeByteArray(data,0,data.size)
+        if(src==null)return null
         val out=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
         try {
             val c=android.graphics.Canvas(out);c.drawColor(AColor.BLACK)
-            val k=minOf(720f/src.width,1280f/src.height);val w=src.width*k;val h=src.height*k
+            val sx=720f/src.width;val sy=1280f/src.height;val k=(if(fillFrame)maxOf(sx,sy)else minOf(sx,sy))*zoom;val w=src.width*k;val h=src.height*k
             val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
             paint.colorFilter=android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply{setSaturation(saturation(filter))})
-            c.drawBitmap(src,null,android.graphics.RectF((720-w)/2,(1280-h)/2,(720+w)/2,(1280+h)/2),paint)
+            val soft=Bitmap.createBitmap(18,32,Bitmap.Config.ARGB_8888);val bg=android.graphics.Canvas(soft);val bk=maxOf(18f/src.width,32f/src.height);val bw=src.width*bk;val bh=src.height*bk
+            bg.drawBitmap(src,null,android.graphics.RectF((18-bw)/2,(32-bh)/2,(18+bw)/2,(32+bh)/2),paint)
+            paint.colorFilter=null;c.drawBitmap(soft,null,android.graphics.RectF(0f,0f,720f,1280f),paint);soft.recycle();c.drawColor(0x47000000)
+            paint.colorFilter=android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply{setSaturation(saturation(filter))})
+            c.save();c.translate(720*(.5f+offset.x),1280*(.5f+offset.y));c.rotate(angle);c.drawBitmap(src,null,android.graphics.RectF(-w/2,-h/2,w/2,h/2),paint);c.restore()
             paint.colorFilter=null;paint.color=AColor.WHITE;paint.style=android.graphics.Paint.Style.STROKE;paint.strokeWidth=7f;paint.strokeCap=android.graphics.Paint.Cap.ROUND;paint.strokeJoin=android.graphics.Paint.Join.ROUND
             strokes.toList().forEach { line -> if(line.size>1){val path=android.graphics.Path().apply{moveTo(line[0].x*720,line[0].y*1280);line.drop(1).forEach{lineTo(it.x*720,it.y*1280)}};c.drawPath(path,paint)} }
             if(text.isNotBlank()){
@@ -970,7 +983,9 @@ private fun StoryPhotoCanvas(uri:android.net.Uri,design:StoryPhotoDesign,drawing
     BoxWithConstraints(modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
         val w=maxWidth;val h=maxHeight
         val matrix=remember(design.filter){ColorMatrix().apply{setToSaturation(StoryPhotoDesign.saturation(design.filter))}}
-        AsyncImage(uri,null,Modifier.fillMaxSize(),contentScale=ContentScale.Fit,colorFilter=ColorFilter.colorMatrix(matrix))
+        AsyncImage(uri,null,Modifier.fillMaxSize().blur(24.dp),contentScale=ContentScale.Crop,colorFilter=ColorFilter.colorMatrix(matrix))
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.28f)))
+        AsyncImage(uri,null,Modifier.fillMaxSize().graphicsLayer{scaleX=design.zoom;scaleY=design.zoom;rotationZ=design.angle;translationX=design.offset.x*size.width;translationY=design.offset.y*size.height},contentScale=if(design.fillFrame)ContentScale.Crop else ContentScale.Fit,colorFilter=ColorFilter.colorMatrix(matrix))
         Canvas(Modifier.fillMaxSize()){
             design.strokes.forEach{line->line.zipWithNext().forEach{(p,q)->drawLine(Color.White,Offset(p.x*size.width,p.y*size.height),Offset(q.x*size.width,q.y*size.height),strokeWidth=size.width*7/720,cap=StrokeCap.Round)}}
         }

@@ -209,9 +209,11 @@ fun StoryLayerToolbar(state:StoryLayerState){
         val layer=state.active
         if(layer!=null){
             val id=layer.id
+            var advanced by remember(id){mutableStateOf(false)}
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF242432)).padding(6.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){
                 Row(Modifier.fillMaxWidth().padding(horizontal=4.dp),verticalAlignment=Alignment.CenterVertically){
                     Text(if(layer.sticker)"Стикер" else "Текст",color=Color.White.copy(alpha=.65f),fontSize=12.sp,modifier=Modifier.weight(1f))
+                    LayerAction(if(advanced)Icons.Filled.KeyboardArrowDown else Icons.Filled.MoreHoriz,"Дополнительные инструменты"){advanced=!advanced}
                     Text(if(state.editing==id)"Готово" else "Снять выделение",color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Bold,
                         modifier=Modifier.clip(CircleShape).background(if(state.editing==id)P.a1 else Color.Transparent).bouncy{if(state.editing==id)state.editing=null else state.clear()}.padding(horizontal=10.dp,vertical=6.dp))
                 }
@@ -222,7 +224,7 @@ fun StoryLayerToolbar(state:StoryLayerState){
                     LayerAction(Icons.Filled.FormatAlignCenter,"Выравнивание"){state.update(id){it.copy(alignment=(it.alignment+1)%3)}}
                     LayerAction(Icons.Filled.FormatColorFill,"Фон"){state.update(id){it.copy(background=!it.background)}}
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                if(advanced||layer.sticker)Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp)){
                     LayerAction(Icons.Filled.ZoomOut,"Уменьшить"){state.update(id){it.copy(scale=(it.scale/1.15f).coerceAtLeast(.25f))}}
                     LayerAction(Icons.Filled.ZoomIn,"Увеличить"){state.update(id){it.copy(scale=(it.scale*1.15f).coerceAtMost(4f))}}
                     LayerAction(Icons.Filled.RotateLeft,"Повернуть влево"){state.update(id){it.copy(angle=it.angle-15f)}}

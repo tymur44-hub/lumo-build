@@ -88,11 +88,12 @@ class StoryVideoOptions {
         if(layers.isNotEmpty())return layers.toList()
         return buildList {if(title.isNotBlank())add(StoryLayer(text=title,y=.75f));if(sticker.isNotBlank())add(StoryLayer(text=sticker,sticker=true,y=.85f))}
     }
+    var fillFrame by mutableStateOf(true)
     var fade by mutableStateOf(true)
     var music by mutableStateOf<Uri?>(null)
     val clips=mutableStateListOf<StoryVideoClip>()
     fun toJson():JSONObject=JSONObject().put("start",start.toDouble()).put("end",end.toDouble()).put("speed",speed.toDouble()).put("volume",volume.toDouble()).put("musicVolume",musicVolume.toDouble())
-        .put("brightness",brightness.toDouble()).put("contrast",contrast.toDouble()).put("saturation",saturation.toDouble()).put("cover",cover.toDouble()).put("title",title).put("sticker",sticker).put("fade",fade)
+        .put("brightness",brightness.toDouble()).put("contrast",contrast.toDouble()).put("saturation",saturation.toDouble()).put("cover",cover.toDouble()).put("title",title).put("sticker",sticker).put("fade",fade).put("fillFrame",fillFrame)
         .put("layers",JSONArray().apply{layers.forEach{put(it.json())}})
         .put("music",music?.toString() ?: "").put("clips",JSONArray().apply{clips.forEach{put(JSONObject().put("uri",it.uri.toString()).put("photo",it.photo))}})
     companion object {
@@ -100,7 +101,7 @@ class StoryVideoOptions {
             start=j.optDouble("start",0.0).toFloat();end=j.optDouble("end",60.0).toFloat();speed=j.optDouble("speed",1.0).toFloat()
             volume=j.optDouble("volume",1.0).toFloat();musicVolume=j.optDouble("musicVolume",.55).toFloat()
             brightness=j.optDouble("brightness",0.0).toFloat();contrast=j.optDouble("contrast",0.0).toFloat();saturation=j.optDouble("saturation",0.0).toFloat();cover=j.optDouble("cover",0.0).toFloat()
-            title=j.optString("title");sticker=j.optString("sticker");fade=j.optBoolean("fade",true);music=j.optString("music").takeIf{it.isNotBlank()}?.let{Uri.parse(it)}
+            title=j.optString("title");sticker=j.optString("sticker");fade=j.optBoolean("fade",true);fillFrame=j.optBoolean("fillFrame",true);music=j.optString("music").takeIf{it.isNotBlank()}?.let{Uri.parse(it)}
             val ls=j.optJSONArray("layers") ?: JSONArray();for(i in 0 until ls.length().coerceAtMost(20)){layers.add(StoryLayer.from(ls.getJSONObject(i)))}
             val a=j.optJSONArray("clips") ?: JSONArray();for(i in 0 until a.length()){val c=a.getJSONObject(i);clips.add(StoryVideoClip(Uri.parse(c.getString("uri")),c.optBoolean("photo")))}
         }
@@ -127,14 +128,13 @@ fun StoryVideoTools(o:StoryVideoOptions,duration:Float,source:Uri,onSeek:(Float)
     }
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
         StoryTrimStrip(o,duration,source,onSeek)
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF242432)).bouncy{expanded=!expanded}.padding(11.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(Icons.Filled.Movie,null,tint=Color.White);Spacer(Modifier.width(8.dp));Text("Параметры",color=Color.White,fontWeight=FontWeight.Bold)
-            }
-            RoundIcon(Icons.Filled.Save,tint=Color.White,bg=Color(0xFF242432)){onSave()}
-            RoundIcon(Icons.Filled.Add,tint=Color.White,bg=Color(0xFF242432)){if(o.clips.size<5)addClip.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))}
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Spacer(Modifier.weight(1f))
+            RoundIcon(Icons.Filled.Tune,size=35.dp,tint=Color.White,bg=Color(0xFF242432)){expanded=!expanded}
+            RoundIcon(Icons.Filled.Save,size=35.dp,tint=Color.White,bg=Color(0xFF242432)){onSave()}
+            RoundIcon(Icons.Filled.Add,size=35.dp,tint=Color.White,bg=Color(0xFF242432)){if(o.clips.size<5)addClip.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))}
         }
-        if(o.clips.isNotEmpty())Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+        if(expanded&&o.clips.isNotEmpty())Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
             Text("Основной клип",color=Color.White,fontSize=11.sp,modifier=Modifier.clip(RoundedCornerShape(10.dp)).background(P.a1).padding(8.dp))
             o.clips.toList().forEachIndexed{i,c->
                 Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF242432)).padding(8.dp),verticalAlignment=Alignment.CenterVertically){
@@ -143,8 +143,9 @@ fun StoryVideoTools(o:StoryVideoOptions,duration:Float,source:Uri,onSeek:(Float)
                 }
             }
         }
-        AnimatedVisibility(expanded,enter=expandVertically()+fadeIn(),exit=shrinkVertically()+fadeOut()){
-            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        if(expanded)androidx.compose.ui.window.Dialog(onDismissRequest={expanded=false}){
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0xFF242432)).padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){Text("Параметры видео",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={expanded=false}){Text("Готово",color=Color.White)}}
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
                     listOf("Переходы","Скорость","Звук","Цвет","Текст","Обложка").forEachIndexed{i,t->
                         Text(t,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.clip(CircleShape).background(if(tab==i)P.a1 else Color(0xFF242432)).bouncy{tab=i}.padding(horizontal=11.dp,vertical=8.dp))
@@ -225,7 +226,7 @@ object StoryVideoExport {
             val b=MediaItem.Builder().setUri(c.uri)
             if(c.photo)b.setMimeType("image/jpeg").setImageDurationMs(3000)
             else b.setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs((start*1000).toLong()).setEndPositionMs((end*1000).toLong()).build())
-            val video=mutableListOf<Effect>(Presentation.createForWidthAndHeight(720,1280,Presentation.LAYOUT_SCALE_TO_FIT))
+            val video=mutableListOf<Effect>(Presentation.createForWidthAndHeight(720,1280,if(o.fillFrame)Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP else Presentation.LAYOUT_SCALE_TO_FIT))
             val audio=mutableListOf<AudioProcessor>()
             if(o.speed!=1f){video.add(SpeedChangeEffect(o.speed));audio.add(SonicAudioProcessor().apply{setSpeed(o.speed)})}
             if(!muted && o.volume!=1f)audio.add(volume(o.volume))
@@ -312,7 +313,7 @@ private fun StoryTrimStrip(o:StoryVideoOptions,duration:Float,source:Uri,onSeek:
     LaunchedEffect(source,duration){if(duration>0)frames=withContext(Dispatchers.IO){val r=MediaMetadataRetriever();try{r.setDataSource(ctx,source);(0 until 8).map{i->runCatching{r.getScaledFrameAtTime((duration*(i+.5f)/8*1000000).toLong(),MediaMetadataRetriever.OPTION_CLOSEST_SYNC,120,100)}.getOrNull()}}catch(e:Exception){emptyList()}finally{r.release()}}}
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF242432)).padding(6.dp)){
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("%.1f с".format(o.start),color=Color.White,fontSize=10.sp);Text("%.1f с".format((minOf(total,o.end)-o.start).coerceAtLeast(0f)/o.speed),color=Color.White,fontSize=10.sp);Text("%.1f с".format(minOf(total,o.end)),color=Color.White,fontSize=10.sp)}
-        BoxWithConstraints(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp))){
+        BoxWithConstraints(Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(8.dp))){
             val w=maxWidth
             val l=w*(o.start/total).coerceIn(0f,1f);val rr=w*(o.end/total).coerceIn(0f,1f)
             Row(Modifier.fillMaxSize()){repeat(8){i->Box(Modifier.weight(1f).fillMaxHeight().background(Color.DarkGray)){frames.getOrNull(i)?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}}}}

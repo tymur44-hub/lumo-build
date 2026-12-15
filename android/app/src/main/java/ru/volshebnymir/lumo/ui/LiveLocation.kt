@@ -92,6 +92,7 @@ class LiveLocationService:Service(),LocationListener{
     private var sent:Location?=null
     private var lastUpload=0L
     private var uploading=false
+    private var retrySoon=false
     override fun onBind(intent:Intent?):IBinder?=null
     override fun onCreate(){super.onCreate();lm=getSystemService(LOCATION_SERVICE) as LocationManager
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL,"Трансляция геопозиции",NotificationManager.IMPORTANCE_LOW))
@@ -110,7 +111,7 @@ class LiveLocationService:Service(),LocationListener{
                 running=true
                 val providers=lm.getProviders(true).filter{it==LocationManager.GPS_PROVIDER||it==LocationManager.NETWORK_PROVIDER}
                 if(providers.isEmpty()){scope.launch{stopAll(this@LiveLocationService)};return START_NOT_STICKY}
-                providers.forEach{runCatching{lm.requestLocationUpdates(it,4000L,8f,this)}}
+                providers.forEach{runCatching{lm.requestLocationUpdates(it,4000L,0f,this)}}
                 providers.mapNotNull{runCatching{lm.getLastKnownLocation(it)}.getOrNull()}.maxByOrNull{it.time}?.takeIf{System.currentTimeMillis()-it.time<60000}?.let{onLocationChanged(it)}
                 scope.launch{while(isActive){
                     delay(15000)
@@ -129,13 +130,14 @@ class LiveLocationService:Service(),LocationListener{
     private suspend fun upload(location:Location){
         if(uploading||account!=AppModel.myId||sessions.isEmpty())return
         val now=System.currentTimeMillis()
-        val moving=sent?.let{location.distanceTo(it)>15}?:true
-        if(now-lastUpload<(if(moving)4000 else 25000))return
-        uploading=true;lastUpload=now;sent=location
+        sessions.entries.toList().filter{it.value<=now}.forEach{sessions.remove(it.key)};if(sessions.isEmpty()){stopSelf();return}
+        val moving=sent?.let{location.distanceTo(it)>8}?:true
+        if(now-lastUpload<(if(moving||retrySoon)4000 else 25000))return
+        uploading=true;lastUpload=now;retrySoon=false;var accepted=false
         try{for(id in sessions.keys.toList()){if(account!=AppModel.myId||id !in sessions)break
             val result=runCatching{Api.rpc("lm_live_location_update",jsonOf("p_id" to id,"p_lat" to location.latitude,"p_lng" to location.longitude,"p_accuracy" to location.accuracy.toDouble()))}.getOrNull()
-            if(result==false)sessions.remove(id)
-        };if(sessions.isEmpty())stopSelf()}finally{uploading=false}
+            if(result==false)sessions.remove(id) else if(result==true)accepted=true else retrySoon=true
+        };if(accepted)sent=location;if(sessions.isEmpty())stopSelf()}finally{uploading=false}
     }
     override fun onProviderEnabled(provider:String){}
     override fun onProviderDisabled(provider:String){}
@@ -234,7 +236,7 @@ private suspend fun ownLocation(ctx:Context):GeoPoint?=suspendCancellableCorouti
         LaunchedEffect(route){line?.let{map.overlays.remove(it)};line=null;route?.let{r->val l=Polyline(map);l.setPoints(r.points);l.outlinePaint.color=android.graphics.Color.rgb(147,112,231);l.outlinePaint.strokeWidth=10f;map.overlays.add(0,l);line=l;if(r.points.size>=2)map.zoomToBoundingBox(org.osmdroid.util.BoundingBox.fromGeoPoints(r.points),true,75)};map.invalidate()}
         Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding()){
             Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){RoundIcon(Icons.Filled.Close){onClose()};Text(title,color=p.text,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).padding(horizontal=12.dp));RoundIcon(Icons.Filled.MyLocation){target?.let{map.controller.animateTo(it)}}}
-            if(onPick!=null){Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){OutlinedTextField(query,{query=it},label={Text("Адрес или место")},modifier=Modifier.weight(1f),singleLine=true);TextButton(onClick={if(query.isNotBlank()&&!searching){searching=true;scope.launch{found=withContext(Dispatchers.IO){runCatching{android.location.Geocoder(ctx,java.util.Locale.getDefault()).getFromLocationName(query,5).orEmpty()}.getOrDefault(emptyList())};searching=false;if(found.isEmpty())AppModel.say("Место не найдено")}}}){Text(if(searching)"…" else "Найти")}};found.take(3).forEach{address->TextButton(onClick={map.controller.animateTo(GeoPoint(address.latitude,address.longitude));found=emptyList()}){Text(address.getAddressLine(0)?:address.featureName?:"Место",maxLines=1)}}}
+            if(onPick!=null){Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically){OutlinedTextField(query,{query=it},placeholder={Text("Адрес или место")},modifier=Modifier.weight(1f),singleLine=true,shape=RoundedCornerShape(24.dp));TextButton(onClick={if(query.isNotBlank()&&!searching){searching=true;scope.launch{found=withContext(Dispatchers.IO){runCatching{android.location.Geocoder(ctx,java.util.Locale.getDefault()).getFromLocationName(query,5).orEmpty()}.getOrDefault(emptyList())};searching=false;if(found.isEmpty())AppModel.say("Место не найдено")}}}){Text(if(searching)"…" else "Найти")}};found.take(3).forEach{address->TextButton(onClick={map.controller.animateTo(GeoPoint(address.latitude,address.longitude));found=emptyList()}){Text(address.getAddressLine(0)?:address.featureName?:"Место",maxLines=1)}}}
             Box(Modifier.weight(1f).fillMaxWidth()){
                 AndroidView(factory={map},modifier=Modifier.fillMaxSize())
                 if(onPick!=null)Icon(Icons.Filled.LocationOn,null,tint=p.a1,modifier=Modifier.align(Alignment.Center).size(36.dp))
