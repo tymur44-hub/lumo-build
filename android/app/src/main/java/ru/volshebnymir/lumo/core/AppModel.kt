@@ -800,9 +800,11 @@ object AppModel {
         if (!older && messages[chatId].isNullOrEmpty()) {
             chat(chatId)?.let { if (it.isPrivate) E2E.prepare(chatId, it.peerId) }
             LocalCache.loadMessages(ctx, chatId)?.let { cached ->
-                messages[chatId] = cached.map { dec(Message.from(it)) }.reversed().filter { it.id !in hidden }
-                LocalCache.loadRows(ctx, "react_$chatId")?.map { Reaction.from(it, it.optBoolean("extra")) }?.groupBy { it.messageId }
-                    ?.forEach { (k, v) -> if (reactions[k].isNullOrEmpty()) reactions[k] = v }
+                val cachedMessages = cached.map { dec(Message.from(it)) }.reversed().filter { it.id !in hidden }
+                val cachedReactions = LocalCache.loadRows(ctx, "react_$chatId")?.map { Reaction.from(it, it.optBoolean("extra")) }?.groupBy { it.messageId }.orEmpty()
+                if (myId != me) return
+                cachedMessages.forEach { m -> if (!reactions.containsKey(m.id)) reactions[m.id] = cachedReactions[m.id].orEmpty() }
+                messages[chatId] = cachedMessages
             }
         }
         prep(chatId)
@@ -825,26 +827,52 @@ object AppModel {
             }
             return
         }
-        if (!older) LocalCache.saveMessages(ctx, chatId, rows)
         // удалённые только у меня
         runCatching { Api.select("lm_hidden", mapOf("select" to "message_id", "chat_id" to "eq.$chatId")) }.getOrNull()
             ?.forEach { r -> r.int("message_id")?.let { hidden.add(it) } }
         val arr = rows.map { dec(Message.from(it)) }.reversed().filter { it.id !in hidden }
         if (myId != me) return
-        val latest = messages[chatId] ?: current
-        val boundary = rows.lastOrNull()?.int("id")
-        val retained = if(preserveHistory && !older && boundary != null && rows.size==50) latest.filter { !it.pending && !it.deleted && it.id !in hidden && it.id>0 && it.id<boundary && it.createdAt.time>(cleared[chatId]?.time ?: 0L) } else emptyList()
-        messages[chatId] = if (older) arr.filter { m -> latest.none { it.id == m.id } } + latest else retained + arr + latest.filter { it.pending }
-        if(retained.isEmpty()) hasMore[chatId] = rows.size == 50
-        loadProfiles(arr.mapNotNull { it.senderId })
+        // Fetch both reaction types in parallel, before exposing a new page of messages.
+        // Never clear existing reactions while a network request is still in flight.
         val ids = arr.map { it.id }
         if (ids.isNotEmpty()) {
-            val rr = runCatching { Api.select("lm_reactions", mapOf("select" to "message_id,user_id,emoji", "message_id" to "in.(" + ids.joinToString(",") + ")")) }.getOrNull() ?: emptyList()
-            ids.forEach { reactions[it] = emptyList() }
-            val rx = runCatching { Api.select("lm_reactions_extra", mapOf("select" to "message_id,user_id,emoji", "message_id" to "in.(" + ids.joinToString(",") + ")")) }.getOrNull() ?: emptyList()
-            (rr.map { Reaction.from(it) } + rx.map { Reaction.from(it, true) }).groupBy { it.messageId }.forEach { (k, v) -> reactions[k] = v }
-            if (!older) LocalCache.saveRows(ctx, "react_$chatId", rr + rx.map { JSONObject(it.toString()).put("extra", true) })
+            val before = ids.associateWith { reactions[it] }
+            val filter = mapOf("select" to "message_id,user_id,emoji", "message_id" to "in.(" + ids.joinToString(",") + ")")
+            val (rr, rx) = kotlinx.coroutines.coroutineScope {
+                val normal = async { runCatching { Api.select("lm_reactions", filter) }.getOrNull() }
+                val extra = async { runCatching { Api.select("lm_reactions_extra", filter) }.getOrNull() }
+                normal.await() to extra.await()
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if (myId != me) return
+            val normalById = rr?.map { Reaction.from(it) }?.groupBy { it.messageId }
+            val extraById = rx?.map { Reaction.from(it, true) }?.groupBy { it.messageId }
+            ids.forEach { id ->
+                // Keep a reaction changed by Realtime or the user during this refresh.
+                if (reactions[id] == before[id]) {
+                    val existing = reactions[id].orEmpty()
+                    val normal = if (normalById == null) existing.filter { !it.extra } else normalById[id].orEmpty()
+                    val extra = if (extraById == null) existing.filter { it.extra } else extraById[id].orEmpty()
+                    reactions[id] = normal + extra
+                }
+            }
+            if (!older && rr != null && rx != null) {
+                val saved = ids.flatMap { id -> reactions[id].orEmpty().map { r ->
+                    jsonOf("message_id" to id, "user_id" to r.userId, "emoji" to r.emoji, "extra" to r.extra)
+                } }
+                LocalCache.saveRows(ctx, "react_$chatId", saved)
+            }
         }
+        if (myId != me) return
+        val latest = messages[chatId] ?: current
+        val boundary = rows.lastOrNull()?.int("id")
+        val newestFetched = rows.firstOrNull()?.int("id")
+        val retained = if(preserveHistory && !older && boundary != null && rows.size==50) latest.filter { !it.pending && !it.deleted && it.id !in hidden && it.id>0 && it.id<boundary && it.createdAt.time>(cleared[chatId]?.time ?: 0L) } else emptyList()
+        val arrivedDuringFetch = if (!older && newestFetched != null) latest.filter { it.id > newestFetched && !it.deleted && it.id !in hidden } else emptyList()
+        messages[chatId] = if (older) arr.filter { m -> latest.none { it.id == m.id } } + latest else sorted((retained + arr + arrivedDuringFetch + latest.filter { it.pending }).distinctBy { it.id })
+        if (!older) LocalCache.saveMessages(ctx, chatId, rows)
+        if(retained.isEmpty()) hasMore[chatId] = rows.size == 50
+        loadProfiles(arr.mapNotNull { it.senderId })
         val need = arr.mapNotNull { it.replyTo }.toMutableList()
         chat(chatId)?.pinnedMessageId?.let { need.add(it) }
         val missing = need.filter { findMessage(it, chatId) == null }.distinct()

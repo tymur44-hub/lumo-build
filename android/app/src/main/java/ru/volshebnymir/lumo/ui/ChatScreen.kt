@@ -198,21 +198,25 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         onDispose { w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
     }
     val list = rememberLazyListState()
+    val followThreshold = with(LocalDensity.current) { 96.dp.roundToPx() }
+    fun currentSpot(): Pair<Any, Int>? {
+        if (list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset <= followThreshold) return null
+        val first = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }
+        return first?.let { it.key to list.firstVisibleItemScrollOffset }
+    }
     val owner = AppModel.myId
     val spotKey = (owner ?: "local") + ":" + chatId
     fun expandPreview() {
         if (!preview) return
         if (owner != null && AppModel.myId == owner) {
-            val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
-            ChatSpots.save(spotKey, first?.let { it.key to list.firstVisibleItemScrollOffset })
+            ChatSpots.save(spotKey, currentSpot())
         }
         onPreviewExpand()
     }
     DisposableEffect(spotKey) {
         onDispose {
             if (!preview && AppModel.myId == owner) {
-                val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
-                ChatSpots.save(spotKey, first?.let { it.key to list.firstVisibleItemScrollOffset })
+                ChatSpots.save(spotKey, currentSpot())
             }
         }
     }
@@ -301,15 +305,37 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         previousNewest = newest
         if (freshId != null) { delay(650); freshId = null }
     }
-    LaunchedEffect(newest) {
-        if (!preview) AppModel.markRead(chatId)
-        if (searching) return@LaunchedEffect
-        if (restore == null && !refreshingHistory && (list.firstVisibleItemIndex == 0 || msgs.lastOrNull()?.senderId == AppModel.myId)) list.animateScrollToItem(0)
+    // A reverse lazy list preserves the old item's key on inserts, moving it to index 1+.
+    // Remember that we were following the latest message before the new rows were measured.
+    var followedNewest by remember(chatId) { mutableStateOf(newest) }
+    var followLatest by remember(spotKey) { mutableStateOf(restore == null) }
+    LaunchedEffect(list, spotKey) {
+        snapshotFlow { Triple(list.isScrollInProgress, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset) }
+            .collect { (scrolling, index, offset) ->
+                if (scrolling && restore == null && !refreshingHistory) {
+                    followLatest = index == 0 && offset <= followThreshold
+                }
+            }
     }
-    LaunchedEffect(rows.size, restore) {
+    LaunchedEffect(newest) {
+        val old = followedNewest
+        followedNewest = newest
+        if (!preview) AppModel.markRead(chatId)
+        if (newest == null || rows.isEmpty() || searching || restore != null || refreshingHistory || AppModel.pendingJump != null) return@LaunchedEffect
+        val anchoredAtOldNewest = old != null && list.firstVisibleItemScrollOffset <= followThreshold &&
+            list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.firstVisibleItemIndex }?.key == "m$old"
+        val ownMessage = msgs.lastOrNull()?.senderId == AppModel.myId
+        if (!list.isScrollInProgress && (followLatest || anchoredAtOldNewest || ownMessage)) {
+            androidx.compose.runtime.withFrameNanos { }
+            list.animateScrollToItem(0)
+            followLatest = true
+        }
+    }
+    LaunchedEffect(rows.size, restore, refreshingHistory, loaded) {
         val r = restore ?: return@LaunchedEffect
         val i = rows.indexOfFirst { it.key == r.first }
-        if (i >= 0) { list.scrollToItem(i, r.second); restore = null }
+        if (i >= 0) { list.scrollToItem(i, r.second); followLatest = i == 0 && r.second <= followThreshold; restore = null }
+        else if (!refreshingHistory && loaded) { restore = null; followLatest = true; if (rows.isNotEmpty()) list.scrollToItem(0) }
     }
     // подгрузка старых
     LaunchedEffect(list, rows.size) {
@@ -446,7 +472,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                     }
                 }
                 androidx.compose.animation.AnimatedVisibility(showDown, Modifier.align(Alignment.BottomEnd).padding(14.dp), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-                    Box(Modifier.size(46.dp).glassChip(CircleShape).bouncy { scope.launch { list.animateScrollToItem(0) } }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(46.dp).glassChip(CircleShape).bouncy { scope.launch { list.animateScrollToItem(0); followLatest = true } }, contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.KeyboardArrowDown, null, tint = p.text, modifier = Modifier.size(30.dp))
                     }
                 }
