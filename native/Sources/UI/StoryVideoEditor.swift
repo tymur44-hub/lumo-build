@@ -30,6 +30,7 @@ struct StoryVideoOptions: Codable {
         if !sticker.isEmpty{var l=StoryLayer();l.text=sticker;l.sticker=true;l.y=0.85;result.append(l)}
         return result
     }
+    var fillFrame:Bool?=nil
     var fade=true
     var clips:[StoryVideoClip]=[]
     var music:URL?
@@ -56,18 +57,18 @@ struct StoryVideoTools:View {
         VStack(spacing:8) {
             StoryTrimStrip(options:$options,duration:duration,source:source,onSeek:onSeek)
             HStack(spacing:8) {
+                Spacer(minLength:0)
                 Button {
                     withAnimation(reduced ? nil : .spring(response:0.35,dampingFraction:0.86)){expanded.toggle()}
                 } label:{
-                    Label("Параметры",systemImage:"slider.horizontal.3").font(.subheadline.bold()).frame(maxWidth:.infinity).padding(12)
-                        .background(StoryUI.panel,in:RoundedRectangle(cornerRadius:16))
+                    Image(systemName:"slider.horizontal.3").font(.headline).frame(width:35,height:35).background(StoryUI.panel,in:Circle()).accessibilityLabel("Параметры видео")
                 }.buttonStyle(BouncyButtonStyle(drop:true))
-                Button(action:onSave){Image(systemName:"tray.and.arrow.down").font(.headline).frame(width:44,height:44).background(StoryUI.panel,in:Circle())}.buttonStyle(BouncyButtonStyle(drop:true))
+                Button(action:onSave){Image(systemName:"tray.and.arrow.down").font(.headline).frame(width:35,height:35).background(StoryUI.panel,in:Circle())}.buttonStyle(BouncyButtonStyle(drop:true))
                 PhotosPicker(selection:$clipPick,matching:.any(of:[.images,.videos])){
-                    Image(systemName:"plus").font(.headline).frame(width:44,height:44).background(StoryUI.panel,in:Circle())
+                    Image(systemName:"plus").font(.headline).frame(width:35,height:35).background(StoryUI.panel,in:Circle())
                 }.disabled(options.clips.count>=5)
             }
-            if !options.clips.isEmpty {
+            if expanded && !options.clips.isEmpty {
                 ScrollView(.horizontal,showsIndicators:false){
                     HStack{
                         Label("Основной клип",systemImage:"film").font(.caption2).padding(8).background(Theme.a1,in:RoundedRectangle(cornerRadius:10))
@@ -81,7 +82,9 @@ struct StoryVideoTools:View {
                     }
                 }
             }
-            if expanded {
+        }.sheet(isPresented:$expanded){
+            VStack(alignment:.leading,spacing:10){
+                HStack{Text("Параметры видео").font(.headline);Spacer();Button("Готово"){expanded=false}}.padding(.horizontal)
                 ScrollView(.horizontal,showsIndicators:false){
                     HStack(spacing:6){
                         ForEach(Array(["Переходы","Скорость","Звук","Цвет","Текст","Обложка"].enumerated()),id:\.offset){i,t in
@@ -118,7 +121,8 @@ struct StoryVideoTools:View {
                     }
                 }.padding(12).background(StoryUI.panel,in:RoundedRectangle(cornerRadius:18))
                     .id(tab).transition(.opacity)
-            }
+                Spacer(minLength:0)
+            }.padding(14).foregroundColor(.white).preferredColorScheme(.dark).presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
         }.foregroundColor(.white).font(.subheadline)
     }
 }
@@ -163,7 +167,8 @@ enum StoryVideoExport {
             let natural=try await sourceTrack.load(.naturalSize)
             let transform=try await sourceTrack.load(.preferredTransform)
             let rect=CGRect(origin:.zero,size:natural).applying(transform)
-            let factor=min(canvas.width/max(abs(rect.width),1),canvas.height/max(abs(rect.height),1))
+            let sx=canvas.width/max(abs(rect.width),1),sy=canvas.height/max(abs(rect.height),1)
+            let factor=(o.fillFrame ?? true) ? max(sx,sy):min(sx,sy)
             let fit=transform.concatenating(CGAffineTransform(translationX:-rect.minX,y:-rect.minY))
                 .concatenating(CGAffineTransform(scaleX:factor,y:factor))
                 .concatenating(CGAffineTransform(translationX:(canvas.width-abs(rect.width)*factor)/2,y:(canvas.height-abs(rect.height)*factor)/2))
@@ -317,7 +322,7 @@ private struct StoryTrimStrip:View {
             GeometryReader{g in
                 let w=max(1,g.size.width);let l=max(0,min(w,w*options.start/total));let r=max(l,min(w,w*options.end/total))
                 ZStack(alignment:.leading){
-                    HStack(spacing:0){ForEach(0..<8,id:\.self){i in Color(white:0.18).overlay{if let im=frames[i]{Image(uiImage:im).resizable().scaledToFill()}}.frame(width:w/8,height:46).clipped()}}
+                    HStack(spacing:0){ForEach(0..<8,id:\.self){i in Color(white:0.18).overlay{if let im=frames[i]{Image(uiImage:im).resizable().scaledToFill()}}.frame(width:w/8,height:34).clipped()}}
                     Rectangle().fill(.black.opacity(0.6)).frame(width:l)
                     Rectangle().fill(.black.opacity(0.6)).frame(width:w-r).offset(x:r)
                     RoundedRectangle(cornerRadius:5).strokeBorder(Theme.a1,lineWidth:2).frame(width:max(1,r-l)).offset(x:l)
@@ -331,8 +336,8 @@ private struct StoryTrimStrip:View {
                     else{cursor=max(options.start,min(min(total,options.end),t))}
                     onSeek(cursor)
                 }.onEnded{_ in edge=nil})
-            }.frame(height:46).clipShape(RoundedRectangle(cornerRadius:8))
-        }.padding(7).lumoGlass(RoundedRectangle(cornerRadius:12))
+            }.frame(height:34).clipShape(RoundedRectangle(cornerRadius:8))
+        }.padding(4).lumoGlass(RoundedRectangle(cornerRadius:12))
         .task(id:source){guard let source,duration>0 else{return};let d=duration
             frames=await Task.detached(priority:.utility){let gen=AVAssetImageGenerator(asset:AVURLAsset(url:source));gen.appliesPreferredTrackTransform=true;gen.maximumSize=CGSize(width:120,height:100);return (0..<8).map{i in (try? gen.copyCGImage(at:CMTime(seconds:d*(Double(i)+0.5)/8,preferredTimescale:600),actualTime:nil)).map{UIImage(cgImage:$0)}}}.value
         }

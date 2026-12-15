@@ -10,10 +10,12 @@ import MapKit
     private var owner:String?
     private var lastUpload=Date.distantPast
     private var previous:CLLocation?
+    private var lastSent:CLLocation?
+    private var retrySoon=false
     private var pending=false
     private var busy=false
     private var tick:Task<Void,Never>?
-    private override init(){super.init();manager.delegate=self;manager.desiredAccuracy=kCLLocationAccuracyNearestTenMeters;manager.distanceFilter=10;manager.pausesLocationUpdatesAutomatically=true}
+    private override init(){super.init();manager.delegate=self;manager.desiredAccuracy=kCLLocationAccuracyNearestTenMeters;manager.distanceFilter=kCLDistanceFilterNone;manager.pausesLocationUpdatesAutomatically=false;manager.activityType = .otherNavigation}
     func start(chat:String,minutes:Int) async -> Bool {
         guard !busy,let me=AppModel.shared.myId else{return false}
         busy=true;defer{busy=false}
@@ -29,13 +31,12 @@ import MapKit
             if owner != me {halt()}
             owner=me;sessions[id]=Date().addingTimeInterval(Double(minutes==0 ? 1440:minutes)*60)
             manager.allowsBackgroundLocationUpdates=true;manager.showsBackgroundLocationIndicator=true;manager.startUpdatingLocation()
-            manager.requestLocation()
             if tick==nil{tick=Task{[weak self] in while !Task.isCancelled {try? await Task.sleep(nanoseconds:15_000_000_000);guard let self,!Task.isCancelled else{return};await self.check()}}}
             AppModel.shared.say("Трансляция началась")
             return true
         } catch {AppModel.shared.say("Не удалось начать трансляцию. Доступна в закрытых личных чатах и группах.");return false}
     }
-    func halt(){manager.stopUpdatingLocation();manager.allowsBackgroundLocationUpdates=false;tick?.cancel();tick=nil;sessions=[:];owner=nil;previous=nil;lastUpload = .distantPast}
+    func halt(){manager.stopUpdatingLocation();manager.allowsBackgroundLocationUpdates=false;tick?.cancel();tick=nil;sessions=[:];owner=nil;previous=nil;lastSent=nil;retrySoon=false;lastUpload = .distantPast}
     func stop(_ id:String) async {
         sessions.removeValue(forKey:id);if sessions.isEmpty{halt()}
         do{guard (try await API.shared.rpc("lm_live_location_stop",["p_id":id]) as? Bool)==true else{throw NSError(domain:"LumoLocation",code:2)}}
@@ -53,16 +54,20 @@ import MapKit
     nonisolated func locationManagerDidChangeAuthorization(_ manager:CLLocationManager){Task{@MainActor in if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {await self.stopAll()}}}
     nonisolated func locationManager(_ manager:CLLocationManager,didFailWithError error:Error){}
     private func upload(_ loc:CLLocation) async {
-        guard !pending,!sessions.isEmpty,owner==AppModel.shared.myId else{return}
-        let moved=previous.map{loc.distance(from:$0)>15} ?? true
+        guard !sessions.isEmpty,owner==AppModel.shared.myId else{return}
         previous=loc
-        guard Date().timeIntervalSince(lastUpload) >= (moved ? 4:25) else{return}
+        guard !pending else{return}
+        sessions=sessions.filter{$0.value>Date()};if sessions.isEmpty{halt();return}
+        let moved=lastSent.map{loc.distance(from:$0)>8} ?? true
+        guard Date().timeIntervalSince(lastUpload) >= (retrySoon || moved ? 4:25) else{return}
         pending=true;defer{pending=false}
-        lastUpload=Date()
+        lastUpload=Date();retrySoon=false
+        var acceptedAny=false
         for id in Array(sessions.keys){
             guard sessions[id] != nil,owner==AppModel.shared.myId else{break}
-            if let accepted=try? await API.shared.rpc("lm_live_location_update",["p_id":id,"p_lat":loc.coordinate.latitude,"p_lng":loc.coordinate.longitude,"p_accuracy":loc.horizontalAccuracy]) as? Bool, !accepted{sessions.removeValue(forKey:id)}
+            do {if let accepted=try await API.shared.rpc("lm_live_location_update",["p_id":id,"p_lat":loc.coordinate.latitude,"p_lng":loc.coordinate.longitude,"p_accuracy":loc.horizontalAccuracy]) as? Bool {if accepted{acceptedAny=true}else{sessions.removeValue(forKey:id)}}else{retrySoon=true}}catch{retrySoon=true}
         }
+        if acceptedAny{lastSent=loc}
         if sessions.isEmpty{halt()}
     }
 }

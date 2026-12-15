@@ -153,12 +153,14 @@ struct StoryLayerToolbar:View{
     @Binding var layers:[StoryLayer]
     @Binding var selected:UUID?
     @Binding var editing:UUID?
+    @State private var advanced=false
     var body:some View{
         if let id=selected,let i=layers.firstIndex(where:{$0.id==id}){
             VStack(spacing:6){
                 HStack{
                     Text(layers[i].sticker ? "Стикер":"Текст").font(.caption.weight(.semibold)).foregroundColor(.white.opacity(0.65))
                     Spacer()
+                    Button{withAnimation(.spring(response:0.25,dampingFraction:0.9)){advanced.toggle()}}label:{Image(systemName:advanced ? "chevron.down":"ellipsis").frame(width:30,height:30)}.accessibilityLabel("Дополнительные инструменты")
                     if editing==id{Button("Готово"){editing=nil}.font(.subheadline.bold()).foregroundColor(.white).padding(.horizontal,12).padding(.vertical,6).background(Theme.accent,in:Capsule())}
                     else{Button("Снять выделение"){selected=nil;editing=nil}.font(.caption).foregroundColor(.white.opacity(0.8))}
                 }.padding(.horizontal,4)
@@ -173,7 +175,7 @@ struct StoryLayerToolbar:View{
                         }
                     }.padding(.horizontal,2)
                 }
-                ScrollView(.horizontal,showsIndicators:false){
+                if advanced || layers[i].sticker {ScrollView(.horizontal,showsIndicators:false){
                     HStack(spacing:8){
                         action("minus.magnifyingglass","Уменьшить"){layers[i].scale=max(0.25,layers[i].scale/1.15)}
                         action("plus.magnifyingglass","Увеличить"){layers[i].scale=min(4,layers[i].scale*1.15)}
@@ -186,8 +188,8 @@ struct StoryLayerToolbar:View{
                         action("trash","Удалить"){layers.remove(at:i);selected=nil;editing=nil}
                         action("checkmark","Готово"){editing=nil;selected=nil}
                     }.padding(.horizontal,2)
-                }
-            }.padding(7).background(StoryUI.panel,in:RoundedRectangle(cornerRadius:16))
+                }}
+            }.padding(5).background(StoryUI.panel,in:RoundedRectangle(cornerRadius:16))
         }
     }
     private func action(_ symbol:String,_ label:String,_ run:@escaping()->Void)->some View{

@@ -134,6 +134,7 @@ struct LocationPanel: View {
     var onPick: (String?, Double, Double) -> Void
     var onLive: (Int) -> Void
     @State private var liveDialog=false
+    @State private var liveMinutes=60
     @State private var query=""
     @State private var selectedRegion=false
     @StateObject private var loc = OneShotLocation()
@@ -143,9 +144,9 @@ struct LocationPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Map(coordinateRegion: $region, showsUserLocation: true).frame(height: 230).overlay{Image(systemName:"plus").foregroundColor(Theme.a1).allowsHitTesting(false)}
+            Map(coordinateRegion: $region, showsUserLocation: true).frame(height: 285).overlay{Image(systemName:"plus").foregroundColor(Theme.a1).allowsHitTesting(false)}
             Button{onPick(nil,region.center.latitude,region.center.longitude)}label:{Label("Отправить точку на карте",systemImage:"mappin.circle").font(.subheadline.bold()).padding(10)}.buttonStyle(BouncyButtonStyle(drop:true))
-            HStack{TextField("Найти адрес или место",text:$query).textFieldStyle(.roundedBorder).onSubmit{Task{await findPlace()}};Button("Найти"){Task{await findPlace()}}}.padding(.horizontal,16)
+            HStack(spacing:8){Image(systemName:"magnifyingglass").foregroundColor(.secondary);TextField("Найти адрес или место",text:$query).textFieldStyle(.plain).foregroundColor(Theme.text).onSubmit{Task{await findPlace()}};Button{Task{await findPlace()}}label:{Image(systemName:"arrow.right.circle.fill").font(.title2).foregroundColor(Theme.text)}.accessibilityLabel("Найти")}.padding(12).background(Theme.panel,in:Capsule()).overlay(Capsule().strokeBorder(Theme.line)).padding(.horizontal,16)
             ScrollView {
                 VStack(spacing: 0) {
                     row("mappin", .blue, "Отправить геопозицию", "С точностью до \(accuracy)") {
@@ -166,7 +167,7 @@ struct LocationPanel: View {
                 }
             }
         }
-        .confirmationDialog("Делиться координатами с участниками этого чата?",isPresented:$liveDialog,titleVisibility:.visible){ForEach([15,60,480,0],id:\.self){m in Button(m==0 ? "До отключения (не более 24 ч)" : m==15 ? "15 минут":m==60 ? "1 час":"8 часов"){onLive(m)}};Button("Отмена",role:.cancel){}}
+        .sheet(isPresented:$liveDialog){VStack(alignment:.leading,spacing:14){HStack{Image(systemName:"location.fill").font(.title2);Text("Прямая трансляция").font(.title2.bold());Spacer();Button{liveDialog=false}label:{Image(systemName:"xmark").frame(width:36,height:36).background(.primary.opacity(0.08),in:Circle())}};Text("Участники этого чата смогут видеть ваше местоположение, даже когда Lumo свёрнут.").font(.subheadline).foregroundStyle(.secondary);ForEach([15,60,480,0],id:\.self){m in Button{liveMinutes=m}label:{HStack{Text(m==0 ? "До отключения (до 24 ч)":m==15 ? "15 минут":m==60 ? "1 час":"8 часов").foregroundStyle(.primary);Spacer();Image(systemName:liveMinutes==m ? "checkmark.circle.fill":"circle").foregroundStyle(liveMinutes==m ? Color.primary:Color.secondary)}}.buttonStyle(.plain).padding(10)};Button{liveDialog=false;onLive(liveMinutes)}label:{Text("Начать трансляцию").font(.headline).foregroundStyle(Color(UIColor.systemBackground)).frame(maxWidth:.infinity).padding(13).background(Color.primary,in:Capsule())}.buttonStyle(BouncyButtonStyle(drop:true));Spacer(minLength:0)}.padding(20).tint(.primary).presentationDetents([.height(420),.large]).presentationDragIndicator(.visible)}
         .onAppear { loc.start() }
         .onReceive(loc.$coord.compactMap { $0 }) { c in
             region = MKCoordinateRegion(center: c, latitudinalMeters: 800, longitudinalMeters: 800)

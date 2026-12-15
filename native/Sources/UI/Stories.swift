@@ -437,6 +437,8 @@ struct AddStoryView: View {
     @State private var videoOptions = StoryVideoOptions()
     @State private var videoPanel = false
     @State private var creativeSheet=false
+    @State private var cleanPreview=false
+    @GestureState private var holdingPreview=false
     @State private var clipPick: PhotosPickerItem?
     @State private var musicPick = false
     @StateObject private var cam = StoryCam()
@@ -653,27 +655,36 @@ struct AddStoryView: View {
     private var editorView: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            ZStack(alignment:.bottom) {
+            VStack(spacing:6) {
+                GeometryReader{g in
+                let w=min(g.size.width,g.size.height*9/16)
+                let h=w*16/9
                 ZStack {
                     RoundedRectangle(cornerRadius: 22).fill(Color(white: 0.08))
                     if let i = image, !isVideo {
                         StoryPhotoCanvas(image: i, design: $design, drawing: drawing)
                             .aspectRatio(9.0 / 16.0, contentMode: .fit)
-                    } else if let p = editPlayer { PlayerLayerView(player: p, fill: false)
+                    } else if let p = editPlayer { PlayerLayerView(player: p, fill: videoOptions.fillFrame ?? true)
                         .brightness(videoOptions.brightness).contrast(videoOptions.contrast).saturation(videoOptions.saturation) }
-                    StoryLayerCanvas(layers:$layers,selected:$selectedLayer,editing:$editingLayer,enabled:!drawing)
+                    if cleanPreview || holdingPreview {Image(uiImage:StoryLayer.composite(layers)).resizable().allowsHitTesting(false)}else{StoryLayerCanvas(layers:$layers,selected:$selectedLayer,editing:$editingLayer,enabled:!drawing)}
                 }
-                .aspectRatio(9.0/16.0,contentMode:.fit)
+                .frame(width:w,height:h)
+                .simultaneousGesture(MagnificationGesture().onChanged{v in if !isVideo && selectedLayer==nil && !drawing && !cleanPreview {design.gestureZoom=Double(v)}}.onEnded{v in if !isVideo && selectedLayer==nil && !drawing {design.zoom=max(0.35,min(5,design.zoom*Double(v)))};design.gestureZoom=1})
+                .simultaneousGesture(RotationGesture().onChanged{v in if !isVideo && selectedLayer==nil && !drawing && !cleanPreview {design.gestureAngle=v.degrees}}.onEnded{v in if !isVideo && selectedLayer==nil && !drawing {design.angle += v.degrees};design.gestureAngle=0})
+                .simultaneousGesture(DragGesture(minimumDistance:12).onChanged{v in if !isVideo && selectedLayer==nil && !drawing && !cleanPreview && !holdingPreview {design.gestureOffset=CGPoint(x:v.translation.width/max(1,w),y:v.translation.height/max(1,h))}}.onEnded{_ in if !isVideo && selectedLayer==nil && !drawing && !cleanPreview{design.offset=CGPoint(x:max(-1,min(1,design.offset.x+design.gestureOffset.x)),y:max(-1,min(1,design.offset.y+design.gestureOffset.y)))};design.gestureOffset = .zero})
+                .simultaneousGesture(TapGesture(count:2).onEnded{if selectedLayer==nil && !drawing{toggleFrame()}})
+                .simultaneousGesture(LongPressGesture(minimumDuration:0.45).sequenced(before:DragGesture(minimumDistance:0)).updating($holdingPreview){value,state,_ in if case .second(true,_) = value,selectedLayer==nil && !drawing{state=true}})
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .overlay(alignment: .topTrailing) {
-                    Button { resetEditor() } label: {
+                    if !holdingPreview {HStack(spacing:6){Button{withAnimation(.easeInOut(duration:0.18)){cleanPreview.toggle()}}label:{Image(systemName:cleanPreview ? "eye.slash":"eye").frame(width:36,height:36).background(.black.opacity(0.48),in:Circle())}.accessibilityLabel("Чистый предпросмотр")
+                    if !cleanPreview {Button { resetEditor() } label: {
                         Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).foregroundColor(.white)
                             .frame(width: 40, height: 40).background(Circle().fill(Color.black.opacity(0.4)))
                     }
-                    .padding(12)
+                    }}.padding(9)}
                 }
                 .overlay(alignment: .topLeading) {
-                    if isVideo {
+                    if !cleanPreview && !holdingPreview && isVideo {
                         Button { muted.toggle(); editPlayer?.isMuted = muted } label: {
                             Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill").font(.system(size: 15, weight: .bold)).foregroundColor(.white)
                                 .frame(width: 40, height: 40).background(Circle().fill(Color.black.opacity(0.4)))
@@ -681,12 +692,13 @@ struct AddStoryView: View {
                         .padding(12)
                     }
                 }
-                VStack(spacing:7){
+                .frame(maxWidth:.infinity,maxHeight:.infinity)
+                }
+                if !cleanPreview && !holdingPreview {VStack(spacing:5){
                 if selectedLayer != nil {
                     StoryLayerToolbar(layers:$layers,selected:$selectedLayer,editing:$editingLayer)
                         .transition(.scale(scale:0.95,anchor:.top).combined(with:.opacity))
-                }
-                if editingLayer == nil {
+                } else if editingLayer == nil {
                 if isVideo {
                     StoryVideoTools(options:$videoOptions, duration:duration, source:videoURL, expanded:$videoPanel,
                         onSeek:{ seconds in editPlayer?.seek(to:CMTime(seconds:seconds,preferredTimescale:600)) },
@@ -697,21 +709,21 @@ struct AddStoryView: View {
                         },clipPick:$clipPick)
                         .onChange(of:videoOptions.speed){v in editPlayer?.rate=Float(v)}
                         .onChange(of:videoOptions.volume){v in editPlayer?.volume=Float(v)}
-                } else {
-                    HStack(spacing: 5) {
-                        editorTool("camera.filters", "Фильтры") { tool = "filters" }
-                        editorTool(drawing ? "checkmark" : "pencil.tip", drawing ? "Готово" : "Рисовать") { selectedLayer=nil;editingLayer=nil;drawing.toggle() }
-                        if drawing { editorTool("arrow.uturn.backward", "Отменить") { if !design.strokes.isEmpty { design.strokes.removeLast() } } }
-                    }
                 }
-                Button{creativeSheet=true}label:{VStack(spacing:3){Image(systemName:"chevron.up").font(.caption.bold());Text("Добавить элементы").font(.caption2.weight(.semibold))}.frame(maxWidth:.infinity).padding(5)}.buttonStyle(BouncyButtonStyle(drop:true)).simultaneousGesture(DragGesture(minimumDistance:12).onEnded{v in if v.translation.height < -12{creativeSheet=true}})
+                HStack(spacing:12){
+                    compactTool("arrow.up.left.and.arrow.down.right","Размер"){toggleFrame()}
+                    if !isVideo {compactTool("camera.filters","Фильтры"){tool="filters"};compactTool(drawing ? "checkmark":"pencil.tip",drawing ? "Готово":"Рисовать"){selectedLayer=nil;editingLayer=nil;drawing.toggle()};if drawing{compactTool("arrow.uturn.backward","Отменить"){if !design.strokes.isEmpty{design.strokes.removeLast()}}}}
+                    Spacer(minLength:0)
+                    Button{creativeSheet=true}label:{Label("Элементы",systemImage:"chevron.up").font(.caption.bold()).padding(8).background(.white.opacity(0.10),in:Capsule())}.buttonStyle(BouncyButtonStyle(drop:true)).simultaneousGesture(DragGesture(minimumDistance:12).onEnded{v in if v.translation.height < -12{creativeSheet=true}})
+                }
                 HStack(spacing: 8) {
                     TextField("Добавить подпись…", text: $caption, axis: .vertical)
-                        .lineLimit(1...4)
+                        .lineLimit(1...2)
                         .focused($captionFocused)
                         .foregroundColor(.white)
-                        .padding(.horizontal, 16).padding(.vertical, 11)
-                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                        .padding(.horizontal, 15).padding(.vertical, 9)
+                        .background(Color(white:0.17),in:RoundedRectangle(cornerRadius:22))
+                        .overlay(RoundedRectangle(cornerRadius:22).strokeBorder(.white.opacity(0.12)))
                     if captionFocused {
                         Button { captionFocused = false } label: {
                             Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundColor(.black)
@@ -722,10 +734,6 @@ struct AddStoryView: View {
                 }
                 .animation(.spring(response: 0.3, dampingFraction: 0.8), value: captionFocused)
                 HStack {
-                    Button { resetEditor() } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 17, weight: .bold)).foregroundColor(.white)
-                            .frame(width: 44, height: 44).background(Circle().fill(Color.white.opacity(0.12)))
-                    }
                     Spacer()
                     Button { captionFocused = false; editingLayer=nil;selectedLayer=nil;editPlayer?.pause(); share = true } label: {
                         HStack(spacing: 6) {
@@ -739,7 +747,7 @@ struct AddStoryView: View {
                 }
                 }
             }
-                .padding(8).background(.black.opacity(0.24),in:RoundedRectangle(cornerRadius:22))
+                .padding(.horizontal,6).padding(.bottom,3)}
             }
             .animation(reducedMotion ? nil : .spring(response:0.32,dampingFraction:0.88),value:editingLayer != nil)
             .padding(.horizontal, 6).padding(.top, 4).padding(.bottom, 6)
@@ -794,6 +802,8 @@ struct AddStoryView: View {
         var layer=StoryLayer();layer.text=text;layer.sticker=sticker;layer.y=0.43+Double(layers.count%4)*0.07
         withAnimation(reducedMotion ? nil : .spring(response:0.32,dampingFraction:0.84)){layers.append(layer);selectedLayer=layer.id;editingLayer=nil;drawing=false}
     }
+    private func toggleFrame(){withAnimation(.spring(response:0.28,dampingFraction:0.9)){if isVideo {videoOptions.fillFrame = !(videoOptions.fillFrame ?? true)}else{design.fillFrame.toggle();design.zoom=1;design.angle=0;design.offset = .zero;design.gestureOffset = .zero}}}
+    private func compactTool(_ icon:String,_ title:String,_ action:@escaping()->Void)->some View{Button(action:action){Image(systemName:icon).font(.system(size:17,weight:.semibold)).frame(width:35,height:35).background(.white.opacity(0.10),in:Circle())}.buttonStyle(BouncyButtonStyle(drop:true)).accessibilityLabel(title)}
     private func editorTool(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
@@ -1039,6 +1049,13 @@ private struct StoryPhotoDesign {
     var alignment = 1
     var colorIndex = 0
     var filter = 0
+    var fillFrame=true
+    var zoom=1.0
+    var angle=0.0
+    var offset=CGPoint.zero
+    var gestureZoom=1.0
+    var gestureAngle=0.0
+    var gestureOffset=CGPoint.zero
     var textPos = CGPoint(x: 0.5, y: 0.55)
     var stickerPos = CGPoint(x: 0.5, y: 0.30)
     var strokes: [[CGPoint]] = []
@@ -1064,9 +1081,15 @@ private struct StoryPhotoDesign {
         let fmt=UIGraphicsImageRendererFormat(); fmt.scale=1; fmt.opaque=true
         let image=UIGraphicsImageRenderer(size:size,format:fmt).image { r in
             UIColor.black.setFill(); r.fill(CGRect(origin:.zero,size:size))
-            let k=min(size.width/max(source.size.width,1),size.height/max(source.size.height,1))
+            let bgScale=max(size.width/max(source.size.width,1),size.height/max(source.size.height,1))
+            let bw=source.size.width*bgScale,bh=source.size.height*bgScale
+            let soft=UIGraphicsImageRenderer(size:CGSize(width:18,height:32),format:fmt).image{_ in source.draw(in:CGRect(x:(18-bw/40)/2,y:(32-bh/40)/2,width:bw/40,height:bh/40))}
+            soft.draw(in:CGRect(origin:.zero,size:size));UIColor.black.withAlphaComponent(0.28).setFill();r.fill(CGRect(origin:.zero,size:size))
+            let sx=size.width/max(source.size.width,1),sy=size.height/max(source.size.height,1)
+            let k=(fillFrame ? max(sx,sy):min(sx,sy))*zoom
             let w=source.size.width*k,h=source.size.height*k
-            source.draw(in:CGRect(x:(size.width-w)/2,y:(size.height-h)/2,width:w,height:h))
+            r.cgContext.saveGState();r.cgContext.translateBy(x:size.width*(0.5+offset.x),y:size.height*(0.5+offset.y));r.cgContext.rotate(by:angle * .pi / 180)
+            source.draw(in:CGRect(x:-w/2,y:-h/2,width:w,height:h));r.cgContext.restoreGState()
             let ctx=r.cgContext
             ctx.setStrokeColor(UIColor.white.cgColor); ctx.setLineWidth(7); ctx.setLineCap(.round); ctx.setLineJoin(.round)
             for stroke in strokes where stroke.count>1 {
@@ -1103,8 +1126,9 @@ private struct StoryPhotoCanvas: View {
             let size=geo.size
             ZStack {
                 Color.black
-                Image(uiImage:image).resizable().scaledToFit().saturation(StoryPhotoDesign.saturation(design.filter))
-                    .frame(width:size.width,height:size.height)
+                Image(uiImage:image).resizable().scaledToFill().frame(width:size.width,height:size.height).clipped().blur(radius:22).overlay(.black.opacity(0.28)).saturation(StoryPhotoDesign.saturation(design.filter))
+                Image(uiImage:image).resizable().aspectRatio(contentMode:design.fillFrame ? .fill:.fit).saturation(StoryPhotoDesign.saturation(design.filter))
+                    .frame(width:size.width,height:size.height).scaleEffect(max(0.35,min(5,design.zoom*design.gestureZoom))).rotationEffect(.degrees(design.angle+design.gestureAngle)).offset(x:(design.offset.x+design.gestureOffset.x)*size.width,y:(design.offset.y+design.gestureOffset.y)*size.height)
                 Canvas { ctx,_ in
                     for points in design.strokes where points.count>1 {
                         var p=Path(); p.move(to:CGPoint(x:points[0].x*size.width,y:points[0].y*size.height))
