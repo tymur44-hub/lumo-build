@@ -149,15 +149,16 @@ struct ChatView: View {
         }
         var out: [FeedItem] = []
         out.reserveCapacity(list.count)
+        let calendar = Calendar.current
         for i in stride(from: list.count - 1, through: 0, by: -1) {
             let m = list[i]
             let prev: Message? = i > 0 ? list[i - 1] : nil
             let next: Message? = i < list.count - 1 ? list[i + 1] : nil
-            let newDay = prev == nil || !Calendar.current.isDate(prev!.createdAt, inSameDayAs: m.createdAt)
+            let newDay = prev == nil || !calendar.isDate(prev!.createdAt, inSameDayAs: m.createdAt)
             let first = newDay || prev?.senderId != m.senderId || prev?.kind == "system" || m.createdAt.timeIntervalSince(prev!.createdAt) > 300
             var last = true
             if let n = next {
-                let nextNewDay = !Calendar.current.isDate(n.createdAt, inSameDayAs: m.createdAt)
+                let nextNewDay = !calendar.isDate(n.createdAt, inSameDayAs: m.createdAt)
                 last = nextNewDay || n.senderId != m.senderId || n.kind == "system" || n.createdAt.timeIntervalSince(m.createdAt) > 300
             }
             out.append(FeedItem(id: m.id, message: m, first: first, last: last, showDay: newDay, album: albums[m.id] ?? []))
@@ -1985,9 +1986,13 @@ final class ChatScrollInfo: ObservableObject {
         let h = viewport.height
         guard h > 0, !frames.isEmpty else { return }
         if let b = frames[Int.min], b.maxY > 0, b.minY < h { snapshot = ChatScrollSpot(id: nil, anchor: 0); return }
-        let rows = frames.filter { $0.key != Int.min && $0.key > 0 && $0.value.maxY > 0 && $0.value.minY < h && $0.value.height > 0 }
-        let full = rows.filter { $0.value.minY >= 0 && $0.value.maxY <= h }
-        guard let row = (full.isEmpty ? rows : full).min(by: { $0.value.minY < $1.value.minY }) else { return }
+        var first: (key: Int, value: CGRect)?
+        var fullyVisible: (key: Int, value: CGRect)?
+        for row in frames where row.key > 0 && row.value.maxY > 0 && row.value.minY < h && row.value.height > 0 {
+            if first == nil || row.value.minY < first!.value.minY { first = row }
+            if row.value.minY >= 0 && row.value.maxY <= h && (fullyVisible == nil || row.value.minY < fullyVisible!.value.minY) { fullyVisible = row }
+        }
+        guard let row = fullyVisible ?? first else { return }
         let denom = h - row.value.height
         let anchor = denom > 1 ? max(0, min(1, row.value.minY / denom)) : CGFloat(0.5)
         snapshot = ChatScrollSpot(id: row.key, anchor: anchor)

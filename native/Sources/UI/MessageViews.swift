@@ -59,10 +59,11 @@ struct TranscribeButton: View {
     @Binding var text: String?
     @EnvironmentObject var model: AppModel
     @State private var busy = false
+    @State private var showOffer = false
 
     var body: some View {
         Button {
-            if !model.isPremium { model.askPremium(); return }
+            if !model.isPremium { showOffer = true; return }
             if text != nil { text = nil; return }
             guard let u = m.mediaURL, !busy else { return }
             busy = true
@@ -91,6 +92,41 @@ struct TranscribeButton: View {
             }
         }
         .buttonStyle(BouncyButtonStyle())
+        .sheet(isPresented: $showOffer) {
+            TranscriptionPremiumOffer { showOffer = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.askPremium() } }
+                .presentationDetents([.height(470), .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+private struct TranscriptionPremiumOffer: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var example = false
+    @State private var appeared = false
+    let openPremium: () -> Void
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 13) {
+                HStack { Spacer(); Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundColor(Theme.muted) } }
+                Image(systemName: "text.quote").font(.system(size: 35, weight: .semibold)).foregroundColor(.white)
+                    .frame(width: 76, height: 76)
+                    .background(RoundedRectangle(cornerRadius: 25).fill(LinearGradient(colors: [Color(hex: 0xB69AFF), Color(hex: 0x7652D0)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                    .scaleEffect(appeared || reduced ? 1 : 0.55)
+                Text("✦ LUMO PREMIUM").font(.system(size: 11, weight: .bold)).foregroundColor(Theme.a1)
+                Text("Голосовые. Теперь и текстом.").font(.system(size: 25, weight: .bold)).foregroundColor(Theme.text).multilineTextAlignment(.center)
+                Text("Читай голосовые сообщения, когда неудобно их слушать. Расшифровка доступна с Lumo Premium.").font(.subheadline).foregroundColor(Theme.muted).multilineTextAlignment(.center)
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack { Image(systemName: "waveform"); Spacer(); Text("0:12") }.foregroundColor(Theme.a1)
+                    Divider()
+                    if example { Text("ПРИМЕР РАСШИФРОВКИ").font(.caption2.bold()).foregroundColor(Theme.a1); Text("Давай встретимся завтра вечером. Я как раз хотел кое-что тебе рассказать.").font(.footnote).foregroundColor(Theme.text) }
+                    else { HStack { Text("Давай встретимся завтра вечером…").font(.footnote).foregroundColor(Theme.muted).blur(radius: 3); Spacer(); Button("Пример") { withAnimation(.easeInOut(duration: 0.2)) { example = true } }.font(.caption.bold()).foregroundColor(Theme.a1) } }
+                }.padding(12).background(Theme.bg, in: RoundedRectangle(cornerRadius: 16))
+                Button(action: openPremium) { Text("✦ Открыть Premium").font(.headline).foregroundColor(.white).frame(maxWidth: .infinity).padding(14).background(RoundedRectangle(cornerRadius: 16).fill(Theme.accent)) }.buttonStyle(BouncyButtonStyle())
+                Button("Не сейчас") { dismiss() }.foregroundColor(Theme.muted)
+            }.padding(.horizontal, 22).padding(.bottom, 20).padding(.top, 8)
+        }.background(Theme.panel.ignoresSafeArea()).onAppear { withAnimation(reduced ? nil : .spring(response: 0.42, dampingFraction: 0.72)) { appeared = true } }
     }
 }
 

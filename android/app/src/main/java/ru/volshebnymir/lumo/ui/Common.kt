@@ -55,8 +55,9 @@ fun Avatar(name: String, url: String?, color: Int, size: Dp, online: Boolean = f
             sg.unseen -> androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Color(0xFFFF9F1A), Color(0xFFFF3B8A), p.a1, p.a2, Color(0xFFFF9F1A)))
             else -> androidx.compose.ui.graphics.SolidColor(p.line)
         }
-        Box(modifier.size(size).border(2.5.dp, ring, CircleShape).padding(3.5.dp).clip(CircleShape).clickable { Ui.storyUser = sg.userId }) {
-            Avatar(name, url, color, size - 13.dp, online)
+        Box(modifier.size(size).clickable { Ui.storyUser = sg.userId }, contentAlignment = Alignment.Center) {
+            Avatar(name, url, color, size, online)
+            Box(Modifier.matchParentSize().border(2.dp, ring, CircleShape))
         }
         return
     }

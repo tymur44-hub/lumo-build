@@ -127,12 +127,11 @@ private func decorLamp(_ ctx: GraphicsContext, _ x: CGFloat, _ y: CGFloat, _ col
 
 struct SeasonalHeader: View {
     @ObservedObject private var rc = RemoteConfig.shared
-    @AppStorage("lm_decor_enabled") private var enabled = true
     @AppStorage("lm_decor_motion") private var motion = true
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scene
     var body: some View {
-        if enabled, let m = DecorManifest(rc.cfg), m.header, !m.custom || m.art["header"] != nil {
+        if let m = DecorManifest(rc.cfg), m.header, !m.custom || m.art["header"] != nil {
             ZStack {
                 if m.custom { ServerDecorArt(slot:"header",shapes:m.art["header"] ?? []) } else {
                 Canvas { original, size in
@@ -215,9 +214,8 @@ struct SeasonalSprig: View {
 
 struct SeasonalDockEdges: View {
     @ObservedObject private var rc=RemoteConfig.shared
-    @AppStorage("lm_decor_enabled") private var enabled=true
     var body: some View {
-        if enabled, let m=DecorManifest(rc.cfg),m.dock {
+        if let m=DecorManifest(rc.cfg),m.dock {
             if m.holiday {
                 HStack { SeasonalSprig();Spacer();SeasonalSprig().scaleEffect(x:-1,y:1) }
                     .padding(.horizontal,10).offset(y:-10).allowsHitTesting(false).accessibilityHidden(true)
@@ -272,14 +270,13 @@ struct SeasonalDockIcon<Base: View>: View {
     let pop: Int
     let base: Base
     @ObservedObject private var rc=RemoteConfig.shared
-    @AppStorage("lm_decor_enabled") private var enabled=true
     @AppStorage("lm_decor_motion") private var motion=true
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var tilt: Double=0
     @State private var lift: CGFloat=0
     @State private var scale: CGFloat=1
     @State private var shine=false
-    private var manifest: DecorManifest? { enabled ? DecorManifest(rc.cfg):nil }
+    private var manifest: DecorManifest? { DecorManifest(rc.cfg) }
     private var active: Bool { guard let m=manifest,m.dock else {return false}; return !m.custom || m.art[decorSlot(tab)] != nil }
     private var animate: Bool { active && motion && manifest?.motion == true && !reduced }
     var body: some View {
@@ -314,23 +311,20 @@ struct SeasonalDockIcon<Base: View>: View {
 
 struct SeasonalStoryRing: View {
     @ObservedObject private var rc=RemoteConfig.shared
-    @AppStorage("lm_decor_enabled") private var enabled=true
     var body: some View {
-        if enabled,let m=DecorManifest(rc.cfg),m.stories,!m.custom {
+        if let m=DecorManifest(rc.cfg),m.stories,!m.custom {
             Circle().strokeBorder(Color(hex:0xd5b16b),lineWidth:1.5).padding(-2).allowsHitTesting(false).accessibilityHidden(true)
         }
     }
 }
 struct SeasonalGiftMark: View {
     @ObservedObject private var rc=RemoteConfig.shared
-    @AppStorage("lm_decor_enabled") private var enabled=true
     var body: some View {
-        if enabled,let m=DecorManifest(rc.cfg),m.gifts,!m.custom { Image(systemName:"sparkle").font(.system(size:14,weight:.semibold)).foregroundColor(decorGold).accessibilityHidden(true) }
+        if let m=DecorManifest(rc.cfg),m.gifts,!m.custom { Image(systemName:"sparkle").font(.system(size:14,weight:.semibold)).foregroundColor(decorGold).accessibilityHidden(true) }
     }
 }
 struct SeasonalSettings: View {
     @ObservedObject private var rc=RemoteConfig.shared
-    @AppStorage("lm_decor_enabled") private var enabled=true
     @AppStorage("lm_decor_motion") private var motion=true
     var body: some View {
         if let m=DecorManifest(rc.cfg) {
@@ -338,8 +332,7 @@ struct SeasonalSettings: View {
             SettingsGroup {
                 VStack(alignment:.leading,spacing:12) {
                     Text(m.holiday ? "Golden Holiday":m.custom ? "Декор Lumo":"Celebration").font(.headline).foregroundColor(Theme.text)
-                    Toggle("Декоративные детали",isOn:$enabled).tint(Theme.a1)
-                    Toggle("Плавные анимации",isOn:$motion).tint(Theme.a1).disabled(!enabled || !m.motion)
+                    Toggle("Плавные анимации",isOn:$motion).tint(Theme.a1).disabled(!m.motion)
                 }.padding(14)
             }
         }

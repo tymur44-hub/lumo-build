@@ -230,7 +230,7 @@ struct IncomingBannerView: View {
             else { withAnimation(Motion.snappy) { drag = 0 }; model.showBanner(banner) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { pulling = false }
         })
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .scale(scale: 0.78, anchor: .top)).combined(with: .opacity), removal: .move(edge: .top).combined(with: .scale(scale: 0.86, anchor: .top)).combined(with: .opacity)))
     }
 }
 

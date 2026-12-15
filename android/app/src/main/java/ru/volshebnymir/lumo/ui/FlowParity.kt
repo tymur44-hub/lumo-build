@@ -46,7 +46,14 @@ fun FlowNotificationHost(modifier:Modifier=Modifier) {
     var peek by remember { mutableStateOf<String?>(null) }
     if(Extra.hasLock && Extra.locked) { LaunchedEffect(Unit) { AppModel.flowBanner=null;peek=null;AppModel.peekChatId=null };return }
     peek?.let { id -> AppModel.chat(id)?.let { c -> ChatPreviewMenu(c,fromBanner=true) { peek=null } } }
-    if(b!=null && peek==null) key(b.id) {
+    var retained by remember { mutableStateOf<FlowBanner?>(null) }
+    LaunchedEffect(b) { if (b != null) retained = b }
+    androidx.compose.animation.AnimatedVisibility(visible = b != null && peek == null,
+        enter = androidx.compose.animation.fadeIn(tween(190)) + androidx.compose.animation.slideInVertically(tween(320)) { -it } + androidx.compose.animation.scaleIn(spring(dampingRatio = .8f, stiffness = 280f), initialScale = .78f, transformOrigin = TransformOrigin(.5f, 0f)),
+        exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutVertically(tween(240)) { -it }) {
+        val current = b ?: retained
+        if (current != null) key(current.id) {
+        val b = current
         var pull by remember { mutableFloatStateOf(0f) }
         var held by remember { mutableStateOf(false) }
         LaunchedEffect(held) { if(!held) { delay(4500);if(AppModel.flowBanner?.id==b.id) AppModel.flowBanner=null } }
@@ -69,6 +76,7 @@ fun FlowNotificationHost(modifier:Modifier=Modifier) {
                 Text(b.body,color=p.muted,fontSize=14.sp,maxLines=2,overflow=TextOverflow.Ellipsis)
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(top=5.dp).size(27.dp,3.dp).clip(CircleShape).background(p.muted.copy(alpha=.45f)))
             }
+        }
         }
     }
 }

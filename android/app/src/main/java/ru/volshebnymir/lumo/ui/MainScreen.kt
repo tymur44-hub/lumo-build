@@ -727,6 +727,7 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
     var addFolder by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val reveal by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f,tween(180),label="peekReveal")
+    val expansion by androidx.compose.animation.core.animateFloatAsState(if (expanded) 1f else 0f, tween(280), label = "peekExpansion")
     fun expand() {
         if (expanded) return
         expanded = true
@@ -734,12 +735,15 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
         // Reuse the preview cache and position; the real chat owns system insets.
         val owner = AppModel.myId
         if (owner != null && AppModel.messages.containsKey(c.id)) PeekChatHandoff.prepare(owner, c.id)
-        AppModel.peekChatId = null
-        if (AppModel.stack.lastOrNull() != Screen.Chat(c.id)) {
-            navInstant = true
-            AppModel.open(c.id)
+        scope.launch {
+            delay(290)
+            AppModel.peekChatId = null
+            if (AppModel.stack.lastOrNull() != Screen.Chat(c.id)) {
+                navInstant = true
+                AppModel.open(c.id)
+            }
+            onClose()
         }
-        onClose()
     }
     var deleteTarget by remember { mutableStateOf<ChatItem?>(null) }
     deleteTarget?.let { t -> ChatDeleteFlow(t) { deleteTarget = null; onClose() } }
@@ -768,10 +772,10 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
             val top = if (fromBanner) 5.dp else ((maxHeight - previewHeight - menuHeight - 8.dp) / 2f).coerceAtLeast(0.dp)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f * reveal))
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { if (!expanded) onClose() })
-            Box(Modifier.align(Alignment.TopCenter).offset(y = top + 10.dp * (1f - reveal))
-                .width(previewWidth).height(previewHeight)
+            Box(Modifier.align(Alignment.TopCenter).offset(y = top * (1f - expansion) + 10.dp * (1f - reveal))
+                .width(previewWidth + (maxWidth - previewWidth) * expansion).height(previewHeight + (maxHeight - previewHeight) * expansion)
                 .graphicsLayer { alpha = reveal }
-                .clip(RoundedCornerShape(30.dp)).background(p.chatBg)) {
+                .clip(RoundedCornerShape(30.dp * (1f - expansion))).background(p.chatBg)) {
                 ChatScreen(c.id,preview = true,onPreviewClose = { if (!expanded) onClose() },onPreviewExpand = { expand() })
             }
             if (!fromBanner && !expanded) Column(Modifier.align(Alignment.TopCenter)

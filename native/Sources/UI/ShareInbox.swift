@@ -15,7 +15,10 @@ extension AppModel {
             return ShareRecipient(id: chat.id, name: saved ? "Избранное" : chat.displayName,
                                   avatar: saved ? nil : chat.displayAvatar, saved: saved, encrypted: secure, key: key)
         }
-        if !recipients.contains(where: { $0.saved }) {
+        if let index = recipients.firstIndex(where: { $0.saved }) {
+            let saved = recipients.remove(at: index)
+            recipients.insert(saved, at: 0)
+        } else {
             let key = E2E.shared.shareKey("saved", peer: owner, owner: owner)
             recipients.insert(ShareRecipient(id: "saved", name: "Избранное", avatar: nil,
                                              saved: true, encrypted: true, key: key), at: 0)

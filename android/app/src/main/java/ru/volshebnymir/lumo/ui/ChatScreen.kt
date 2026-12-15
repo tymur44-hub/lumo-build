@@ -1922,8 +1922,8 @@ private fun StoryReplyQuote(id:Int,kind:String,shared:Boolean,mine:Boolean) {
         if(story!=null && story.kind!="video" && !story.noShot) AsyncImage(story.mediaUrl,null,Modifier.size(38.dp,48.dp).clip(RoundedCornerShape(7.dp)),contentScale=ContentScale.Crop)
         else Icon(if(kind=="video")Icons.Filled.PlayCircle else Icons.Filled.Photo,null,tint=ink,modifier=Modifier.size(36.dp))
         Column {
-            Text(if(shared)"История" else "Ответ на историю",color=ink,fontWeight=FontWeight.Bold,fontSize=13.sp)
-            Text(if(story==null)"Открыть историю" else if(kind=="video")"Видео · История" else "Фото · История",color=ink.copy(alpha=.8f),fontSize=12.sp)
+            Text("История",color=ink,fontWeight=FontWeight.Bold,fontSize=13.sp)
+            Text(if(story==null)"Открыть историю" else if(kind=="video")"Видео" else "Фото",color=ink.copy(alpha=.8f),fontSize=12.sp)
         }
         if(loading) androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp),color=ink,strokeWidth=2.dp)
         else Icon(Icons.Filled.ChevronRight,null,tint=ink,modifier=Modifier.size(15.dp))

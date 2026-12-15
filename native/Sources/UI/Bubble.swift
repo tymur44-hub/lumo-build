@@ -408,7 +408,7 @@ struct MessageRow: View {
                     }
                 }
             }
-            .frame(width: bubbleW > 0 ? max(bubbleW, 160) : nil)
+            .frame(width: bubbleW > 0 ? bubbleW : nil)
         }
     }
 
@@ -622,7 +622,7 @@ struct MessageRow: View {
                 .frame(maxWidth: showComments && m.kind != "image" && m.kind != "video" ? .infinity : nil, alignment: .leading)
                 // время и галочка — у правого нижнего угла всего пузыря (а не у конца короткого текста под цитатой)
                 .overlay(alignment: .bottomTrailing) {
-                    if timeOnBubble && !timeInReacts { timeLine(onMedia: false).offset(y: 2) }
+                    if timeOnBubble && !timeInReacts { timeLine(onMedia: false).offset(y: 4) }
                 }
             }
         }
@@ -664,7 +664,7 @@ struct MessageRow: View {
             }
             // время всегда в самом низу пузыря справа
             .overlay(alignment: .bottomTrailing) {
-                if timeInReacts { timeLine(onMedia: false).padding(.trailing, 10).padding(.bottom, 8) }
+                if timeInReacts { timeLine(onMedia: false).padding(.trailing, 10).padding(.bottom, 5) }
             }
             .background(
                 Group {
@@ -881,8 +881,8 @@ private struct StoryReplyQuote: View {
                         .frame(width: 36,height: 46)
                 }
                 VStack(alignment:.leading,spacing:3) {
-                    Text(shared ? "История" : "Ответ на историю").font(.system(size:13,weight:.bold))
-                    Text(story == nil ? "Открыть историю" : (kind == "video" ? "Видео · История" : "Фото · История"))
+                    Text("История").font(.system(size:13,weight:.bold))
+                    Text(story == nil ? "Открыть историю" : (kind == "video" ? "Видео" : "Фото"))
                         .font(.system(size:12)).opacity(0.8)
                 }
                 Spacer(minLength:0)

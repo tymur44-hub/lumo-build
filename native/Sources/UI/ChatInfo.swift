@@ -484,10 +484,6 @@ struct ChatInfoView: View {
                         .buttonStyle(BouncyButtonStyle())
                     }
                 }
-                if let a = model.aliases[c.peerId ?? ""], !a.isEmpty, let real = peer?.name, real != a {
-                    Divider().overlay(Theme.line)
-                    infoRow("имя в профиле", real)
-                }
                 if let bio = peer?.bio, !bio.isEmpty {
                     Divider().overlay(Theme.line)
                     infoRow("о себе", bio)

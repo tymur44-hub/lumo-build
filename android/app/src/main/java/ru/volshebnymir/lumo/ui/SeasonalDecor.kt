@@ -114,7 +114,7 @@ fun decorManifest(): DecorManifest? {
     return DecorManifest(preset, v.optBoolean("header", true), v.optBoolean("dock", true),
         v.optBoolean("stories", true), v.optBoolean("gifts", true), v.optBoolean("motion", true),parseServerDecorArt(v.optJSONObject("art")))
 }
-fun activeDecor(): DecorManifest? = if (Look.decorEnabled) decorManifest() else null
+fun activeDecor(): DecorManifest? = decorManifest()
 private val gold = Color(0xFFFFD08A)
 private val green = Color(0xFF698779)
 private val bulbs = listOf(0xFFFFC147,0xFFFF646B,0xFF52E2A2,0xFFFFD36C,0xFF8C9DFF,0xFFFFB54C,0xFFFF7488,0xFF53DFB5,0xFFFFE07B,0xFFA393FF,0xFFFF8A70,0xFFFFCE68).map { Color(it) }
@@ -273,13 +273,9 @@ fun SeasonalSettings() {
     val p=P
     Card {
         Text(if(m.holiday)"Golden Holiday" else if(m.custom)"Декор Lumo" else "Celebration",color=p.text,fontWeight=FontWeight.Bold,fontSize=16.sp,modifier=Modifier.padding(top=10.dp))
-        Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text("Декоративные детали",color=p.text,modifier=Modifier.weight(1f))
-            Switch(Look.decorEnabled,{Look.decorEnabled=it;Look.save()})
-        }
         Row(Modifier.fillMaxWidth().padding(bottom=6.dp),verticalAlignment=Alignment.CenterVertically) {
             Text("Плавные анимации",color=p.text,modifier=Modifier.weight(1f))
-            Switch(Look.decorMotion,{Look.decorMotion=it;Look.save()},enabled=Look.decorEnabled&&m.motion)
+            Switch(Look.decorMotion,{Look.decorMotion=it;Look.save()},enabled=m.motion)
         }
     }
 }

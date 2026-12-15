@@ -577,11 +577,17 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
                 }}
             })
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
-            RoundIcon(Icons.Filled.AspectRatio,size=35.dp,tint=Color.White,bg=Color.White.copy(alpha=.12f)){toggleFrame()}
-            if(!isVideo){RoundIcon(Icons.Filled.Filter,size=35.dp,tint=Color.White,bg=Color.White.copy(alpha=.12f)){tool="filters"};RoundIcon(if(drawing)Icons.Filled.Check else Icons.Filled.Edit,size=35.dp,tint=Color.White,bg=Color.White.copy(alpha=.12f)){layers.clear();drawing=!drawing};if(drawing)RoundIcon(Icons.Filled.Undo,size=35.dp,tint=Color.White,bg=Color.White.copy(alpha=.12f)){if(design.strokes.isNotEmpty())design.strokes.removeAt(design.strokes.lastIndex)}}
-            Spacer(Modifier.weight(1f))
-            Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha=.10f)).pointerInput(Unit){var dy=0f;detectVerticalDragGestures(onDragStart={dy=0f},onDragEnd={if(dy< -20f)creative=true}){change,d->change.consume();dy+=d}}.bouncy{creative=true}.padding(8.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Filled.KeyboardArrowUp,null,tint=Color.White,modifier=Modifier.size(18.dp));Text("Элементы",color=Color.White,fontSize=12.sp)}
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(7.dp),verticalAlignment=Alignment.CenterVertically){
+            StoryEditorTool(Icons.Filled.AspectRatio,"Кадр",Modifier.width(58.dp)){toggleFrame()}
+            StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.width(58.dp)){layers.add();drawing=false}
+            StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.width(58.dp)){tool="stickers";drawing=false}
+            if(isVideo) StoryEditorTool(Icons.Filled.MusicNote,"Музыка",Modifier.width(58.dp)){musicPicker.launch(arrayOf("audio/*"))}
+            if(!isVideo){
+                StoryEditorTool(Icons.Filled.Filter,"Фильтры",Modifier.width(58.dp)){tool="filters"}
+                StoryEditorTool(if(drawing)Icons.Filled.Check else Icons.Filled.Edit,if(drawing)"Готово" else "Рисовать",Modifier.width(58.dp)){layers.clear();drawing=!drawing}
+                if(drawing) StoryEditorTool(Icons.Filled.Undo,"Отменить",Modifier.width(58.dp)){if(design.strokes.isNotEmpty())design.strokes.removeAt(design.strokes.lastIndex)}
+                StoryEditorTool(Icons.Filled.Refresh,"Сброс",Modifier.width(58.dp)){design.zoom=1f;design.angle=0f;design.offset=Offset.Zero}
+            }
         }
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF292929)).border(1.dp,Color.White.copy(alpha=.12f),RoundedCornerShape(22.dp)).padding(horizontal=15.dp,vertical=9.dp)) {

@@ -743,7 +743,7 @@ object AppModel {
             if (!a.isNullOrEmpty()) c.copy(peerName = a) else c
         }.map { c ->
             if (c.isPrivate && E2E.isEnc(c.lastBody)) { E2E.prepare(c.id, c.peerId); c.copy(lastBody = E2E.decrypt(c.id, c.lastBody)) } else c
-        }.sortedWith(compareByDescending<ChatItem> { it.isPrivate && it.peerId == myId }.thenByDescending { it.pinned }.thenByDescending { it.lastAt?.time ?: 0 })
+        }.sortedWith(compareByDescending<ChatItem> { it.pinned }.thenByDescending { it.lastAt?.time ?: 0 })
         chats.clear(); chats.addAll(list)
         chatsLoaded = true
         unreadTotal = list.filter { !it.muted }.sumOf { it.unread }

@@ -113,7 +113,7 @@ fun WalletScreen() {
             Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().padding(16.dp)){
                 Row(verticalAlignment=Alignment.CenterVertically){Text("История операций",modifier=Modifier.weight(1f),fontSize=20.sp,fontWeight=FontWeight.Bold,color=p.text);RoundIcon(Icons.Filled.Close){allHistory=false}}
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){listOf("Все","Зачисления","Списания").forEachIndexed{i,t->Pill(t,tab==i){tab=i}}}
-                LazyColumn(Modifier.weight(1f)){items(filtered){r->Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(r.kind,color=p.text);Text(whenText(r.at),color=p.muted,fontSize=12.sp)};Text((if(r.delta>0)"+" else "")+r.delta,color=if(r.delta>0)Color(0xFF2BC46F)else p.danger)}}}
+                LazyColumn(Modifier.weight(1f)){items(filtered){r->Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(when(r.kind){"buy"->"Покупка люменов";"daily"->"Ежедневный бонус";"grant"->"Начисление от Lumo";"gift_buy"->"Покупка подарка";"gift_sell"->"Продажа подарка";"tip_in"->"Получение люменов";"tip_out"->"Отправка люменов";"game_win"->"Выигрыш в игре";"game_stake"->"Ставка в игре";"game_refund"->"Возврат ставки";else->"Операция"},color=p.text);Text(whenText(r.at),color=p.muted,fontSize=12.sp)};Text((if(r.delta>0)"+" else "")+r.delta,color=if(r.delta>0)Color(0xFF2BC46F)else p.danger)}}}
             }
         }
         Text("Последние операции",color=p.text,fontSize=21.sp,fontWeight=FontWeight.Bold,modifier=Modifier.padding(16.dp))

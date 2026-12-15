@@ -362,15 +362,18 @@ fun VoiceBubble(m: Message, mine: Boolean) {
 }
 
 /** Кнопка расшифровки справа от голосового: со значком замка, пока нет Premium */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun TranscribeButton(mine: Boolean) {
     val p = P
     val prem = ru.volshebnymir.lumo.core.AppModel.me?.premium == true
+    var offer by remember { mutableStateOf(false) }
+    if (offer) TranscriptionOffer(onClose = { offer = false }, onPremium = { offer = false; AppModel.askPremium() })
     val fg = if (mine) Color.White else p.a1
     Box(Modifier.size(width = 38.dp, height = 32.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
         .background(if (mine) Color.White.copy(alpha = 0.2f) else p.a1.copy(alpha = 0.14f))
         .bouncy {
-            if (!prem) ru.volshebnymir.lumo.core.AppModel.askPremium()
+            if (!prem) offer = true
             else ru.volshebnymir.lumo.core.AppModel.say("Расшифровка на Android пока в разработке")
         }, contentAlignment = Alignment.Center) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -378,6 +381,29 @@ fun TranscribeButton(mine: Boolean) {
             Text("A", color = fg, fontWeight = FontWeight.Black, fontSize = 15.sp)
         }
         if (!prem) Icon(Icons.Filled.Lock, null, tint = fg, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 4.dp, bottom = 3.dp).size(11.dp))
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun TranscriptionOffer(onClose: () -> Unit, onPremium: () -> Unit) {
+    val p = P
+    var example by remember { mutableStateOf(false) }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = p.panel, shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { RoundIcon(Icons.Filled.Close) { onClose() } }
+            Box(Modifier.size(76.dp).clip(RoundedCornerShape(25.dp)).background(p.accent), contentAlignment = Alignment.Center) { Text("A✦", color = Color.White, fontWeight = FontWeight.Black, fontSize = 31.sp) }
+            Text("✦ LUMO PREMIUM", color = p.a1, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Text("Голосовые. Теперь и текстом.", color = p.text, fontSize = 25.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text("Читай голосовые сообщения, когда неудобно их слушать. Расшифровка доступна с Lumo Premium.", color = p.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.bg).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("▂▅▃▆▇▃▅▂▆▃▅▂", color = p.a1, modifier = Modifier.weight(1f)); Text("0:12", color = p.muted, fontSize = 12.sp) }
+                if (example) { Text("ПРИМЕР РАСШИФРОВКИ", color = p.a1, fontSize = 10.sp, fontWeight = FontWeight.Bold); Text("Давай встретимся завтра вечером. Я как раз хотел кое-что тебе рассказать.", color = p.text, fontSize = 13.sp) }
+                else Row(verticalAlignment = Alignment.CenterVertically) { Text("Расшифровка голосового сообщения", color = p.muted, fontSize = 12.sp, modifier = Modifier.weight(1f)); androidx.compose.material3.TextButton(onClick = { example = true }) { Text("Пример", color = p.a1) } }
+            }
+            GradientButton("✦ Открыть Premium", onClick = onPremium)
+            androidx.compose.material3.TextButton(onClick = onClose) { Text("Не сейчас", color = p.muted) }
+        }
     }
 }
 

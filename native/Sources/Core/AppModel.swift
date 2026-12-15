@@ -1034,9 +1034,6 @@ final class AppModel: ObservableObject {
         }
         guard owner == myId else { return }
         list.sort { a, b in
-            let aSaved = a.isPrivate && a.peerId == myId
-            let bSaved = b.isPrivate && b.peerId == myId
-            if aSaved != bSaved { return aSaved }
             if a.pinned != b.pinned { return a.pinned }
             return (a.lastAt ?? .distantPast) > (b.lastAt ?? .distantPast)
         }

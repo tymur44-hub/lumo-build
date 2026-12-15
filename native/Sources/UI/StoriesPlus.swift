@@ -192,44 +192,184 @@ struct StoryShareSheet: View {
 struct StoryArchiveView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    /// true — только закреплённые в профиле
     let postsOnly: Bool
     @State private var items: [ProfilePost] = []
     @State private var loaded = false
     @State private var open: ProfilePost?
+    @State private var stats: ProfilePost?
+    @State private var tab = 0
+    @State private var filter = 0
+    @State private var sortByViews = false
+    @State private var query = ""
+    @State private var selecting = false
+    @State private var selected = Set<Int>()
+    @State private var deleteIds: [Int] = []
+    @State private var confirmDelete = false
+    @State private var add = false
 
+    private func active(_ p: ProfilePost) -> Bool {
+        if let expires = p.expiresAt { return expires > Date() }
+        return model.stories.first(where: { $0.userId == model.myId })?.items.contains(where: { $0.id == p.id }) == true
+    }
+    private var filtered: [ProfilePost] {
+        items.filter { p in
+            (tab == 0 ? active(p) : !active(p)) &&
+            (filter == 0 || (filter == 1 ? p.kind != "video" : p.kind == "video")) &&
+            (query.isEmpty || p.caption.localizedCaseInsensitiveContains(query) || p.createdAt.formatted(date: .abbreviated, time: .shortened).localizedCaseInsensitiveContains(query))
+        }.sorted { a, b in
+            if a.pinned != b.pinned { return a.pinned }
+            return sortByViews ? a.views > b.views : a.createdAt > b.createdAt
+        }
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
-                if loaded && items.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: postsOnly ? "square.grid.3x3" : "archivebox").font(.system(size: 42)).foregroundColor(Theme.muted)
-                        Text(postsOnly ? "Нет опубликованных историй" : "Архив пуст").font(.headline).foregroundColor(Theme.text)
-                        Text(postsOnly ? "Включите «Опубликовать в моём профиле» при публикации — история останется в профиле." : "Здесь хранятся все ваши истории, даже после 24 часов. Их видите только вы.")
-                            .font(.subheadline).foregroundColor(Theme.muted).multilineTextAlignment(.center).padding(.horizontal, 30)
+                VStack(spacing: 14) {
+                    Picker("Истории", selection: $tab) {
+                        Text("Активные").tag(0); Text("Архив").tag(1); Text("Черновики").tag(2)
+                    }.pickerStyle(.segmented).onChange(of: tab) { _ in selected.removeAll() }
+                    if tab == 2 {
+                        VStack(spacing: 14) {
+                            Image(systemName: "square.and.pencil").font(.system(size: 38)).foregroundColor(Theme.a1)
+                            Text(StoryVideoDraft.exists(model.myId) ? "Черновик видео сохранён" : "Нет сохранённых черновиков").foregroundColor(Theme.text)
+                            Button(StoryVideoDraft.exists(model.myId) ? "Продолжить в редакторе" : "Создать историю") { add = true }.buttonStyle(BouncyButtonStyle())
+                        }.padding(35)
+                    } else {
+                        HStack {
+                            Image(systemName: "magnifyingglass").foregroundColor(Theme.muted)
+                            TextField("Поиск по историям", text: $query).foregroundColor(Theme.text)
+                        }.padding(12).background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                        HStack(spacing: 6) {
+                            ForEach(0..<3) { i in
+                                Button { filter = i } label: { Text(["Все","Фото","Видео"][i]).font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 8).foregroundColor(filter == i ? Theme.a1 : Theme.muted).background(Theme.panel2, in: Capsule()) }.buttonStyle(BouncyButtonStyle())
+                            }
+                            Spacer()
+                            Menu { Button("По дате") { sortByViews = false }; Button("По просмотрам") { sortByViews = true } } label: { Image(systemName: "line.3.horizontal.decrease").foregroundColor(Theme.a1).padding(10) }
+                        }
+                        HStack { Text(tab == 0 ? "Сейчас опубликовано" : "Прошлые истории").font(.headline); Spacer(); Text("\(filtered.count)").foregroundColor(Theme.muted) }.foregroundColor(Theme.text)
+                        if !loaded { ProgressView().padding(50) }
+                        else if filtered.isEmpty { Text("Историй пока нет").foregroundColor(Theme.muted).padding(50) }
+                        else {
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                                ForEach(filtered) { p in
+                                    ZStack(alignment: .topTrailing) {
+                                        Button {
+                                            if selecting { if selected.contains(p.id) { selected.remove(p.id) } else { selected.insert(p.id) } }
+                                            else { open = p }
+                                        } label: {
+                                            Color.black.aspectRatio(0.79, contentMode: .fit)
+                                                .overlay {
+                                                    if let s = p.preview, let u = URL(string: s) { CachedImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Theme.panel2 } }
+                                                    else { Image(systemName: p.kind == "video" ? "play.rectangle" : "photo").font(.largeTitle).foregroundColor(.white.opacity(0.6)) }
+                                                }.clipped()
+                                                .overlay { LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom) }
+                                                .overlay(alignment: .topLeading) {
+                                                    Text(active(p) ? "Активна" : "Архив").font(.caption2.weight(.semibold)).padding(6).background(.black.opacity(0.55), in: Capsule()).padding(8)
+                                                }
+                                                .overlay(alignment: .bottomLeading) {
+                                                    VStack(alignment: .leading, spacing: 5) {
+                                                        if !p.caption.isEmpty { Text(p.caption).font(.subheadline.weight(.semibold)).lineLimit(1) }
+                                                        Text(p.createdAt.formatted(date: .abbreviated, time: .shortened)).font(.caption2)
+                                                        HStack { Label("\(p.views)", systemImage: "eye"); if p.pinned { Image(systemName: "pin.fill") }; if p.kind == "video" { Image(systemName: "play.fill") } }.font(.caption.weight(.semibold))
+                                                    }.padding(11)
+                                                }.foregroundColor(.white).clipShape(RoundedRectangle(cornerRadius: 18))
+                                                .overlay(RoundedRectangle(cornerRadius: 18).stroke(selected.contains(p.id) ? Theme.a1 : .clear, lineWidth: 3))
+                                        }.buttonStyle(RowButtonStyle())
+                                        if selecting {
+                                            Image(systemName: selected.contains(p.id) ? "checkmark.circle.fill" : "circle").font(.title2).foregroundColor(.white).padding(10).allowsHitTesting(false)
+                                        } else {
+                                            Menu {
+                                                Button("Открыть", systemImage: "eye") { open = p }
+                                                Button("Статистика", systemImage: "chart.bar") { stats = p }
+                                                Button(p.pinned ? "Убрать из профиля" : "Закрепить в профиле", systemImage: "pin") { Task { await model.setStoryPinned(p.id, !p.pinned); await reload() } }
+                                                Button("Удалить", systemImage: "trash", role: .destructive) { deleteIds = [p.id]; confirmDelete = true }
+                                            } label: { Image(systemName: "ellipsis").foregroundColor(.white).frame(width: 32, height: 32).background(.black.opacity(0.48), in: Circle()).padding(7) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                    .padding(.top, 80)
-                } else if !loaded {
-                    ProgressView().padding(60)
-                } else {
-                    PostsGrid(items: items, showPin: !postsOnly) { open = $0 }
-                        .padding(.horizontal, 2)
-                }
+                }.padding(14)
             }
             .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(postsOnly ? "Опубликованные истории" : "Архив историй")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } } }
-            .task { await reload() }
-            .fullScreenCover(item: $open, onDismiss: { Task { await reload() } }) { p in
-                PostViewer(post: p, mine: true).environmentObject(model)
+            .navigationTitle(selecting ? "Выбрано: \(selected.count)" : "Мои истории").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { LumoToolbarIcon(symbol: "xmark", label: "Закрыть") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Menu {
+                        Button(selecting ? "Отменить выбор" : "Выбрать несколько") { selecting.toggle(); selected.removeAll() }
+                        Button("Создать историю") { add = true }
+                    } label: { Image(systemName: "ellipsis.circle").font(.title2).foregroundColor(Theme.a1) }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if selecting && !selected.isEmpty {
+                    HStack {
+                        Button("Закрепить") { let ids = selected; Task { for id in ids { await model.setStoryPinned(id, true) }; selected.removeAll(); selecting = false; await reload() } }
+                        Spacer()
+                        Button("Удалить", role: .destructive) { deleteIds = Array(selected); confirmDelete = true }
+                    }.padding(18).background(Theme.panel, in: RoundedRectangle(cornerRadius: 22)).padding(10)
+                }
+            }
+            .task { tab = postsOnly ? 0 : 1; await reload() }
+            .fullScreenCover(item: $open, onDismiss: { Task { await reload() } }) { p in PostViewer(post: p, mine: true).environmentObject(model) }
+            .fullScreenCover(isPresented: $add, onDismiss: { Task { await reload() } }) { AddStoryView().environmentObject(model) }
+            .sheet(item: $stats) { p in StoryManagementStats(post: p) }
+            .confirmationDialog("Удалить выбранные истории навсегда?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Удалить", role: .destructive) { Task { for id in deleteIds { _ = try? await API.shared.rpc("lm_story_delete", ["p_id": id]) }; selected.removeAll(); selecting = false; await model.loadStories(); await model.loadMe(); await reload() } }
             }
         }
     }
-
     private func reload() async {
-        items = postsOnly ? await model.profilePosts(model.myId ?? "") : await model.storyArchive()
+        let archive = await model.storyArchive()
+        let posts = await model.profilePosts(model.myId ?? "")
+        var all: [Int: ProfilePost] = [:]
+        for p in posts + archive { all[p.id] = p }
+        items = Array(all.values)
         loaded = true
+    }
+}
+
+private struct StoryManagementStats: View {
+    let post: ProfilePost
+    @State private var rows: [JSON]?
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Статистика") {
+                    HStack { Label("Просмотры", systemImage: "eye"); Spacer(); Text("\(post.views)").font(.title2.bold()) }
+                    if let rows = rows {
+                        HStack { Label("Реакции зрителей", systemImage: "heart"); Spacer(); Text("\(rows.filter { !($0.str("reaction") ?? "").isEmpty }.count)").font(.headline) }
+                        let dates = rows.compactMap { $0.date("viewed_at") }.sorted()
+                        if let first = dates.first, let last = dates.last {
+                            let span = max(1, last.timeIntervalSince(first))
+                            let bins = (0..<6).map { b in dates.filter { min(5, Int($0.timeIntervalSince(first) / span * 6)) == b }.count }
+                            VStack(alignment: .leading) {
+                                Text("Динамика просмотров").font(.headline)
+                                HStack(alignment: .bottom, spacing: 9) {
+                                    ForEach(0..<6) { i in RoundedRectangle(cornerRadius: 5).fill(Theme.a1).frame(height: max(4, CGFloat(bins[i]) / CGFloat(max(1, bins.max() ?? 1)) * 88)).frame(maxWidth: .infinity) }
+                                }.frame(height: 90, alignment: .bottom)
+                                HStack { Text(Fmt.clock(first)); Spacer(); Text(Fmt.clock(last)) }.font(.caption).foregroundColor(Theme.muted)
+                            }.padding(.vertical, 6)
+                        }
+                    } else { ProgressView() }
+                }
+                Section("Кто посмотрел") {
+                    if let rows = rows {
+                        if rows.isEmpty { Text("Нет доступных данных о зрителях").foregroundColor(Theme.muted) }
+                        ForEach(Array(rows.enumerated()), id: \.offset) { _, v in
+                            HStack {
+                                AvatarView(name: v.str("name") ?? "", url: v.str("avatar_url"), color: v.int("color") ?? 0, size: 38)
+                                VStack(alignment: .leading) { Text(v.str("name") ?? "Пользователь"); Text(Fmt.clock(v.date("viewed_at"))).font(.caption).foregroundColor(Theme.muted) }
+                                Spacer()
+                                if let reaction = v.str("reaction") { Text(reaction) }
+                            }
+                        }
+                    }
+                }
+            }.navigationTitle("Статистика истории").navigationBarTitleDisplayMode(.inline)
+        }.task { rows = (try? await API.shared.rpc("lm_story_viewers", ["p_id": post.id])) as? [JSON] ?? [] }
     }
 }
 

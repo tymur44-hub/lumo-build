@@ -475,27 +475,153 @@ fun ProfilePostsTab(userId: String) {
 @Composable
 fun StoryArchiveScreen(postsOnly: Boolean, onClose: () -> Unit) {
     val p = P
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<JSONObject>?>(null) }
     var open by remember { mutableStateOf<JSONObject?>(null) }
+    var stats by remember { mutableStateOf<JSONObject?>(null) }
+    var viewers by remember { mutableStateOf<List<JSONObject>?>(null) }
     var rev by remember { mutableIntStateOf(0) }
-    LaunchedEffect(rev) { items = if (postsOnly) AppModel.profilePosts(AppModel.myId ?: "") else AppModel.storyArchive() }
-    BackHandler { onClose() }
-    Column(Modifier.fillMaxSize().background(p.bg).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+    var tab by remember { mutableIntStateOf(if (postsOnly) 0 else 1) }
+    var filter by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var sortViews by remember { mutableStateOf(false) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<Int>()) }
+    var deleteIds by remember { mutableStateOf(listOf<Int>()) }
+    var menu by remember { mutableStateOf(false) }
+    LaunchedEffect(rev) {
+        items = (AppModel.storyArchive() + AppModel.profilePosts(AppModel.myId ?: "")).distinctBy { it.optInt("id") }
+    }
+    fun active(st: JSONObject): Boolean = if (!st.isNull("expires_at") && st.optString("expires_at").isNotBlank()) {
+        (st.date("expires_at")?.time ?: 0L) > System.currentTimeMillis()
+    } else AppModel.stories.firstOrNull { it.userId == AppModel.myId }?.items?.any { it.id == st.optInt("id") } == true
+    val l = items?.filter { st ->
+        (if (tab == 0) active(st) else !active(st)) &&
+        (filter == 0 || (if (filter == 1) st.optString("kind") != "video" else st.optString("kind") == "video")) &&
+        (query.isBlank() || st.optString("caption").contains(query, true) || st.optString("created_at").contains(query, true))
+    }?.sortedWith(compareByDescending<JSONObject> { it.optBoolean("pinned") }.thenByDescending { if (sortViews) it.optInt("views").toLong() else it.date("created_at")?.time ?: 0L })
+    BackHandler { if (selecting) { selecting = false; selected = emptySet() } else onClose() }
+    Column(Modifier.fillMaxSize().background(p.bg).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Icons.Filled.Close) { onClose() }
-            Text(if (postsOnly) "Опубликованные истории" else "Архив историй", color = p.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(if (selecting) "Выбрано: ${selected.size}" else "Мои истории", color = p.text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+            Box {
+                RoundIcon(Icons.Filled.MoreHoriz) { menu = true }
+                androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(if (selecting) "Отменить выбор" else "Выбрать несколько") }, onClick = { menu = false; selecting = !selecting; selected = emptySet() })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Создать историю") }, onClick = { menu = false; onClose(); Ui.addStory = true })
+                }
+            }
         }
-        val l = items
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            when {
-                l == null -> Box(Modifier.fillMaxWidth().padding(60.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.a1) }
-                l.isEmpty() -> Text(if (postsOnly) "Нет опубликованных историй.\nВключите «Опубликовать в моём профиле» при публикации." else "Архив пуст. Здесь хранятся все ваши истории, их видите только вы.",
-                    color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp))
-                else -> PostsGrid(l, showPin = !postsOnly) { open = it }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("Активные", "Архив", "Черновики").forEachIndexed { i, t ->
+                Box(Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(if (tab == i) p.a1.copy(alpha = .22f) else p.panel).bouncy { tab = i; selected = emptySet() }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                    Text(t, color = if (tab == i) p.a1 else p.muted, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (tab == 2) {
+            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(Icons.Filled.Edit, null, tint = p.a1, modifier = Modifier.size(42.dp))
+                Text(if (StoryVideoDraft.exists(ctx, AppModel.myId)) "Черновик видео сохранён" else "Нет сохранённых черновиков", color = p.text)
+                GradientButton("Открыть редактор") { onClose(); Ui.addStory = true }
+            }
+        } else {
+            PlainField(query, { query = it }, "Поиск по историям")
+            Spacer(Modifier.height(7.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Все", "Фото", "Видео").forEachIndexed { i, t -> Pill(t, filter == i) { filter = i } }
+                Spacer(Modifier.weight(1f))
+                TextButton({ sortViews = !sortViews }) { Text(if (sortViews) "По просмотрам" else "По дате", color = p.a1, fontSize = 12.sp) }
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) { Text(if (tab == 0) "Сейчас опубликовано" else "Прошлые истории", color = p.text, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)); Text("${l?.size ?: 0}", color = p.muted) }
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (l == null) item { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.a1) } }
+                else if (l.isEmpty()) item { Text("Историй пока нет", color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp)) }
+                else items(l.chunked(2)) { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        row.forEach { st ->
+                            val id = st.optInt("id")
+                            val kind = st.optString("kind")
+                            val thumb = if (kind == "video") st.optJSONObject("meta")?.optString("thumb") else st.optString("media_url")
+                            var cardMenu by remember(id) { mutableStateOf(false) }
+                            Box(Modifier.weight(1f).aspectRatio(.79f).clip(RoundedCornerShape(18.dp)).background(Color.Black).border(if (id in selected) 2.dp else 0.dp, if (id in selected) p.a1 else Color.Transparent, RoundedCornerShape(18.dp)).bouncy {
+                                if (selecting) selected = if (id in selected) selected - id else selected + id else open = st
+                            }) {
+                                if (!thumb.isNullOrBlank()) AsyncImage(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                else Icon(if (kind == "video") Icons.Filled.PlayCircle else Icons.Filled.Photo, null, tint = Color.White, modifier = Modifier.align(Alignment.Center))
+                                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .88f)))))
+                                Text(if (active(st)) "Активна" else "Архив", color = Color.White, fontSize = 10.sp, modifier = Modifier.align(Alignment.TopStart).padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = .52f)).padding(6.dp))
+                                Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                                    if (selecting) Icon(if (id in selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = Color.White, modifier = Modifier.padding(6.dp))
+                                    else {
+                                        RoundIcon(Icons.Filled.MoreHoriz, size = 32.dp, tint = Color.White, bg = Color.Black.copy(alpha = .5f)) { cardMenu = true }
+                                        androidx.compose.material3.DropdownMenu(cardMenu, { cardMenu = false }) {
+                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Открыть") }, onClick = { cardMenu = false; open = st })
+                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Статистика") }, onClick = { cardMenu = false; viewers = null; stats = st })
+                                            androidx.compose.material3.DropdownMenuItem(text = { Text(if (st.optBoolean("pinned")) "Убрать из профиля" else "Закрепить в профиле") }, onClick = { cardMenu = false; scope.launch { AppModel.setStoryPinned(id, !st.optBoolean("pinned")); rev++ } })
+                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Удалить", color = p.danger) }, onClick = { cardMenu = false; deleteIds = listOf(id) })
+                                        }
+                                    }
+                                }
+                                Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
+                                    val caption = st.optString("caption").takeUnless { it == "null" }.orEmpty()
+                                    if (caption.isNotEmpty()) Text(caption, color = Color.White, maxLines = 1, fontWeight = FontWeight.SemiBold, overflow = TextOverflow.Ellipsis)
+                                    Text(ru.volshebnymir.lumo.core.Fmt.listTime(st.date("created_at")), color = Color.White.copy(alpha = .8f), fontSize = 11.sp)
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Icon(Icons.Filled.Visibility, null, tint = Color.White, modifier = Modifier.size(14.dp)); Text("${st.optInt("views")}", color = Color.White, fontSize = 12.sp)
+                                        if (st.optBoolean("pinned")) Icon(Icons.Filled.PushPin, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        if (kind == "video") Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                        }
+                        repeat(2-row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+            if (selecting && selected.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(p.panel), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton({ val ids = selected; scope.launch { ids.forEach { AppModel.setStoryPinned(it, true) }; selected = emptySet(); selecting = false; rev++ } }) { Text("Закрепить", color = p.a1) }
+                TextButton({ deleteIds = selected.toList() }) { Text("Удалить", color = p.danger) }
             }
         }
     }
     open?.let { PostViewer(it, true) { open = null; rev++ } }
+    stats?.let { st ->
+        LaunchedEffect(st.optInt("id")) {
+            viewers = runCatching { (ru.volshebnymir.lumo.core.Api.rpc("lm_story_viewers", ru.volshebnymir.lumo.core.jsonOf("p_id" to st.optInt("id"))) as? org.json.JSONArray)?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) } }.orEmpty() }.getOrDefault(emptyList())
+        }
+        AlertDialog(onDismissRequest = { stats = null }, title = { Text("Статистика истории") }, confirmButton = { TextButton({ stats = null }) { Text("Закрыть") } }, text = {
+            Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("${st.optInt("views")} просмотров", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = p.text)
+                val v = viewers
+                if (v == null) CircularProgressIndicator(color = p.a1) else {
+                    Text("${v.count { !it.isNull("reaction") && it.optString("reaction").isNotBlank() }} реакций зрителей", color = p.muted)
+                    val dates = v.mapNotNull { it.date("viewed_at")?.time }.sorted()
+                    if (dates.isNotEmpty()) {
+                        val span = (dates.last() - dates.first()).coerceAtLeast(1)
+                        val bins = (0..5).map { b -> dates.count { ((it - dates.first()) * 6 / span).toInt().coerceIn(0,5) == b } }
+                        Text("Динамика просмотров", fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth().height(80.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            bins.forEach { n -> Box(Modifier.weight(1f).height((n.toFloat() / (bins.maxOrNull() ?: 1).coerceAtLeast(1) * 76).coerceAtLeast(3f).dp).clip(RoundedCornerShape(5.dp)).background(p.a1)) }
+                        }
+                    }
+                    Text("Кто посмотрел", fontWeight = FontWeight.Bold)
+                    if (v.isEmpty()) Text("Нет доступных данных о зрителях", color = p.muted)
+                    v.forEach { r -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(r.optString("name"), r.optString("avatar_url").ifBlank { null }, r.optInt("color"), 38.dp)
+                        Text(r.optString("name"), modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        if (!r.isNull("reaction")) Text(r.optString("reaction"))
+                    } }
+                }
+            }
+        })
+    }
+    if (deleteIds.isNotEmpty()) AlertDialog(onDismissRequest = { deleteIds = emptyList() }, title = { Text("Удалить истории навсегда?") },
+        confirmButton = { TextButton({ val ids = deleteIds; deleteIds = emptyList(); scope.launch { ids.forEach { id -> runCatching { ru.volshebnymir.lumo.core.Api.rpc("lm_story_delete", ru.volshebnymir.lumo.core.jsonOf("p_id" to id)) } }; AppModel.loadStories(); AppModel.loadMe(); selected = emptySet(); selecting = false; rev++ } }) { Text("Удалить", color = p.danger) } },
+        dismissButton = { TextButton({ deleteIds = emptyList() }) { Text("Отмена") } })
 }
 
 // ---------------- «Поделиться историей» ----------------
