@@ -727,13 +727,16 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
     androidx.compose.ui.window.Dialog(onDismissRequest = { if (!expanded) onClose() }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         val w = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
         val secure = ru.volshebnymir.lumo.core.Prot.map[c.id] == true
-        SideEffect {
+        DisposableEffect(w, secure) {
             try {
                 if (secure) w?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                w?.setDimAmount(0.42f * (1f - progress))
-                // No live blur or scaled surface while the chat is being laid out.
+                w?.setDimAmount(0f)
+                w?.setWindowAnimations(0)
+                // Configure the window once, rather than doing WindowManager
+                // relayouts and expensive blur work on every animated frame.
                 if (android.os.Build.VERSION.SDK_INT >= 31) w?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             } catch (_: Throwable) {}
+            onDispose {}
         }
         androidx.compose.foundation.layout.BoxWithConstraints(
             Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
@@ -747,7 +750,8 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
             val cardHeight = previewHeight + (maxHeight - previewHeight) * progress
             // Independent card and menu: the menu cannot change card geometry
             // while it fades. The real chat remeasures without stretching.
-            Box(Modifier.fillMaxSize().clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { if (!expanded) onClose() })
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f * reveal * (1f - progress)))
+                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { if (!expanded) onClose() })
             Box(Modifier.align(Alignment.TopCenter).offset(y = top * (1f - progress) + 10.dp * (1f - reveal))
                 .width(cardWidth).height(cardHeight)
                 .graphicsLayer { alpha = reveal }
