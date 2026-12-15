@@ -24,6 +24,8 @@ struct ChatView: View {
     var pushed = true
     var peek = false
     var onPeekExpand: () -> Void = {}
+    var onPeekClose: () -> Void = {}
+    var peekExpanding = false
 
     @State private var text = ""
     @State private var openingMention = false
@@ -267,9 +269,13 @@ struct ChatView: View {
             if model.demo == "select" { selecting = true; selected = [3, 5] }
             if model.demo == "menu" { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { menuMsg = (model.messages[chatId] ?? []).first { $0.id == 4 } } }
         }
-        .task(id: chatId) { await restoreCloudDraft() }
+        .task(id: chatId) { if !peek { await restoreCloudDraft() } }
+        .onChange(of: peekExpanding) { expanding in
+            guard peek, expanding, let owner = model.myId else { return }
+            ChatScrollMemory.save(owner, chatId, scrollInfo.snapshot ?? ChatScrollSpot(id: nil, anchor: 0))
+        }
         .onChange(of: text) { value in
-            guard editing == nil, (model.draft(chatId) ?? "") != value else { return }
+            guard !peek, editing == nil, (model.draft(chatId) ?? "") != value else { return }
             model.setDraft(chatId, value, publish: value.isEmpty)
             model.queueDraft(chatId, text: value, reply: reply?.id)
         }
@@ -277,13 +283,14 @@ struct ChatView: View {
             if !peek, let owner = scrollOwner, model.myId == owner, let snapshot = scrollInfo.snapshot {
                 ChatScrollMemory.save(owner, chatId, snapshot)
             }
-            if editing == nil { model.setDraft(chatId, text) }
+            if !peek, editing == nil { model.setDraft(chatId, text) }
             if !peek && model.openChatId == chatId { model.openChatId = nil }
         }
         .task {
             if model.demo != nil { return }
             let remembered = !peek && (reopeningHistory || ChatScrollMemory.recent(model.myId, chatId) != nil)
-            await model.loadMessages(chatId, preserveHistory: remembered)
+            let prepared = !peek && PeekNavigationHandoff.take(owner: model.myId, chat: chatId) && model.messages[chatId] != nil
+            if !prepared { await model.loadMessages(chatId, preserveHistory: remembered) }
             if !peek { model.markRead(chatId); applyPending() }
             // Сдерживаем автоматическую прокрутку только на время восстановления, а не навсегда.
             if reopeningHistory {
@@ -727,7 +734,7 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    Color.clear.frame(height: peek ? 22 : 6).contentShape(Rectangle()).onTapGesture { if peek { onPeekExpand() } }.id("bottom")
+                    Color.clear.frame(height: 6).contentShape(Rectangle()).onTapGesture { if peek { onPeekExpand() } }.id("bottom")
                         .background(GeometryReader { g in Color.clear.preference(key: ChatRowFrames.self, value: [Int.min: g.frame(in: .named("chatViewport"))]) })
                         .onAppear { atBottom = true; newBelow = 0 }
                         .onDisappear { atBottom = false }
@@ -788,10 +795,11 @@ struct ChatView: View {
                 .background { if peek { Color.clear.contentShape(Rectangle()).onTapGesture { onPeekExpand() } } }
             }
             .background { if peek { Color.clear.contentShape(Rectangle()).onTapGesture { onPeekExpand() } } }
+            .simultaneousGesture(TapGesture().onEnded { if peek && !peekExpanding { onPeekExpand() } })
             .coordinateSpace(name: "chatViewport")
             .background(GeometryReader { g in Color.clear.preference(key: ChatViewportSize.self, value: g.size) })
             .onPreferenceChange(ChatViewportSize.self) { scrollInfo.viewport = $0 }
-            .onPreferenceChange(ChatRowFrames.self) { frames in if !peek { scrollInfo.capture(frames) } }
+            .onPreferenceChange(ChatRowFrames.self) { frames in if !peek || !peekExpanding { scrollInfo.capture(frames) } }
             .rotationEffect(.degrees(180))
             .scaleEffect(x: -1, y: 1)
             .scrollIndicators(.hidden)
@@ -1013,7 +1021,7 @@ struct ChatView: View {
                 if selecting {
                     Button { endSelecting() } label: { Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).foregroundColor(Theme.text).frame(width: 46, height: 46).lumoGlass(Circle(), interactive: true) }.accessibilityLabel("Отменить выбор")
                 } else if pushed {
-                    Button { dismissChat() } label: {
+                    Button { if peek { onPeekClose() } else { dismissChat() } } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold))
                             let n = otherUnread
