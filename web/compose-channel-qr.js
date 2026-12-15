@@ -7,12 +7,41 @@
   document.head.append(css);
   const el=(tag,cls,html)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(html!==undefined)n.innerHTML=html;return n};
   const btn=(cls,html,fn)=>{const n=el('button',cls,html);n.type='button';n.onclick=fn;return n};
+  /* LUMO_LIQUID_WAVE_20261215 */
   let active=null,menu=null;
+  const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motion=new WeakMap();let trigger=null,triggerTime=0;
+  document.addEventListener('click',e=>{const b=e.target.closest?.('button,[role="button"],.ib,.lmsglass');if(b){const r=b.getBoundingClientRect();if(r.width&&r.height){trigger=r;triggerTime=performance.now()}}},true);
+  function sourceRect(){return performance.now()-triggerTime<700?trigger:null}
+  function stopMotion(n){const a=motion.get(n);if(a){a.cancel();motion.delete(n)}}
+  function liquidOpen(n,from,duration=360){
+    n.style.animation='none';stopMotion(n);if(reduced()||typeof n.animate!=='function')return;
+    const r=n.getBoundingClientRect();if(!r.width||!r.height)return;
+    const s=from&&from.width&&from.height?from:{left:r.left+r.width*.5-22,top:r.bottom-44,width:44,height:44};
+    const dx=s.left+s.width/2-r.left-r.width/2,dy=s.top+s.height/2-r.top-r.height/2;
+    const sx=Math.max(.055,Math.min(.92,s.width/r.width)),sy=Math.max(.055,Math.min(.92,s.height/r.height));
+    const a=n.animate([
+      {transform:'translate('+dx+'px,'+dy+'px) scale('+sx+','+sy+')',opacity:.25,clipPath:'inset(0 round 44px)',offset:0},
+      {transform:'translate('+dx*.25+'px,'+dy*.25+'px) scale(.83,.76)',opacity:.95,clipPath:'inset(0 round 34px)',offset:.42},
+      {transform:'translate(0,0) scale(1.012,1.008)',opacity:1,clipPath:'inset(0 round 20px)',offset:.79},
+      {transform:'none',opacity:1,clipPath:'inset(0 round '+(n.classList.contains('lmqrFull')?'0':'20')+'px)',offset:1}
+    ],{duration,easing:'cubic-bezier(.2,.72,.24,1)',fill:'none'});
+    motion.set(n,a);a.finished.then(()=>{if(motion.get(n)===a)motion.delete(n)},()=>{});
+  }
+  function liquidClose(n,remove,duration=180){
+    stopMotion(n);if(reduced()||typeof n.animate!=='function'){remove();return}
+    const a=n.animate([{opacity:1,transform:'none'},{opacity:0,transform:'scale(.94,.88) translateY(9px)'}],{duration,easing:'cubic-bezier(.4,0,.8,1)',fill:'forwards'});
+    motion.set(n,a);a.finished.then(remove,remove);
+  }
+  const liquidCSS=document.createElement('style');liquidCSS.id='lumo-liquid-wave-css';
+  liquidCSS.textContent='.lmqrFull .lmqrPattern span{animation:none!important}.lmqrFull .lmqrPattern{animation:lmqrPatternDrift 8.5s ease-in-out infinite alternate;pointer-events:none}.lmqrWaveLayer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}.lmqrFull .lmqrMain{z-index:1}.lmqrFull .lmqrHead,.lmqrFull .lmqrFoot{z-index:2}.lmqrFull .lmqrTray{z-index:3}.lmnativeOverlay{animation:lmNativeDim .24s ease-out}@keyframes lmNativeDim{from{background:transparent}to{background:#0007}}@keyframes lmqrPatternDrift{from{transform:translateY(-3px)}to{transform:translateY(4px)}}@media(prefers-reduced-motion:reduce){.lmqrFull .lmqrPattern,.lmnativeOverlay{animation:none!important}}';
+  document.head.append(liquidCSS);
+
   function sheet(title){
     active?.remove();const o=el('div','lmnativeOverlay'),s=el('section','lmnativeSheet'),h=el('div','lmnativeHead'),body=el('div','lmnativeBody');
-    const before=document.activeElement;const close=()=>{o.remove();if(active===o)active=null;if(before?.isConnected)before.focus({preventScroll:true})};
+    const before=document.activeElement,origin=sourceRect();const close=()=>{if(active!==o)return;active=null;o.style.pointerEvents='none';liquidClose(s,()=>o.remove());if(before?.isConnected)before.focus({preventScroll:true})};
     const x=btn('lmnativeClose',ic('x'),close);x.setAttribute('aria-label','Закрыть');h.append(x,el('b','',esc(title)),el('span'));s.append(h,body);o.append(s);s.setAttribute('role','dialog');s.setAttribute('aria-modal','true');s.setAttribute('aria-label',title);
-    o.onclick=e=>{if(e.target===o)close()};document.body.append(o);active=o;return {o,s,h,body,close};
+    o.onclick=e=>{if(e.target===o)close()};document.body.append(o);active=o;liquidOpen(s,origin,380);return {o,s,h,body,close};
   }
   function row(icon,color,title,subtitle,fn){return btn('lmnativeRow','<span class="lmnativeGlyph" style="background:'+color+'">'+ic(icon)+'</span><span class="lmnativeText"><b>'+esc(title)+'</b><small>'+esc(subtitle)+'</small></span>'+ic('chevron'),fn)}
   function newChat(){
@@ -30,8 +59,8 @@
   }
   function channelMenu(anchor,c){
     menu?.remove();closeDrops();const o=el('div','lmChannelMenu'),p=el('div','lmnativePopup');o.append(p);document.body.append(o);menu=o;
-    const rect=anchor.getBoundingClientRect(),cid=c.chat_id,close=()=>{o.remove();if(menu===o)menu=null};
-    const pos=()=>{p.style.left=Math.max(10,Math.min(rect.right-p.offsetWidth,innerWidth-p.offsetWidth-10))+'px';p.style.top=Math.max(10,Math.min(rect.bottom+8,innerHeight-p.offsetHeight-10))+'px'};
+    const rect=anchor.getBoundingClientRect(),cid=c.chat_id,close=()=>{if(menu!==o)return;menu=null;o.style.pointerEvents='none';liquidClose(p,()=>o.remove(),150)};
+    const pos=()=>{p.style.left=Math.max(10,Math.min(rect.right-p.offsetWidth,innerWidth-p.offsetWidth-10))+'px';p.style.top=Math.max(10,Math.min(rect.bottom+8,innerHeight-p.offsetHeight-10))+'px';liquidOpen(p,sourceRect()||rect,280)};
     const add=(icon,title,fn,red=false,sub=false)=>{const b=btn(red?'red':'','<span>'+esc(title)+'</span>'+ic(icon)+(sub?'›':''),()=>{if(cur()?.chat_id!==cid)return close();fn()});p.append(b)};
     const action=fn=>()=>{close();fn()};const sep=()=>p.append(el('hr'));
     const root=()=>{p.replaceChildren();add('search','Поиск по каналу',action(()=>{toggleInfo(false);$('#hSearch')?.click()}));add(c.muted?'bell':'belloff',c.muted?'Включить уведомления':'Без звука',action(toggleMute));
@@ -50,11 +79,49 @@
     active?.remove();const o=el('section','lmqrFull');o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.setAttribute('aria-label','Мой QR-код');active=o;
     const pattern=el('div','lmqrPattern'),card=el('div','lmqrMain'),code=el('div','lmqrCode','<span>Загрузка…</span>'),user=el('b','',esc('@'+me.username.toUpperCase()));card.append(code,user);
     const head=el('div','lmqrHead'),foot=el('div','lmqrFoot'),tray=el('div','lmqrTray'),trayHead=el('div','lmqrTrayHead'),grid=el('div','lmqrGrid');tray.hidden=true;tray.append(trayHead,grid);
-    let panel='',matrix=null;const close=()=>{o.remove();if(active===o)active=null};
+    let panel='',matrix=null;const origin=sourceRect();const close=()=>{if(active!==o)return;active=null;finishWave();o.style.pointerEvents='none';liquidClose(o,()=>o.remove(),190)};
     const glass=(label,icon,fn,round=true)=>{const b=btn('lmqrGlass'+(round?' lmqrRound':''),icon?ic(icon):esc(label),fn);b.setAttribute('aria-label',label);return b};
-    function paint(){o.style.background=gradient(prefs.bg);pattern.replaceChildren();if(prefs.emoji){const count=Math.min(220,Math.max(80,Math.ceil(innerHeight/Math.min(innerWidth/10,76))*10));for(let i=0;i<count;i++){const sp=el('span');sp.textContent=prefs.emoji;sp.style.animationDelay=-(i%11)*.4+'s';pattern.append(sp)}}}
+    let wave=null,painted=null;
+    function fillPattern(target,value){
+      target.replaceChildren();if(!value)return;
+      const count=Math.min(220,Math.max(80,Math.ceil(innerHeight/Math.min(innerWidth/10,76))*10));
+      const fragment=document.createDocumentFragment();for(let i=0;i<count;i++){const sp=el('span');sp.textContent=value;fragment.append(sp)}target.append(fragment)
+    }
+    function commitStyle(state){
+      o.style.transition='none';o.style.background=gradient(state.bg);
+      if(!painted||painted.emoji!==state.emoji)fillPattern(pattern,state.emoji);
+      painted={...state};
+    }
+    function finishWave(){
+      if(!wave)return;const w=wave;wave=null;w.animation.cancel();commitStyle(w.state);w.layer.remove()
+    }
+    function paint(animate=false){
+      finishWave();const state={...prefs};
+      if(!animate||!painted||reduced()||typeof o.animate!=='function'){commitStyle(state);return}
+      if(state.bg===painted.bg&&state.emoji===painted.emoji)return;
+      const r=o.getBoundingClientRect(),q=code.getBoundingClientRect();
+      if(!r.width||!r.height){commitStyle(state);return}
+      const x=Math.max(0,Math.min(r.width,q.left+q.width/2-r.left)),y=Math.max(0,Math.min(r.height,q.top+q.height/2-r.top));
+      const far=Math.max(Math.hypot(x,y),Math.hypot(r.width-x,y),Math.hypot(x,r.height-y),Math.hypot(r.width-x,r.height-y))+16;
+      const start=Math.min(far*.30,Math.max(18,Math.min(q.width,q.height)*.40));
+      const layer=el('div','lmqrWaveLayer'),nextPattern=el('div','lmqrPattern');layer.style.background=gradient(state.bg);
+      fillPattern(nextPattern,state.emoji);layer.append(nextPattern);pattern.after(layer);
+      const at=(rx,ry)=>'ellipse('+rx+'px '+ry+'px at '+x+'px '+y+'px)';
+      const animation=layer.animate([{clipPath:at(start,start),offset:0},{clipPath:at(far*.52,far*.45),offset:.42},{clipPath:at(far*1.04,far*1.04),offset:1}],{duration:570,easing:'cubic-bezier(.18,.67,.27,1)',fill:'both'});
+      const w={layer,animation,state};wave=w;
+      animation.finished.then(()=>{if(wave!==w)return;wave=null;commitStyle(state);layer.remove();animation.cancel()},()=>{});
+    }
     function save(){try{localStorage.setItem(key,JSON.stringify(prefs))}catch{}}
-    function showPanel(which){panel=which;o.classList.toggle('trayOpen',!!which);tray.hidden=!which;foot.hidden=!!which;if(!which)return;trayHead.replaceChildren(el('span','',esc(which)),btn('','×',()=>showPanel('')));grid.replaceChildren();const colors=which==='Цвета';(colors?BG:EM).forEach((v,i)=>{const on=colors?i===prefs.bg:v===prefs.emoji;const b=btn(on?'on':'',colors?'':(v||'∅'),()=>{if(colors)prefs.bg=i;else prefs.emoji=v;paint();save();showPanel(which)});if(colors)b.style.background=gradient(i);b.setAttribute('aria-label',colors?'Фон '+(i+1):v||'Без эмодзи');b.setAttribute('aria-pressed',String(on));grid.append(b)})}
+    function showPanel(which){
+      const previous=panel;panel=which;o.classList.toggle('trayOpen',!!which);foot.hidden=!!which;
+      if(!which){if(previous){tray.style.pointerEvents='none';liquidClose(tray,()=>{if(!panel)tray.hidden=true;tray.style.pointerEvents=''})}return}
+      tray.hidden=false;tray.style.pointerEvents='';stopMotion(tray);
+      const colors=which==='Цвета',items=colors?BG:EM;
+      const select=()=>{[...grid.children].forEach((b,i)=>{const on=colors?i===prefs.bg:items[i]===prefs.emoji;b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on))})};
+      trayHead.replaceChildren(el('span','',esc(which)),btn('','×',()=>showPanel('')));grid.replaceChildren();
+      items.forEach((v,i)=>{const b=btn('',colors?'':(v||'∅'),()=>{if(colors?prefs.bg===i:prefs.emoji===v)return;if(colors)prefs.bg=i;else prefs.emoji=v;paint(true);save();select()});if(colors)b.style.background=gradient(i);b.setAttribute('aria-label',colors?'Фон '+(i+1):v||'Без эмодзи');grid.append(b)});
+      select();if(previous!==which)liquidOpen(tray,sourceRect(),340)
+    }
     let y=0;trayHead.addEventListener('pointerdown',e=>{y=e.clientY;trayHead.setPointerCapture?.(e.pointerId)});trayHead.addEventListener('pointerup',e=>{if(e.clientY-y>45)showPanel('')});
     const copy=async()=>{try{await navigator.clipboard.writeText(link);toast('Ссылка скопирована')}catch{toast('Не удалось скопировать ссылку')}};
     async function shareImage(){
@@ -68,12 +135,12 @@
     }
     head.append(glass('Закрыть','x',close),glass('Сканировать QR-код',null,()=>{close();qrScan()},false));
     const group=el('div','lmqrGlassGroup');for(const [label,icon] of [['Цвета','palette'],['Эмодзи','smile']]){const b=btn('',ic(icon),()=>showPanel(label));b.setAttribute('aria-label',label);group.append(b)}
-    foot.append(glass('Поделиться QR-кодом','share',shareImage),group,glass('Скопировать ссылку','link',copy));o.append(pattern,card,head,foot,tray);o.onclick=e=>{if(e.target===o||e.target===pattern)showPanel('')};document.body.append(o);paint();
+    foot.append(glass('Поделиться QR-кодом','share',shareImage),group,glass('Скопировать ссылку','link',copy));o.append(pattern,card,head,foot,tray);o.onclick=e=>{if(e.target===o||e.target===pattern)showPanel('')};document.body.append(o);paint();liquidOpen(o,origin,420);
     o.addEventListener('keydown',e=>{if(e.key==='Escape'&&panel){e.stopPropagation();showPanel('')}});
     try{await needLib('qr',()=>typeof window.qrcode==='function');if(!o.isConnected)return;const q=window.qrcode(0,'H');q.addData(link);q.make();matrix=q;const n=q.getModuleCount();let path='';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))path+='M'+(c+4)+' '+(r+4)+'h1v1h-1z';code.innerHTML='<svg role="img" aria-label="QR-код профиля" viewBox="0 0 '+(n+8)+' '+(n+8)+'" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><path fill="#000" d="'+path+'"/></svg>'}catch{if(o.isConnected)code.textContent='Не удалось загрузить QR-код'}
   }
   showMyQr=myQr;
   document.addEventListener('click',e=>{const t=e.target.closest?.('#tghead [data-h="new"],#newBtn,#iaMore');if(!t)return;if(t.id==='iaMore'){const c=cur();if(c?.type!=='channel'||window.lumoSystemChat?.isOfficial(c))return;e.preventDefault();e.stopImmediatePropagation();channelMenu(t,c);return}if(t.id==='newBtn'&&S.tab==='contacts')return;e.preventDefault();e.stopImmediatePropagation();newChat()},true);
-  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(menu){menu.remove();menu=null;e.stopImmediatePropagation()}else if(active){const tray=active.querySelector('.lmqrTray:not([hidden])');if(tray){tray.querySelector('button')?.click()}else{active.remove();active=null}e.stopImmediatePropagation()}},true);
+  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(menu){const o=menu;menu=null;o.style.pointerEvents='none';liquidClose(o.querySelector('.lmnativePopup')||o,()=>o.remove(),150);e.stopImmediatePropagation()}else if(active){const tray=active.querySelector('.lmqrTray:not([hidden])');if(tray&&active.classList.contains('trayOpen')){tray.querySelector('button')?.click()}else{const o=active;const x=o.querySelector('.lmnativeClose,.lmqrHead button');if(x)x.click();else{o.remove();active=null}}e.stopImmediatePropagation()}},true);
   window.lumoComposeChannelQr={newChat,myQr};
 })();
