@@ -122,6 +122,7 @@ class StoryLayerState(initial:List<StoryLayer> = emptyList()){
 
 @Composable
 fun StoryLayerCanvas(state:StoryLayerState,enabled:Boolean,modifier:Modifier=Modifier){
+    val haptic=androidx.compose.ui.platform.LocalHapticFeedback.current
     BoxWithConstraints(modifier.clip(RoundedCornerShape(20.dp))){
         val w=maxWidth;val h=maxHeight
         val density=LocalDensity.current
@@ -145,6 +146,7 @@ fun StoryLayerCanvas(state:StoryLayerState,enabled:Boolean,modifier:Modifier=Mod
                         scaleX=z*(if(!editing&&layer.flipped)-1f else 1f);scaleY=z;rotationZ=if(editing)0f else layer.angle
                     }
                     .then(if(enabled&&!editing)Modifier.pointerInput(layer.id,wp,hp){
+                        var rawX=Float.NaN;var rawY=Float.NaN
                         detectTransformGestures{_,pan,zoom,rot->
                             state.selected=layer.id;state.editing=null
                             state.update(layer.id){old->
@@ -152,7 +154,11 @@ fun StoryLayerCanvas(state:StoryLayerState,enabled:Boolean,modifier:Modifier=Mod
                                 val px=pan.x*old.scale*(if(old.flipped)-1f else 1f)
                                 val py=pan.y*old.scale
                                 val dx=px*cos(radians)-py*sin(radians);val dy=px*sin(radians)+py*cos(radians)
-                                old.copy(x=(old.x+dx/wp).coerceIn(0f,1f),y=(old.y+dy/hp).coerceIn(0f,1f),scale=(old.scale*zoom).coerceIn(.25f,4f),angle=(old.angle+rot)%360f)
+                                if(rawX.isNaN()||kotlin.math.abs(rawX-old.x)>.03f)rawX=old.x;if(rawY.isNaN()||kotlin.math.abs(rawY-old.y)>.03f)rawY=old.y
+                                rawX=(rawX+dx/wp).coerceIn(0f,1f);rawY=(rawY+dy/hp).coerceIn(0f,1f);val x=rawX;val y=rawY
+                                val sx=if(kotlin.math.abs(x-.5f)*wp<7f).5f else x;val sy=if(kotlin.math.abs(y-.5f)*hp<7f).5f else y
+                                if((sx==.5f&&old.x!=.5f)||(sy==.5f&&old.y!=.5f))haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                old.copy(x=sx,y=sy,scale=(old.scale*zoom).coerceIn(.25f,4f),angle=(old.angle+rot)%360f)
                             }
                         }
                     }.pointerInput(layer.id){detectTapGestures(onTap={

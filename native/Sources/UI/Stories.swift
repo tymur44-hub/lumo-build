@@ -405,6 +405,8 @@ struct ViewersSheet: View {
 struct AddStoryView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var storyGallery = GalleryModel()
+    @State private var galleryLoading = false
     @State private var pick: PhotosPickerItem?
     @State private var data: Data?
     @State private var image: UIImage?
@@ -480,15 +482,31 @@ struct AddStoryView: View {
     }
 
     private var startView: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack { circleBtn("xmark") { dismiss() }; Spacer(); Text("Новая история").font(.headline); Spacer(); Color.clear.frame(width: 46) }
-            Text("Поделись моментом.").font(.system(size: 32, weight: .bold))
-            Text("Создай историю по-своему").font(.subheadline).foregroundColor(.white.opacity(0.65))
-            HStack(spacing: 10) {
-                Button { videoMode = false; cameraOpen = true } label: { startTile("camera.fill", "Камера") }
-                Button { videoMode = true; cameraOpen = true } label: { startTile("video.fill", "Видео") }
-                PhotosPicker(selection: $pick, matching: .any(of: [.images, .videos])) { startTile("photo.on.rectangle", "Галерея") }
-            }.buttonStyle(BouncyButtonStyle(drop: true))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack { circleBtn("camera.fill") { videoMode=false;cameraOpen=true }; Spacer(); Text("Новая история").font(.headline); Spacer(); circleBtn("xmark"){dismiss()} }
+            HStack { Text("Недавние").font(.headline);Spacer(); PhotosPicker(selection:$pick,matching:.any(of:[.images,.videos])){Image(systemName:"photo.on.rectangle").font(.headline)} }
+            if galleryLoading { ProgressView().tint(.white).frame(maxWidth:.infinity) }
+            ScrollView {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:2),count:3),spacing:2){
+                    ForEach(storyGallery.assets,id:\.localIdentifier){ asset in
+                        Color.clear.aspectRatio(1,contentMode:.fit).overlay{GridThumb(asset:asset)}.clipped()
+                            .overlay(alignment:.bottomTrailing){if asset.mediaType == .video {Text(Fmt.duration(asset.duration)).font(.caption2.bold()).padding(4).background(.black.opacity(0.55),in:Capsule()).padding(4)}}
+                            .contentShape(Rectangle()).onTapGesture{
+                                guard !galleryLoading else{return};galleryLoading=true
+                                Task {
+                                    let parts=await AttachLoader.parts([asset]){model.say($0)}
+                                    defer{galleryLoading=false}
+                                    guard let part=parts.first else{return}
+                                    if asset.mediaType == .video {
+                                        let u=FileManager.default.temporaryDirectory.appendingPathComponent("story-"+UUID().uuidString+".mov")
+                                        do{try part.data.write(to:u);await ingestVideo(u)}catch{model.say("Не удалось открыть видео")}
+                                    }else if let img=UIImage(data:part.data){image=img;data=part.data;isVideo=false}
+                                }
+                            }
+                    }
+                }
+                if storyGallery.assets.isEmpty {PhotosPicker(selection:$pick,matching:.any(of:[.images,.videos])){Label("Выбрать фото или видео",systemImage:"photo").padding(20)}}
+            }.frame(maxHeight:.infinity)
             if StoryVideoDraft.exists(model.myId) {
                 Button {
                     if let draft=StoryVideoDraft.load(model.myId),let bytes=try? Data(contentsOf:draft.source) {
@@ -497,7 +515,6 @@ struct AddStoryView: View {
                 } label: { Label("Продолжить черновик видео",systemImage:"clock.arrow.circlepath").font(.headline).frame(maxWidth:.infinity).padding(14).background(StoryUI.panel,in:RoundedRectangle(cornerRadius:18)) }
                     .buttonStyle(BouncyButtonStyle(drop:true))
             }
-            Spacer()
             Button {
                 let img = StoryPhotoDesign.textBackground()
                 image = img; data = img.jpegData(compressionQuality: 0.9); isVideo = false
@@ -506,7 +523,7 @@ struct AddStoryView: View {
                 Label("Создать текстовую историю", systemImage: "textformat").font(.headline).frame(maxWidth: .infinity).padding(17)
                     .background(Theme.accent, in: Capsule())
             }.buttonStyle(BouncyButtonStyle(drop: true))
-        }.padding(20).foregroundColor(.white).background(StoryUI.bg.ignoresSafeArea()).preferredColorScheme(.dark)
+        }.padding(16).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top).foregroundColor(.white).background(StoryUI.bg.ignoresSafeArea()).preferredColorScheme(.dark).task{await storyGallery.load()}
     }
     private func startTile(_ icon: String, _ name: String) -> some View {
         VStack(spacing: 12) { Image(systemName: icon).font(.system(size: 26, weight: .semibold)); Text(name).font(.caption.weight(.semibold)) }
@@ -664,7 +681,7 @@ struct AddStoryView: View {
                         editorTool("textformat","Текст"){addLayer(text:"Текст",sticker:false)}
                         editorTool("face.smiling","Стикеры"){tool="stickers"}
                     }
-                    StoryVideoTools(options:$videoOptions, duration:duration, expanded:$videoPanel,
+                    StoryVideoTools(options:$videoOptions, duration:duration, source:videoURL, expanded:$videoPanel,
                         onSeek:{ seconds in editPlayer?.seek(to:CMTime(seconds:seconds,preferredTimescale:600)) },
                         onMusic:{musicPick=true},onSave:{
                             guard let url=videoURL else {return}

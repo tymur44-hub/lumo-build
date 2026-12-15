@@ -18,6 +18,14 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -100,7 +108,7 @@ class StoryVideoOptions {
     }
 }
 @Composable
-fun StoryVideoTools(o:StoryVideoOptions,duration:Float,onSeek:(Float)->Unit,onSave:()->Unit){
+fun StoryVideoTools(o:StoryVideoOptions,duration:Float,source:Uri,onSeek:(Float)->Unit,onSave:()->Unit){
     val ctx=LocalContext.current;val scope=rememberCoroutineScope()
     var expanded by remember{mutableStateOf(false)}
     var tab by remember{mutableIntStateOf(0)}
@@ -119,9 +127,10 @@ fun StoryVideoTools(o:StoryVideoOptions,duration:Float,onSeek:(Float)->Unit,onSa
         }
     }
     Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+        StoryTrimStrip(o,duration,source,onSeek)
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Row(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(Color(0xFF242432)).bouncy{expanded=!expanded}.padding(11.dp),verticalAlignment=Alignment.CenterVertically){
-                Icon(Icons.Filled.Movie,null,tint=Color.White);Spacer(Modifier.width(8.dp));Text("Монтаж",color=Color.White,fontWeight=FontWeight.Bold)
+                Icon(Icons.Filled.Movie,null,tint=Color.White);Spacer(Modifier.width(8.dp));Text("Параметры",color=Color.White,fontWeight=FontWeight.Bold)
             }
             RoundIcon(Icons.Filled.Save,tint=Color.White,bg=Color(0xFF242432)){onSave()}
             RoundIcon(Icons.Filled.Add,tint=Color.White,bg=Color(0xFF242432)){if(o.clips.size<5)addClip.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))}
@@ -138,7 +147,7 @@ fun StoryVideoTools(o:StoryVideoOptions,duration:Float,onSeek:(Float)->Unit,onSa
         AnimatedVisibility(expanded,enter=expandVertically()+fadeIn(),exit=shrinkVertically()+fadeOut()){
             Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
                 Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                    listOf("Обрезка","Скорость","Звук","Цвет","Текст","Обложка").forEachIndexed{i,t->
+                    listOf("Переходы","Скорость","Звук","Цвет","Текст","Обложка").forEachIndexed{i,t->
                         Text(t,color=Color.White,fontSize=12.sp,fontWeight=FontWeight.SemiBold,modifier=Modifier.clip(CircleShape).background(if(tab==i)P.a1 else Color(0xFF242432)).bouncy{tab=i}.padding(horizontal=11.dp,vertical=8.dp))
                     }
                 }
@@ -146,10 +155,6 @@ fun StoryVideoTools(o:StoryVideoOptions,duration:Float,onSeek:(Float)->Unit,onSa
                     when(tab){
                         0->{
                             Text("%.1f – %.1f с".format(o.start,end),color=Color.White,fontSize=12.sp)
-                            Slider(value=o.start.coerceIn(0f,(end-.1f).coerceAtLeast(.01f)),onValueChange={o.start=it;onSeek(it)},valueRange=0f..(end-.1f).coerceAtLeast(.01f))
-                            val min=(o.start+.1f).coerceAtMost(duration.coerceAtLeast(.1f))
-                            val max=duration.coerceAtLeast(min+.01f)
-                            Slider(value=end.coerceIn(min,max),onValueChange={o.end=it;onSeek(it)},valueRange=min..max)
                             Row(verticalAlignment=Alignment.CenterVertically){Text("Плавные переходы",color=Color.White,modifier=Modifier.weight(1f),fontSize=12.sp);Switch(o.fade,{o.fade=it})}
                         }
                         1->Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf(.5f,1f,1.5f,2f).forEach{v->Text("${v}×",color=Color.White,fontSize=14.sp,modifier=Modifier.weight(1f).clip(CircleShape).background(if(o.speed==v)P.a1 else Color(0xFF353546)).bouncy{o.speed=v}.padding(10.dp))}}
@@ -295,5 +300,29 @@ data class StoryVideoDraft(val source:Uri,val options:StoryVideoOptions,val capt
                 true
             }finally{staging.deleteRecursively()}
         }.getOrDefault(false)
+    }
+}
+
+@Composable
+private fun StoryTrimStrip(o:StoryVideoOptions,duration:Float,source:Uri,onSeek:(Float)->Unit){
+    val ctx=LocalContext.current
+    val total=duration.coerceAtLeast(.1f)
+    var frames by remember(source){mutableStateOf<List<Bitmap?>>(emptyList())}
+    var cursor by remember(source){mutableFloatStateOf(0f)}
+    val seek by rememberUpdatedState(onSeek)
+    LaunchedEffect(source,duration){if(duration>0)frames=withContext(Dispatchers.IO){val r=MediaMetadataRetriever();try{r.setDataSource(ctx,source);(0 until 8).map{i->runCatching{r.getScaledFrameAtTime((duration*(i+.5f)/8*1000000).toLong(),MediaMetadataRetriever.OPTION_CLOSEST_SYNC,120,100)}.getOrNull()}}catch(e:Exception){emptyList()}finally{r.release()}}}
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF242432)).padding(6.dp)){
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("%.1f с".format(o.start),color=Color.White,fontSize=10.sp);Text("%.1f с".format((minOf(total,o.end)-o.start).coerceAtLeast(0f)/o.speed),color=Color.White,fontSize=10.sp);Text("%.1f с".format(minOf(total,o.end)),color=Color.White,fontSize=10.sp)}
+        BoxWithConstraints(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(8.dp))){
+            val w=maxWidth
+            val l=w*(o.start/total).coerceIn(0f,1f);val rr=w*(o.end/total).coerceIn(0f,1f)
+            Row(Modifier.fillMaxSize()){repeat(8){i->Box(Modifier.weight(1f).fillMaxHeight().background(Color.DarkGray)){frames.getOrNull(i)?.let{Image(it.asImageBitmap(),null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}}}}
+            Box(Modifier.width(l).fillMaxHeight().background(Color.Black.copy(alpha=.6f)))
+            Box(Modifier.offset(x=rr).width((w-rr).coerceAtLeast(0.dp)).fillMaxHeight().background(Color.Black.copy(alpha=.6f)))
+            Box(Modifier.offset(x=l).width((rr-l).coerceAtLeast(1.dp)).fillMaxHeight().border(2.dp,P.a1,RoundedCornerShape(5.dp)))
+            listOf(l,rr).forEach{x->Box(Modifier.offset(x=(x-6.dp).coerceIn(0.dp,(w-12.dp).coerceAtLeast(0.dp))).width(12.dp).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(P.a1),contentAlignment=Alignment.Center){Box(Modifier.width(2.dp).height(16.dp).background(Color.White))}}
+            Box(Modifier.offset(x=w*(cursor/total).coerceIn(0f,.995f)).width(2.dp).fillMaxHeight().background(Color.White))
+            Box(Modifier.fillMaxSize().pointerInput(source,total){var edge=2;detectDragGestures(onDragStart={p->val a=size.width*o.start/total;val b=size.width*minOf(total,o.end)/total;edge=if(kotlin.math.abs(p.x-a)<24)0 else if(kotlin.math.abs(p.x-b)<24)1 else 2}){change,_->change.consume();val t=(change.position.x/size.width*total).coerceIn(0f,total);when(edge){0->{o.start=minOf(t,(minOf(total,o.end)-.1f).coerceAtLeast(0f));cursor=o.start};1->{o.end=maxOf(t,o.start+.1f).coerceAtMost(total);cursor=o.end};else->cursor=t.coerceIn(o.start,minOf(total,o.end).coerceAtLeast(o.start))};seek(cursor)}}.pointerInput(source,total){detectTapGestures{p->cursor=(p.x/size.width*total).coerceIn(o.start,minOf(total,o.end).coerceAtLeast(o.start));seek(cursor)}})
+        }
     }
 }

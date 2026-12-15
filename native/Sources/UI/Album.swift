@@ -9,6 +9,7 @@ struct AlbumGrid: View {
     /// Сколько ячеек в каждом ряду
     static func rows(_ n: Int) -> [Int] {
         switch n {
+        case 1: return [1]
         case 2: return [2]
         case 3: return [1, 2]
         case 4: return [2, 2]

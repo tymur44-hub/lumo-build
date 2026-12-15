@@ -336,6 +336,11 @@ fun AddStoryScreen(onClose: () -> Unit) {
     var videoMode by remember { mutableStateOf(false) }
     var textOnly by remember { mutableStateOf(false) }
     var restoredDraft by remember { mutableStateOf<StoryVideoDraft?>(null) }
+    var gallery by remember { mutableStateOf<List<GalItem>>(emptyList()) }
+    var granted by remember { mutableStateOf(galPerms().any{ContextCompatCheck(ctx,it)}) }
+    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){result->granted=result.values.any{it}||galPerms().any{ContextCompatCheck(ctx,it)}}
+    LaunchedEffect(granted){if(granted)gallery=withContext(Dispatchers.IO){loadGallery(ctx)}}
+    LaunchedEffect(Unit){if(!granted)permission.launch(galPerms())}
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
         if (u != null) { uri=u; isVideo=ctx.contentResolver.getType(u)?.startsWith("video")==true; textOnly=false }
     }
@@ -345,13 +350,11 @@ fun AddStoryScreen(onClose: () -> Unit) {
     else {
         BackHandler { onClose() }
         Column(Modifier.fillMaxSize().background(Color(0xFF14141C)).statusBarsPadding().navigationBarsPadding().padding(20.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) { RoundIcon(Icons.Filled.Close,tint=Color.White,bg=Color.White.copy(alpha=.12f)){onClose()}; Text("Новая история",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),textAlign=TextAlign.Center); Spacer(Modifier.width(44.dp)) }
-            Text("Поделись моментом.",color=Color.White,fontSize=32.sp,fontWeight=FontWeight.Bold)
-            Text("Создай историю по-своему",color=Color.White.copy(alpha=.65f),fontSize=14.sp)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                StoryStartTile(Icons.Filled.CameraAlt,"Камера",Modifier.weight(1f)){videoMode=false;camera=true}
-                StoryStartTile(Icons.Filled.Videocam,"Видео",Modifier.weight(1f)){videoMode=true;camera=true}
-                StoryStartTile(Icons.Filled.PhotoLibrary,"Галерея",Modifier.weight(1f)){pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))}
+            Row(verticalAlignment=Alignment.CenterVertically) { RoundIcon(Icons.Filled.CameraAlt,tint=Color.White,bg=Color.White.copy(alpha=.12f)){videoMode=false;camera=true}; Text("Новая история",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),textAlign=TextAlign.Center); RoundIcon(Icons.Filled.Close,tint=Color.White,bg=Color.White.copy(alpha=.12f)){onClose()} }
+            Row(verticalAlignment=Alignment.CenterVertically){Text("Недавние",color=Color.White,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f));TextButton(onClick={pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))}){Text("Альбомы")}}
+            if(gallery.isEmpty())Column(Modifier.weight(1f).fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){TextButton(onClick={pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))}){Text("Выбрать фото или видео")}}
+            else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),modifier=Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(2.dp),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                items(gallery.size){index->val g=gallery[index];Box(Modifier.aspectRatio(1f).bouncy{uri=g.uri;isVideo=g.video;textOnly=false;restoredDraft=null}){AsyncImage(g.uri,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop);if(g.video)Text(Fmt.duration(g.dur/1000.0),color=Color.White,fontSize=11.sp,modifier=Modifier.align(Alignment.BottomEnd).background(Color.Black.copy(alpha=.5f)).padding(3.dp))}}
             }
             if(StoryVideoDraft.exists(ctx,AppModel.myId)) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF242432)).bouncy{
@@ -552,7 +555,7 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
                 StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){layers.add();drawing=false}
                 StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){tool="stickers"}
             }
-            StoryVideoTools(videoOptions,duration,onSeek={s->player?.seekTo((s*1000).toLong())},onSave={
+            StoryVideoTools(videoOptions,duration,uri,onSeek={s->player?.seekTo((s*1000).toLong())},onSave={
                 if(!busy){busy=true;scope.launch{
                     videoOptions.layers.clear();videoOptions.layers.addAll(layers.layers);videoOptions.title="";videoOptions.sticker=""
                     val saved=withContext(Dispatchers.IO){StoryVideoDraft.save(ctx,AppModel.myId,uri,videoOptions,caption,muted)}

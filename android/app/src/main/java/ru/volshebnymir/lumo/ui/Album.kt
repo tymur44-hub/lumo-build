@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -58,7 +59,7 @@ import ru.volshebnymir.lumo.core.jsonOf
 // ---------------- альбом: несколько фото/видео в одном пузыре ----------------
 
 private fun albumRows(n: Int): List<Int> = when (n) {
-    2 -> listOf(2); 3 -> listOf(1, 2); 4 -> listOf(2, 2); 5 -> listOf(2, 3); 6 -> listOf(3, 3)
+    1 -> listOf(1); 2 -> listOf(2); 3 -> listOf(1, 2); 4 -> listOf(2, 2); 5 -> listOf(2, 3); 6 -> listOf(3, 3)
     7 -> listOf(1, 3, 3); 8 -> listOf(2, 3, 3); 9 -> listOf(3, 3, 3); else -> listOf(2, 2, 3, 3)
 }
 
@@ -171,6 +172,7 @@ fun AttachSheet(
     var gallery by remember { mutableStateOf<List<GalItem>>(emptyList()) }
     val picked = remember { mutableStateListOf<Uri>() }
     var caption by remember { mutableStateOf("") }
+    var previewAlbum by remember { mutableStateOf(false) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         // на Android 14+ достаточно частичного доступа к выбранным фото
         granted = r.values.any { it } || galPerms().any { ContextCompatCheck(ctx, it) }
@@ -187,6 +189,7 @@ fun AttachSheet(
                     Text(if (picked.isEmpty()) (if (tabSel == "Галерея") "Недавние" else if (tabSel == "Контакт") "Контакты" else tabSel) else "Выбрано: ${picked.size}", color = p.text, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Box(Modifier.align(Alignment.CenterStart)) { RoundIcon(Icons.Filled.Close, 44.dp, bg = p.panel) { onDismiss() } }
                 }
+                if(tabSel=="Галерея" && picked.isNotEmpty()) TextButton(onClick={previewAlbum=!previewAlbum},modifier=Modifier.align(Alignment.CenterHorizontally)){Text(if(previewAlbum)"Вернуться в галерею" else "Как в чате · ${picked.size} фото/видео",color=p.a1)}
                 if (tabSel == "Файл") FilesPanel(false, onPickFile = { onDismiss(); onFile() }, onGallery = { tabSel = "Галерея" },
                     onResend = { m -> onPost("file", null, m.mediaUrl, m.meta); onDismiss() })
                 else if (tabSel == "Звук") FilesPanel(true, onPickFile = { onDismiss(); onAudio() }, onGallery = { tabSel = "Галерея" },
@@ -202,6 +205,19 @@ fun AttachSheet(
                         Text("Разрешите доступ, чтобы выбирать фото и видео, или откройте системную галерею", color = p.muted, fontSize = 14.sp)
                         TextButton({ perm.launch(galPerms()) }) { Text("Разрешить") }
                         TextButton({ onDismiss(); onSystemPicker() }) { Text("Открыть системную галерею") }
+                    }
+                } else if(previewAlbum && picked.isNotEmpty()) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=130.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                        var index=0
+                        Column(Modifier.width(260.dp).clip(RoundedCornerShape(14.dp)),verticalArrangement=Arrangement.spacedBy(2.dp)){
+                            albumRows(picked.size).forEach{count->
+                                Row(Modifier.fillMaxWidth().height(when(count){1->190.dp;2->128.dp;else->86.dp}),horizontalArrangement=Arrangement.spacedBy(2.dp)){
+                                    repeat(count){val u=picked.getOrNull(index++);if(u!=null)AsyncImage(u,null,Modifier.weight(1f).fillMaxHeight(),contentScale=ContentScale.Crop)}
+                                }
+                            }
+                        }
+                        if(caption.isNotBlank())Text(caption,color=p.text,modifier=Modifier.width(260.dp).padding(8.dp))
+                        picked.toList().forEachIndexed{i,u->Row(Modifier.fillMaxWidth().padding(horizontal=20.dp),verticalAlignment=Alignment.CenterVertically){Text("Фото/видео ${i+1}",color=p.text,modifier=Modifier.weight(1f));TextButton(onClick={if(i>0){picked.removeAt(i);picked.add(i-1,u)}}){Text("↑")};TextButton(onClick={picked.remove(u)}){Text("Удалить")}}}
                     }
                 } else LazyVerticalGrid(GridCells.Fixed(3), Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp),
                     contentPadding = PaddingValues(bottom = 130.dp)) {
@@ -240,7 +256,6 @@ fun AttachSheet(
                         tab(Icons.Filled.PlayCircle, "Звук", tabSel == "Звук") { picked.clear(); tabSel = "Звук" }
                         tab(Icons.Filled.AccountCircle, "Контакт", tabSel == "Контакт") { picked.clear(); tabSel = "Контакт" }
                         tab(Icons.Filled.CameraAlt, "Камера") { onDismiss(); onCamera() }
-                        tab(Icons.Filled.SlowMotionVideo, "Кружок") { onDismiss(); onNote() }
                         if (onCapsule != null) tab(Icons.Filled.HourglassTop, "Капсула") { onDismiss(); onCapsule() }
                         if (onGames != null) tab(Icons.Filled.SportsEsports, "Игры") { onDismiss(); onGames() }
                         if (canLumens) tab(Icons.Filled.Diamond, "Люмены") { onDismiss(); onLumens() }

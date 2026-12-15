@@ -84,6 +84,7 @@ struct AttachSheet: View {
 
     @StateObject private var gal = GalleryModel()
     @State private var picked: [String] = []
+    @State private var previewAlbum = false
     @State private var caption = ""
     @State private var sending = false
     @State private var importFile = false
@@ -97,7 +98,7 @@ struct AttachSheet: View {
     private var tabs: [(String, String)] {
         var t: [(String, String)] = [("Галерея", "photo.on.rectangle.fill"), ("Файл", "doc.fill"), ("Геопозиция", "location.fill"),
                  ("Опрос", "chart.bar.fill"), ("Звук", "play.circle.fill"), ("Контакт", "person.crop.circle.fill"),
-                 ("Камера", "camera.fill"), ("Кружок", "video.circle.fill"), ("Капсула", "hourglass")]
+                 ("Камера", "camera.fill"), ("Капсула", "hourglass")]
         if RemoteConfig.shared.on("games") { t.append(("Игры", "gamecontroller.fill")) }
         if canLumens { t.append(("Люмены", "sparkle")); if RemoteConfig.shared.on("gifts") { t.append(("Подарки", "gift.fill")) } }
         return t
@@ -116,6 +117,9 @@ struct AttachSheet: View {
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
+            if tab == "Галерея" && !picked.isEmpty {
+                Button { withAnimation(.spring(response:0.3,dampingFraction:0.85)){previewAlbum.toggle()} } label: { Label(previewAlbum ? "Вернуться в галерею" : "Как в чате · \(picked.count) фото/видео", systemImage:previewAlbum ? "photo.on.rectangle" : "eye").font(.subheadline.weight(.semibold)).padding(10).frame(maxWidth:.infinity).lumoGlass(Capsule(),interactive:true) }.buttonStyle(BouncyButtonStyle(drop:true)).padding(.horizontal,16).padding(.bottom,8)
+            }
             if picked.isEmpty {
                 HStack(spacing: 8) {
                     ForEach([("Галерея","photo.on.rectangle"), ("Файл","doc"), ("Камера","camera"), ("Геопозиция","location")], id: \.0) { t in
@@ -154,6 +158,20 @@ struct AttachSheet: View {
                         .font(.system(size: 16, weight: .semibold))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if previewAlbum && !picked.isEmpty {
+                ScrollView { VStack(spacing:12){
+                    let assets = picked.compactMap { id in gal.assets.first { $0.localIdentifier == id } }
+                    let rows = AlbumGrid.rows(assets.count)
+                    VStack(spacing:2){ ForEach(0..<rows.count,id:\.self){ row in
+                        let start=rows.prefix(row).reduce(0,+); let count=rows[row]
+                        HStack(spacing:2){ForEach(start..<min(start+count,assets.count),id:\.self){ i in
+                            AssetThumb(asset:assets[i]).frame(width:(250-2*CGFloat(count-1))/CGFloat(count),height:count==1 ? 190:count==2 ? 124:82).clipped()
+                        }}
+                    }}.frame(width:250).clipShape(RoundedRectangle(cornerRadius:13))
+                    if !caption.isEmpty {Text(caption).frame(width:250,alignment:.leading)}
+                    ForEach(assets,id:\.localIdentifier){ asset in HStack {Text("Фото/видео \((picked.firstIndex(of:asset.localIdentifier) ?? 0)+1)").font(.caption);Spacer();Button{if let i=picked.firstIndex(of:asset.localIdentifier),i>0{withAnimation{picked.swapAt(i,i-1)}}}label:{Image(systemName:"arrow.up")};Button{withAnimation{picked.removeAll{$0==asset.localIdentifier}}}label:{Image(systemName:"xmark.circle")}}.padding(.horizontal,24) }
+                    Color.clear.frame(height:120)
+                }.padding(.top,8) }
             } else {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
@@ -280,10 +298,9 @@ struct AttachSheet: View {
 
     private func tap(_ t: String) {
         switch t {
-        case "Галерея", "Файл", "Звук", "Геопозиция", "Контакт": picked = []; tab = t
+        case "Галерея", "Файл", "Звук", "Геопозиция", "Контакт": picked = []; previewAlbum=false; tab = t
         case "Опрос": model.say("Опрос: в разработке")
         case "Камера": close(); after { onAction("camera") }
-        case "Кружок": close(); after { onAction("note") }
         case "Люмены": close(); after { onAction("lumens") }
         case "Подарки": close(); after { onAction("gifts") }
         case "Капсула": close(); after { onAction("capsule") }

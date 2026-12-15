@@ -39,6 +39,7 @@ private struct Pin: Identifiable { let id = UUID(); let c: CLLocationCoordinate2
 /// Карточка геопозиции в ленте
 struct LocationCard: View {
     let title: String, lat: Double, lng: Double, mine: Bool
+    @State private var mapOpen=false
     var body: some View {
         let c = CLLocationCoordinate2D(latitude: lat, longitude: lng)
         VStack(alignment: .leading, spacing: 6) {
@@ -50,11 +51,9 @@ struct LocationCard: View {
             Text(title).font(.system(size: 15, weight: .semibold)).foregroundColor(mine ? .white : Theme.text).lineLimit(2)
         }
         .contentShape(Rectangle())
-        .onTapGesture {
-            if let u = URL(string: "https://maps.apple.com/?ll=\(lat),\(lng)&q=\(title.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")") {
-                UIApplication.shared.open(u)
-            }
-        }
+        .onTapGesture { mapOpen=true }
+        .fullScreenCover(isPresented:$mapOpen){LumoLocationMap(title:title,lat:lat,lng:lng)}
+
     }
 }
 
@@ -138,7 +137,8 @@ struct LocationPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Map(coordinateRegion: $region, showsUserLocation: true).frame(height: 230)
+            Map(coordinateRegion: $region, showsUserLocation: true).frame(height: 230).overlay{Image(systemName:"plus").foregroundColor(Theme.a1).allowsHitTesting(false)}
+            Button{onPick(nil,region.center.latitude,region.center.longitude)}label:{Label("Отправить точку на карте",systemImage:"mappin.circle").font(.subheadline.bold()).padding(10)}.buttonStyle(BouncyButtonStyle(drop:true))
             ScrollView {
                 VStack(spacing: 0) {
                     row("mappin", .blue, "Отправить геопозицию", "С точностью до \(accuracy)") {
@@ -375,5 +375,17 @@ enum PDFBuilder {
                 p.draw(in: b)
             }
         }
+    }
+}
+
+private struct LumoLocationMap:View{
+    let title:String,lat:Double,lng:Double
+    @Environment(\.dismiss) private var dismiss
+    @State private var region=MKCoordinateRegion(center:CLLocationCoordinate2D(latitude:0,longitude:0),latitudinalMeters:700,longitudinalMeters:700)
+    var body:some View{
+        ZStack(alignment:.top){
+            Map(coordinateRegion:$region,annotationItems:[Pin(c:CLLocationCoordinate2D(latitude:lat,longitude:lng))]){p in MapMarker(coordinate:p.c,tint:Theme.a1)}.ignoresSafeArea(edges:.bottom)
+            HStack{Button{dismiss()}label:{Image(systemName:"chevron.left").frame(width:44,height:44).lumoGlass(Circle(),interactive:true)}.buttonStyle(BouncyButtonStyle(drop:true));Spacer();Text(title).font(.headline).padding(12).lumoGlass(Capsule());Spacer();Button{withAnimation(.spring()){region=MKCoordinateRegion(center:CLLocationCoordinate2D(latitude:lat,longitude:lng),latitudinalMeters:700,longitudinalMeters:700)}}label:{Image(systemName:"location.fill").frame(width:44,height:44).lumoGlass(Circle(),interactive:true)}.buttonStyle(BouncyButtonStyle(drop:true))}.padding(12)
+        }.onAppear{region=MKCoordinateRegion(center:CLLocationCoordinate2D(latitude:lat,longitude:lng),latitudinalMeters:700,longitudinalMeters:700)}
     }
 }

@@ -43,6 +43,7 @@ enum StoryVideoError: LocalizedError {
 struct StoryVideoTools:View {
     @Binding var options:StoryVideoOptions
     let duration:Double
+    let source:URL?
     @Binding var expanded:Bool
     let onSeek:(Double)->Void
     let onMusic:()->Void
@@ -53,11 +54,12 @@ struct StoryVideoTools:View {
     private var end:Double{min(max(duration,0.1),options.end)}
     var body:some View {
         VStack(spacing:8) {
+            StoryTrimStrip(options:$options,duration:duration,source:source,onSeek:onSeek)
             HStack(spacing:8) {
                 Button {
                     withAnimation(reduced ? nil : .spring(response:0.35,dampingFraction:0.86)){expanded.toggle()}
                 } label:{
-                    Label("Монтаж",systemImage:"film").font(.subheadline.bold()).frame(maxWidth:.infinity).padding(12)
+                    Label("Параметры",systemImage:"slider.horizontal.3").font(.subheadline.bold()).frame(maxWidth:.infinity).padding(12)
                         .background(StoryUI.panel,in:RoundedRectangle(cornerRadius:16))
                 }.buttonStyle(BouncyButtonStyle(drop:true))
                 Button(action:onSave){Image(systemName:"tray.and.arrow.down").font(.headline).frame(width:44,height:44).background(StoryUI.panel,in:Circle())}.buttonStyle(BouncyButtonStyle(drop:true))
@@ -82,7 +84,7 @@ struct StoryVideoTools:View {
             if expanded {
                 ScrollView(.horizontal,showsIndicators:false){
                     HStack(spacing:6){
-                        ForEach(Array(["Обрезка","Скорость","Звук","Цвет","Текст","Обложка"].enumerated()),id:\.offset){i,t in
+                        ForEach(Array(["Переходы","Скорость","Звук","Цвет","Текст","Обложка"].enumerated()),id:\.offset){i,t in
                             Button{withAnimation(reduced ? nil : .spring(response:0.3,dampingFraction:0.85)){tab=i}}label:{
                                 Text(t).font(.caption.weight(.semibold)).padding(.horizontal,10).padding(.vertical,8).background(tab==i ? Theme.a1:StoryUI.panel,in:Capsule())
                             }.buttonStyle(.plain)
@@ -93,8 +95,6 @@ struct StoryVideoTools:View {
                     switch tab {
                     case 0:
                         Text(String(format:"%.1f – %.1f с",options.start,end)).font(.caption.monospacedDigit())
-                        Slider(value:Binding(get:{options.start},set:{options.start=min($0,max(0,end-0.1));onSeek(options.start)}),in:0...max(0.1,end-0.1)).tint(Theme.a1)
-                        Slider(value:Binding(get:{end},set:{options.end=max(options.start+0.1,$0);onSeek(options.end)}),in:min(max(0.1,options.start+0.1),max(duration,0.1))...max(duration,0.1)).tint(Theme.a1)
                         Toggle("Плавные переходы",isOn:$options.fade).tint(Theme.a1).font(.caption)
                     case 1:
                         HStack{
@@ -299,5 +299,42 @@ struct StoryVideoDraft:Codable {
             if fm.fileExists(atPath:final.path){_ = try fm.replaceItemAt(final,withItemAt:staging)}
             else{try fm.moveItem(at:staging,to:final)}
         }catch{try? fm.removeItem(at:staging);throw error}
+    }
+}
+
+private struct StoryTrimStrip:View {
+    @Binding var options:StoryVideoOptions
+    let duration:Double
+    let source:URL?
+    let onSeek:(Double)->Void
+    @State private var frames:[UIImage?]=Array(repeating:nil,count:8)
+    @State private var cursor=0.0
+    @State private var edge:Int?=nil
+    private var total:Double{max(0.1,duration)}
+    var body:some View {
+        VStack(spacing:4){
+            HStack{Text(String(format:"%.1f с",options.start));Spacer();Text(String(format:"%.1f с",max(0,min(total,options.end)-options.start)/options.speed));Spacer();Text(String(format:"%.1f с",min(total,options.end)))}.font(.caption2.monospacedDigit())
+            GeometryReader{g in
+                let w=max(1,g.size.width);let l=max(0,min(w,w*options.start/total));let r=max(l,min(w,w*options.end/total))
+                ZStack(alignment:.leading){
+                    HStack(spacing:0){ForEach(0..<8,id:\.self){i in Color(white:0.18).overlay{if let im=frames[i]{Image(uiImage:im).resizable().scaledToFill()}}.frame(width:w/8,height:46).clipped()}}
+                    Rectangle().fill(.black.opacity(0.6)).frame(width:l)
+                    Rectangle().fill(.black.opacity(0.6)).frame(width:w-r).offset(x:r)
+                    RoundedRectangle(cornerRadius:5).strokeBorder(Theme.a1,lineWidth:2).frame(width:max(1,r-l)).offset(x:l)
+                    ForEach([l,r],id:\.self){x in RoundedRectangle(cornerRadius:4).fill(Theme.a1).frame(width:12).overlay{Capsule().fill(.white).frame(width:2,height:16)}.offset(x:max(0,min(w-12,x-6)))}
+                    Rectangle().fill(.white).frame(width:2).offset(x:max(0,min(w-2,w*cursor/total)))
+                }.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged{v in
+                    if edge == nil {edge=abs(v.startLocation.x-l)<20 ? 0:abs(v.startLocation.x-r)<20 ? 1:2}
+                    let t=Double(max(0,min(w,v.location.x))/w)*total
+                    if edge==0{options.start=max(0,min(min(total,options.end)-0.1,t));cursor=options.start}
+                    else if edge==1{options.end=min(total,max(options.start+0.1,t));cursor=options.end}
+                    else{cursor=max(options.start,min(min(total,options.end),t))}
+                    onSeek(cursor)
+                }.onEnded{_ in edge=nil})
+            }.frame(height:46).clipShape(RoundedRectangle(cornerRadius:8))
+        }.padding(7).lumoGlass(RoundedRectangle(cornerRadius:12))
+        .task(id:source){guard let source,duration>0 else{return};let d=duration
+            frames=await Task.detached(priority:.utility){let gen=AVAssetImageGenerator(asset:AVURLAsset(url:source));gen.appliesPreferredTrackTransform=true;gen.maximumSize=CGSize(width:120,height:100);return (0..<8).map{i in (try? gen.copyCGImage(at:CMTime(seconds:d*(Double(i)+0.5)/8,preferredTimescale:600),actualTime:nil)).map{UIImage(cgImage:$0)}}}.value
+        }
     }
 }

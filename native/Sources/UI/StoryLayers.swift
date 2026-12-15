@@ -76,6 +76,10 @@ private struct StoryLayerObject:View{
     @GestureState private var cornerScale:CGFloat=1
     @GestureState private var cornerRotation:Double=0
     @State private var raster:UIImage?
+    @State private var snapX=false
+    @State private var snapY=false
+    private func snapped(_ value:Double,_ axis:CGFloat)->Double {abs(value-0.5)*axis<9 ? 0.5:value}
+    private func snapAngle(_ a:Double)->Double {let target=(a/45).rounded()*45;return abs(a-target)<4 ? target:a}
     private var rasterKey:String{"\(layer.text)|\(layer.sticker)|\(layer.color)|\(layer.font)|\(layer.background)|\(layer.alignment)"}
     private var active:Bool{selected==layer.id}
     private var typing:Bool{editing==layer.id && !layer.sticker}
@@ -102,10 +106,10 @@ private struct StoryLayerObject:View{
                     }
                     .simultaneousGesture(DragGesture(coordinateSpace:.named("layerCanvas"))
                         .updating($movement){v,state,_ in state=v.translation}
-                        .onChanged{_ in selected=layer.id}
-                        .onEnded{v in layer.x=max(0,min(1,layer.x+v.translation.width/max(1,size.width)));layer.y=max(0,min(1,layer.y+v.translation.height/max(1,size.height)))})
+                        .onChanged{v in selected=layer.id;let x=abs(layer.x+v.translation.width/max(1,size.width)-0.5)*size.width<9;let y=abs(layer.y+v.translation.height/max(1,size.height)-0.5)*size.height<9;if (x && !snapX)||(y && !snapY){UISelectionFeedbackGenerator().selectionChanged()};snapX=x;snapY=y}
+                        .onEnded{v in layer.x=max(0,min(1,snapped(layer.x+v.translation.width/max(1,size.width),size.width)));layer.y=max(0,min(1,snapped(layer.y+v.translation.height/max(1,size.height),size.height)));snapX=false;snapY=false})
                     .simultaneousGesture(MagnificationGesture().updating($magnification){v,state,_ in state=v}.onChanged{_ in selected=layer.id}.onEnded{v in layer.scale=max(0.25,min(4,layer.scale*Double(v)))})
-                    .simultaneousGesture(RotationGesture().updating($rotation){v,state,_ in state=v}.onChanged{_ in selected=layer.id}.onEnded{v in layer.angle=(layer.angle+v.degrees).truncatingRemainder(dividingBy:360)})
+                    .simultaneousGesture(RotationGesture().updating($rotation){v,state,_ in state=v}.onChanged{_ in selected=layer.id}.onEnded{v in layer.angle=snapAngle(layer.angle+v.degrees).truncatingRemainder(dividingBy:360)})
             }
         }
         .padding(3)
@@ -125,7 +129,8 @@ private struct StoryLayerObject:View{
         }
         .scaleEffect(x:typing ? 1:zoom*(layer.flipped ? -1:1),y:typing ? 1:zoom)
         .rotationEffect(typing ? .zero:.degrees(layer.angle+rotation.degrees+cornerRotation))
-        .position(x:layer.x*size.width+movement.width,y:layer.y*size.height+movement.height)
+        .position(x:snapX ? size.width/2:layer.x*size.width+movement.width,y:snapY ? size.height/2:layer.y*size.height+movement.height)
+        .overlay{ZStack{if snapX{Rectangle().fill(Theme.a1).frame(width:1,height:size.height)};if snapY{Rectangle().fill(Theme.a1).frame(width:size.width,height:1)}}.allowsHitTesting(false)}
         .onAppear{raster=layer.image()}
         .onChange(of:rasterKey){_ in raster=layer.image()}
         .onChange(of:editing){v in if v != layer.id {focused=false}}
@@ -140,7 +145,7 @@ private struct StoryLayerObject:View{
         DragGesture(minimumDistance:0,coordinateSpace:.named("layerCanvas"))
             .updating($cornerScale){v,state,_ in state=transform(v).0}
             .updating($cornerRotation){v,state,_ in state=transform(v).1}
-            .onEnded{v in let t=transform(v);layer.scale=max(0.25,min(4,layer.scale*Double(t.0)));layer.angle=(layer.angle+t.1).truncatingRemainder(dividingBy:360)}
+            .onEnded{v in let t=transform(v);layer.scale=max(0.25,min(4,layer.scale*Double(t.0)));layer.angle=snapAngle(layer.angle+t.1).truncatingRemainder(dividingBy:360)}
     }
     private var handle:some View{Circle().fill(.white).frame(width:7,height:7).overlay(Circle().strokeBorder(.black.opacity(0.3)))}
 }
