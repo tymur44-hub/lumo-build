@@ -3,7 +3,7 @@
 ;(function(){
   const css=document.createElement('style');css.id='lumo-settings-flow-css';
   css.textContent=[
-    '.spage.lmsflow{max-width:620px!important;margin:0 auto!important;padding:0 14px 100px!important;box-sizing:border-box;color:var(--text);font-family:inherit}',
+    'body:has(#pane:not(.hidden) .lmsflow .lmsbar) #tophead,body:has(#pane:not(.hidden) .lmsflow .sphead) #tophead,body:has(#pane:not(.hidden) .lmsflow .petop2) #tophead{display:none!important}.spage.lmsflow{max-width:620px!important;margin:0 auto!important;padding:0 14px 100px!important;box-sizing:border-box;color:var(--text);font-family:inherit}',
     '.lmsflow *{box-sizing:border-box}.lmsflow button{font-family:inherit;cursor:pointer;color:inherit}.lmsflow button:focus-visible,.lmsflow [role=button]:focus-visible{outline:2px solid var(--a1);outline-offset:3px}',
     '.lmsbar{position:sticky;top:0;z-index:8;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 12px;background:var(--bg);min-height:60px}.lmsbar b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%}',
     '.lmsglass{border:1px solid rgba(140,140,165,.18);background:var(--panel2,var(--panel));border-radius:999px;min-height:40px;padding:0 15px;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:14px;font-weight:650;transition:transform .23s cubic-bezier(.2,.8,.2,1),background .18s}.lmsglass:active,.lmsquick button:active,.lmstile:active{transform:scale(.94)}.lmsglass .i{width:20px;height:20px}.lmscircle{width:42px;padding:0;flex:none}',
@@ -27,7 +27,7 @@
   const act=(id)=>{const e=g(id);if(e)e.click()};
   const row=(id,icon,color,title,sub,fn)=>{const t=document.createElement('template');t.innerHTML=srow(id,icon,color,title,sub||'');const e=t.content.firstElementChild;e.onclick=fn;return e};
   const heading=t=>node('div','lmstitle',esc(t));
-  const group=(parent,title,rows)=>{rows=rows.filter(Boolean);if(!rows.length)return;if(title)parent.append(heading(title));const d=node('div','setgrp');rows.forEach(x=>d.append(x));parent.append(d);return d};
+  const group=(parent,title,rows)=>{rows=rows.filter(Boolean);if(!rows.length)return;if(title)parent.append(heading(title));const d=node('div','setgrp');rows.forEach(x=>{if(x.classList.contains('perow'))x.classList.add('set','srow');if(x.tagName!=='BUTTON'&&!x.querySelector('input,button,textarea,select')){x.setAttribute('role','button');x.tabIndex=0;x.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();x.click()}}}d.append(x)});parent.append(d);return d};
   const label=(e,t)=>{if(!e)return;const s=e.querySelector('.sl');if(s){const sub=s.querySelector('.setsub');s.textContent=t;if(sub)s.append(sub)}};
   const sectionHero=(icon,title,detail)=>node('div','lmsintro','<div class="lmsbadge">'+ic(icon)+'</div><h2>'+esc(title)+'</h2><p>'+esc(detail)+'</p>');
   const makeBar=(title,back,right)=>{const b=node('div','lmsbar');b.append(btn('lmsglass lmscircle',ic(back?'back':'qr'),back||showMyQr,back?'Назад':'Мой QR-код'),node('b','',esc(title)),btn('lmsglass',right?'Изм.':ic('qr'),right||showMyQr,right?'Изменить профиль':'QR-код'));return b};
@@ -52,12 +52,12 @@
     identity.append(btn('lmsavatar',avatar({name:me.name,avatar:me.avatar_url,color:me.color},'l'),()=>setSPage('myprofile'),'Мой профиль'),node('div','','<strong>'+esc(me.name||'')+pMark(me)+'</strong><small>@'+esc(me.username||'')+'</small>'));
     const quick=node('div','lmsquick');[['user','Мой профиль',()=>setSPage('myprofile')],['qr','QR-код',showMyQr],['users','Аккаунты',accountModal]].forEach(x=>quick.append(btn('',ic(x[0])+'<span>'+x[1]+'</span>',x[2])));
     hero.append(identity,quick);
-    const tiles=node('div','lmstiles');const wallet=btn('lmstile lmswallet','<span class="lmslabel">КОШЕЛЁК '+ic('star')+'</span><strong id="lmsBalance">…</strong><small>люмены</small>',()=>lxWallet());
+    const tiles=node('div','lmstiles');const wallet=btn('lmstile lmswallet','<span class="lmslabel">КОШЕЛЁК '+ic('star')+'</span><strong id="lmsBalance">…</strong><small>люмены</small>',()=>{});wallet.id='lxWal';if(!original.lxWal){wallet.disabled=true;wallet.querySelector('small').textContent='Недоступен';}
     tiles.append(wallet,btn('lmstile lmspremium','<span class="lmslabel">ПОДПИСКА '+ic('star')+'</span><strong>Premium</strong><small>'+(me.premium?'Активна':'Подробнее')+'</small>',openPremium));
     const search=node('div','lmssearch',ic('search')+'<input type="search" aria-label="Поиск по настройкам" placeholder="Поиск по настройкам" autocomplete="off"><button type="button" aria-label="Очистить поиск">'+ic('x')+'</button>');
     const body=node('div','lmsmainbody'),results=node('div','lmsresults');results.hidden=true;
     box.replaceChildren(bar,hero,tiles,search,body,results);
-    const dnd=original.lfSDnd||row('lmsDnd','moon','#9276e5','Не беспокоить','',()=>act('lfSDnd'));
+    const dnd=original.lfSDnd||row('lfSDnd','moon','#9276e5','Не беспокоить','',()=>{});
     label(original.sChats,'Данные и память');label(original.lxGif,'Мои подарки');
     if(original.sAdmin)group(body,'',[original.sAdmin]);
     group(body,'Основное',[original.sLook,original.sNotifP,original.sPriv,original.sChats,original.sDev]);
@@ -65,13 +65,13 @@
     group(body,'Дополнительно',[original.sCalls,dnd,original.sScanQr]);
     const links=node('div','lmslinks');links.append(btn('','Пригласить друзей',()=>{const el=original.sInvite;if(el)el.click()}),node('span','','·'),btn('','О Lumo',()=>setSPage('about')));body.append(links);if(footer)body.append(footer);
     const entries=[
-      ['Мой профиль','user',()=>setSPage('myprofile')],['Редактировать профиль','edit',()=>setSPage('profile')],['QR-код','qr',showMyQr],['Аккаунты','users',accountModal],['Кошелёк и люмены','star',()=>lxWallet()],['Lumo Premium','star',openPremium],
+      ['Мой профиль','user',()=>setSPage('myprofile')],['Редактировать профиль','edit',()=>setSPage('profile')],['QR-код','qr',showMyQr],['Аккаунты','users',accountModal],['Кошелёк и люмены','star',()=>wallet.click()],['Lumo Premium','star',openPremium],
       ['Оформление, темы, обои и цвета','palette',()=>setSPage('look')],['Уведомления и звуки','bell',()=>setSPage('notif')],['Конфиденциальность','lock',()=>setSPage('privacy')],['Данные и память','db',()=>setSPage('chats')],['Устройства и активные сеансы','laptop',()=>setSPage('devices')],['Номер телефона','phone',()=>setSPage('phone')],['Двухэтапная защита','shield',()=>setSPage('twofa')],['Заблокированные','ban',blockedDlg],['Избранное','bookmark',()=>{setTab('chats');openDM(S.me.id)}],['Контакты','contact',()=>setTab('contacts')],['Не беспокоить','moon',()=>dnd.click()],['О Lumo','info',()=>setSPage('about')]
     ];
     [['Мои подарки','gift','lxGif'],['Огоньки','flame','lfSSt'],['Капсулы времени','clock','lfSCap'],['Сканировать QR-код','qr','sScanQr'],['Админ-панель','shield','sAdmin']].forEach(x=>{if(original[x[2]])entries.push([x[0],x[1],()=>original[x[2]].click()])});
-    const input=search.querySelector('input');const filter=()=>{const q=input.value.trim().toLocaleLowerCase('ru');body.hidden=!!q;results.hidden=!q;hero.hidden=!!q;tiles.hidden=!!q;results.replaceChildren();if(!q)return;const matching=entries.filter(x=>x[0].toLocaleLowerCase('ru').includes(q));if(matching.length)group(results,'Результаты поиска',matching.map(x=>row('',x[1],'#9276e5',x[0],'',x[2])));else results.append(node('div','lmsempty','Ничего не найдено'))};
+    const pane=g('pane');if(pane&&!pane.dataset.lmsScroll){pane.dataset.lmsScroll='1';pane.addEventListener('scroll',()=>{const current=pane.querySelector('.lmsflow .lmsbar b'),hero=pane.querySelector('.lmsflow .lmsidentity');if(current&&hero&&S.tab==='settings'&&SP.page==='main'){current.textContent=pane.scrollTop>110?S.me?.name||'Настройки':'Настройки'}},{passive:true})} const input=search.querySelector('input');const filter=()=>{const q=input.value.trim().toLocaleLowerCase('ru');body.hidden=!!q;results.hidden=!q;hero.hidden=!!q;tiles.hidden=!!q;results.replaceChildren();if(!q)return;const matching=entries.filter(x=>x[0].toLocaleLowerCase('ru').includes(q));if(matching.length)group(results,'Результаты поиска',matching.map(x=>row('',x[1],'#9276e5',x[0],'',x[2])));else results.append(node('div','lmsempty','Ничего не найдено'))};
     input.addEventListener('input',filter);search.querySelector('button').onclick=()=>{input.value='';filter();input.focus()};
-    balanceInto(wallet.querySelector('strong'),me.id);
+    if(original.lxWal)balanceInto(wallet.querySelector('strong'),me.id);else wallet.querySelector('strong').textContent='—';
   }
   function profile(box){
     const me=S.me;box.replaceChildren(makeBar('Мой профиль',()=>setSPage('main'),()=>setSPage('profile')));
@@ -79,7 +79,7 @@
     if(me.bio)hero.append(node('div','lmsbio',esc(me.bio)));
     const quick=node('div','lmsquick');quick.append(btn('',ic('edit')+'<span>Изменить</span>',()=>setSPage('profile')),btn('',ic('qr')+'<span>QR-код</span>',showMyQr),btn('',ic('link')+'<span>Поделиться</span>',async()=>{const url=location.origin+location.pathname+'#@'+me.username;try{if(navigator.share){await navigator.share({title:'Lumo',url});return}await navigator.clipboard.writeText(url);toast('Ссылка скопирована')}catch{}}));hero.append(quick);box.append(hero);
     group(box,'Информация',[row('','at','#9276e5','Имя пользователя','@'+esc(me.username||''),()=>setSPage('uname')),row('','phone','#61bea2','Номер телефона',S.myPhone?esc(fmtPh(S.myPhone)):'Посмотреть',()=>setSPage('phone')),row('','palette','#9276e5','Персональные цвета','',()=>{SP.color=undefined;setSPage('colors')})]);
-    group(box,'Профиль',[row('','palette','#b185ea','Оформление профиля','',()=>styleBox()),row('','music','#e48b95','Музыка профиля','',()=>musicBox()),row('','image','#649de6','Опубликованные истории','',()=>archiveBox(true)),row('','clock','#86b8c2','Архив историй','',()=>archiveBox(false))]);
+    group(box,'Профиль',[row('tgSStyle','palette','#b185ea','Оформление профиля','',()=>{}),row('tgSMus','music','#e48b95','Музыка профиля','',()=>{}),row('tgSPosts','tgrid','#649de6','Опубликованные истории','',()=>{}),row('tgSArc','tarch','#86b8c2','Архив историй','',()=>{})]);
   }
   function privacy(box){
     const back=box.querySelector('.sphead'),items=[...box.querySelectorAll('[data-pk]')];
