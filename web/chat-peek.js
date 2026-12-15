@@ -6,6 +6,7 @@
  st.textContent+=' #app.lmpeekDirect #side,#app.lmpeekDirect #main,#app.lmpeekDirect #chat,#app.lmpeekDirect #chat.cin{transition:none!important;animation:none!important} .lmpeekOverlay.expanding .lmpeekPanel{transition:none!important;transform-origin:center}';
  st.textContent+=' .lmpeekOverlay,.lmpeekOverlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none}.lmpeekMsgs{cursor:pointer;touch-action:pan-y}.lmpeekMsgs img{-webkit-user-drag:none}.lmpeekOverlay.lmpeekOpening{background:transparent;pointer-events:auto}.lmpeekOverlay.lmpeekOpening .lmpeekStack{filter:none!important;transform:none!important;max-height:none}.lmpeekOverlay.lmpeekOpening .lmpeekPanel{position:fixed;flex:none;min-height:0;max-height:none;transition:none!important;transform-origin:top left;will-change:transform;pointer-events:none}.lmpeekOverlay.lmpeekOpening .lmpeekActions{visibility:hidden}.lmpeekOverlay.lmpeekOpening .lmpeekFoot{pointer-events:none}';
  st.textContent+=' .lmpeekOverlay.lmpeekSharedOpening{pointer-events:auto}.lmpeekOverlay.lmpeekSharedOpening .lmpeekStack{filter:none;transform:none}.lmpeekOverlay.lmpeekSharedOpening .lmpeekActions{pointer-events:none}.lmpeekOverlay.lmpeekSharedOpening .lmpeekPanel{pointer-events:none}.lmpeekSharedMoving #chat{isolation:isolate;will-change:clip-path}.lmpeekDirect #chat #mw .b,.lmpeekDirect #chat #mw .m,.lmpeekDirect #chat #mw .day{animation:none!important}.lmpeekSharedMoving #chathead,.lmpeekSharedMoving #pinbar{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}.lmpeekSharedMoving #chathead .who,.lmpeekSharedMoving #chathead .ib{transition:none!important}';
+ st.textContent+=' .lmpeekOverlay.lmpeekContinuous{pointer-events:auto;background:#0007}.lmpeekOverlay.lmpeekContinuous .lmpeekStack{filter:none!important;transform:none!important;max-height:none;pointer-events:none}.lmpeekOverlay.lmpeekContinuous .lmpeekPanel{position:fixed;flex:none;min-height:0;max-height:none;transition:none!important;transform:none!important;contain:layout paint;will-change:clip-path;pointer-events:none;box-shadow:none}.lmpeekOverlay.lmpeekContinuous .lmpeekMsgs{scroll-behavior:auto!important;overflow:hidden}.lmpeekOverlay.lmpeekContinuous .lmpeekActions{pointer-events:none}.lmpeekOverlay.lmpeekContinuous .lmpeekHead,.lmpeekOverlay.lmpeekContinuous .lmpeekFoot{pointer-events:none}.lmpeekDirect #chat #mw .b,.lmpeekDirect #chat #mw .m,.lmpeekDirect #chat #mw .day{animation:none!important}';
  document.head.append(st);
  const make=(tag,cls,txt)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n};
  const button=(cls,txt,icon,fn)=>{const b=make('button',cls);b.type='button';b.append(make('span','',txt));if(icon){const i=make('i');i.innerHTML=ic(icon);b.append(i)}b.onclick=fn;return b};
@@ -40,74 +41,86 @@
  window.addEventListener('popstate',()=>{cancel();if(shown)close(shown,true)},true);
  const beforeTab=setTab;setTab=function(){if(shown)close(shown,true);cancel();return beforeTab.apply(this,arguments)};
  function close(p,now=false){if(shown!==p)return;shown=null;p.o.style.pointerEvents='none';p.anim?.cancel();const remove=()=>p.o.remove();if(now||rm()||!p.stack.animate)return remove();const a=p.stack.animate([{opacity:1,transform:'none'},{opacity:0,transform:'scale(.83,.55)'}],{duration:220,easing:'ease-in-out',fill:'forwards'});a.finished.then(remove,remove)}
- /* LUMO_PEEK_SHARED_LAYOUT_20261215 */
+ /* LUMO_PEEK_CONTINUOUS_LAYOUT_20261215 */
+ // Reuse the normal message/member cache prepared while the preview is open.
+ // Only the explicit preview-to-chat navigation can skip the second member fetch.
+ const loadMembersBeforePeek=loadMembers;
+ loadMembers=function(id){
+   const p=shown;
+   if(p?.expanding&&p.prepared&&p.reuseMembers&&p.cid===id&&p.uid===S.me?.id&&S.members.has(id)&&S.msgs.has(id)){
+     p.reuseMembers=false;return Promise.resolve(S.members.get(id))
+   }
+   return loadMembersBeforePeek.apply(this,arguments)
+ };
  function expand(p){
    if(shown!==p||!valid(p)||p.expanding)return;
    p.expanding=true;swallow=false;
    const app=$('#app'),chat=$('#chat');
-   const bounds=n=>{if(!n)return null;const r=n.getBoundingClientRect();return r.width>0&&r.height>0?{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height}:null};
-   const snap=()=>{
-     const messages=new Map(),dates=new Map(),area=bounds(p.messages);
-     for(const n of p.messages.querySelectorAll('[data-peek-mid]')){const r=bounds(n.querySelector('.lmpeekBubble')||n);if(r&&area&&r.bottom>area.top&&r.top<area.bottom)messages.set(n.dataset.peekMid,r)}
-     for(const n of p.messages.querySelectorAll('[data-peek-day]')){const r=bounds(n);if(r&&area&&r.bottom>area.top&&r.top<area.bottom)dates.set(n.dataset.peekDay,r)}
-     return {panel:bounds(p.panel),head:bounds(p.panel.querySelector('.lmpeekHead')),avatar:bounds(p.panel.querySelector('.lmpeekHead .av')),name:bounds(p.panel.querySelector('.lmpeekTitle b')),status:bounds(p.panel.querySelector('.lmpeekTitle small')),foot:bounds(p.panel.querySelector('.lmpeekFoot')),area,messages,dates};
-   };
-   // Stop the entrance spring before reading the layout. No scaled preview
-   // survives into the full-screen transition.
-   p.anim?.cancel();const old=snap();
-   if(!old.panel){close(p,true);return}
-   p.o.classList.add('lmpeekSharedOpening');
-   const duration=300,easing='cubic-bezier(.22,.75,.22,1)',animations=[];
-   const reduced=rm()||!chat?.animate;
-   const run=(n,frames,opts={})=>{if(!n||reduced||!n.animate)return null;try{const a=n.animate(frames,{duration,easing,fill:'both',...opts});animations.push(a);return a}catch{return null}};
-   run(p.actions,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(12px)'}],{duration:120});
-   app?.classList.add('lmpeekDirect');chat?.classList.remove('cin');
-   let staged=false,done=false,deadline=0;
-   const cleanup=()=>{for(const a of animations)try{a.cancel()}catch{}chat?.classList.remove('cin');app?.classList.remove('lmpeekDirect');app?.classList.remove('lmpeekSharedMoving')};
-   const finish=()=>{if(done)return;done=true;clearTimeout(deadline);if(shown===p)close(p,true);cleanup()};
-   const stage=()=>{
-     if(staged||done)return;staged=true;clearTimeout(deadline);
-     if(shown!==p||!valid(p)||S.cur!==p.cid){finish();return}
-     const now=bounds(chat);if(!now||reduced){finish();return}
-     app?.classList.add('lmpeekSharedMoving');
-     const clamp=(n,max)=>Math.max(0,Math.min(max,n));
-     const top=clamp(old.panel.top-now.top,now.height),left=clamp(old.panel.left-now.left,now.width),bottom=clamp(now.bottom-old.panel.bottom,Math.max(0,now.height-top)),right=clamp(now.right-old.panel.right,Math.max(0,now.width-left));
-     // Reveal the final layout by expanding its clipping boundary. The
-     // actual chat and all of its children keep their natural size.
-     const clip='inset('+top+'px '+right+'px '+bottom+'px '+left+'px round 27px)';
-     const edge=run(chat,[{clipPath:clip},{clipPath:'inset(0px 0px 0px 0px round 0px)'}]);
-     const shift=(n,r,mode='center',extra={})=>{
-       const b=bounds(n);if(!b)return;
-       if(!r){run(n,[{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:220,delay:35});return}
-       const x=mode==='left'?r.left-b.left:mode==='right'?r.right-b.right:(r.left+r.right-b.left-b.right)/2;
-       const y=(r.top+r.bottom-b.top-b.bottom)/2;
-       run(n,[{transform:'translate('+x+'px,'+y+'px)',...extra},{transform:'none',opacity:1}])
-     };
-     const who=$('#who'),head=$('#chathead');
-     shift(who?.querySelector('.av'),old.avatar);
-     shift(who?.querySelector('.nm'),old.name,'left');
-     shift(who?.querySelector('.st'),old.status,'left');
-     if(head)for(const n of head.querySelectorAll('button'))if(bounds(n))shift(n,null);
-     const area=bounds($('#msgs'));let count=0;
-     if(area)for(const n of chat.querySelectorAll('#mw .m[data-id],#mw .day')){
-       const bubble=n.matches('.m')?(n.querySelector('.b')||n):n.querySelector('span')||n;
-       const b=bounds(bubble);if(!b||b.bottom<area.top-8||b.top>area.bottom+8||count>=24)continue;count++;
-       const r=n.matches('.m')?old.messages.get(String(n.dataset.id)):old.dates.get(n.textContent.trim());
-       if(r)shift(bubble,r,n.matches('.m')?(n.classList.contains('me')?'right':'left'):'center');
-       else run(bubble,[{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:235,delay:30});
+   const rect=n=>{if(!n)return null;const r=n.getBoundingClientRect();return r.width>0&&r.height>0?{left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height}:null};
+   const snapshot=()=>{
+     const nodes=new Map(),area=rect(p.messages);
+     for(const n of p.panel.querySelectorAll('.lmpeekHead .av,.lmpeekTitle b,.lmpeekTitle small,.lmpeekHead>i,.lmpeekFoot>span,.lmpeekFoot>i,.lmpeekMsgs [data-peek-mid] .lmpeekBubble,.lmpeekMsgs .lmpeekDate,.lmpeekMsgs .lmpeekState')){
+       const r=rect(n);if(!r)continue;if(n.closest('.lmpeekMsgs')&&area&&(r.bottom<=area.top||r.top>=area.bottom))continue;nodes.set(n,r)
      }
-     for(const n of [$('#composer'),$('#readonly')])if(bounds(n))shift(n,old.foot,'center',{opacity:.25});
-     const pin=$('#pinbar');if(bounds(pin))shift(pin,null);
-     // The old preview only cross-fades briefly; the revealed content is
-     // already the actual conversation, not a stretched screenshot.
-     const fade=run(p.o,[{opacity:1},{opacity:0}],{duration:130});
-     if(edge)edge.finished.then(finish,finish);else if(fade)fade.finished.then(finish,finish);else finish();
+     return {panel:rect(p.panel),head:rect(p.panel.querySelector('.lmpeekHead')),foot:rect(p.panel.querySelector('.lmpeekFoot')),nodes}
    };
-   deadline=setTimeout(()=>requestAnimationFrame(stage),900);
-   // Prepare the actual conversation underneath the preview. The overlay
-   // stays in place until the target layout has been rendered.
-   try{Promise.resolve(openChat(p.cid)).then(()=>requestAnimationFrame(stage),()=>{finish();toast('Не удалось открыть чат')})}
-   catch(e){finish();toast('Не удалось открыть чат')}
+   // Read the displayed geometry before cancelling the entrance spring.
+   const before=snapshot();if(!before.panel){close(p,true);return}
+   p.anim?.cancel();
+   const main=rect($('#main')),mobile=innerWidth<=800;
+   const dest=mobile?{left:0,top:0,width:document.documentElement.clientWidth,height:innerHeight}:
+     (main||{left:0,top:0,width:innerWidth,height:innerHeight});
+   const from=before.panel,duration=320,easing='cubic-bezier(.22,.72,.24,1)',animations=[];
+   const reduced=rm()||!p.panel.animate;
+   const run=(n,frames,opts={})=>{if(!n||reduced||!n.animate)return null;try{const a=n.animate(frames,{duration,easing,fill:'both',...opts});animations.push(a);return a}catch{return null}};
+   const scrollGap=Math.max(0,p.messages.scrollHeight-p.messages.clientHeight-p.messages.scrollTop);
+   // Place the actual preview at its final layout exactly once. Only its
+   // clipping boundary and individual child translations animate; no scale.
+   p.o.classList.add('lmpeekContinuous');
+   Object.assign(p.panel.style,{left:dest.left+'px',top:dest.top+'px',width:dest.width+'px',height:dest.height+'px',margin:'0',borderRadius:'0'});
+   p.messages.scrollTop=Math.max(0,p.messages.scrollHeight-p.messages.clientHeight-scrollGap);
+   const after=snapshot();
+   const inset=(v,max)=>Math.max(0,Math.min(max,v));
+   const t=inset(from.top-dest.top,dest.height),l=inset(from.left-dest.left,dest.width),b=inset(dest.top+dest.height-from.bottom,dest.height-t),r=inset(dest.left+dest.width-from.right,dest.width-l);
+   const clip='inset('+t+'px '+r+'px '+b+'px '+l+'px round 27px)';
+   const edge=run(p.panel,[{clipPath:clip},{clipPath:'inset(0px 0px 0px 0px round 0px)'}]);
+   // Read all geometry before writing animations to avoid layout thrashing.
+   const moves=[];
+   for(const [n,to] of after.nodes){
+     const old=before.nodes.get(n);
+     if(!old){moves.push([n,[{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:225,delay:35}]);continue}
+     const bubble=n.closest('.lmpeekMsg'),left=bubble&&!bubble.classList.contains('mine')||n.matches('.lmpeekTitle b,.lmpeekTitle small,.lmpeekHead .av'),right=bubble?.classList.contains('mine');
+     const x=left?old.left-to.left:right?old.right-to.right:(old.left+old.right-to.left-to.right)/2;
+     const y=(old.top+old.bottom-to.top-to.bottom)/2;
+     moves.push([n,[{transform:'translate('+x+'px,'+y+'px)'},{transform:'none'}],{}])
+   }
+   for(const [n,frames,opts] of moves)run(n,frames,opts);
+   run(p.actions,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(9px)'}],{duration:125});
+   // Keep the frame visible all the way through loading the actual chat.
+   // The real chat opens underneath, without its usual horizontal transition.
+   app?.classList.add('lmpeekDirect');chat?.classList.remove('cin');
+   let motionDone=reduced||!edge,realReady=false,finished=false,deadline=0;
+   const cleanup=()=>{for(const a of animations)try{a.cancel()}catch{}chat?.classList.remove('cin');app?.classList.remove('lmpeekDirect')};
+   const finish=()=>{
+     if(finished||!motionDone||!realReady)return;finished=true;clearTimeout(deadline);
+     if(shown!==p||!valid(p)||S.cur!==p.cid){if(shown===p)close(p,true);cleanup();return}
+     const remove=()=>{if(shown===p)close(p,true);cleanup()};
+     if(reduced||!p.o.animate)return remove();
+     // Both surfaces now occupy the same geometry. Briefly crossfade
+     // only at the end, never while the panel is still opening.
+     const a=p.o.animate([{opacity:1},{opacity:0}],{duration:100,easing:'ease-out',fill:'forwards'});a.finished.then(remove,remove)
+   };
+   if(edge)edge.finished.then(()=>{motionDone=true;finish()},()=>{motionDone=true;finish()});
+   const openReal=()=>{
+     if(shown!==p||!valid(p)){realReady=true;motionDone=true;finish();return}
+     p.reuseMembers=!!p.prepared;
+     deadline=setTimeout(()=>{realReady=true;finish()},1200);
+     try{Promise.resolve(openChat(p.cid)).then(()=>{realReady=true;finish()},()=>{realReady=true;finish();toast('Не удалось открыть чат')})}
+     catch(e){realReady=true;finish();toast('Не удалось открыть чат')}
+   };
+   // Let the browser paint the first frame of the motion before heavier
+   // real-chat rendering begins. This keeps the initial tap responsive.
+   if(reduced)openReal();else requestAnimationFrame(()=>requestAnimationFrame(openReal));
  }
  function bindPreviewTap(p){
    const area=p.messages;let press=null,lastTap=0;
@@ -178,13 +191,18 @@
  }
  async function preview(p){
    try{
-     const {data:member,error:meError}=await sb.from('lm_members').select('cleared_at').eq('chat_id',p.cid).eq('user_id',p.uid).maybeSingle();if(meError)throw meError;if(shown!==p||!valid(p))return;if(!member)throw Error('Чат недоступен');
-     let q=sb.from('lm_messages').select('*').eq('chat_id',p.cid).eq('deleted',false).order('id',{ascending:false}).limit(35);if(member.cleared_at)q=q.gt('created_at',member.cleared_at);
-     const [{data,error},{data:hidden,error:hiddenError}]=await Promise.all([q,sb.from('lm_hidden').select('message_id').eq('chat_id',p.cid)]);if(error||hiddenError)throw error||hiddenError;if(shown!==p||!valid(p))return;
-     const hide=new Set((hidden||[]).map(x=>String(x.message_id))),arr=(data||[]).filter(m=>!hide.has(String(m.id))).reverse();
-     await E2E.ready();if(shown!==p||!valid(p))return;await E2E.prepChat(p.cid);await E2E.decAll(arr);if(shown!==p||!valid(p))return;
-     const ids=[...new Set(arr.map(m=>m.sender_id).filter(id=>id&&!S.profiles.has(id)))];if(ids.length)await profGet(ids);if(shown===p&&valid(p))paint(p,arr)
-   }catch(e){if(shown===p&&valid(p)){if(p.expanding)return;p.messages.replaceChildren(make('div','lmpeekState','Не удалось загрузить переписку'));const b=button('','Повторить','',()=>preview(p));p.messages.append(b)}}
+     // Use the same loader as a normal chat, rather than a separate 35-row
+     // request followed by a duplicate full fetch when the user expands.
+     await loadMembersBeforePeek(p.cid);
+     if(shown!==p||!valid(p)||p.expanding)return;
+     const member=(S.members.get(p.cid)||[]).find(m=>m.user_id===p.uid);
+     if(!member)throw Error('Чат недоступен');
+     await loadMessages(p.cid);
+     if(shown!==p||!valid(p)||p.expanding)return;
+     if(!S.msgs.has(p.cid))throw Error('Не удалось загрузить переписку');
+     p.prepared=true;
+     paint(p,(S.msgs.get(p.cid)||[]).slice(-35));
+   }catch(e){if(shown===p&&valid(p)&&!p.expanding){p.messages.replaceChildren(make('div','lmpeekState','Не удалось загрузить переписку'));const b=button('','Повторить','',()=>preview(p));p.messages.append(b)}}
  }
  function open(p){
    if(!valid(p))return;if(shown)close(shown,true);initFilters();closeDrops();const c=S.chatMap.get(p.cid);
