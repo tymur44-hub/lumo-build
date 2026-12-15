@@ -144,6 +144,14 @@ body.lmwinter-custom #tabs::after{background-image:var(--lmwinter-custom-edge_ri
 body.lmwinter-custom #side #list>.stbar .stit:first-child .stav{outline:none!important}
 body.lmwinter-custom #side #tghead .cmp{box-shadow:none}
 body.lmwinter-custom #lxg .lxsec::before,body.lmwinter-custom #empty>.pill::before{display:none!important}
+/* LUMO_STABLE_TAB_CONTENT_20261215
+ * The old stg animation starts every freshly rendered row at opacity:0.
+ * A background refresh must never replay an entrance or hide the current screen.
+ */
+#side #pane>*{animation:none!important}
+#side #list>.stg,#side #pane>.stg{animation:none!important}
+#side[data-lmwinter-tab]:not([data-lmwinter-tab="chats"])>#tghead{display:none!important}
+#side[data-lmwinter-tab="chats"]:not(.lmsrch-active)>#tghead{display:flex}
 .lmwinter-settings{padding:0!important;overflow:hidden}
 .lmwinter-settings-intro{display:flex;gap:12px;align-items:center;padding:13px 14px 12px}
 .lmwinter-settings-icon{width:42px;height:42px;border-radius:14px;background:linear-gradient(145deg,#69548a,#3a365e);color:#ffe0a2;display:grid;place-items:center;flex:none;font-size:24px}
@@ -347,8 +355,36 @@ body.lmwinter-custom #lxg .lxsec::before,body.lmwinter-custom #empty>.pill::befo
   const beforeDecorStories=loadStories;
   loadStories=function(){if(Date.now()-lastDecorFetch>=300000)void refreshDecor();return beforeDecorStories.apply(this,arguments)};
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshDecor()});
+  // Update the story header and target screen in the same event, not on the
+  // legacy 700ms story-header timer. Keep the existing tab indicator and tap FX.
+  const beforeStableStagger=stagger;
+  stagger=function(el){
+    if(el&&(el.id==='list'||el.id==='pane')){
+      for(const row of el.children){
+        if(row.classList.contains('stg')){
+          row.classList.remove('stg');
+          row.style.removeProperty('animation-delay');
+        }
+      }
+      return;
+    }
+    return beforeStableStagger.apply(this,arguments);
+  };
   const beforeTab=setTab;
-  setTab=function(){const r=beforeTab.apply(this,arguments);sync();return r};
+  setTab=function(t){
+    const known=['calls','chats','settings','contacts'].includes(t);
+    if(known){
+      side.dataset.lmwinterTab=t;
+      document.body.classList.toggle('tgchats',t==='chats');
+      if(t!=='chats')document.body.classList.remove('tgstopen');
+    }
+    try{return beforeTab.apply(this,arguments)}
+    finally{
+      document.body.classList.toggle('tgchats',S.tab==='chats');
+      if(S.tab!=='chats')document.body.classList.remove('tgstopen');
+      sync();
+    }
+  };
   const beforeSettings=renderSettings;
   renderSettings=function(){const r=beforeSettings.apply(this,arguments);sync();settingsCard();return r};
   document.addEventListener('visibilitychange',sync);
