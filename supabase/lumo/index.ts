@@ -230,7 +230,21 @@ async function pushUsers(ids: string[], data: Record<string, unknown>, ttl = 864
 }
 const isActive = (p?: { app_active?: boolean; last_seen?: string } | null) =>
   !!(p && p.app_active && p.last_seen && Date.now() - new Date(p.last_seen).getTime() < 100000);
+// Do not put links, coordinates or story IDs on the lock screen.
+function specialNotice(m: { kind: string; body: string | null; meta: Record<string, unknown> }): string | null {
+  const story = m.meta?.story as { mode?: string } | undefined;
+  if (story?.mode === "share") return "Поделились историей";
+  if (story?.mode === "reply") return "Ответ на историю";
+  if (m.kind !== "text") return null;
+  const body = String(m.body || "");
+  if (m.meta?.notice_type === "live_location" || /^Геопозиция в реальном времени\nlumo:\/\/live-location\/[0-9a-f-]{36}$/i.test(body)) return "Геопозиция в реальном времени";
+  if (m.meta?.notice_type === "location" || /^📍 [^\n]*\nhttps:\/\/maps\.apple\.com\/\?ll=[-\d.]+,[-\d.]+$/.test(body)) return "Поделились геопозицией";
+  if (m.meta?.notice_type === "contact" || /^👤 [^\n]*\nlumo:\/\/user\//.test(body)) return "Поделились контактом";
+  return null;
+}
 function plainPrev(m: { kind: string; body: string | null; meta: Record<string, unknown> }) {
+  const special = specialNotice(m);
+  if (special) return special;
   const enc = !!m.body && String(m.body).startsWith("e2e1:");
   const b = m.body && !enc ? String(m.body).replace(/```|`|\*\*|__|~~/g, "").slice(0, 200) : "";
   if (enc && (m.kind === "text" || m.kind === "image" || m.kind === "video")) return m.kind === "text" ? "🔒 Новое сообщение" : (m.kind === "image" ? "🖼 Фото" : "🎬 Видео");
@@ -241,7 +255,12 @@ function plainPrev(m: { kind: string; body: string | null; meta: Record<string, 
     case "video": return "🎬 Видео" + (b ? ": " + b : "");
     case "file": return "📎 " + String(m.meta?.name || "Файл");
     case "sticker": return (m.body || "") + " Стикер";
-    default: return b;
+    case "gift": return "Подарок";
+    case "capsule": return "Капсула времени";
+    case "capsule_open": return "Капсула времени открылась";
+    case "dice": return "Игровое сообщение";
+    case "game": return "Игра";
+    default: return b.trim() || "Новое сообщение";
   }
 }
 
@@ -290,6 +309,8 @@ async function tg(method: string, body: unknown) {
 }
 const escH = (t: string) => String(t ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
 function preview(m: { kind: string; body: string | null; meta: Record<string, unknown> }) {
+  const special = specialNotice(m);
+  if (special) return special;
   const enc = !!m.body && String(m.body).startsWith("e2e1:");
   const b = m.body && !enc ? escH(String(m.body).slice(0, 300)) : "";
   if (enc && m.kind === "text") return "🔒 Новое сообщение";
@@ -301,7 +322,7 @@ function preview(m: { kind: string; body: string | null; meta: Record<string, un
     case "file": return "📎 " + escH(String(m.meta?.name || "Файл"));
     case "sticker": return (m.body || "") + " Стикер";
     case "call": return "📞 Звонок";
-    default: return b;
+    default: return b.trim() || escH(plainPrev(m));
   }
 }
 // кнопки открывают Lumo как мини-приложение прямо в Telegram; chatId — сразу нужный чат
@@ -344,8 +365,8 @@ async function handleNotify(messageId: number) {
   const idle = targets.filter((id: string) => !isActive(P.get(id) as { app_active?: boolean; last_seen?: string }));
   // имя отправителя так, как его записал получатель у себя в контактах
   const aliasOf = new Map<string, string>();
-  if (idle.length) {
-    const { data: al } = await db.from("lm_contacts").select("owner_id,alias").eq("contact_id", m.sender_id).in("owner_id", idle);
+  if (targets.length) {
+    const { data: al } = await db.from("lm_contacts").select("owner_id,alias").eq("contact_id", m.sender_id).in("owner_id", targets);
     (al || []).forEach((r: { owner_id: string; alias: string | null }) => { if (r.alias && r.alias.trim()) aliasOf.set(r.owner_id, r.alias.trim()); });
   }
   const senderFor = (uid: string) => aliasOf.get(uid) || realSender;
@@ -358,12 +379,13 @@ async function handleNotify(messageId: number) {
   };
   const pushP = (async () => {
     // личный E2E-чат: шифртекст едет в пуше, текст расшифровывается на устройстве
-    if (m.kind === "text" && m.body && String(m.body).startsWith("e2e1:") && chat?.type === "private" && String(m.body).length < 2600) {
+    if (!specialNotice(m) && m.kind === "text" && m.body && String(m.body).startsWith("e2e1:") && chat?.type === "private" && String(m.body).length < 2600) {
       const { data: kk } = await db.from("lm_keys").select("pub").eq("user_id", m.sender_id).maybeSingle();
-      for (const id of idle) await pushUsers([id], { ...titleBody(id), tag: "c" + m.chat_id, chat: m.chat_id, e: m.body, p: kk?.pub || null, u: id });
+      for (const id of targets) await pushUsers([id], { ...titleBody(id), tag: "c" + m.chat_id, chat: m.chat_id, e: m.body, p: kk?.pub || null, u: id });
       return;
     }
-    const withAlias = idle.filter((id: string) => aliasOf.has(id)), plain = idle.filter((id: string) => !aliasOf.has(id));
+    // Presence is account-wide and can be stale; deliver to each registered device.
+    const withAlias = targets.filter((id: string) => aliasOf.has(id)), plain = targets.filter((id: string) => !aliasOf.has(id));
     await Promise.all([
       plain.length ? pushUsers(plain, { ...titleBody(plain[0]), tag: "c" + m.chat_id, chat: m.chat_id }) : Promise.resolve(0),
       ...withAlias.map((id: string) => pushUsers([id], { ...titleBody(id), tag: "c" + m.chat_id, chat: m.chat_id })),
@@ -386,8 +408,8 @@ async function handleNotify(messageId: number) {
     }));
   })();
   const fcmP = (async () => {
-    const enc = m.kind === "text" && !!m.body && String(m.body).startsWith("e2e1:") && chat?.type === "private";
-    await Promise.all(idle.map((id: string) => {
+    const enc = !specialNotice(m) && m.kind === "text" && !!m.body && String(m.body).startsWith("e2e1:") && chat?.type === "private";
+    await Promise.all(targets.map((id: string) => {
       const tb = titleBody(id);
       let body = tb.body;
       if (m.kind === "call") body = (m.meta || {}).video ? "Пропущенный видеозвонок" : "Пропущенный звонок";
