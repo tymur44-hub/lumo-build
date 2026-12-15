@@ -44,6 +44,7 @@ import ru.volshebnymir.lumo.core.Profile
 sealed class SpecialMsg {
     data class Loc(val title: String, val lat: Double, val lng: Double) : SpecialMsg()
     data class Contact(val name: String, val id: String) : SpecialMsg()
+    data class Live(val id:String):SpecialMsg()
 
     companion object {
         fun locationBody(title: String?, lat: Double, lng: Double) =
@@ -57,6 +58,7 @@ sealed class SpecialMsg {
             if (lines.size < 2) return null
             val last = lines.last()
             val head = lines.dropLast(1).joinToString("\n")
+            if(head=="Геопозиция в реальном времени"&&last.startsWith("lumo://live-location/")){val id=runCatching{java.util.UUID.fromString(last.removePrefix("lumo://live-location/")).toString()}.getOrNull();if(id!=null)return Live(id)}
             val pre = "https://maps.apple.com/?ll="
             if (head.startsWith("📍 ") && last.startsWith(pre)) {
                 val c = last.removePrefix(pre).split(",")
@@ -71,7 +73,7 @@ sealed class SpecialMsg {
 
 /** Карточка геопозиции/контакта в ленте */
 @Composable
-fun SpecialCard(sp: SpecialMsg, fg: Color, mine: Boolean) {
+fun SpecialCard(sp: SpecialMsg, fg: Color, mine: Boolean, chatId:String="") {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     when (sp) {
@@ -84,7 +86,8 @@ fun SpecialCard(sp: SpecialMsg, fg: Color, mine: Boolean) {
                 Text(sp.title, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("Открыть карту Lumo", color = fg.copy(alpha = 0.7f), fontSize = 13.sp)
             }
-        };if(open)LumoLocationMap(sp){open=false}}
+        };if(open)LumoLiveMap(sp.title,staticPoint=org.osmdroid.util.GeoPoint(sp.lat,sp.lng),onClose={open=false})}
+        is SpecialMsg.Live -> LiveLocationCard(sp.id,chatId,mine,fg)
         is SpecialMsg.Contact -> {
             LaunchedEffect(sp.id) { if (AppModel.profiles[sp.id] == null) AppModel.loadProfiles(listOf(sp.id)) }
             val pr = AppModel.profiles[sp.id]
@@ -117,11 +120,16 @@ private fun PanelRow(icon: ImageVector, color: Color, title: String, sub: String
 /** Вкладка «Геопозиция» */
 @SuppressLint("MissingPermission")
 @Composable
-fun LocationPanel(onPick: (Double, Double) -> Unit) {
+fun LocationPanel(chatId:String,onLiveSent:()->Unit,onPick: (Double, Double) -> Unit) {
     val p = P
     val ctx = LocalContext.current
     var busy by remember { mutableStateOf(false) }
     var denied by remember { mutableStateOf(false) }
+    var liveDialog by remember{mutableStateOf(false)}
+    var pendingLive by remember{mutableStateOf<Int?>(null)}
+    var mapPick by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
+    fun beginLive(minutes:Int){busy=true;scope.launch{val ok=LiveLocationService.begin(ctx,chatId,minutes);busy=false;if(ok)onLiveSent()}}
 
     fun fetch() {
         busy = true
@@ -140,7 +148,7 @@ fun LocationPanel(onPick: (Double, Double) -> Unit) {
     }
 
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.values.any { it }) fetch() else denied = true
+        if (r.values.any { it }) {val minutes=pendingLive;pendingLive=null;if(minutes!=null)beginLive(minutes) else fetch()} else {pendingLive=null;denied=true}
     }
     fun start() {
         val ok = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -150,11 +158,11 @@ fun LocationPanel(onPick: (Double, Double) -> Unit) {
 
     Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         PanelRow(Icons.Filled.LocationOn, Color(0xFF3390EC), "Отправить геопозицию", if (busy) "Определяем…" else "Ваше текущее местоположение") { if (!busy) start() }
-        PanelRow(Icons.Filled.NearMe, Color(0xFF4CAF50), "Транслировать геопозицию", "Обновляется в реальном времени · в разработке") {
-            AppModel.say("Трансляция геопозиции: в разработке")
-        }
+        PanelRow(Icons.Filled.NearMe, P.a1, "Транслировать геопозицию", "Только участникам этого чата"){if(!busy)liveDialog=true}
+        PanelRow(Icons.Filled.Map,P.a1,"Выбрать точку на карте","Переместите карту или найдите адрес"){mapPick=true}
         if (denied) Text("Разрешите доступ к геопозиции в настройках телефона", color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(20.dp))
-        Text("Места рядом: в разработке", color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp))
+        if(mapPick)LumoLiveMap("Выбор места",onPick={point->mapPick=false;onPick(point.latitude,point.longitude)},onClose={mapPick=false})
+        if(liveDialog)androidx.compose.material3.AlertDialog(onDismissRequest={liveDialog=false},title={Text("Транслировать геопозицию?")},text={Column{Text("Координаты будут передаваться участникам чата. Остановить можно в любой момент.");listOf(15 to "15 минут",60 to "1 час",480 to "8 часов",0 to "До отключения (не более 24 ч)").forEach{(m,label)->TextButton(onClick={liveDialog=false;val ok=ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_FINE_LOCATION)==PackageManager.PERMISSION_GRANTED||ContextCompat.checkSelfPermission(ctx,Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED;if(ok)beginLive(m)else{pendingLive=m;perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))}}){Text(label)}}}},confirmButton={TextButton(onClick={liveDialog=false}){Text("Отмена")}})
     }
 }
 
@@ -224,33 +232,3 @@ fun FilesPanel(audio: Boolean, onPickFile: () -> Unit, onGallery: () -> Unit, on
     }
 }
 
-/** Interactive map within Lumo. Tiles requested only on explicit map opening. */
-@Composable
-private fun LumoLocationMap(sp:SpecialMsg.Loc,onClose:()->Unit){
-    val ctx=LocalContext.current;val p=P
-    androidx.compose.ui.window.Dialog(onDismissRequest=onClose,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
-        val map=remember(sp.lat,sp.lng){
-            val config=org.osmdroid.config.Configuration.getInstance()
-            config.userAgentValue="Lumo/2.28 (https://github.com/tymur44-hub/lumo-build)"
-            config.osmdroidBasePath=java.io.File(ctx.cacheDir,"lumo-map").apply{mkdirs()}
-            config.osmdroidTileCache=java.io.File(config.osmdroidBasePath,"tiles").apply{mkdirs()}
-            config.expirationAdder=0L
-            org.osmdroid.views.MapView(ctx).apply{
-                setTileSource(org.osmdroid.tileprovider.tilesource.XYTileSource("OpenStreetMap",0,19,256,".png",arrayOf("https://tile.openstreetmap.org/"),"© OpenStreetMap contributors"))
-                setMultiTouchControls(true);controller.setZoom(16.0)
-                val point=org.osmdroid.util.GeoPoint(sp.lat,sp.lng)
-                controller.setCenter(point)
-                overlays.add(org.osmdroid.views.overlay.Marker(this).apply{position=point;title=sp.title;setAnchor(org.osmdroid.views.overlay.Marker.ANCHOR_CENTER,org.osmdroid.views.overlay.Marker.ANCHOR_BOTTOM)})
-            }
-        }
-        DisposableEffect(map){map.onResume();onDispose{map.onPause();map.onDetach()}}
-        Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding()){
-            Row(Modifier.fillMaxWidth().padding(10.dp),verticalAlignment=Alignment.CenterVertically){RoundIcon(Icons.Filled.Close){onClose()};Text(sp.title,color=p.text,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f).padding(horizontal=12.dp));RoundIcon(Icons.Filled.MyLocation){map.controller.animateTo(org.osmdroid.util.GeoPoint(sp.lat,sp.lng))}}
-            Box(Modifier.weight(1f).fillMaxWidth()){
-                androidx.compose.ui.viewinterop.AndroidView(factory={map},modifier=Modifier.fillMaxSize())
-                Text("© OpenStreetMap contributors",color=Color.Black,fontSize=10.sp,modifier=Modifier.align(Alignment.BottomEnd).background(Color.White.copy(alpha=.85f)).padding(5.dp))
-            }
-            Text("Карта внутри Lumo • данные OpenStreetMap",color=p.muted,fontSize=12.sp,modifier=Modifier.padding(10.dp))
-        }
-    }
-}

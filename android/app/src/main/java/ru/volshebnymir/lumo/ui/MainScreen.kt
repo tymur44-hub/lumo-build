@@ -509,6 +509,8 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
     }
     if (emojiDlg) EmojiPickerDialog { emojiDlg = false }
     Column(Modifier.fillMaxSize().then(if (Vice.on) Modifier.viceSky() else Modifier).statusBarsPadding()) {
+        LiveLocationBanner()
+
         if (!searching) {
         NetStatusBar()
         MiniPlayerBar()

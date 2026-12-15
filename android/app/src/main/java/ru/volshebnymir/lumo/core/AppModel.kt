@@ -395,6 +395,7 @@ object AppModel {
     fun logout() {
         ru.volshebnymir.lumo.ui.Music.stop()
         scope.launch {
+            ru.volshebnymir.lumo.ui.LiveLocationService.stopAll(ctx)
             presence(false)
             Push.unregister(ctx)
             Api.userId?.let { Accounts.remove(it) }
@@ -409,6 +410,7 @@ object AppModel {
     fun addAccount(): Boolean {
         if (Accounts.list.size >= Accounts.limit()) return false
         scope.launch {
+            ru.volshebnymir.lumo.ui.LiveLocationService.stopAll(ctx)
             presence(false)
             Push.unregister(ctx)
             resetAfterLogout()
@@ -424,7 +426,7 @@ object AppModel {
         if (id == myId || ru.volshebnymir.lumo.ui.AccountFlip.page != null) return
         ru.volshebnymir.lumo.ui.AccountFlip.capture(acc.name, acc.avatar)
         scope.launch {
-            if (loggedIn) { presence(false); resetAfterLogout() }
+            if (loggedIn) { ru.volshebnymir.lumo.ui.LiveLocationService.stopAll(ctx);presence(false); resetAfterLogout() }
             Api.restore(acc)
             loggedIn = true
             start()

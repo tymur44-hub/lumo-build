@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
@@ -114,6 +115,7 @@
             android:name=".core.LumoService"
             android:exported="false"
             android:foregroundServiceType="dataSync|remoteMessaging|microphone|camera" />
+        <service android:name=".ui.LiveLocationService" android:exported="false" android:foregroundServiceType="location" />
         <receiver android:name=".ui.RemindReceiver" android:exported="false" />
         <receiver android:name=".core.BootReceiver" android:exported="true">
             <intent-filter>

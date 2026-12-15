@@ -1096,7 +1096,7 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
             val cmdChat = if (!mine && m.senderId?.let { AppModel.profiles[it] }?.isBot == true) m.chatId else null
             val special = if (m.kind == "text") SpecialMsg.parse(m.body) else null
             if (m.kind == "text" && m.body == ru.volshebnymir.lumo.core.E2E.LOCKED) LockedMessage(m.chatId, fg, mine)
-            else if (special != null) SpecialCard(special, fg, mine)
+            else if (special != null) SpecialCard(special, fg, mine,m.chatId)
             else if (m.kind == "text") RichText(m.body, fg, mine, cmdChat = cmdChat) else RichText(m.body, fg, mine, Modifier.padding(horizontal = 6.dp, vertical = 3.dp), cmdChat)
         }
         if (chat?.isChannel == true && m.id>0 && !m.deleted) Reactions(m,mine,channel=true,onLumen=onLumen)
@@ -1499,6 +1499,7 @@ private fun Composer(
                     RoundIcon(Icons.Filled.AttachFile, 48.dp, tint = p.muted) { attach = true }
                     sendLumensTo?.let { u -> LumenSendDialog(u) { sendLumensTo = null } }
                     if (attach) AttachSheet(
+                        chatId=chatId,
                         canLumens = chat?.isPrivate == true && chat.peerId != AppModel.myId && !peerBadges(chat).first,
                         onDismiss = { attach = false },
                         onSend = { uris, cap -> val r = takeReply(); scope.launch { AppModel.sendAlbum(chatId, buildAlbumParts(ctx, uris, chatId), cap, r) } },

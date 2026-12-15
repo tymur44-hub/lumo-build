@@ -152,6 +152,7 @@ suspend fun buildAlbumParts(ctx: Context, uris: List<Uri>, chatId: String? = nul
 @Composable
 fun AttachSheet(
     canLumens: Boolean,
+    chatId:String,
     onDismiss: () -> Unit,
     onSend: (List<Uri>, String?) -> Unit,
     onSystemPicker: () -> Unit,
@@ -194,7 +195,7 @@ fun AttachSheet(
                     onResend = { m -> onPost("file", null, m.mediaUrl, m.meta); onDismiss() })
                 else if (tabSel == "Звук") FilesPanel(true, onPickFile = { onDismiss(); onAudio() }, onGallery = { tabSel = "Галерея" },
                     onResend = { m -> onPost("file", null, m.mediaUrl, m.meta); onDismiss() })
-                else if (tabSel == "Геопозиция") LocationPanel { la, lo -> onPost("text", SpecialMsg.locationBody(null, la, lo), null, org.json.JSONObject()); onDismiss() }
+                else if (tabSel == "Геопозиция") LocationPanel(chatId,onLiveSent=onDismiss) { la, lo -> onPost("text", SpecialMsg.locationBody(null, la, lo), null, org.json.JSONObject()); onDismiss() }
                 else if (tabSel == "Контакт") ContactsPanel { x -> onPost("text", SpecialMsg.contactBody(AppModel.aliases[x.id] ?: x.name, x.id), null, org.json.JSONObject()); onDismiss() }
                 else if (!granted) {
                     Column(Modifier.fillMaxSize().padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
