@@ -68,3 +68,38 @@ jobs:
           assert.equal(mw.querySelector('video'),null);
           console.log('Existing nodes, media, pending confirmation, receipts, edits and chat switching: passed');
           JS
+
+      - name: Test web feature module and account-specific folders
+        run: |
+          NODE_PATH=/tmp/lumo-dom-test/node_modules node - <<'JS'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const {JSDOM}=require('jsdom');
+          const dom=new JSDOM('<div id="list"></div><div id="folders"><button data-f="all">Все</button><i class="find"></i></div><input id="q"><div id="chat"><div id="msgs"><div id="mw"></div></div></div><div id="pane"></div>',{runScripts:'outside-only',url:'https://lumomess.ru'});
+          const w=dom.window;
+          w.$=s=>w.document.querySelector(s);
+          w.S={me:{id:'user-a'},tab:'chats',folder:'all',q:'',chats:[],profiles:new Map(),msgs:new Map(),chatMap:new Map()};
+          w.SP={page:'main'};
+          w.renderList=()=>{};w.renderSettings=()=>{};w.openChat=()=>{};w.updateTabBadges=()=>{};w.playVoice=()=>{};w.playing=null;
+          w.setInterval=()=>0;
+          w.matchMedia=()=>({matches:false});
+          const script=fs.readFileSync('web/settings-flow.js','utf8');
+          w.eval(script.slice(script.indexOf('/* LUMO_WEB_FEATURE_PARITY_20261215 */')));
+          const org=w.lumoWebOrg;
+          const chats=[{chat_id:'a',type:'private',unread:2},{chat_id:'b',type:'group'},{chat_id:'c',type:'private'}];
+          w.S.chats=chats;
+          w.localStorage.setItem('lm_web_org_v1:user-a',JSON.stringify({archived:['a'],folders:[{id:'webfolder:x',name:'Работа',chats:['a','c']}]}));
+          const ids=(f)=>Array.from(org.filtered(chats,f),c=>c.chat_id);
+          assert.deepEqual(ids('all'),['b','c']);
+          assert.deepEqual(ids('archive'),['a']);
+          assert.deepEqual(ids('webfolder:x'),['c']);
+          assert.deepEqual(ids('private'),['c']);
+          w.renderList();
+          assert.equal(w.document.querySelector('[data-f="webfolder:x"]').textContent,'Работа');
+          w.S.me.id='user-b';
+          assert.deepEqual(ids('all'),['a','b','c']);
+          w.renderList();
+          assert.equal(w.document.querySelector('[data-f="webfolder:x"]'),null);
+          console.log('Feature module loaded; custom folders, archive and account separation passed.');
+          dom.window.close();
+          JS
