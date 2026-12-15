@@ -76,11 +76,17 @@ class StoryVideoOptions {
     var cover by mutableFloatStateOf(0f)
     var title by mutableStateOf("")
     var sticker by mutableStateOf("")
+    val layers=mutableStateListOf<StoryLayer>()
+    fun resolvedLayers():List<StoryLayer>{
+        if(layers.isNotEmpty())return layers.toList()
+        return buildList {if(title.isNotBlank())add(StoryLayer(text=title,y=.75f));if(sticker.isNotBlank())add(StoryLayer(text=sticker,sticker=true,y=.85f))}
+    }
     var fade by mutableStateOf(true)
     var music by mutableStateOf<Uri?>(null)
     val clips=mutableStateListOf<StoryVideoClip>()
     fun toJson():JSONObject=JSONObject().put("start",start.toDouble()).put("end",end.toDouble()).put("speed",speed.toDouble()).put("volume",volume.toDouble()).put("musicVolume",musicVolume.toDouble())
         .put("brightness",brightness.toDouble()).put("contrast",contrast.toDouble()).put("saturation",saturation.toDouble()).put("cover",cover.toDouble()).put("title",title).put("sticker",sticker).put("fade",fade)
+        .put("layers",JSONArray().apply{layers.forEach{put(it.json())}})
         .put("music",music?.toString() ?: "").put("clips",JSONArray().apply{clips.forEach{put(JSONObject().put("uri",it.uri.toString()).put("photo",it.photo))}})
     companion object {
         fun fromJson(j:JSONObject)=StoryVideoOptions().apply{
@@ -88,6 +94,7 @@ class StoryVideoOptions {
             volume=j.optDouble("volume",1.0).toFloat();musicVolume=j.optDouble("musicVolume",.55).toFloat()
             brightness=j.optDouble("brightness",0.0).toFloat();contrast=j.optDouble("contrast",0.0).toFloat();saturation=j.optDouble("saturation",0.0).toFloat();cover=j.optDouble("cover",0.0).toFloat()
             title=j.optString("title");sticker=j.optString("sticker");fade=j.optBoolean("fade",true);music=j.optString("music").takeIf{it.isNotBlank()}?.let{Uri.parse(it)}
+            val ls=j.optJSONArray("layers") ?: JSONArray();for(i in 0 until ls.length().coerceAtMost(20)){layers.add(StoryLayer.from(ls.getJSONObject(i)))}
             val a=j.optJSONArray("clips") ?: JSONArray();for(i in 0 until a.length()){val c=a.getJSONObject(i);clips.add(StoryVideoClip(Uri.parse(c.getString("uri")),c.optBoolean("photo")))}
         }
     }
@@ -157,8 +164,7 @@ fun StoryVideoTools(o:StoryVideoOptions,duration:Float,onSeek:(Float)->Unit,onSa
                             Text("Насыщенность",color=Color.White,fontSize=12.sp);Slider(o.saturation,{o.saturation=it},valueRange=-100f..80f)
                         }
                         4->{
-                            OutlinedTextField(o.title,{o.title=it.take(160)},label={Text("Текст с плавным появлением")},maxLines=2)
-                            Row(horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()){listOf("","✨","🤍","🔥","❄️","💜").forEach{e->Text(if(e.isEmpty())"×" else e,fontSize=22.sp,modifier=Modifier.bouncy{o.sticker=e}.padding(4.dp))}}
+                            Text("Добавляйте и редактируйте текст и стикеры прямо на холсте.",color=Color.White,fontSize=12.sp)
                         }
                         else->{
                             Text("Кадр обложки · %.1f с".format(o.cover),color=Color.White,fontSize=12.sp)
@@ -229,20 +235,9 @@ object StoryVideoExport {
                     return floatArrayOf(k,0f,0f,0f,0f,k,0f,0f,0f,0f,k,0f,0f,0f,0f,1f)
                 }
             })
-            if(o.title.isNotBlank() || o.sticker.isNotBlank()){
-                val text=SpannableString(o.title.take(160)+" "+o.sticker).apply{
-                    setSpan(ForegroundColorSpan(android.graphics.Color.WHITE),0,length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(AbsoluteSizeSpan(42),0,length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                val overlay=object:TextOverlay(){
-                    override fun getText(presentationTimeUs:Long)=text
-                    override fun getOverlaySettings(presentationTimeUs:Long):OverlaySettings{
-                        val t=presentationTimeUs/1_000_000.0
-                        val k=minOf(1.0,t/.25,(outputDuration-t)/.25).coerceIn(0.0,1.0).toFloat()
-                        return OverlaySettings.Builder().setBackgroundFrameAnchor(0f,-.45f).setAlphaScale(k).build()
-                    }
-                }
-                video.add(OverlayEffect(ImmutableList.of<TextureOverlay>(overlay)))
+            if(o.resolvedLayers().isNotEmpty()){
+                val bitmap=StoryLayer.composite(o.resolvedLayers())
+                video.add(OverlayEffect(ImmutableList.of<TextureOverlay>(BitmapOverlay.createStaticBitmapOverlay(bitmap))))
             }
             EditedMediaItem.Builder(b.build()).setRemoveAudio(muted || c.photo || o.volume<=0f).setFrameRate(30)
                 .setEffects(Effects(audio,video)).build()

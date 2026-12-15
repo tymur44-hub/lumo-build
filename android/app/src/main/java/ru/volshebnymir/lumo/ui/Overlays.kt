@@ -517,10 +517,11 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
     var duration by remember(uri){mutableFloatStateOf(0f)}
     LaunchedEffect(uri){if(isVideo){duration=withContext(Dispatchers.IO){storyDuration(ctx,uri).toFloat()};if(restoredDraft==null)videoOptions.end=minOf(duration,60f)}}
     val st = remember { StoryShareState() }
-    val design = remember(uri) { StoryPhotoDesign().apply { if (textOnly) text="Мой момент" } }
-    var tool by remember { mutableStateOf(if(textOnly) "text" else "") }
+    val design = remember(uri) { StoryPhotoDesign() }
+    val layers=remember(uri){StoryLayerState(restoredDraft?.options?.resolvedLayers() ?: emptyList()).apply{if(textOnly)add("Мой момент")}}
+    var tool by remember { mutableStateOf("") }
     var drawing by remember { mutableStateOf(false) }
-    BackHandler(!share) { onRetake() }
+    BackHandler(!share) { if(layers.selected!=null)layers.clear() else onRetake() }
     val player = remember(uri) {
         if (!isVideo) null else ExoPlayer.Builder(ctx).build().apply { setMediaItem(MediaItem.fromUri(uri)); repeatMode = Player.REPEAT_MODE_ALL; prepare(); playWhenReady = true }
     }
@@ -530,15 +531,29 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
     LaunchedEffect(videoOptions.speed) { player?.setPlaybackSpeed(videoOptions.speed) }
     Column(Modifier.fillMaxSize().background(Color.Black).clickable(remember { MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 10.dp, vertical = 4.dp)) {
         Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF141414))) {
-            if (player != null) AndroidView({ PlayerView(it).apply { useController = false; this.player = player } }, Modifier.fillMaxSize())
-            else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) { StoryPhotoCanvas(uri,design,drawing,Modifier.fillMaxHeight().aspectRatio(9f/16f)) }
+            Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+                BoxWithConstraints(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){
+                    val canvasWidth=minOf(maxWidth,maxHeight*9f/16f)
+                    Box(Modifier.width(canvasWidth).aspectRatio(9f/16f).clip(RoundedCornerShape(20.dp))){
+                        if(player!=null)AndroidView({ PlayerView(it).apply { useController=false;this.player=player } },Modifier.fillMaxSize())
+                        else StoryPhotoCanvas(uri,design,drawing,Modifier.fillMaxSize())
+                        StoryLayerCanvas(layers,!drawing,Modifier.fillMaxSize())
+                    }
+                }
+            }
             RoundIcon(Icons.Filled.Close, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f), modifier = Modifier.align(Alignment.TopEnd).padding(10.dp)) { onRetake() }
             if (isVideo) RoundIcon(if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f),
                 modifier = Modifier.align(Alignment.TopStart).padding(10.dp)) { muted = !muted }
         }
+        StoryLayerToolbar(layers)
         if (isVideo) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)){
+                StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){layers.add();drawing=false}
+                StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){tool="stickers"}
+            }
             StoryVideoTools(videoOptions,duration,onSeek={s->player?.seekTo((s*1000).toLong())},onSave={
                 if(!busy){busy=true;scope.launch{
+                    videoOptions.layers.clear();videoOptions.layers.addAll(layers.layers);videoOptions.title="";videoOptions.sticker=""
                     val saved=withContext(Dispatchers.IO){StoryVideoDraft.save(ctx,AppModel.myId,uri,videoOptions,caption,muted)}
                     busy=false
                     if(saved){AppModel.say("Черновик сохранён");onClose()}else AppModel.say("Не удалось сохранить черновик")
@@ -546,10 +561,10 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
             })
         } else {
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-                StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){tool="text"}
+                StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){layers.add();drawing=false}
                 StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){tool="stickers"}
                 StoryEditorTool(Icons.Filled.Filter,"Фильтры",Modifier.weight(1f)){tool="filters"}
-                StoryEditorTool(if(drawing)Icons.Filled.Check else Icons.Filled.Edit,if(drawing)"Готово" else "Рисовать",Modifier.weight(1f)){drawing=!drawing}
+                StoryEditorTool(if(drawing)Icons.Filled.Check else Icons.Filled.Edit,if(drawing)"Готово" else "Рисовать",Modifier.weight(1f)){layers.clear();drawing=!drawing}
                 if(drawing) StoryEditorTool(Icons.Filled.Undo,"Отменить",Modifier.weight(1f)){if(design.strokes.isNotEmpty())design.strokes.removeAt(design.strokes.lastIndex)}
             }
         }
@@ -562,13 +577,13 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, tint = Color.White, bg = Color.White.copy(alpha = 0.12f)) { onRetake() }
             Spacer(Modifier.weight(1f))
-            Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF9573EF),Color(0xFF7653DB)))).bouncy { drawing=false;share = true }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF9573EF),Color(0xFF7653DB)))).bouncy { layers.clear();drawing=false;share = true }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("ДАЛЕЕ", color = Color.White, fontWeight = FontWeight.Bold)
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
         }
     }
-    if(tool.isNotEmpty()) StoryToolDialog(tool,design){tool=""}
+    if(tool.isNotEmpty()) StoryToolDialog(tool,design,onSticker={e->if(e!="×"){layers.add(e,true);drawing=false}}){tool=""}
     androidx.compose.animation.AnimatedVisibility(share, enter = androidx.compose.animation.slideInVertically { it / 3 } + androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) {
         StoryShareScreen(st, busy, onBack = { share = false }) {
@@ -578,6 +593,7 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
                 var thumb:ByteArray?=null
                 val ok = if(isVideo) {
                     try{
+                        videoOptions.layers.clear();videoOptions.layers.addAll(layers.layers);videoOptions.title="";videoOptions.sticker=""
                         exported=StoryVideoExport.render(ctx,uri,videoOptions,muted)
                         val file=exported ?: error("Экспорт не завершён")
                         val result=withContext(Dispatchers.IO){
@@ -592,7 +608,7 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
                 } else withContext(Dispatchers.IO){
                     val raw=MediaUtil.read(ctx,uri) ?: return@withContext null
                     MediaUtil.jpeg(raw)?.let{
-                        val rendered=design.render(it.first) ?: return@withContext null
+                        val rendered=design.render(it.first,layers.layers.toList()) ?: return@withContext null
                         Triple(rendered,"jpg","image/jpeg") to jsonOf("w" to 720,"h" to 1280)
                     }
                 }
@@ -915,7 +931,7 @@ private class StoryPhotoDesign {
         val colors=listOf(Color.White,Color.Black,Color(0xFFE6ADFF),Color(0xFFFFCC8C),Color(0xFFA6FFE6))
         fun saturation(i:Int)=listOf(1f,1.45f,0f,.65f)[i.coerceIn(0,3)]
     }
-    fun render(data:ByteArray):ByteArray? {
+    fun render(data:ByteArray,layers:List<StoryLayer> = emptyList()):ByteArray? {
         val src=android.graphics.BitmapFactory.decodeByteArray(data,0,data.size)?:return null
         val out=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
         try {
@@ -936,6 +952,8 @@ private class StoryPhotoDesign {
                 val e=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{textSize=100f;textAlign=android.graphics.Paint.Align.CENTER}
                 c.drawText(sticker,stickerPos.x*720,stickerPos.y*1280-(e.ascent()+e.descent())/2,e)
             }
+            val overlay=StoryLayer.composite(layers)
+            c.drawBitmap(overlay,0f,0f,null);overlay.recycle()
             return java.io.ByteArrayOutputStream().use{out.compress(Bitmap.CompressFormat.JPEG,88,it);it.toByteArray()}
         } finally {src.recycle();out.recycle()}
     }
@@ -971,7 +989,7 @@ private fun StoryEditorTool(icon:androidx.compose.ui.graphics.vector.ImageVector
     }
 }
 @Composable
-private fun StoryToolDialog(tool:String,design:StoryPhotoDesign,onClose:()->Unit){
+private fun StoryToolDialog(tool:String,design:StoryPhotoDesign,onSticker:(String)->Unit,onClose:()->Unit){
     AlertDialog(onDismissRequest=onClose,title={Text(when(tool){"text"->"Текст истории";"stickers"->"Стикеры и эмоции";else->"Фильтры"})},text={
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             when(tool){
@@ -981,7 +999,7 @@ private fun StoryToolDialog(tool:String,design:StoryPhotoDesign,onClose:()->Unit
                     androidx.compose.material3.Slider(value=design.textSize,onValueChange={design.textSize=it},valueRange=.045f.. .105f)
                     Row{listOf("Слева","Центр","Справа").forEachIndexed{i,t->TextButton(onClick={design.align=i}){Text(if(design.align==i)"✓ $t" else t)}}}
                 }
-                "stickers"->listOf("✨","🤍","🌙","❄️","☕","🎄","💜","⭐","🌸","🫶","🎁","🔥","🥰","🌈","×").chunked(5).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){row.forEach{e->Text(e,fontSize=27.sp,modifier=Modifier.bouncy{design.sticker=if(e=="×")"" else e;onClose()}.padding(6.dp))}}}
+                "stickers"->listOf("✨","🤍","🌙","❄️","☕","🎄","💜","⭐","🌸","🫶","🎁","🔥","🥰","🌈","×").chunked(5).forEach{row->Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){row.forEach{e->Text(e,fontSize=27.sp,modifier=Modifier.bouncy{onSticker(e);onClose()}.padding(6.dp))}}}
                 else->listOf("Оригинал","Яркий","Моно","Мягкий").forEachIndexed{i,t->TextButton(onClick={design.filter=i;onClose()}){Text(if(i==design.filter)"✓ $t" else t)}}
             }
         }
