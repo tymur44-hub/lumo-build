@@ -1555,16 +1555,19 @@ private fun Composer(
                 }
             } else {
                 // нажатие — переключить голосовое/кружок; удержание — запись (вверх — без удержания, влево — отмена)
-                val stretch = (-dragY/limit).coerceIn(0f,1f)
-                Box(Modifier.size(48.dp).graphicsLayer { scaleX = 1f + level*0.12f - stretch*0.1f; scaleY = 1f + level*0.22f + stretch*1.1f; translationY = -stretch*limit*0.55f; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f,1f) }.clip(CircleShape).background(if (recording) SolidColor(p.danger) else p.accent)
+                // Keep the record control circular and inside the composer, even after a cancelled gesture.
+                Box(Modifier.size(48.dp).clip(CircleShape).background(if (recording) SolidColor(p.danger) else p.accent)
                     .pointerInput(videoMode) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
-                            val quick = withTimeoutOrNull(220) { waitForUpOrCancellation(); true }
-                            if (quick == true) {
-                                videoMode = !videoMode
-                                recordPrefs.edit().putBoolean(recordKey,videoMode).apply()
-                                AppModel.say(if (videoMode) "Удерживайте, чтобы записать кружок" else "Удерживайте, чтобы записать голосовое")
+                            dragX = 0f; dragY = 0f
+                            val quick = withTimeoutOrNull(220) { waitForUpOrCancellation() != null }
+                            if (quick != null) {
+                                if (quick) {
+                                    videoMode = !videoMode
+                                    recordPrefs.edit().putBoolean(recordKey,videoMode).apply()
+                                    AppModel.say(if (videoMode) "Удерживайте, чтобы записать кружок" else "Удерживайте, чтобы записать голосовое")
+                                }
                                 return@awaitEachGesture
                             }
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -1574,6 +1577,8 @@ private fun Composer(
                             else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) micPerm.launch(Manifest.permission.RECORD_AUDIO)
                             else voice = startRec()
                             var dx = 0f; var dy = 0f
+                            var finished = false
+                            try {
                             while (true) {
                                 val ev = awaitPointerEvent()
                                 val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
@@ -1586,9 +1591,16 @@ private fun Composer(
                                 }
                                 if (!ch.pressed) break
                             }
-                            dragX = 0f; dragY = 0f
+                            finished = true
                             if (session != null) { if (!session.locked) session.command = "cancel" }
                             else if (voice && !locked) { if (dx < -limit) cancelRec() else finishRec() }
+                            } finally {
+                                dragX = 0f; dragY = 0f
+                                if (!finished) {
+                                    if (session != null && !session.locked) session.command = "cancel"
+                                    else if (voice && !locked) cancelRec()
+                                }
+                            }
                         }
                     }, contentAlignment = Alignment.Center) {
                     androidx.compose.animation.AnimatedContent(videoMode, label = "mode") { v ->

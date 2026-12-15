@@ -350,23 +350,23 @@ fun Tabs() {
     val p = P
     var searching by remember(AppModel.tab) { mutableStateOf(false) }
     val showDecorHeader = !searching && activeDecor()?.header == true
-    Box(Modifier.fillMaxSize().background(p.bg)) {
-        Column(Modifier.fillMaxSize().then(if(showDecorHeader) Modifier.statusBarsPadding() else Modifier)) {
+    Column(Modifier.fillMaxSize().background(p.bg).then(if(showDecorHeader) Modifier.statusBarsPadding() else Modifier)) {
         if(showDecorHeader) SeasonalHeader()
-        Box(Modifier.weight(1f)) {
-        AnimatedContent(AppModel.tab, transitionSpec = {
-            (fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.985f)) togetherWith fadeOut(tween(120))
-        }, label = "tabs") { t ->
-            when (t) {
-                Tab.Chats -> ChatListScreen { searching = it }
-                Tab.Contacts -> ContactsScreen()
-                Tab.Calls -> CallsHistoryScreen(tab = true)
-                Tab.Settings -> SettingsScreen()
+        // Reserve the actual measured height of the dock (including system navigation insets).
+        // Scrollable content ends above the dock instead of sliding underneath it.
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().then(if (searching) Modifier.navigationBarsPadding() else Modifier)) {
+            AnimatedContent(AppModel.tab, modifier = Modifier.fillMaxSize(), transitionSpec = {
+                (fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.985f)) togetherWith fadeOut(tween(120))
+            }, label = "tabs") { t ->
+                when (t) {
+                    Tab.Chats -> ChatListScreen { searching = it }
+                    Tab.Contacts -> ContactsScreen()
+                    Tab.Calls -> CallsHistoryScreen(tab = true)
+                    Tab.Settings -> SettingsScreen()
+                }
             }
         }
-        }
-        }
-        if (!searching) TabBar(Modifier.align(Alignment.BottomCenter))
+        if (!searching) TabBar(Modifier.fillMaxWidth().padding(top = 5.dp))
     }
 }
 
@@ -605,7 +605,7 @@ fun ChatListScreen(onSearching: (Boolean) -> Unit = {}) {
             if (folder == "all") AnnounceCard()
             // нажали «Чаты» на панели — наверх списка
             LaunchedEffect(AppModel.chatsTopTick) { if (AppModel.chatsTopTick > 0) listState.animateScrollToItem(0) }
-            LazyColumn(Modifier.fillMaxSize().nestedScroll(pull), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 110.dp)) {
+            LazyColumn(Modifier.fillMaxSize().nestedScroll(pull), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
                 if (folder == "all" && Reminders.list.isNotEmpty()) item(key = "reminders") { RemindersBar() }
                 if (folder == "all" && archivedList.isNotEmpty()) item(key = "archive") { ArchiveRow(archivedList) }
                 if (!AppModel.chatsLoaded) items(8) { i -> SkeletonChatRow(i) }
@@ -819,7 +819,7 @@ fun ContactsScreen() {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text("Контакты", color = p.text, fontWeight = FontWeight.Black, fontSize = 28.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
         SearchBox(q, { q = it }, Modifier.padding(horizontal = 14.dp).fillMaxWidth())
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 110.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp, bottom = 8.dp)) {
             if (q.isBlank()) item {
                 val ctx = LocalContext.current
                 Row(Modifier.fillMaxWidth().bouncy {
