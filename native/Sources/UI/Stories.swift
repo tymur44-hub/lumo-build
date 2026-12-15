@@ -433,6 +433,9 @@ struct AddStoryView: View {
     @State private var secs = 0
     @State private var cameraOpen = false
     @State private var design = StoryPhotoDesign()
+    @State private var layers:[StoryLayer]=[]
+    @State private var selectedLayer:UUID?
+    @State private var editingLayer:UUID?
     @State private var drawing = false
     @State private var tool: String?
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -489,7 +492,7 @@ struct AddStoryView: View {
             if StoryVideoDraft.exists(model.myId) {
                 Button {
                     if let draft=StoryVideoDraft.load(model.myId),let bytes=try? Data(contentsOf:draft.source) {
-                        videoURL=draft.source;isVideo=true;duration=draft.duration;videoOptions=draft.options;caption=draft.caption;muted=draft.muted;data=bytes
+                        videoURL=draft.source;isVideo=true;duration=draft.duration;videoOptions=draft.options;layers=draft.options.resolvedLayers;caption=draft.caption;muted=draft.muted;data=bytes
                     } else { model.say("Не удалось открыть черновик") }
                 } label: { Label("Продолжить черновик видео",systemImage:"clock.arrow.circlepath").font(.headline).frame(maxWidth:.infinity).padding(14).background(StoryUI.panel,in:RoundedRectangle(cornerRadius:18)) }
                     .buttonStyle(BouncyButtonStyle(drop:true))
@@ -498,8 +501,7 @@ struct AddStoryView: View {
             Button {
                 let img = StoryPhotoDesign.textBackground()
                 image = img; data = img.jpegData(compressionQuality: 0.9); isVideo = false
-                design = StoryPhotoDesign(); design.text = "Мой момент"
-                tool = "text"
+                design = StoryPhotoDesign(); addLayer(text:"Мой момент",sticker:false)
             } label: {
                 Label("Создать текстовую историю", systemImage: "textformat").font(.headline).frame(maxWidth: .infinity).padding(17)
                     .background(Theme.accent, in: Capsule())
@@ -630,8 +632,11 @@ struct AddStoryView: View {
                     if let i = image, !isVideo {
                         StoryPhotoCanvas(image: i, design: $design, drawing: drawing)
                             .aspectRatio(9.0 / 16.0, contentMode: .fit)
-                    } else if let p = editPlayer { PlayerLayerView(player: p, fill: false) }
+                    } else if let p = editPlayer { PlayerLayerView(player: p, fill: false)
+                        .brightness(videoOptions.brightness).contrast(videoOptions.contrast).saturation(videoOptions.saturation) }
+                    StoryLayerCanvas(layers:$layers,selected:$selectedLayer,editing:$editingLayer,enabled:!drawing)
                 }
+                .aspectRatio(9.0/16.0,contentMode:.fit)
                 .clipShape(RoundedRectangle(cornerRadius: 22))
                 .overlay(alignment: .topTrailing) {
                     Button { resetEditor() } label: {
@@ -649,22 +654,30 @@ struct AddStoryView: View {
                         .padding(12)
                     }
                 }
+                if selectedLayer != nil {
+                    StoryLayerToolbar(layers:$layers,selected:$selectedLayer,editing:$editingLayer)
+                        .transition(.scale(scale:0.95,anchor:.top).combined(with:.opacity))
+                }
                 if isVideo {
+                    HStack(spacing:5) {
+                        editorTool("textformat","Текст"){addLayer(text:"Текст",sticker:false)}
+                        editorTool("face.smiling","Стикеры"){tool="stickers"}
+                    }
                     StoryVideoTools(options:$videoOptions, duration:duration, expanded:$videoPanel,
                         onSeek:{ seconds in editPlayer?.seek(to:CMTime(seconds:seconds,preferredTimescale:600)) },
                         onMusic:{musicPick=true},onSave:{
                             guard let url=videoURL else {return}
-                            do { try StoryVideoDraft.save(model.myId,source:url,duration:duration,options:videoOptions,caption:caption,muted:muted);model.say("Черновик сохранён");dismiss() }
+                            do { var options=videoOptions;options.layers=layers;options.title="";options.sticker="";try StoryVideoDraft.save(model.myId,source:url,duration:duration,options:options,caption:caption,muted:muted);model.say("Черновик сохранён");dismiss() }
                             catch {model.say("Не удалось сохранить черновик")}
                         },clipPick:$clipPick)
                         .onChange(of:videoOptions.speed){v in editPlayer?.rate=Float(v)}
                         .onChange(of:videoOptions.volume){v in editPlayer?.volume=Float(v)}
                 } else {
                     HStack(spacing: 5) {
-                        editorTool("textformat", "Текст") { tool = "text" }
+                        editorTool("textformat", "Текст") { addLayer(text:"Текст",sticker:false) }
                         editorTool("face.smiling", "Стикеры") { tool = "stickers" }
                         editorTool("camera.filters", "Фильтры") { tool = "filters" }
-                        editorTool(drawing ? "checkmark" : "pencil.tip", drawing ? "Готово" : "Рисовать") { drawing.toggle() }
+                        editorTool(drawing ? "checkmark" : "pencil.tip", drawing ? "Готово" : "Рисовать") { selectedLayer=nil;editingLayer=nil;drawing.toggle() }
                         if drawing { editorTool("arrow.uturn.backward", "Отменить") { if !design.strokes.isEmpty { design.strokes.removeLast() } } }
                     }
                 }
@@ -690,7 +703,7 @@ struct AddStoryView: View {
                             .frame(width: 44, height: 44).background(Circle().fill(Color.white.opacity(0.12)))
                     }
                     Spacer()
-                    Button { captionFocused = false; editPlayer?.pause(); share = true } label: {
+                    Button { captionFocused = false; editingLayer=nil;selectedLayer=nil;editPlayer?.pause(); share = true } label: {
                         HStack(spacing: 6) {
                             Text("Далее").font(.system(size: 16, weight: .bold))
                             Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold))
@@ -729,7 +742,7 @@ struct AddStoryView: View {
                     } else if tool == "stickers" {
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 5)) {
                             ForEach(["✨","🤍","🌙","❄️","☕","🎄","💜","⭐","🌸","🫶","🎁","🔥","🥰","🌈",""], id: \.self) { emoji in
-                                Button { design.sticker = emoji; self.tool = nil } label: { Text(emoji.isEmpty ? "×" : emoji).font(.system(size: 28)).frame(maxWidth: .infinity).frame(height: 48).background(StoryUI.panel, in: RoundedRectangle(cornerRadius: 13)) }
+                                Button { if !emoji.isEmpty { addLayer(text:emoji,sticker:true) }; self.tool = nil } label: { Text(emoji.isEmpty ? "×" : emoji).font(.system(size: 28)).frame(maxWidth: .infinity).frame(height: 48).background(StoryUI.panel, in: RoundedRectangle(cornerRadius: 13)) }
                             }
                         }
                     } else {
@@ -747,6 +760,11 @@ struct AddStoryView: View {
         }
     }
 
+    private func addLayer(text:String,sticker:Bool) {
+        guard layers.count<20 else {model.say("До 20 объектов в истории");return}
+        var layer=StoryLayer();layer.text=text;layer.sticker=sticker;layer.y=0.43+Double(layers.count%4)*0.07
+        withAnimation(reducedMotion ? nil : .spring(response:0.32,dampingFraction:0.84)){layers.append(layer);selectedLayer=layer.id;editingLayer=nil;drawing=false}
+    }
     private func editorTool(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
@@ -768,7 +786,7 @@ struct AddStoryView: View {
     }
 
     private func resetEditor() {
-        design = StoryPhotoDesign(); drawing = false; tool = nil; cameraOpen = false; videoOptions=StoryVideoOptions(); videoPanel=false
+        design = StoryPhotoDesign(); layers=[];selectedLayer=nil;editingLayer=nil;drawing = false; tool = nil; cameraOpen = false; videoOptions=StoryVideoOptions(); videoPanel=false
         editPlayer?.pause(); editPlayer = nil
         data = nil; image = nil; videoURL = nil; pick = nil; isVideo = false; caption = ""; muted = false
     }
@@ -806,13 +824,16 @@ struct AddStoryView: View {
         }()
         var meta: JSON = isVideo ? ["dur": duration] : [:]
         if !shots { meta["noshot"] = true }
-        let photoDesign = design
+        var photoDesign = design
+        photoDesign.layers=layers
+        photoDesign.text="";photoDesign.sticker=""
         Task {
             var payload = d
             var thumb: Data? = nil
             if isVideo, let v = videoURL {
                 do {
-                    let output=try await StoryVideoExport.render(source:v,options:videoOptions,muted:muted)
+                    var options=videoOptions;options.layers=layers;options.title="";options.sticker=""
+                    let output=try await StoryVideoExport.render(source:v,options:options,muted:muted)
                     defer { try? FileManager.default.removeItem(at:output) }
                     payload=try Data(contentsOf:output)
                     let asset=AVURLAsset(url:output)
@@ -992,6 +1013,7 @@ private struct StoryPhotoDesign {
     var textPos = CGPoint(x: 0.5, y: 0.55)
     var stickerPos = CGPoint(x: 0.5, y: 0.30)
     var strokes: [[CGPoint]] = []
+    var layers:[StoryLayer]=[]
     static let colors: [UIColor] = [.white, .black, UIColor(red: 0.9, green: 0.68, blue: 1, alpha: 1), UIColor(red: 1, green: 0.8, blue: 0.55, alpha: 1), UIColor(red: 0.65, green: 1, blue: 0.9, alpha: 1)]
     static func saturation(_ i: Int) -> Double { [1.0, 1.45, 0.0, 0.65][max(0,min(i,3))] }
     static func textBackground() -> UIImage {
@@ -1030,6 +1052,7 @@ private struct StoryPhotoDesign {
             let str=String(text.prefix(300)) as NSString
             let rect=str.boundingRect(with:CGSize(width:textWidth,height:size.height*0.6),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:attr,context:nil)
             str.draw(with:CGRect(x:max(0,min(size.width-textWidth,textPos.x*size.width-textWidth/2)),y:max(0,min(size.height-rect.height,textPos.y*size.height-rect.height/2)),width:textWidth,height:ceil(rect.height)+8),options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:attr,context:nil)
+            StoryLayer.composite(layers).draw(in:CGRect(origin:.zero,size:size))
             if !sticker.isEmpty {
                 let em=String(sticker.prefix(4)) as NSString
                 let ea:[NSAttributedString.Key:Any]=[.font:UIFont.systemFont(ofSize:100)]

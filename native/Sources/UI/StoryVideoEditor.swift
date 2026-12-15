@@ -22,6 +22,14 @@ struct StoryVideoOptions: Codable {
     var cover=0.0
     var title=""
     var sticker=""
+    var layers:[StoryLayer]?
+    var resolvedLayers:[StoryLayer] {
+        if let layers{return layers}
+        var result:[StoryLayer]=[]
+        if !title.isEmpty{var l=StoryLayer();l.text=title;l.y=0.75;result.append(l)}
+        if !sticker.isEmpty{var l=StoryLayer();l.text=sticker;l.sticker=true;l.y=0.85;result.append(l)}
+        return result
+    }
     var fade=true
     var clips:[StoryVideoClip]=[]
     var music:URL?
@@ -103,8 +111,7 @@ struct StoryVideoTools:View {
                         Text("Контраст").font(.caption);Slider(value:$options.contrast,in:0.6...1.5).tint(Theme.a1)
                         Text("Насыщенность").font(.caption);Slider(value:$options.saturation,in:0...1.8).tint(Theme.a1)
                     case 4:
-                        TextField("Текст с плавным появлением",text:$options.title).textFieldStyle(.roundedBorder)
-                        HStack{ForEach(["","✨","🤍","🔥","❄️","💜"],id:\.self){e in Button{options.sticker=e}label:{Text(e.isEmpty ? "×":e).font(.title3).padding(5)}}}
+                        Text("Добавляйте и редактируйте текст и стикеры прямо на холсте.").font(.caption).foregroundColor(.white.opacity(0.8))
                     default:
                         Text("Кадр обложки · "+String(format:"%.1f с",options.cover)).font(.caption)
                         Slider(value:$options.cover,in:0...max(0.1,(end-options.start)/options.speed)).tint(Theme.a1).onChange(of:options.cover){v in onSeek(options.start+v*options.speed)}
@@ -192,19 +199,13 @@ enum StoryVideoExport {
         }
         let vc=AVMutableVideoComposition()
         vc.renderSize=canvas;vc.frameDuration=CMTime(value:1,timescale:30);vc.instructions=instructions
-        if !o.title.isEmpty || !o.sticker.isEmpty {
+        if !o.resolvedLayers.isEmpty {
             let parent=CALayer();parent.frame=CGRect(origin:.zero,size:canvas)
             let vl=CALayer();vl.frame=parent.bounds;parent.addSublayer(vl)
-            let title=CATextLayer()
-            title.string=String(o.title.prefix(160))+" "+o.sticker
-            title.fontSize=44;title.font=UIFont.boldSystemFont(ofSize:44);title.foregroundColor=UIColor.white.cgColor
-            title.alignmentMode = .center;title.isWrapped=true;title.contentsScale=1
-            title.shadowColor=UIColor.black.cgColor;title.shadowOpacity=0.75;title.shadowRadius=5
-            title.frame=CGRect(x:36,y:220,width:648,height:200)
-            let animation=CAKeyframeAnimation(keyPath:"opacity")
-            animation.values=[0,1,1,0];animation.keyTimes=[0,0.10,0.90,1];animation.duration=max(0.1,cursor.seconds)
-            animation.beginTime=AVCoreAnimationBeginTimeAtZero;animation.isRemovedOnCompletion=false;animation.fillMode = .both
-            title.add(animation,forKey:"storyText");parent.addSublayer(title)
+            let overlay=CALayer();overlay.frame=parent.bounds
+            overlay.contents=StoryLayer.composite(o.resolvedLayers).cgImage
+            overlay.contentsGravity = .resize
+            parent.addSublayer(overlay)
             vc.animationTool=AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer:vl,in:parent)
         }
         let mix=AVMutableAudioMix();mix.inputParameters=mixInputs
