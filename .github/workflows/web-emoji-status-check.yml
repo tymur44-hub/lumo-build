@@ -1,0 +1,27 @@
+name: Web emoji status check
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/emoji-status-flow.js'
+      - 'web/emoji-status-flow.test.cjs'
+      - '.github/workflows/web-emoji-status-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node --check web/emoji-status-flow.js
+          node --check web/emoji-status-flow.test.cjs
+          curl --retry 3 --retry-delay 4 --max-time 60 -fsSL "https://foniukmpiukuwpcdvdhp.supabase.co/functions/v1/lumo?t=$(date +%s)" -o /tmp/lumo-production.js
+          node --check /tmp/lumo-production.js
+          node -e "const fs=require('fs');const s=fs.readFileSync('/tmp/lumo-production.js','utf8');for(const f of ['web/emoji-status-flow.js','web/desktop-flow.js','web/settings-flow.js'])if(!s.includes(fs.readFileSync(f,'utf8')))throw Error(f+' differs from production')"
+      - name: Test emoji status in Chromium
+        run: |
+          npm install --prefix /tmp/lumo-emoji-test --no-audit --no-fund playwright@1.62.1
+          /tmp/lumo-emoji-test/node_modules/.bin/playwright install --with-deps chromium
+          NODE_PATH=/tmp/lumo-emoji-test/node_modules node web/emoji-status-flow.test.cjs /tmp/lumo-production.js

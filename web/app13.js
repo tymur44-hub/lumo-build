@@ -517,13 +517,14 @@ async function loadChats(){
 const {data,error}=await sb.rpc('lm_chats_v2');
 if(error){
 console.error(error);
-if(!S.chats.length){ const cached=await ccGet('chats','list'); if(cached&&cached.length){ S.chats=cached; S.chatMap=new Map(cached.map(c=>[c.chat_id,c])); cached.forEach(c=>{ if(c.peer_id){ const o=S.profiles.get(c.peer_id)||{}; S.profiles.set(c.peer_id,{...o,id:c.peer_id,name:c.peer_name,username:c.peer_username,avatar_url:c.peer_avatar,color:c.peer_color,last_seen:c.peer_last_seen,bio:c.peer_bio}); } }); renderList(); updateTitle(); toast('Нет сети \\u2014 показаны последние сохранённые чаты'); } }
+if(!S.chats.length){ const cached=await ccGet('chats','list'); if(cached&&cached.length){ S.chats=cached; S.chatMap=new Map(cached.map(c=>[c.chat_id,c])); cached.forEach(c=>{ if(c.peer_id){ const o=S.profiles.get(c.peer_id)||{}; S.profiles.set(c.peer_id,{...o,...lmStatusFields(c),id:c.peer_id,name:c.peer_name,username:c.peer_username,avatar_url:c.peer_avatar,color:c.peer_color,last_seen:c.peer_last_seen,bio:c.peer_bio}); } }); renderList(); updateTitle(); toast('Нет сети \\u2014 показаны последние сохранённые чаты'); } }
 return;
 }
 try{ await E2E.ready(); await E2E.decChats(data); }catch(e){ console.error(e); }
 S.chats=data; S.chatMap=new Map(data.map(c=>[c.chat_id,c])); setTimeout(syncTyping,0); setTimeout(loadUR,0);
-data.forEach(c=>{ if(c.peer_id){ const o=S.profiles.get(c.peer_id)||{}; S.profiles.set(c.peer_id,{...o,id:c.peer_id,name:c.peer_name,username:c.peer_username,avatar_url:c.peer_avatar,color:c.peer_color,last_seen:c.peer_last_seen,bio:c.peer_bio}); } });
+data.forEach(c=>{ if(c.peer_id){ const o=S.profiles.get(c.peer_id)||{}; S.profiles.set(c.peer_id,{...o,...lmStatusFields(c),id:c.peer_id,name:c.peer_name,username:c.peer_username,avatar_url:c.peer_avatar,color:c.peer_color,last_seen:c.peer_last_seen,bio:c.peer_bio}); } });
 renderList(); updateTitle();
+if(S.cur&&S.chatMap.has(S.cur))renderHead();
 ccSet('chats','list',data);
 }
 let reloadT; function scheduleReload(){ clearTimeout(reloadT); reloadT=setTimeout(loadChats,400); }
@@ -572,7 +573,7 @@ const mine=c.last_sender===S.me.id && c.last_kind!=='system' && c.peer_id!==S.me
 const read=mine && c.others_read_at && new Date(c.others_read_at)>=new Date(c.last_at);
 const tIcon = c.type==='group'?ic('users','mini'):c.type==='channel'?ic('mega','mini'):'';
 return `<div class="row ${c.chat_id===S.cur?'on':''}" data-chat="${c.chat_id}">${chatAv(c)}
-<div class="mid"><div class="t1"><span class="nm">${tIcon}${esc(chatName(c))}${c.type==='private'&&c.peer_id!==S.me.id?pMark({verified:c.peer_verified,is_bot:c.peer_bot,premium:c.peer_premium,emoji_status:c.peer_emoji||(S.profiles.get(c.peer_id)||{}).emoji_status}):(c.peer_verified?vMark(true):'')}${c.type==='private'&&window.lfBadge?window.lfBadge(c.chat_id):''}${c.muted?ic('belloff','mini'):''}</span>
+<div class="mid"><div class="t1"><span class="nm">${tIcon}<span class="lm-status-name">${esc(chatName(c))}</span>${c.type==='private'&&c.peer_id!==S.me.id?pMark(lmChatStatusProfile(c)):(c.peer_verified?vMark(true):'')}${c.type==='private'&&window.lfBadge?window.lfBadge(c.chat_id):''}${c.muted?ic('belloff','mini'):''}</span>
 <time>${mine?ic(read?'checks':'check','mini chk'):''}${c.last_at?fmtListTime(c.last_at):''}</time></div>
 <div class="t2"><span class="pv">${pv}</span>${S.ur&&S.ur.has(c.chat_id)?`<span class="urh ${c.muted?'mute':''}"><svg viewBox="0 0 24 24" width="21" height="21"><path d="M12 21C5 15 2 11.5 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 3.5-3 7-10 13z" fill="currentColor"/></svg></span>`:''}${c.unread?`<span class="badge ${c.muted?'mute':''}">${c.unread>99?'99+':c.unread}</span>`:(c.pinned?ic('pin','mini'):'')}</div></div></div>`;
 }
@@ -1083,6 +1084,7 @@ applyBub(id); renderList(); renderHead(); renderCtx(); loadDraft(); restoreDraft
 if(!$('#info').classList.contains('hidden')) renderInfo();
 $('#mw').innerHTML='';
 await loadMembers(id);
+if(S.cur===id)renderHead();
 if(!S.msgs.has(id)) await loadMessages(id);
 if(S.cur!==id) return;
 renderPin(); renderMsgs(true); markRead();
@@ -1132,7 +1134,7 @@ return {t:c.type==='channel'?`${n} ${plural(n,'подписчик','подпис
 }
 function renderHead(){
 const c=cur(); if(!c) return; const st=headStatus(c);
-$('#who').innerHTML=`${chatAv(c,'s')}<div style="min-width:0"><div class="nm">${esc(chatName(c))}${c.type==='private'?pMark(S.profiles.get(c.peer_id)):vMark(c.peer_verified)}${c.type==='private'&&window.lfBadge?window.lfBadge(c.chat_id,true):''}${c.muted?ic('belloff','mini'):''}${c.type==='private'&&E2E.active(c.chat_id)?`<span class="e2elk" title="Сквозное шифрование">${ic('lock','mini')}</span>`:''}</div><div class="st ${st.live?'live':''}">${esc(st.t)}${st.dots?'<span class="typingdots"><i></i><i></i><i></i></span>':''}</div></div>`;
+$('#who').innerHTML=`${chatAv(c,'s')}<div style="min-width:0"><div class="nm"><span class="lm-status-name">${esc(chatName(c))}</span>${c.type==='private'?pMark(lmChatStatusProfile(c)):vMark(c.peer_verified)}${c.type==='private'&&window.lfBadge?window.lfBadge(c.chat_id,true):''}${c.muted?ic('belloff','mini'):''}${c.type==='private'&&E2E.active(c.chat_id)?`<span class="e2elk" title="Сквозное шифрование">${ic('lock','mini')}</span>`:''}</div><div class="st ${st.live?'live':''}">${esc(st.t)}${st.dots?'<span class="typingdots"><i></i><i></i><i></i></span>':''}</div></div>`;
 const dm=c.type==='private'&&c.peer_id!==S.me.id;
 const bt=!!(c.peer_bot||S.profiles.get(c.peer_id)?.is_bot); $('#hCall').classList.toggle('hidden',!((dm&&!bt)||c.type==='group')); $('#hVideo').classList.toggle('hidden',!((dm&&!bt)||c.type==='group'));
 if(window.lfHead) window.lfHead();
@@ -5040,7 +5042,7 @@ body.tgstopen #list>.stbar{max-height:120px;opacity:1;transform:none;padding-top
 
 const qb=document.getElementById('qbox'); if(!qb) return;
 const hd=document.createElement('div'); hd.id='tghead';
-hd.innerHTML=`<button class="gb ed" data-h="ed">Изм.</button><div class="mid"><span class="stk" data-h="stk"></span><b>Чаты</b><span class="emo" data-h="emo"></span></div><div class="gb pair"><button data-h="add" title="Новая история">${ic('plus')}</button></div><button class="cmp" data-h="new" title="Новый чат">${ic('edit')}</button>`;
+hd.innerHTML=`<button class="gb ed" data-h="ed">Изм.</button><div class="mid"><span class="stk" data-h="stk"></span><b>Чаты</b><button type="button" class="emo" data-h="emo" aria-label="Изменить эмодзи-статус"></button></div><div class="gb pair"><button data-h="add" title="Новая история">${ic('plus')}</button></div><button class="cmp" data-h="new" title="Новый чат">${ic('edit')}</button>`;
 qb.parentNode.insertBefore(hd,qb);
 hd.addEventListener('click',e=>{ const b=e.target.closest('[data-h]'); if(!b) return; e.stopPropagation(); const k=b.dataset.h;
   if(k==='new'||k==='ed'){ dropMenu(b,[['user','Новый личный чат',()=>{ $('#q').focus(); toast('Введите имя или @юзернейм в поиске'); }],['users','Новая группа',()=>newChatFlow('group')],['mega','Новый канал',()=>newChatFlow('channel')],['clock','Архив историй',()=>{ const r=document.createElement('div'); r.id='tgSArc'; r.style.display='none'; document.body.appendChild(r); r.click(); r.remove(); }]],'down'); }
@@ -6616,6 +6618,88 @@ new MutationObserver(setLink).observe(document.body,{childList:true,subtree:true
 
 
 
+
+/* LUMO_WEB_EMOJI_STATUS_FLOW_20261216 */
+/* Use the metadata already returned by the existing authenticated chat/profile RPCs. */
+function lmStatusFields(c){
+  if(!c||!c.peer_id)return {};
+  const out={};
+  if(typeof c.peer_premium==='boolean')out.premium=c.peer_premium;
+  if(Object.prototype.hasOwnProperty.call(c,'peer_emoji'))out.emoji_status=typeof c.peer_emoji==='string'?c.peer_emoji:'';
+  if(typeof c.peer_bot==='boolean')out.is_bot=c.peer_bot;
+  if(typeof c.peer_verified==='boolean')out.verified=c.peer_verified;
+  return out;
+}
+function lmChatStatusProfile(c){
+  if(!c||c.type!=='private'||!c.peer_id)return null;
+  if(c.peer_id===S.me?.id)return S.me;
+  return {...lmStatusFields(c),...(S.profiles.get(c.peer_id)||{})};
+}
+;(function(){
+  if(document.getElementById('lm-emoji-status-flow'))return;
+  const css=document.createElement('style');css.id='lm-emoji-status-flow';
+  css.textContent=`
+/* Only the name may truncate; verification, premium, and other indicators keep their own space. */
+.row .t1 .nm,#chathead .nm{min-width:0}
+.row .t1 .nm>.lm-status-name,#chathead .nm>.lm-status-name,.lmsrch-name b>.lm-status-name{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .t1 .nm>:not(.lm-status-name),#chathead .nm>:not(.lm-status-name){flex-shrink:0}
+.row .t1 time{flex:none}
+#chathead .who>div:not(.av){min-width:0;flex:1}
+.prembadge{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:1em;line-height:1.2;vertical-align:middle;white-space:nowrap}
+.row .t1 .nm>.prembadge,#chathead .nm>.prembadge,.lmsrch-name b>.prembadge{margin-left:0}
+.prembadge .aemo{display:inline-block;flex:none;min-width:1.15em;min-height:1.15em}
+.prembadge .aemo.lst{width:1.3em;height:1.3em}
+#tghead [data-h="emo"]{display:inline-flex;align-items:center;justify-content:center;flex:0 0 24px;width:24px;min-width:24px;height:26px;margin:0;padding:0;border:0;border-radius:8px;background:transparent;color:var(--a1);cursor:pointer}
+#tghead [data-h="emo"]:empty{display:none}
+#tghead [data-h="emo"]:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
+#tghead [data-h="emo"] .aemo{width:22px;height:22px;display:block;flex:none}
+#tghead [data-h="emo"] .i{width:22px;height:22px}
+#tghead .mid>b{flex:none}
+.lmsrch-name b.lm-status-peer{display:flex;align-items:center;gap:4px;min-width:0}
+.lmsrch-name b.lm-status-peer>:not(.lm-status-name){flex-shrink:0}
+@media(min-width:801px){
+  #app #side #tghead{gap:5px;padding-inline:8px}
+  #app #side #tghead .mid{gap:4px;min-width:0;justify-content:center}
+  #app #side #tghead .ed{height:34px;padding-inline:10px;font-size:13px}
+  #app #side #tghead .gb{height:34px}
+  #app #side #tghead .pair{padding-inline:3px}
+  #app #side #tghead .pair button{width:30px;height:34px}
+  #app #side #tghead .cmp{width:36px;height:36px}
+  #app #side #tghead .mid b{font-size:17px}
+  #app #side #tghead .stk{flex:0 1 auto;min-width:0;max-width:70px;overflow:hidden}
+}
+`;
+  document.head.append(css);
+  // Inline animated SVGs deliberately retain the same HTML for diffing/cached
+  // renders. Scope references on each mounted instance, not in emoHtml().
+  // This avoids duplicate gradient/clip IDs and preserves animation on updates.
+  let serial=0;
+  const scoped=new WeakSet();
+  const urlRef=/url\(\s*['"]?#([a-zA-Z0-9_.:-]+)['"]?\s*\)/g;
+  function scope(svg){
+    if(scoped.has(svg))return;scoped.add(svg);
+    const prefix='lm-status-'+(++serial)+'-',nodes=[svg,...svg.querySelectorAll('*')],ids=new Map();
+    for(const node of nodes)if(node.id){const old=node.id;const next=prefix+old;ids.set(old,next);node.id=next}
+    if(!ids.size)return;
+    const refs=value=>String(value).replace(urlRef,(full,id)=>ids.has(id)?'url(#'+ids.get(id)+')':full);
+    for(const node of nodes){
+      for(const attr of [...node.attributes]){
+        if(attr.localName==='id')continue;
+        let v=refs(attr.value);
+        if(attr.localName==='href'&&v.startsWith('#')&&ids.has(v.slice(1)))v='#'+ids.get(v.slice(1));
+        if(v!==attr.value){if(attr.namespaceURI)node.setAttributeNS(attr.namespaceURI,attr.name,v);else node.setAttribute(attr.name,v)}
+      }
+      if(node.localName==='style'){const v=refs(node.textContent);if(v!==node.textContent)node.textContent=v}
+    }
+  }
+  function visit(n){
+    if(n.nodeType!==1)return;
+    if(n.matches('.aemo.lst svg'))scope(n);
+    for(const svg of n.querySelectorAll('.aemo.lst svg'))scope(svg);
+  }
+  visit(document.documentElement);
+  new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)visit(n)}).observe(document.body,{childList:true,subtree:true});
+})();
 
 boot();
 })();

@@ -1,0 +1,42 @@
+[
+  {
+    "old": "S.profiles.set(c.peer_id,{...o,id:c.peer_id,name:c.peer_name,username:c.peer_username,avatar_url:c.peer_avatar,color:c.peer_color,last_seen:c.peer_last_seen,bio:c.peer_bio});",
+    "new": "S.profiles.set(c.peer_id,{...o,...lmStatusFields(c),id:c.peer_id,name:c.peer_name,username:c.peer_username,avatar_url:c.peer_avatar,color:c.peer_color,last_seen:c.peer_last_seen,bio:c.peer_bio});",
+    "count": 2
+  },
+  {
+    "old": "${tIcon}${esc(chatName(c))}${c.type==='private'&&c.peer_id!==S.me.id?pMark({verified:c.peer_verified,is_bot:c.peer_bot,premium:c.peer_premium,emoji_status:c.peer_emoji||(S.profiles.get(c.peer_id)||{}).emoji_status}):(c.peer_verified?vMark(true):'')}",
+    "new": "${tIcon}<span class=\"lm-status-name\">${esc(chatName(c))}</span>${c.type==='private'&&c.peer_id!==S.me.id?pMark(lmChatStatusProfile(c)):(c.peer_verified?vMark(true):'')}",
+    "count": 1
+  },
+  {
+    "old": "<div class=\"nm\">${esc(chatName(c))}${c.type==='private'?pMark(S.profiles.get(c.peer_id)):vMark(c.peer_verified)}",
+    "new": "<div class=\"nm\"><span class=\"lm-status-name\">${esc(chatName(c))}</span>${c.type==='private'?pMark(lmChatStatusProfile(c)):vMark(c.peer_verified)}",
+    "count": 1
+  },
+  {
+    "old": "renderList(); updateTitle();\nccSet('chats','list',data);",
+    "new": "renderList(); updateTitle();\nif(S.cur&&S.chatMap.has(S.cur))renderHead();\nccSet('chats','list',data);",
+    "count": 1
+  },
+  {
+    "old": "await loadMembers(id);\nif(!S.msgs.has(id)) await loadMessages(id);",
+    "new": "await loadMembers(id);\nif(S.cur===id)renderHead();\nif(!S.msgs.has(id)) await loadMessages(id);",
+    "count": 1
+  },
+  {
+    "old": "<span class=\"emo\" data-h=\"emo\"></span>",
+    "new": "<button type=\"button\" class=\"emo\" data-h=\"emo\" aria-label=\"Изменить эмодзи-статус\"></button>",
+    "count": 1
+  },
+  {
+    "old": "premium:c?.peer_premium,verified:c?.peer_verified});const bot",
+    "new": "...lmStatusFields(c)});const bot",
+    "count": 1
+  },
+  {
+    "old": "text.append(E('b','',chatName(c)),E('small','',subtitle??headStatus(c).t));",
+    "new": "const heading=E('b','lm-status-peer');heading.append(E('span','lm-status-name',chatName(c)));heading.insertAdjacentHTML('beforeend',c.type==='private'&&c.peer_id!==S.me.id?pMark(lmChatStatusProfile(c)):'');text.append(heading,E('small','',subtitle??headStatus(c).t));",
+    "count": 1
+  }
+]
