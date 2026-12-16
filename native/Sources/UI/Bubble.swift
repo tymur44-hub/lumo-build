@@ -159,6 +159,55 @@ private struct BotButtonRowLayout: Layout {
     }
 }
 
+/// A private-chat bubble takes the natural width of its content, not the whole available column.
+private struct CompactChatBubbleLayout: Layout {
+    private func measure(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (CGFloat, [CGSize]) {
+        let cap = max(1, min(proposal.width ?? 560, min(UIScreen.main.bounds.width * 0.78, 560)))
+        let natural = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let width = max(1, min(cap, natural))
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        return (width, sizes)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let (width, sizes) = measure(proposal, subviews)
+        return CGSize(width: width, height: sizes.reduce(0) { $0 + $1.height })
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for child in subviews {
+            let p = ProposedViewSize(width: bounds.width, height: nil)
+            let size = child.sizeThatFits(p)
+            child.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: p)
+            y += size.height
+        }
+    }
+}
+
+/// Timestamp is a real layout item: short text stays compact, long text gets a separate right-aligned line.
+private struct ChatTextTimeLayout: Layout {
+    private func measure(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (CGFloat, CGSize, CGSize, Bool) {
+        let natural = subviews[0].sizeThatFits(.unspecified)
+        let meta = subviews[1].sizeThatFits(.unspecified)
+        let width = max(1, proposal.width ?? (natural.width + 7 + meta.width))
+        let inline = natural.width + 7 + meta.width <= width
+        let text = subviews[0].sizeThatFits(ProposedViewSize(width: inline ? natural.width : width, height: nil))
+        return (width, text, meta, inline)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let (width, text, meta, inline) = measure(proposal, subviews)
+        return CGSize(width: width, height: inline ? max(text.height, meta.height) : text.height + 2 + meta.height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let (_, text, meta, inline) = measure(ProposedViewSize(width: bounds.width, height: nil), subviews)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: inline ? bounds.maxY - text.height : bounds.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(width: text.width, height: text.height))
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing,
+                          proposal: ProposedViewSize(width: meta.width, height: meta.height))
+    }
+}
+
 /// Wrap channel reactions instead of letting their intrinsic width stretch media or overlap metadata.
 private struct ChannelReactionLayout: Layout {
     private func arrange(_ subviews: Subviews, width: CGFloat?) -> (CGSize, [CGRect]) {
@@ -684,6 +733,11 @@ struct MessageRow: View {
                                 .font(.system(size: look.fontSize))
                             if timeInReacts {
                                 styled.tint(mine ? .white : Theme.a2).fixedSize(horizontal: false, vertical: true)
+                            } else if chat?.isChannel != true {
+                                ChatTextTimeLayout {
+                                    styled.tint(mine ? .white : Theme.a2).fixedSize(horizontal: false, vertical: true)
+                                    timeLine(onMedia: false)
+                                }
                             } else {
                                 ViewThatFits(in: .horizontal) {
                                     HStack(alignment: .lastTextBaseline, spacing: 7) {
@@ -739,12 +793,23 @@ struct MessageRow: View {
                         // у голосового время на отдельной строке справа, чтобы не налезало на кнопку расшифровки
                         VStack(alignment: .trailing, spacing: 0) {
                             media
-                            timeLine(onMedia: false).padding(.top, 1)
+                            if chat?.isChannel == true {
+                                timeLine(onMedia: false).padding(.top, 1)
+                            } else {
+                                timeLine(onMedia: false).padding(.top, 1).frame(maxWidth: .infinity, alignment: .trailing)
+                            }
                         }
                     } else {
-                        HStack(alignment: .bottom, spacing: 8) {
-                            media
-                            timeLine(onMedia: false).offset(y: 2)
+                        if chat?.isChannel == true {
+                            HStack(alignment: .bottom, spacing: 8) {
+                                media
+                                timeLine(onMedia: false).offset(y: 2)
+                            }
+                        } else {
+                            ChatTextTimeLayout {
+                                media
+                                timeLine(onMedia: false)
+                            }
                         }
                     }
                 }
@@ -779,7 +844,8 @@ struct MessageRow: View {
         let mediaPost = channel && (m.kind == "image" || m.kind == "video") && m.parts.isEmpty
         // All channel media components use 250 pt; the enclosing post uses exactly that width plus its actual insets.
         let postWidth: CGFloat? = mediaPost ? 250 + (mediaOnly ? 5 : 22) : (showComments ? min(UIScreen.main.bounds.width * 0.78, 560) : nil)
-        return VStack(alignment: .leading, spacing: 0) {
+        let stack = channel ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(CompactChatBubbleLayout())
+        return stack {
                 c().padding(.horizontal, mediaOnly ? 2.5 : 11).padding(.top, mediaOnly ? 2.5 : 6).padding(.bottom, mediaOnly ? 2.5 : 6)
                 // реакции — внутри пузыря, как в Telegram
                 if hasReacts && reactionsInBubble {
@@ -807,7 +873,7 @@ struct MessageRow: View {
                 if showComments { commentsFooter.frame(maxWidth: .infinity) }
             }
             .frame(width: postWidth, alignment: .leading)
-            .frame(maxWidth: postWidth == nil ? min(UIScreen.main.bounds.width * 0.78, 560) : nil, alignment: .leading)
+            .frame(maxWidth: channel && postWidth == nil ? min(UIScreen.main.bounds.width * 0.78, 560) : nil, alignment: .leading)
             .background(
                 Group {
                     if mine { shape.fill(ex.bubFill(m.chatId)) } else { shape.fill(Theme.bubble) }
