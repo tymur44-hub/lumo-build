@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -29,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -116,7 +116,7 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
     }
     BackHandler { goBack() }
 
-    Column(Modifier.fillMaxSize().background(p.bg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }.statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().background(p.panel).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp).bouncy { goBack() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = p.text)
@@ -131,7 +131,24 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
             if (l != null) {
                 key(retry) {
                 AndroidView(factory = { c ->
-                    WebView(c).apply {
+                    // Let the embedded page own its gesture stream. Consuming pointer
+                    // changes in the Compose parent cancels WebView's drag/fling.
+                    (object : WebView(c) {
+                        override fun onTouchEvent(event: MotionEvent): Boolean {
+                            when (event.actionMasked) {
+                                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                                    parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                            val handled = super.onTouchEvent(event)
+                            if (event.actionMasked == MotionEvent.ACTION_UP ||
+                                event.actionMasked == MotionEvent.ACTION_CANCEL ||
+                                (event.actionMasked == MotionEvent.ACTION_DOWN && !handled)) {
+                                parent?.requestDisallowInterceptTouchEvent(false)
+                            }
+                            return handled
+                        }
+                    }).apply {
+                        isVerticalScrollBarEnabled = true
                         setBackgroundColor(p.bg.toArgb())
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
