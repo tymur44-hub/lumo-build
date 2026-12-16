@@ -1,0 +1,29 @@
+name: Web desktop check
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/desktop-flow.js'
+      - 'web/desktop-flow.test.cjs'
+      - '.github/workflows/web-desktop-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node --check web/desktop-flow.js
+          node --check web/desktop-flow.test.cjs
+          curl --retry 3 --retry-delay 4 --max-time 60 -fsSL "https://foniukmpiukuwpcdvdhp.supabase.co/functions/v1/lumo?t=$(date +%s)" -o /tmp/lumo-production.js
+          node --check /tmp/lumo-production.js
+          node -e "const fs=require('fs');if(!fs.readFileSync('/tmp/lumo-production.js','utf8').includes(fs.readFileSync('web/desktop-flow.js','utf8')))throw Error('Desktop module differs from production')"
+      - name: Real video and responsive layouts
+        run: |
+          npm install --prefix /tmp/lumo-desktop-test --no-audit --no-fund playwright@1.62.1
+          /tmp/lumo-desktop-test/node_modules/.bin/playwright install --with-deps chromium
+          if ! command -v ffmpeg; then sudo apt-get update && sudo apt-get install -y ffmpeg; fi
+          ffmpeg -v error -f lavfi -i testsrc2=size=256x256:rate=24 -t 3 -c:v libvpx-vp9 -b:v 0 -crf 35 -an -y /tmp/lumo-note.webm
+          NODE_PATH=/tmp/lumo-desktop-test/node_modules node web/desktop-flow.test.cjs /tmp/lumo-production.js /tmp/lumo-note.webm
