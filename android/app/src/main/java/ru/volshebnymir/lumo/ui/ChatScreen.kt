@@ -131,6 +131,7 @@ private sealed class Row2 {
 }
 
 private val FlowSearchTerm = compositionLocalOf { "" }
+private val FlowBotCommand = compositionLocalOf<((String) -> Unit)?> { null }
 
 val QUICK = listOf("👍", "❤️", "😂", "😮", "😢", "🔥", "🙏", "👏")
 
@@ -371,6 +372,21 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     }
 
     val selecting = selected.isNotEmpty()
+    val insertBotCommand: ((String) -> Unit)? = if (!preview && !selecting && !searching && chat?.canPost != false && chat?.isSystemLumo != true) {
+        { command ->
+            if (editing != null) AppModel.say("Сначала завершите редактирование")
+            else {
+                val draft = text.trim()
+                text = when {
+                    draft.isEmpty() || BOT_COMMAND.matches(draft) -> command
+                    draft.substringAfterLast(' ') == command -> text
+                    text.lastOrNull()?.isWhitespace() == true -> text + command
+                    else -> "$text $command"
+                }
+                ComposerFocus.tick++
+            }
+        }
+    } else null
     BackHandler(selecting) { selected.clear() }
 
     Box(Modifier.fillMaxSize().background(p.chatBg)) {
@@ -414,7 +430,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
                                     placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f))
                                     .flowMessageDrop(r.m.senderId == AppModel.myId, r.m.id, animateArrival)) {
-                                CompositionLocalProvider(FlowSearchTerm provides if (searching) searchText else "") { MessageRow(
+                                CompositionLocalProvider(FlowSearchTerm provides (if (searching) searchText else ""), FlowBotCommand provides insertBotCommand) { MessageRow(
                                 m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, allowQuickReaction = !preview, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
                                     if (preview) expandPreview()
@@ -1131,7 +1147,9 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
             "call" -> CallRecordContent(m, chat, mine, fg, sub)
         }
         if (!m.deleted && !m.body.isNullOrEmpty() && m.kind != "sticker" && m.kind != "system" && m.kind != "call" && !bigEmo) {
-            val cmdChat = if (!mine && m.senderId?.let { AppModel.profiles[it] }?.isBot == true) m.chatId else null
+            val botPeer = chat?.isPrivate == true && peerBadges(chat).first
+            val botAuthor = m.senderId?.let { AppModel.profiles[it] }?.isBot == true
+            val cmdChat = if (botPeer || botAuthor) m.chatId else null
             val special = if (m.kind == "text") SpecialMsg.parse(m.body) else null
             if (m.kind == "text" && m.body == ru.volshebnymir.lumo.core.E2E.LOCKED) LockedMessage(m.chatId, fg, mine)
             else if (special != null) SpecialCard(special, fg, mine,m.chatId)
@@ -1234,7 +1252,8 @@ private fun CallRecordContent(m: Message, chat: ChatItem?, mine: Boolean, fg: Co
     }
 }
 
-private val TOKENS = Regex("""\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|`([^`]+)`|(https?://[^\s]+)|(@[A-Za-z0-9_]{3,})|((?<![\w/])/[A-Za-z][A-Za-z0-9_]{1,31})|\|\|([^|\n]+)\|\||\[([^\]\n]+)\]\(((?:https?://|date:|mailto:|tel:)[^)\s]+)\)""")
+private val BOT_COMMAND = Regex("""(?<![\w/])/[A-Za-z][A-Za-z0-9_]{0,31}(?:@[A-Za-z0-9_]{3,32})?(?![\w/])""")
+private val TOKENS = Regex("""\*\*(.+?)\*\*|__(.+?)__|~~(.+?)~~|`([^`]+)`|(https?://[^\s]+)|(@[A-Za-z0-9_]{3,})|((?<![\w/])/[A-Za-z][A-Za-z0-9_]{0,31}(?:@[A-Za-z0-9_]{3,32})?(?![\w/]))|\|\|([^|\n]+)\|\||\[([^\]\n]+)\]\(((?:https?://|date:|mailto:|tel:)[^)\s]+)\)""")
 
 @Composable
 fun RichText(s: String, color: Color, mine: Boolean, modifier: Modifier = Modifier, cmdChat: String? = null) {
@@ -1259,25 +1278,38 @@ fun RichText(s: String, color: Color, mine: Boolean, modifier: Modifier = Modifi
     val p = P
     val link = if (mine) Color.White else p.a2
     var opened by remember(s) { mutableStateOf(false) }
-    val text: AnnotatedString = remember(s, mine, p.a2, cmdChat, opened) {
+    val commandHandler = FlowBotCommand.current
+    val currentCommandHandler by rememberUpdatedState(commandHandler)
+    val text: AnnotatedString = remember(s, mine, p.a2, cmdChat, opened, commandHandler != null) {
         buildAnnotatedString {
+            fun appendCommands(value: String) {
+                if (cmdChat == null) { append(value); return }
+                var start = 0
+                val style = SpanStyle(color = if (mine) Color.White else Color(0xFF3AA0FF), fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+                for (match in BOT_COMMAND.findAll(value)) {
+                    append(value.substring(start, match.range.first))
+                    val command = match.value
+                    if (commandHandler != null) {
+                        withLink(LinkAnnotation.Clickable("cmd:$command", TextLinkStyles(style)) { currentCommandHandler?.invoke(command) }) {
+                            withStyle(style) { append(command) }
+                        }
+                    } else withStyle(style) { append(command) }
+                    start = match.range.last + 1
+                }
+                append(value.substring(start))
+            }
             var i = 0
             for (mt in TOKENS.findAll(s)) {
                 append(s.substring(i, mt.range.first))
                 val g = mt.groupValues
                 when {
-                    g[1].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g[1]) }
-                    g[2].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[2]) }
-                    g[3].isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(g[3]) }
-                    g[4].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color.Black.copy(alpha = 0.18f))) { append(g[4]) }
+                    g[1].isNotEmpty() -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { appendCommands(g[1]) }
+                    g[2].isNotEmpty() -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { appendCommands(g[2]) }
+                    g[3].isNotEmpty() -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { appendCommands(g[3]) }
+                    g[4].isNotEmpty() -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color.Black.copy(alpha = 0.18f))) { appendCommands(g[4]) }
                     g[5].isNotEmpty() -> withLink(LinkAnnotation.Url(g[5], TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))) { append(g[5]) }
                     g[6].isNotEmpty() -> withLink(LinkAnnotation.Clickable("mention",TextLinkStyles(SpanStyle(color=link,fontWeight=FontWeight.SemiBold,textDecoration=TextDecoration.Underline))) { AppModel.scope.launch { AppModel.openByUsername(g[6].removePrefix("@")) } }) { append(g[6]) }
-                    g[7].isNotEmpty() -> if (cmdChat != null) {
-                        val cmd = g[7]
-                        withLink(LinkAnnotation.Clickable("cmd", TextLinkStyles(SpanStyle(color = Color(0xFF3AA0FF), fontWeight = FontWeight.SemiBold,textDecoration=TextDecoration.Underline))) {
-                            AppModel.scope.launch { AppModel.send(cmdChat, "text", cmd) }
-                        }) { append(cmd) }
-                    } else append(g[7])
+                    g[7].isNotEmpty() -> appendCommands(g[7])
                     g[8].isNotEmpty() -> if (opened) withStyle(SpanStyle(background = Color.Gray.copy(alpha = 0.22f))) { append(g[8]) }
                         else withLink(LinkAnnotation.Clickable("spoiler", TextLinkStyles(SpanStyle(color = color, background = color))) { opened = true }) { append(g[8]) }
                     g[9].isNotEmpty() -> {

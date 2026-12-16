@@ -52,11 +52,13 @@ private class Loaded(val title: String, val bridge: String, val html: String?, v
 /** Мини-приложение бота на весь экран (как Web Apps в Telegram) */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
+fun MiniAppScreen(req: MiniAppReq, active: Boolean = true, onClose: () -> Unit) {
     val p = P
     val ctx = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val currentClose by rememberUpdatedState(onClose)
+    val currentActive by rememberUpdatedState(active)
     var loaded by remember { mutableStateOf<Loaded?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var backVisible by remember { mutableStateOf(false) }
@@ -89,11 +91,12 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
             fun postEvent(event: String, json: String) {
                 val d = runCatching { JSONObject(json) }.getOrDefault(JSONObject())
                 handler.post {
+                    if (!currentActive) return@post
                     when (event) {
-                        "close" -> onClose()
+                        "close" -> currentClose()
                         "sendData" -> scope.launch {
                             runCatching { Api.botFunction("/webapp/data", jsonOf("bot_id" to req.botId, "data" to (d.optString("data")))) }
-                            onClose()
+                            currentClose()
                         }
                         "openLink" -> d.str("url")?.let { AppModel.openUrl?.invoke(it) }
                         "copy" -> {
@@ -112,17 +115,17 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
         val w = web
         if (backVisible && w != null) w.evaluateJavascript("window.__lumoBack&&window.__lumoBack()", null)
         else if (w?.canGoBack() == true) w.goBack()
-        else onClose()
+        else currentClose()
     }
-    BackHandler { goBack() }
+    BackHandler { if (active) goBack() }
 
     Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().background(p.panel).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).bouncy { goBack() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).bouncy { if (active) goBack() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = p.text)
             }
             Text(title, color = p.text, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 4.dp))
-            Box(Modifier.size(44.dp).bouncy { onClose() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp).bouncy { if (active) currentClose() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Close, "Закрыть", tint = p.text)
             }
         }

@@ -127,7 +127,37 @@ object Ui {
         }
         androidx.compose.animation.AnimatedVisibility(qrMine, enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(380)) + androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(420), initialScale = 0.88f), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(220), targetScale = 0.92f)) { MyQRScreen { qrMine = false } }
         if (qrScan) QRScanScreen { qrScan = false }
-        AppModel.miniApp?.let { MiniAppScreen(it) { AppModel.miniApp = null } }
+        // Keep the WebView alive until the closing transition finishes.
+        val miniRequest = AppModel.miniApp
+        var lastMiniRequest by remember { mutableStateOf<ru.volshebnymir.lumo.core.MiniAppReq?>(null) }
+        SideEffect { if (miniRequest != null) lastMiniRequest = miniRequest }
+        val miniAnchor = androidx.compose.ui.graphics.TransformOrigin(.13f, .94f)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = miniRequest != null,
+            modifier = Modifier.fillMaxSize(),
+            enter = androidx.compose.animation.scaleIn(initialScale = .16f, transformOrigin = miniAnchor,
+                animationSpec = spring(dampingRatio = .84f, stiffness = 260f)) +
+                androidx.compose.animation.slideInVertically(animationSpec = spring(dampingRatio = .86f, stiffness = 300f)) { it / 12 } +
+                androidx.compose.animation.fadeIn(tween(190)),
+            exit = androidx.compose.animation.scaleOut(targetScale = .16f, transformOrigin = miniAnchor, animationSpec = tween(320)) +
+                androidx.compose.animation.slideOutVertically(animationSpec = tween(320)) { it / 12 } +
+                androidx.compose.animation.fadeOut(tween(250, delayMillis = 70))
+        ) {
+            val request = miniRequest ?: lastMiniRequest
+            val radius by transition.animateFloat(label = "miniDropRadius") {
+                if (it == androidx.compose.animation.EnterExitState.Visible) 0f else 46f
+            }
+            if (request != null) key(request) {
+                Box(Modifier.fillMaxSize().graphicsLayer {
+                    shape = RoundedCornerShape(radius.coerceIn(0f, 46f).dp)
+                    clip = true
+                }) {
+                    MiniAppScreen(request, active = miniRequest == request) {
+                        if (AppModel.miniApp == request) AppModel.miniApp = null
+                    }
+                }
+            }
+        }
     }
 }
 
