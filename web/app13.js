@@ -1212,7 +1212,7 @@ if(!list.length){
 if(cur()?.type==='private') h=`<div style="display:grid;place-items:center;height:60vh"><div class="lxempty"><svg viewBox="0 0 100 100" width="104" height="104"><defs><linearGradient id="egb" x1="0" y1="0" x2="100" y2="100"><stop offset="0" stop-color="#9b7bff"/><stop offset="1" stop-color="#4fc3f7"/></linearGradient></defs><ellipse cx="50" cy="60" rx="33" ry="30" fill="url(#egb)"/><circle cx="28" cy="60" r="7" fill="#ffb3c6" opacity=".55"/><circle cx="72" cy="60" r="7" fill="#ffb3c6" opacity=".55"/><circle cx="40" cy="54" r="4.2" fill="#2a2240"/><circle cx="60" cy="54" r="4.2" fill="#2a2240"/><circle cx="41.4" cy="52.6" r="1.3" fill="#fff"/><circle cx="61.4" cy="52.6" r="1.3" fill="#fff"/><path d="M39 66q11 9 22 0" stroke="#2a2240" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M78 42c8-10 20-8 18 2-1 6-9 9-14 6" fill="url(#egb)"/><circle cx="90" cy="34" r="7" fill="url(#egb)"/><path d="M85 28l-3-5M90 26l-1-6M95 28l3-5" stroke="#2a2240" stroke-width="2" stroke-linecap="round"/></svg><div class="lxempty-t">Сообщений пока нет</div><div class="lxempty-s">Отправьте сообщение или напишите первым</div></div></div>`;
 else h=`<div style="display:grid;place-items:center;height:60vh"><div class="sys"><span style="padding:16px 22px;border-radius:20px">Сообщений пока нет.<br>Напишите первым!</span></div></div>`;
 }
-$('#mw').innerHTML=h;
+if(window.lumoStableMessages)window.lumoStableMessages.reconcile($('#mw'),h,S.cur,list);else $('#mw').innerHTML=h;
 if(keepOffset!=null) el.scrollTop=el.scrollHeight-keepOffset;
 else if(toBottom){ const um=$('#unreadMark'); if(um) um.scrollIntoView({block:'center'}); else el.scrollTop=el.scrollHeight; }
 else if(atBottom) el.scrollTop=el.scrollHeight;
@@ -1230,7 +1230,7 @@ function stickInit(){ if(S.stickOn) return; const el=$('#msgs'), mw=$('#mw'); if
 function rerenderOne(id){
 const list=S.msgs.get(S.cur)||[]; const i=list.findIndex(m=>m.id===id); if(i<0) return;
 const old=$(`#mw [data-id="${id}"]`); if(!old) return renderMsgs();
-const t=document.createElement('div'); t.innerHTML=msgHtml(list[i],list[i-1],list[i+1]); old.replaceWith(t.firstElementChild); restoreMedia();
+const t=document.createElement('div'); t.innerHTML=msgHtml(list[i],list[i-1],list[i+1]); if(window.lumoStableMessages){if(window.lumoStableMessages.one($('#mw'),id,t.innerHTML))return;return renderMsgs();}else old.replaceWith(t.firstElementChild); restoreMedia();
 }
 $('#msgs').addEventListener('scroll',async()=>{
 const el=$('#msgs'); const fromBottom=el.scrollHeight-el.scrollTop-el.clientHeight;
@@ -1640,7 +1640,7 @@ const u=t.closest('[data-user]'); if(u){ openUser(u.dataset.user); return; }
 const cm=t.closest('[data-cmd]'); if(cm){ e.preventDefault(); sendCmd(cm.dataset.cmd); return; }
 const mn=t.closest('[data-mention]'); if(mn){ e.preventDefault(); openByUsername(mn.dataset.mention); return; }
 });
-$('#mw').addEventListener('dblclick',e=>{ const m=e.target.closest('.m'); if(!m||e.target.closest('.voice,.vn,a')) return; window.getSelection()?.removeAllRanges(); react(+m.dataset.id,'\u2764\ufe0f'); });
+$('#mw').addEventListener('dblclick',e=>{ const m=e.target.closest('.m'); if(!m||e.target.closest('.voice,.vn,a,[data-react],[data-lxr]')) return; window.getSelection()?.removeAllRanges(); react(+m.dataset.id,'\u2764\ufe0f'); });
 $('#mw').addEventListener('contextmenu',e=>{ const m=e.target.closest('.m'); if(!m||S.sel) return; if(e.target.closest('a')&&!e.shiftKey) return; e.preventDefault(); msgMenu(+m.dataset.id,e.clientX,e.clientY); });
 let lpT=null, lpXY=null;
 $('#mw').addEventListener('touchstart',e=>{ const m=e.target.closest('.m'); if(!m) return; const t=e.touches[0]; lpXY=[t.clientX,t.clientY]; lpT=setTimeout(()=>{ lpT=null; if(S.sel) return; navigator.vibrate?.(15); msgMenu(+m.dataset.id,lpXY[0],lpXY[1]); },450); },{passive:true});

@@ -383,6 +383,43 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
     for(const c of prev.classList)if(!next.classList.contains(c))node.classList.remove(c);
     for(const c of next.classList)if(!prev.classList.contains(c))node.classList.add(c);
   }
+  // Raw snapshots contain the server-rendered reaction list, while the
+  // mounted list can also have live channel metrics and animated emoji.
+  const reactionParent=root=>root.querySelector(':scope > .b > .lm-channel-footer > .lm-channel-actions')||root.querySelector(':scope > .b');
+  const reactionList=root=>reactionParent(root)?.querySelector(':scope > .reacts')||null;
+  const countText=node=>[...node.childNodes].filter(n=>n.nodeType===3).map(n=>n.nodeValue).join('');
+  function syncReactions(node,prev,next){
+    const parent=reactionParent(node),wanted=reactionList(next),current=reactionList(node),before=reactionList(prev);
+    if(!parent)return;
+    if(!wanted){current?.remove();return}
+    if(!current){
+      // In an ordinary chat an independently decorated tip/comment footer
+      // follows the reactions; in a channel Lumens are already first.
+      const following=parent.matches('.lm-channel-actions')?null:parent.querySelector(':scope > .lxrow,:scope > .lxcm,:scope > .lxtip');
+      parent.insertBefore(wanted.cloneNode(true),following);return;
+    }
+    const existing=new Map([...current.children].map(n=>[n.dataset.react,n]));
+    const previous=new Map([...(before?.children||[])].map(n=>[n.dataset.react,n]));
+    const keep=new Set();let cursor=current.firstElementChild;
+    for(const fresh of wanted.children){
+      const key=fresh.dataset.react;let item=existing.get(key);
+      if(!item||item.tagName!==fresh.tagName)item=fresh.cloneNode(true);
+      else{
+        const was=previous.get(key);
+        if(was)classDiff(item,was,fresh);else item.classList.toggle('mine',fresh.classList.contains('mine'));
+        // Keep the existing emoji DOM and the actual clicked button.
+        const count=countText(fresh);
+        if(countText(item)!==count){
+          const texts=[...item.childNodes].filter(n=>n.nodeType===3);
+          if(texts.length){texts[0].nodeValue=count;for(const t of texts.slice(1))t.remove()}
+          else item.append(document.createTextNode(count));
+        }
+      }
+      keep.add(item);
+      if(item!==cursor)current.insertBefore(item,cursor);else cursor=cursor.nextElementSibling;
+    }
+    for(const item of [...current.children])if(!keep.has(item))item.remove();
+  }
   function onlyStatus(node,prev,next){
     if(node.tagName!==next.tagName||!node.classList.contains('m')||prev.tagName!==next.tagName)return false;
     const a=prev.cloneNode(true),b=next.cloneNode(true);
@@ -391,6 +428,11 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
     if(am&&bm){am.remove();bm.remove()}
     const av1=a.querySelector('.avs'),av2=b.querySelector('.avs');
     if(av1&&av2){av1.remove();av2.remove()}
+    // Reactions and channel counters are independent of message contents.
+    reactionList(a)?.remove();reactionList(b)?.remove();
+    for(const sel of ['.lm-channel-tip-slot','.lm-channel-views-slot']){
+      const x=a.querySelector(sel),y=b.querySelector(sel);if(x&&y){x.remove();y.remove()}
+    }
     if(a.outerHTML!==b.outerHTML)return false;
     classDiff(node,prev,next);
     const oldId=prev.getAttribute('data-id'),newId=next.getAttribute('data-id');
@@ -399,6 +441,7 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
     if(pm&&nm&&live&&pm.outerHTML!==nm.outerHTML)live.replaceWith(nm.cloneNode(true));
     const pa=prev.querySelector('.avs'),na=next.querySelector('.avs'),la=node.querySelector('.avs');
     if(pa&&na&&la&&pa.outerHTML!==na.outerHTML)la.replaceWith(na.cloneNode(true));
+    if(reactionList(prev)?.outerHTML!==reactionList(next)?.outerHTML)syncReactions(node,prev,next);
     return true;
   }
   function reconcile(mw,html,chat,list){
@@ -425,7 +468,7 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
         const p=entry.raw;
         if(p.outerHTML===n.outerHTML||onlyStatus(entry.node,p,n))node=entry.node;
         else{
-          // Changed content (edit, reaction, or attachment) is replaced only for this message.
+          // Content edits and attachment changes may replace this message, never reaction-only changes.
           // Keep the actual media node if its source and attributes did not change.
           for(const media of n.querySelectorAll('video,audio,img')){
             const src=media.getAttribute('src')||media.getAttribute('data-lsrc');
@@ -435,6 +478,8 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
           }
           // No entrance animation for an already existing row.
           node.style.animation='none';
+          // The bubble itself also has an entrance animation; do not replay it on an edit.
+          const bubble=node.querySelector(':scope > .b');if(bubble)bubble.style.animation='none';
         }
       }else if(!entry&&!rebuild&&n.classList.contains('m')&&i===desired.length-1){
         n.classList.add('lm-new-message');n.addEventListener('animationend',()=>n.classList.remove('lm-new-message'),{once:true});
