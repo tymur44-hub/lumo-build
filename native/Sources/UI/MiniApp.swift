@@ -15,6 +15,9 @@ struct MiniAppView: View {
     @State private var bridge = ""
     @State private var error: String?
     @State private var backVisible = false
+    @State private var pageReady = false
+    @State private var retry = 0
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @StateObject private var ref = WebRef()
 
     private var dark: Bool { scheme == .dark }
@@ -31,14 +34,19 @@ struct MiniAppView: View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
                 Button {
-                    if backVisible { ref.web?.evaluateJavaScript("window.__lumoBack&&window.__lumoBack()") } else { dismiss() }
+                    goBack()
                 } label: {
-                    Image(systemName: backVisible ? "chevron.left" : "xmark").font(.system(size: 18, weight: .semibold))
+                    Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
                         .foregroundColor(Theme.text).frame(width: 44, height: 44)
                 }
                 Text(title.isEmpty ? (model.profiles[req.botId]?.name ?? "Мини-приложение") : title)
                     .font(.system(size: 17, weight: .bold)).foregroundColor(Theme.text).lineLimit(1)
                 Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Theme.text).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Закрыть")
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
             .background(Theme.panel)
@@ -46,13 +54,38 @@ struct MiniAppView: View {
                 Theme.bg
                 if html != nil || url != nil {
                     MiniWeb(ref: ref, html: html, url: url, bridge: bridge, bg: dark ? UIColor(red: 0.047, green: 0.051, blue: 0.102, alpha: 1) : UIColor(red: 0.933, green: 0.941, blue: 0.984, alpha: 1)) { ev, d in handle(ev, d) }
-                } else if let e = error {
-                    Text(e).foregroundColor(Theme.muted).multilineTextAlignment(.center).padding(30)
-                } else { ProgressView() }
+                    .id(retry)
+                    .opacity(pageReady ? 1 : 0)
+                    .allowsHitTesting(pageReady && error == nil)
+                }
+                if let e = error {
+                    VStack(spacing: 14) {
+                        Image(systemName: "exclamationmark.circle").font(.system(size: 34)).foregroundColor(Theme.muted)
+                        Text(e).foregroundColor(Theme.muted).multilineTextAlignment(.center)
+                        Button("Повторить") { retry += 1 }.foregroundColor(Theme.a1)
+                    }.padding(30)
+                } else if !pageReady {
+                    VStack(spacing: 14) {
+                        ProgressView().tint(Theme.a1).scaleEffect(1.12)
+                        Text("Загрузка мини-приложения…").font(.system(size: 13)).foregroundColor(Theme.muted)
+                    }.transition(.opacity)
+                }
             }
         }
         .background(Theme.bg.ignoresSafeArea())
-        .task { await load() }
+        .animation(reducedMotion ? nil : .easeInOut(duration: 0.24), value: pageReady)
+        .task(id: retry) {
+            pageReady = false; backVisible = false; error = nil; html = nil; url = nil
+            await load()
+        }
+    }
+
+    private func goBack() {
+        if backVisible, let w = ref.web {
+            w.evaluateJavaScript("window.__lumoBack&&window.__lumoBack()")
+        } else if let w = ref.web, w.canGoBack {
+            w.goBack()
+        } else { dismiss() }
     }
 
     private func load() async {
@@ -88,6 +121,8 @@ struct MiniAppView: View {
                 UINotificationFeedbackGenerator().notificationOccurred(s == "error" ? .error : s == "warning" ? .warning : .success)
             } else { UIImpactFeedbackGenerator(style: s == "heavy" ? .heavy : s == "medium" ? .medium : .light).impactOccurred() }
         case "backButton": backVisible = d["visible"] as? Bool ?? false
+        case "pageReady": pageReady = true; error = nil
+        case "pageError": error = "Не удалось загрузить страницу"; pageReady = false
         default: break
         }
     }
@@ -111,6 +146,7 @@ private struct MiniWeb: UIViewRepresentable {
         cfg.userContentController.addUserScript(WKUserScript(source: pre + bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController.add(context.coordinator, name: "lumo")
         let w = WKWebView(frame: .zero, configuration: cfg)
+        w.navigationDelegate = context.coordinator
         w.isOpaque = false
         w.backgroundColor = bg
         w.scrollView.backgroundColor = bg
@@ -124,13 +160,23 @@ private struct MiniWeb: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coord) {
+        uiView.navigationDelegate = nil
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "lumo")
         uiView.stopLoading()
     }
 
-    final class Coord: NSObject, WKScriptMessageHandler {
+    final class Coord: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
         let onEvent: (String, [String: Any]) -> Void
         init(_ f: @escaping (String, [String: Any]) -> Void) { onEvent = f }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            DispatchQueue.main.async { self.onEvent("pageReady", [:]) }
+        }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { DispatchQueue.main.async { self.onEvent("pageError", [:]) } }
+        }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { DispatchQueue.main.async { self.onEvent("pageError", [:]) } }
+        }
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
             guard let b = m.body as? [String: Any], let e = b["e"] as? String else { return }
             let d = b["d"] as? [String: Any] ?? [:]

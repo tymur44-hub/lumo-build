@@ -215,19 +215,6 @@ struct ChatView: View {
             if showSearch { inlineSearchBar } else {
             VStack(spacing: 0) {
                 Group {
-                    if isBotChat, let pid = chat?.peerId, let mb = model.botMenus[pid], mb.count == 2 {
-                        HStack {
-                            Button { model.miniApp = MiniAppReq(botId: pid, url: nil) } label: {
-                                Label(mb[0], systemImage: "square.grid.2x2.fill")
-                                    .font(.system(size: 14, weight: .bold)).foregroundColor(Theme.a1)
-                                    .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(Theme.a1.opacity(0.16), in: Capsule())
-                            }
-                            Spacer()
-                        }
-                        .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 2)
-                        .background(Theme.panel)
-                    }
                     ComposerView(chatId: chatId, text: $text, reply: $reply, editing: $editing, blockedText: blockedText, onSendMenu: { sendMenu = true })
                 }
             }
@@ -1405,6 +1392,28 @@ struct ComposerView: View {
                         }
                         recordingBar
                     } else {
+                        if let peer = model.chat(chatId)?.peerId,
+                           let menu = model.botMenus[peer], menu.count == 2 {
+                            Button {
+                                focused = false
+                                model.miniApp = MiniAppReq(botId: peer, url: nil)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "app")
+                                        .font(.system(size: 17, weight: .semibold))
+                                    Text("Открыть").font(.system(size: 14, weight: .semibold))
+                                        .lineLimit(1).minimumScaleFactor(0.8)
+                                }
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 10).frame(height: 36)
+                                .background(Color(hex: 0x008BEE), in: Capsule())
+                                .padding(3).frame(height: 44)
+                                .lumoGlass(Capsule(), interactive: true)
+                            }
+                            .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
+                            .accessibilityLabel("Открыть мини-приложение " + menu[0])
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                        }
                         Button { focused = false; showAttach = true } label: {
                             Image(systemName: "paperclip").font(.system(size: 20, weight: .semibold))
                                 .foregroundColor(Theme.text).frame(width: 44, height: 44)

@@ -11,6 +11,11 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -55,6 +60,9 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
     var loaded by remember { mutableStateOf<Loaded?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var backVisible by remember { mutableStateOf(false) }
+    var pageReady by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    val webAlpha by animateFloatAsState(if (pageReady && error == null) 1f else 0f, tween(240), label = "miniFade")
     var web by remember { mutableStateOf<WebView?>(null) }
     val title = loaded?.title ?: AppModel.profiles[req.botId]?.name ?: "Мини-приложение"
 
@@ -63,7 +71,8 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
             .put("link_color", hex(p.a1)).put("button_color", hex(p.a1)).put("button_text_color", "#ffffff").put("secondary_bg_color", hex(p.panel))
     }
 
-    LaunchedEffect(req) {
+    LaunchedEffect(req, retry) {
+        loaded = null; error = null; pageReady = false; backVisible = false
         try {
             val body = JSONObject().put("bot_id", req.botId).put("theme", theme).put("scheme", if (p.dark) "dark" else "light").put("platform", "android")
             req.url?.let { body.put("url", it) }
@@ -99,21 +108,28 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
         }
     }
 
-    BackHandler {
-        if (backVisible) web?.evaluateJavascript("window.__lumoBack&&window.__lumoBack()", null) else onClose()
+    fun goBack() {
+        val w = web
+        if (backVisible && w != null) w.evaluateJavascript("window.__lumoBack&&window.__lumoBack()", null)
+        else if (w?.canGoBack() == true) w.goBack()
+        else onClose()
     }
-    DisposableEffect(Unit) { onDispose { web?.apply { stopLoading(); destroy() } } }
+    BackHandler { goBack() }
 
     Column(Modifier.fillMaxSize().background(p.bg).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }.statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().background(p.panel).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(44.dp).bouncy { if (backVisible) web?.evaluateJavascript("window.__lumoBack&&window.__lumoBack()", null) else onClose() }, contentAlignment = Alignment.Center) {
-                Icon(if (backVisible) Icons.AutoMirrored.Filled.ArrowBack else Icons.Filled.Close, null, tint = p.text)
+            Box(Modifier.size(44.dp).bouncy { goBack() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = p.text)
             }
             Text(title, color = p.text, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 4.dp))
+            Box(Modifier.size(44.dp).bouncy { onClose() }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Close, "Закрыть", tint = p.text)
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val l = loaded
             if (l != null) {
+                key(retry) {
                 AndroidView(factory = { c ->
                     WebView(c).apply {
                         setBackgroundColor(p.bg.toArgb())
@@ -129,6 +145,13 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
                             }
                             override fun onPageCommitVisible(v: WebView, url: String?) {
                                 if (l.html == null) v.evaluateJavascript(pre + l.bridge, null)
+                                if (error == null) pageReady = true
+                            }
+                            override fun onPageFinished(v: WebView, url: String?) {
+                                if (error == null) pageReady = true
+                            }
+                            override fun onReceivedError(v: WebView, request: WebResourceRequest, failure: WebResourceError) {
+                                if (request.isForMainFrame) { error = "Не удалось загрузить страницу"; pageReady = false }
                             }
                         }
                         if (l.html != null) {
@@ -140,10 +163,25 @@ fun MiniAppScreen(req: MiniAppReq, onClose: () -> Unit) {
                         } else loadUrl(l.url ?: "about:blank")
                         web = this
                     }
-                }, modifier = Modifier.fillMaxSize())
-            } else if (error != null) {
-                Text(error!!, color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(30.dp))
-            } else CircularProgressIndicator(color = p.a1, modifier = Modifier.align(Alignment.Center))
+                }, modifier = Modifier.fillMaxSize().alpha(webAlpha), onRelease = { v ->
+                    v.stopLoading(); v.removeJavascriptInterface("LumoNative"); v.destroy()
+                    if (web === v) web = null
+                })
+                }
+            }
+            if (error != null) {
+                Column(Modifier.fillMaxSize().background(p.bg).padding(30.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text(error!!, color = p.muted, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(14.dp))
+                    androidx.compose.material3.TextButton(onClick = { retry++ }) { Text("Повторить", color = p.a1) }
+                }
+            } else if (!pageReady) {
+                Column(Modifier.fillMaxSize().background(p.bg), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    CircularProgressIndicator(color = p.a1, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Text("Загрузка мини-приложения…", color = p.muted, fontSize = 13.sp)
+                }
+            }
         }
     }
 }

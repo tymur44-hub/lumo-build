@@ -496,16 +496,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
             val menuBot = if (chat?.isPrivate == true && peerBadges(chat).first) chat.peerId else null
             if (menuBot != null) {
                 LaunchedEffect(menuBot) { AppModel.loadBotMenu(menuBot) }
-                AppModel.botMenus[menuBot]?.let { mb ->
-                    Row(Modifier.fillMaxWidth().background(p.panel).padding(start = 12.dp, end = 12.dp, top = 6.dp)) {
-                        Row(Modifier.clip(RoundedCornerShape(14.dp)).background(p.a1.copy(alpha = 0.16f)).bouncy { AppModel.miniApp = ru.volshebnymir.lumo.core.MiniAppReq(menuBot) }
-                            .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Apps, null, tint = p.a1, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(mb.first, color = p.a1, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        }
-                    }
-                }
+
             }
             if (searching) {
                 Row(Modifier.fillMaxWidth().background(p.panel).padding(10.dp).navigationBarsPadding(),verticalAlignment = Alignment.CenterVertically) {
@@ -1600,6 +1591,20 @@ private fun Composer(
                 }
                 Spacer(Modifier.width(6.dp))
             } else {
+                val miniBot = chat?.takeIf { it.isPrivate }?.peerId
+                val miniMenu = miniBot?.let { AppModel.botMenus[it] }
+                AnimatedVisibility(miniBot != null && miniMenu != null, enter = fadeIn(tween(180)) + scaleIn(tween(220), initialScale = 0.9f), exit = fadeOut(tween(130))) {
+                    Row(Modifier.padding(end = 4.dp).height(48.dp).glassChip(RoundedCornerShape(26.dp))
+                        .bouncy { if (miniBot != null) { kb?.hide(); AppModel.miniApp = ru.volshebnymir.lumo.core.MiniAppReq(miniBot) } }
+                        .padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.height(38.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF008BEE))
+                            .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.CropSquare, contentDescription = "Мини-приложение", tint = Color.White, modifier = Modifier.size(19.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Открыть", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                        }
+                    }
+                }
                 Box {
                     RoundIcon(Icons.Filled.AttachFile, 48.dp, tint = p.muted) { attach = true }
                     sendLumensTo?.let { u -> LumenSendDialog(u) { sendLumensTo = null } }
