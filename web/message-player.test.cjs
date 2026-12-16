@@ -38,7 +38,6 @@ const voice='data:audio/ogg;base64,'+fs.readFileSync(process.argv[4]||'player-vo
   $('#mw').addEventListener('click',e=>{const v=e.target.closest('[data-vn]'),a=e.target.closest('[data-voice]');if(v)playVn(v.dataset.vn);else if(a)playVoice(a.dataset.voice)});
   draw();
  },{video,voice});
- if(process.env.LUMO_TEST_LEGACY_MOVE)await page.evaluate(()=>{Element.prototype.moveBefore=undefined});
  await page.addScriptTag({content:desktop});
  await page.addScriptTag({content:player});
  const state=()=>page.evaluate(()=>{

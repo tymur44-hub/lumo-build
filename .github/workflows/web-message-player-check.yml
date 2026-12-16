@@ -29,4 +29,3 @@ jobs:
           ffmpeg -v error -f lavfi -i testsrc2=size=256x256:rate=24 -f lavfi -i sine=frequency=400:sample_rate=44100 -t 12 -c:v libvpx-vp9 -b:v 0 -crf 38 -c:a libopus -y /tmp/lumo-player-note.webm
           ffmpeg -v error -f lavfi -i sine=frequency=500:sample_rate=44100 -t 12 -c:a libopus -y /tmp/lumo-player-voice.ogg
           NODE_PATH=/tmp/lumo-player-test/node_modules node web/message-player.test.cjs /tmp/lumo-production.js /tmp/lumo-player-note.webm /tmp/lumo-player-voice.ogg
-          LUMO_TEST_LEGACY_MOVE=1 NODE_PATH=/tmp/lumo-player-test/node_modules node web/message-player.test.cjs /tmp/lumo-production.js /tmp/lumo-player-note.webm /tmp/lumo-player-voice.ogg

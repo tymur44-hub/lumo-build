@@ -58,8 +58,8 @@
       // Moving the whole bar can also cause older browsers to pause its preview.
       const moving=active&&active.type==='vn'&&active.media.parentNode===preview&&alive(active)?active:null;
       const serial=moving?++moving.move:0;if(moving)moving.moving=true;
-      if(p.isConnected&&parent.isConnected&&typeof parent.moveBefore==='function'){try{parent.moveBefore(p,target)}catch{parent.insertBefore(p,target)}}
-      else parent.insertBefore(p,target);
+      // insertBefore forces correct style recalculation when relocating the preview.
+      parent.insertBefore(p,target);
       if(moving)setTimeout(()=>{if(!alive(moving)||moving.move!==serial)return;moving.moving=false;if(moving.want&&moving.media.paused&&!moving.media.ended)requestPlay(moving,false)},90);
     }
     p.classList.toggle('lmmp-chat',inside);
@@ -71,7 +71,7 @@
   function updatePanel(){
     const s=active;
     if(!s||!alive(s)){p.hidden=true;return}
-    host();p.hidden=false;preview.classList.toggle('lmmp-has-video',s.type==='vn'&&s.media.parentNode===preview);
+    host();p.hidden=false;const hasVideo=s.type==='vn'&&s.media.parentNode===preview;preview.classList.toggle('lmmp-has-video',hasVideo);preview.style.display=hasVideo?'block':'none';
     const icon=s.media.paused?'play':'pause';
     if(icon!==paintedIcon){paintedIcon=icon;play.innerHTML=ic(icon);play.setAttribute('aria-label',icon==='play'?'Воспроизвести':'Пауза')}
     const nm=nameOf(s.msg,S.chatMap?.get(s.chatId));
@@ -111,9 +111,7 @@
     if(!alive(s)||s.type!=='vn'||s.media.parentNode===parent)return;
     const media=s.media,wasWanted=s.want&&!media.ended;
     s.moving=true;const moved=++s.move;
-    if(media.isConnected&&parent.isConnected&&typeof parent.moveBefore==='function'){
-      try{parent.moveBefore(media,before)}catch{parent.insertBefore(media,before)}
-    }else parent.insertBefore(media,before);
+    parent.insertBefore(media,before);
     if(wasWanted&&media.paused)requestPlay(s,false);
     setTimeout(()=>{
       if(!alive(s)||s.move!==moved)return;
@@ -149,7 +147,7 @@
     active=null;revision++;if(playing?.el===s.media)playing=null;
     s.want=false;s.media.onplay=s.media.onpause=s.media.onended=s.media.ontimeupdate=s.media.onerror=s.media.onloadedmetadata=null;
     try{s.media.pause();if(s.type==='vn'){s.media.muted=true;s.media.currentTime=0}}catch{}
-    if(s.type==='vn'&&s.media.parentNode===preview)s.media.remove();preview.classList.remove('lmmp-has-video');
+    if(s.type==='vn'&&s.media.parentNode===preview)s.media.remove();preview.classList.remove('lmmp-has-video');preview.style.display='none';
     if(s.type==='voice'){try{s.media.removeAttribute('src');s.media.load()}catch{}}
     p.hidden=true;updateMessage(s);
     if(advance&&S.me?.id===s.uid&&S.cur===s.chatId)playNextVoice(s.id);
