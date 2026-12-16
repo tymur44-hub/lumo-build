@@ -34,7 +34,7 @@ const read=(a,b)=>{let i=prod.indexOf(a),j=prod.indexOf(b,i);assert(i>=0&&j>i,a)
  for(const width of [320,390,768,1024,1440,1920]){
   await page.setViewportSize({width,height:844});await draw();await page.waitForTimeout(220);
   const b=await bounds();console.log(width,JSON.stringify(b));
-  assert(b.metaCount===1);assert(Math.abs(b.time.center-b.view.center)<0.5,'views/time mismatch');assert(Math.abs(b.tip.center-b.reaction.center)<2,'reaction/lumens mismatch');assert(Math.abs(b.stats.center-b.tip.center)<2,'footer split');
+  assert(b.metaCount===1);assert(b.tip.right<=b.reaction.x+1,'lumens must be first');assert(Math.abs(b.time.center-b.view.center)<0.5,'views/time mismatch');assert(Math.abs(b.tip.center-b.reaction.center)<2,'reaction/lumens mismatch');assert(Math.abs(b.stats.center-b.tip.center)<2,'footer split');
   assert(b.row.right<=b.bubble.right+1&&b.stats.right<=b.row.right+1&&b.comment.y>=b.row.bottom-1);
  }
  await page.setViewportSize({width:320,height:844});await draw(8,150,1234567,true);await page.waitForTimeout(220);let b=await bounds();assert(Math.abs(b.time.center-b.view.center)<0.5);assert(b.stats.right<=b.row.right+1&&b.comment.y>=b.row.bottom-1);

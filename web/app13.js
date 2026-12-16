@@ -6778,7 +6778,7 @@ function lmChannelViewsMarkup(views,vShort){
 function lmChannelFooterHtml(m){
   const cached=m.id>0?window.lumoChannelPostMetrics?.(m.id):null;
   const tipKey=cached?` data-key="${Number(cached.tips)||0}"`:'',viewKey=cached?` data-key="${Number.isFinite(cached.views)&&cached.views>=0?cached.views:''}"`:'';
-  return `<div class="lxrow lm-channel-footer"><div class="lm-channel-actions">${reactsHtml(m)}<span class="lm-channel-tip-slot"${tipKey}>${cached?lmChannelTipMarkup(m.id,cached.tips,cached.gem):''}</span></div><div class="lm-channel-stats"><span class="lm-channel-views-slot"${viewKey}>${cached?lmChannelViewsMarkup(cached.views,cached.vShort):''}</span>${metaHtml(m,'lm-channel-time')}</div></div>`;
+  return `<div class="lxrow lm-channel-footer"><div class="lm-channel-actions"><span class="lm-channel-tip-slot"${tipKey}>${cached?lmChannelTipMarkup(m.id,cached.tips,cached.gem):''}</span>${reactsHtml(m)}</div><div class="lm-channel-stats"><span class="lm-channel-views-slot"${viewKey}>${cached?lmChannelViewsMarkup(cached.views,cached.vShort):''}</span>${metaHtml(m,'lm-channel-time')}</div></div>`;
 }
 function lmChannelDecorateFooter(b,id,tips,views,gem,vShort){
   let footer=b.querySelector(':scope > .lm-channel-footer');
@@ -6790,7 +6790,7 @@ function lmChannelDecorateFooter(b,id,tips,views,gem,vShort){
     footer=document.createElement('div');footer.className='lxrow lm-channel-footer';
     footer.innerHTML='<div class="lm-channel-actions"><span class="lm-channel-tip-slot"></span></div><div class="lm-channel-stats"><span class="lm-channel-views-slot"></span></div>';
     const actions=footer.querySelector('.lm-channel-actions'),stats=footer.querySelector('.lm-channel-stats');
-    if(reacts)actions.prepend(reacts);
+    if(reacts)actions.append(reacts);
     if(meta){meta.classList.remove('ov');meta.classList.add('lm-channel-time');stats.append(meta)}
     else {const m=findMsg(id);if(m)stats.insertAdjacentHTML('beforeend',metaHtml(m,'lm-channel-time'))}
     b.insertBefore(footer,b.querySelector(':scope > .lxcm'));
