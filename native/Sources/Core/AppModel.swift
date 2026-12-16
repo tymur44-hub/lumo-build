@@ -2290,6 +2290,15 @@ extension AppModel {
         messages["c1"] = texts.enumerated().map { i, t in
             Message(json: ["id": i + 1, "chat_id": "c1", "sender_id": t.0, "kind": "text", "body": t.1, "created_at": iso(t.2)])
         }
+        if mode == "bot" {
+            profiles[ann] = Profile(json: ["id": ann, "name": "Lumo Test Bot", "username": "testbot", "is_bot": true])
+            chats[0] = ChatItem(json: ["chat_id": "c1", "type": "private", "peer_id": ann, "peer_name": "Lumo Test Bot",
+                                      "peer_bot": true, "last_id": 6, "last_kind": "text", "last_body": "/help", "last_at": iso(60), "role": "member"])
+            botMenus[ann] = ["Открыть", "https://example.com"]
+            messages["c1"]?[5] = Message(json: ["id": 6, "chat_id": "c1", "sender_id": ann, "kind": "text",
+                "body": "Команды: /start и /help", "created_at": iso(60),
+                "meta": ["buttons": [[["text": "Помощь", "data": "help"], ["text": "Открыть", "web_app": "https://example.com"]]]]])
+        }
         hasMore["c1"] = false
         loggedIn = true
         if mode != "list" && mode != "incoming" && mode != "me" && mode != "edit" && mode != "privacy" { path = ["c1"] }

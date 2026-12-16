@@ -196,7 +196,8 @@ struct ChatView: View {
     }
 
     private var chatBody: some View {
-        VStack(spacing: 0) {
+        // Bound SwiftUI's deeply nested generic types at screen boundaries.
+        let base = AnyView(VStack(spacing: 0) {
             MiniPlayerBar(compact: true)
             if !peek { VoicePlaybackBar() }
             if chat?.type == "group", gcCount > 0 { GroupCallBanner(count: gcCount) { joinGroupCall(video: false) } }
@@ -223,7 +224,8 @@ struct ChatView: View {
             .overlay(alignment: .bottom) { if selecting { selectionBar } }
             }
         }
-        .overlay {
+        )
+        let overlays = AnyView(base.overlay {
             if confirmDelete { deleteOverlay }
         }
         .overlay {
@@ -254,8 +256,8 @@ struct ChatView: View {
         .sheet(isPresented: $showScheduled2) { ScheduledListSheet(chatId: chatId).environmentObject(model) }
         .sheet(isPresented: $showBubSheet) { BubbleColorSheet(chatId: chatId) }
         .onChange(of: model.messages[chatId]?.last?.id) { _ in checkFx() }
-        .animation(.easeOut(duration: 0.18), value: note.active)
-        .task(id: chatId) {
+        .animation(.easeOut(duration: 0.18), value: note.active))
+        let lifecycle = AnyView(overlays.task(id: chatId) {
             guard chat?.type == "group" else { return }
             while !Task.isCancelled {
                 let n = await model.groupCallCount(chatId)
@@ -338,7 +340,8 @@ struct ChatView: View {
             }
             return .systemAction
         })
-        .fullScreenCover(item: $imageURL) { ImageScreen(url: $0.url) }
+        )
+        return lifecycle.fullScreenCover(item: $imageURL) { ImageScreen(url: $0.url) }
         .fullScreenCover(item: $videoURL) { VideoScreen(url: $0.url) }
         .navigationDestination(isPresented: $showInfo) {
             ChatInfoView(chatId: chatId, onSearch: {
@@ -754,9 +757,9 @@ struct ChatView: View {
 
     // MARK: - лента
 
-    private var messagesList: some View {
+    private var messagesList: AnyView {
         let rows = feed
-        return ScrollViewReader { proxy in
+        return AnyView(ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 2) {
                     Color.clear.frame(height: 6).contentShape(Rectangle()).onTapGesture { if peek { onPeekExpand() } }.id("bottom")
@@ -893,7 +896,7 @@ struct ChatView: View {
                 withAnimation(Motion.snappy) { proxy.scrollTo(id, anchor: .center) }
                 Task { try? await Task.sleep(nanoseconds: 1_600_000_000); if highlight == id && !showSearch { highlight = nil } }
             }
-        }
+        })
     }
 
     @State private var restoreSpot: ChatScrollSpot?
@@ -1392,28 +1395,7 @@ struct ComposerView: View {
                         }
                         recordingBar
                     } else {
-                        if let peer = model.chat(chatId)?.peerId,
-                           let menu = model.botMenus[peer], menu.count == 2 {
-                            Button {
-                                focused = false
-                                model.miniApp = MiniAppReq(botId: peer, url: nil)
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "app")
-                                        .font(.system(size: 17, weight: .semibold))
-                                    Text("Открыть").font(.system(size: 14, weight: .semibold))
-                                        .lineLimit(1).minimumScaleFactor(0.8)
-                                }
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 10).frame(height: 36)
-                                .background(Color(hex: 0x008BEE), in: Capsule())
-                                .padding(3).frame(height: 44)
-                                .lumoGlass(Capsule(), interactive: true)
-                            }
-                            .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
-                            .accessibilityLabel("Открыть мини-приложение " + menu[0])
-                            .transition(.scale(scale: 0.9).combined(with: .opacity))
-                        }
+                        miniAppLauncher
                         Button { focused = false; showAttach = true } label: {
                             Image(systemName: "paperclip").font(.system(size: 20, weight: .semibold))
                                 .foregroundColor(Theme.text).frame(width: 44, height: 44)
@@ -1562,6 +1544,33 @@ struct ComposerView: View {
             }
             .ignoresSafeArea()
         }
+    }
+
+    private var miniAppLauncher: AnyView {
+        AnyView(Group {
+        if let peer = model.chat(chatId)?.peerId,
+           let menu = model.botMenus[peer], menu.count == 2 {
+            Button {
+                focused = false
+                model.miniApp = MiniAppReq(botId: peer, url: nil)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "app")
+                        .font(.system(size: 17, weight: .semibold))
+                    Text("Открыть").font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
+                .foregroundColor(.white)
+                .padding(.horizontal, 10).frame(height: 36)
+                .background(Color(hex: 0x008BEE), in: Capsule())
+                .padding(3).frame(height: 44)
+                .lumoGlass(Capsule(), interactive: true)
+            }
+            .buttonStyle(BouncyButtonStyle(drop: true, glass: false))
+            .accessibilityLabel("Открыть мини-приложение " + menu[0])
+            .transition(.scale(scale: 0.9).combined(with: .opacity))
+        }
+        })
     }
 
     private func context(_ m: Message) -> some View {

@@ -90,9 +90,17 @@ jobs:
           xcodebuild -project LumoNative.xcodeproj -scheme Lumo -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath build -clonedSourcePackagesDirPath spm \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            DEBUG_INFORMATION_FORMAT=dwarf-with-dsym CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build > build.log 2>&1 || { grep -E "error:" build.log | sort -u | head -30 | while IFS= read -r l; do echo "::error::${l}"; done; tail -n 60 build.log; exit 1; }
           test -d build/Build/Products/Release-iphoneos/Lumo.app
+
+      - name: Сохранить символы для диагностики вылетов
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lumo-dSYM-${{ github.run_number }}
+          path: native/build/Build/Products/Release-iphoneos/Lumo.app.dSYM
+          if-no-files-found: warn
+          retention-days: 30
 
       - name: Упаковать IPA
         run: |

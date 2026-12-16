@@ -388,8 +388,13 @@ struct MessageRow: View {
     static let quick = ["❤️", "👍", "😂", "😮", "😢", "🔥", "👏", "🎉"]
 
     var body: some View {
-        rowBody
-            .onAppear { reactionSnapshot = model.reactions[m.id] ?? [] }
+        AnyView(rowBody)
+            .onAppear {
+                reactionSnapshot = model.reactions[m.id] ?? []
+                if (model.demo == "chat" || model.demo == "bot"), m.id == 6 {
+                    NSLog("LUMODBG chat smoke row rendered: %@", model.demo ?? "")
+                }
+            }
             .onReceive(model.reactionChanges.filter { $0 == m.id }) { _ in
                 reactionSnapshot = model.reactions[m.id] ?? []
             }
@@ -551,21 +556,19 @@ struct MessageRow: View {
     }
 
     private var interactiveContent: some View {
-        Group {
-            if reactionsInBubble {
-                content
-            } else {
-                messageGestures(content)
-            }
-        }
+        // Erase the complex content type before applying gesture wrappers.
+        // Otherwise both conditional branches embed the full message tree.
+        let rendered = AnyView(content)
+        let interactive = reactionsInBubble ? rendered : messageGestures(rendered)
+        return interactive
         .task(id: m.id) { if m.id > 0 && !m.deleted { lumens.request(m.id, withComments: chat?.isChannel == true && lumens.linked(chat?.id) != nil) } }
         .scaleEffect(pressing ? 0.96 : 1)
     }
 
     // Only the message body owns these gestures. Reaction buttons are real siblings,
     // not a second overlay competing with the double tap / long press recognizers.
-    private func messageGestures<V: View>(_ view: V) -> some View {
-        view
+    private func messageGestures(_ view: AnyView) -> AnyView {
+        AnyView(view
             .contentShape(Rectangle())
             .onTapGesture(count: 2) {
                 guard !selecting, !m.deleted, m.id > 0 else { return }
@@ -579,7 +582,7 @@ struct MessageRow: View {
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 withAnimation(.easeOut(duration: 0.12)) { pressing = false }
                 onMenu(m)
-            })
+            }))
     }
 
     /// Свайп влево по сообщению — ответить
@@ -621,7 +624,7 @@ struct MessageRow: View {
             VStack(spacing: 5) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     BotButtonRowLayout {
-                        ForEach(row, id: \.self) { b in
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, b in
                             Button { model.botPress(m, b) } label: {
                                 Text(b.text).font(.system(size: 14, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
                                     .foregroundColor(Theme.a1).frame(maxWidth: .infinity).padding(.vertical, 9)
@@ -890,7 +893,7 @@ struct MessageRow: View {
         return timeOnBubble || m.kind == "image" || m.kind == "video"
     }
 
-    private func bubble<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+    private func bubble<C: View>(@ViewBuilder _ c: () -> C) -> AnyView {
         let big: CGFloat = 18, small: CGFloat = 8, tail: CGFloat = 6
         let shape: BubbleShape = mine
             ? BubbleShape(tl: big, tr: first ? big : small, bl: big, br: last ? tail : small)
@@ -904,10 +907,11 @@ struct MessageRow: View {
         // All channel media components use 250 pt; the enclosing post uses exactly that width plus its actual insets.
         let postWidth: CGFloat? = mediaPost ? 250 + (mediaOnly ? 5 : 22) : (showComments ? min(UIScreen.main.bounds.width * 0.78, 560) : nil)
         let stack = channel ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(CompactChatBubbleLayout())
-        return stack {
-                Group {
-                    if reactionsInBubble { messageGestures(c()) } else { c() }
-                }.padding(.horizontal, mediaOnly ? 2.5 : 11).padding(.top, mediaOnly ? 2.5 : 6).padding(.bottom, mediaOnly ? 2.5 : 6)
+        // Build the message once and keep the generic view graph bounded.
+        let body = AnyView(c())
+        let interactive = reactionsInBubble ? messageGestures(body) : body
+        return AnyView(stack {
+                interactive.padding(.horizontal, mediaOnly ? 2.5 : 11).padding(.top, mediaOnly ? 2.5 : 6).padding(.bottom, mediaOnly ? 2.5 : 6)
                 // реакции — внутри пузыря, как в Telegram
                 if hasReacts && reactionsInBubble {
                     Group {
@@ -939,7 +943,7 @@ struct MessageRow: View {
                 }
                 .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
             )
-            .opacity(m.pending ? 0.7 : 1)
+            .opacity(m.pending ? 0.7 : 1))
     }
 
     private func timeLine(onMedia: Bool) -> some View {
