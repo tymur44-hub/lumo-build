@@ -98,9 +98,11 @@ object MediaUtil {
 
     /** Открыть скачанный файл во внешнем приложении — резерв для неподдерживаемых форматов. */
     fun openLocal(ctx: Context, f: java.io.File) {
-        val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
-        val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
-        runCatching { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(u, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Открыть").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        runCatching {
+            val u = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+            val type = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+            ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW).setDataAndType(u, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Открыть").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
             .onFailure { ru.volshebnymir.lumo.core.AppModel.say("Нет приложения, чтобы открыть этот файл") }
     }
 

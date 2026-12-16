@@ -217,7 +217,7 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
             Modifier.fillMaxSize().graphicsLayer {
                 translationY = dragY
                 val s = 1f - (dragY / 3000f).coerceAtMost(0.25f)
-                scaleX = s*grow; scaleY = s*grow;shape=RoundedCornerShape(((1-grow)*40).dp);clip=grow<.99f
+                scaleX = s*grow; scaleY = s*grow;shape=RoundedCornerShape(((1f-grow).coerceIn(0f,1f)*40f).dp);clip=grow<.99f
             },update={it.resizeMode=if(fill)AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT}
         )
 

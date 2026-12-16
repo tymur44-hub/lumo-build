@@ -28,13 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import org.w3c.dom.Node
 import org.xml.sax.InputSource
 import ru.volshebnymir.lumo.core.AppModel
-import java.io.Closeable
 import java.io.File
 import java.io.StringReader
 import java.util.zip.ZipFile
@@ -60,32 +58,58 @@ fun DocumentViewerScreen(path: String, name: String) {
 @Composable
 private fun PdfDocumentPreview(file: File) {
     val path = file.absolutePath
-    var handle by remember(path) { mutableStateOf<PdfHandle?>(null) }
+    var pageCount by remember(path) { mutableStateOf<Int?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
     LaunchedEffect(path) {
-        val result = withContext(Dispatchers.IO) { runCatching { PdfHandle(file) } }
-        result.onSuccess { handle = it }.onFailure { error = it.message ?: "Не удалось открыть PDF" }
+        try {
+            pageCount = withContext(Dispatchers.IO) { withPdf(file) { it.pageCount } }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = "Не удалось открыть PDF" }
     }
-    DisposableEffect(handle) { onDispose { handle?.close() } }
-    val opened = handle
+    val count = pageCount
     when {
-        opened == null && error == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = P.a1) }
-        error != null -> Text(error ?: "Ошибка PDF", color = P.text, modifier = Modifier.padding(20.dp))
-        else -> {
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val density = androidx.compose.ui.platform.LocalDensity.current
-                val widthPx = with(density) { (maxWidth - 20.dp).roundToPx() }.coerceIn(320, 1800)
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(opened!!.pageCount) { index ->
-                        var bitmap by remember(path, index, widthPx) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-                        LaunchedEffect(opened, index, widthPx) { bitmap = opened.render(index, widthPx) }
-                        if (bitmap == null) {
-                            Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = P.a1)
+        error != null -> Text(error.orEmpty(), color = P.text, modifier = Modifier.padding(20.dp))
+        count == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = P.a1) }
+        count == 0 -> Text("В PDF нет страниц", color = P.text, modifier = Modifier.padding(20.dp))
+        else -> BoxWithConstraints(Modifier.fillMaxSize()) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val widthPx = with(density) { (maxWidth - 20.dp).roundToPx() }.coerceIn(320, 1800)
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(count) { index ->
+                    var bitmap by remember(path, index, widthPx) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+                    var failed by remember(path, index, widthPx) { mutableStateOf(false) }
+                    LaunchedEffect(path, index, widthPx) {
+                        try {
+                            bitmap = withContext(Dispatchers.IO) {
+                                withPdf(file) { renderer ->
+                                    renderer.openPage(index).use { page ->
+                                        require(page.width > 0 && page.height > 0)
+                                        // Bound both dimensions, including unusually tall pages.
+                                        val scale = minOf(widthPx.toFloat() / page.width, 2400f / page.height, 3f)
+                                        val width = (page.width * scale).toInt().coerceAtLeast(1)
+                                        val height = (page.height * scale).toInt().coerceAtLeast(1)
+                                        val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                                        image.eraseColor(android.graphics.Color.WHITE)
+                                        try {
+                                            page.render(image, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                            image.asImageBitmap()
+                                        } catch (e: Exception) {
+                                            image.recycle()
+                                            throw e
+                                        }
+                                    }
+                                }
                             }
-                        } else {
-                            Image(bitmap!!, null, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), contentScale = ContentScale.FillWidth)
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { failed = true }
+                    }
+                    val rendered = bitmap
+                    when {
+                        failed -> Text("Не удалось открыть страницу ${index + 1}", color = P.text, modifier = Modifier.padding(20.dp))
+                        rendered == null -> Box(Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = P.a1)
                         }
+                        else -> Image(rendered, null, Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), contentScale = ContentScale.FillWidth)
                     }
                 }
             }
@@ -93,32 +117,13 @@ private fun PdfDocumentPreview(file: File) {
     }
 }
 
-private class PdfHandle(file: File) : Closeable {
-    private val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-    private val renderer = PdfRenderer(descriptor)
-    private val mutex = Mutex()
-    val pageCount: Int get() = renderer.pageCount
-
-    suspend fun render(index: Int, targetWidth: Int): androidx.compose.ui.graphics.ImageBitmap? =
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val page = renderer.openPage(index)
-                try {
-                    val scale = (targetWidth.toFloat() / page.width).coerceIn(0.5f, 3f)
-                    val width = (page.width * scale).toInt().coerceAtLeast(1)
-                    val height = (page.height * scale).toInt().coerceAtLeast(1)
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    bitmap.eraseColor(android.graphics.Color.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    bitmap.asImageBitmap()
-                } finally { page.close() }
-            }
-        }
-
-    override fun close() {
-        runCatching { renderer.close() }
-        runCatching { descriptor.close() }
-    }
+// Each IO operation owns its renderer: screen disposal cannot close a renderer
+// while a lazy list is measuring or a background page render is in progress.
+private inline fun <T> withPdf(file: File, block: (PdfRenderer) -> T): T {
+    val descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    val renderer = try { PdfRenderer(descriptor) }
+    catch (e: Exception) { runCatching { descriptor.close() }; throw e }
+    return try { block(renderer) } finally { renderer.close() }
 }
 
 @Composable

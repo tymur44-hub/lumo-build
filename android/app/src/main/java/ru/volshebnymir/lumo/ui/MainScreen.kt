@@ -814,7 +814,7 @@ fun ChatPreviewMenu(c: ChatItem, folder: String = "all", fromBanner: Boolean = f
             Box(Modifier.align(Alignment.TopCenter).offset(y = top * (1f - expansion) + 10.dp * (1f - reveal))
                 .width(previewWidth + (maxWidth - previewWidth) * expansion).height(previewHeight + (maxHeight - previewHeight) * expansion)
                 .graphicsLayer { alpha = reveal }
-                .clip(RoundedCornerShape(30.dp * (1f - expansion))).background(p.chatBg)) {
+                .clip(RoundedCornerShape(30.dp * (1f - expansion).coerceIn(0f, 1f))).background(p.chatBg)) {
                 ChatScreen(c.id,preview = true,onPreviewClose = { if (!expanded) onClose() },onPreviewExpand = { expand() })
             }
             if (!fromBanner && expansion < 0.5f) Column(Modifier.align(Alignment.TopCenter)
