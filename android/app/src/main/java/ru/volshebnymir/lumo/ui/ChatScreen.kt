@@ -72,6 +72,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1127,23 +1128,9 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
                     else Text((m.fileSize?.let { Fmt.size(it) } ?: "Файл") + if (onPhone) " · на телефоне" else "", color = sub, fontSize = 12.5.sp)
                 }
             }
-            "call" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (m.isVideoCall) Icons.Filled.Videocam else Icons.Filled.Call, null, tint = fg, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(if (m.isVideoCall) "Видеозвонок" else "Звонок", color = fg, fontWeight = FontWeight.SemiBold)
-                    val st = m.metaStatus
-                    val d = m.duration
-                    Text(when {
-                        d > 0 -> Fmt.duration(d)
-                        st == "rejected" -> "Отклонён"
-                        st == "missed" || st == "ended" -> if (mine) "Нет ответа" else "Пропущенный"
-                        else -> if (mine) "Исходящий" else "Входящий"
-                    }, color = sub, fontSize = 13.sp)
-                }
-            }
+            "call" -> CallRecordContent(m, chat, mine, fg, sub)
         }
-        if (!m.deleted && !m.body.isNullOrEmpty() && m.kind != "sticker" && m.kind != "system" && !bigEmo) {
+        if (!m.deleted && !m.body.isNullOrEmpty() && m.kind != "sticker" && m.kind != "system" && m.kind != "call" && !bigEmo) {
             val cmdChat = if (!mine && m.senderId?.let { AppModel.profiles[it] }?.isBot == true) m.chatId else null
             val special = if (m.kind == "text") SpecialMsg.parse(m.body) else null
             if (m.kind == "text" && m.body == ru.volshebnymir.lumo.core.E2E.LOCKED) LockedMessage(m.chatId, fg, mine)
@@ -1155,20 +1142,11 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
         BotButtons(m, mine)
         val grp = if (chat?.isChannel == true) Lumens.linked(chat.id) else null
         LaunchedEffect(m.id) { if (m.id > 0 && !m.deleted && chat?.isSystemLumo != true) Lumens.request(m.id, grp != null) }
-        // время и галочки
-        val read = mine && chat != null && chat.othersReadAt != null && !chat.othersReadAt.before(m.createdAt)
-        Row(Modifier.align(Alignment.End).then(if (bare) Modifier.padding(top = 3.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 7.dp, vertical = 1.dp) else pad),
-            verticalAlignment = Alignment.CenterVertically) {
-            if (m.editedAt != null && !m.deleted) Text("изм. ", color = if (bare) Color.White else sub, fontSize = 11.sp)
-            if (chat?.isChannel == true) AppModel.msgViews[m.id]?.takeIf { it > 0 }?.let { v ->
-                Icon(Icons.Filled.Visibility, null, tint = if (bare) Color.White else sub, modifier = Modifier.size(13.dp))
-                Text(" " + viewsText(v) + "  ", color = if (bare) Color.White else sub, fontSize = 11.sp)
-            }
-            Text(Fmt.clock(m.createdAt), color = if (bare) Color.White else sub, fontSize = 11.sp)
-            if (mine && chat?.isChannel != true) {
-                Spacer(Modifier.width(3.dp))
-                androidx.compose.animation.AnimatedContent(if(m.pending) 0 else if(read) 2 else 1,transitionSpec={ (fadeIn(tween(180))+scaleIn(initialScale=0.7f)) togetherWith fadeOut(tween(130)) },label="receipt") { state -> Icon(when(state) { 0 -> Icons.Filled.Schedule; 2 -> Icons.Filled.DoneAll; else -> Icons.Filled.Done },null,tint=if(bare) Color.White else sub,modifier=Modifier.size(14.dp)) }
-            }
+        // Calls own their footer; other message kinds keep the existing timestamp row.
+        if (m.kind != "call" || m.deleted) {
+            BubbleMeta(m, chat, mine, sub,
+                modifier = Modifier.align(Alignment.End).then(if (bare) Modifier.padding(top = 3.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 7.dp, vertical = 1.dp) else pad),
+                bare = bare)
         }
         // комментарии внизу поста, как в Telegram: линия, аватарки последних комментаторов, «N комментариев», стрелка
         if (grp != null && m.id > 0 && !m.deleted && m.kind != "system" && !bare) {
@@ -1191,6 +1169,66 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
                 Spacer(Modifier.width(10.dp))
                 Text(if (n == 0) "Оставить комментарий" else "$n ${lumenCommentWord(n)}", color = tint, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 Icon(Icons.Filled.ChevronRight, null, tint = tint, modifier = Modifier.size(22.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun BubbleMeta(m: Message, chat: ChatItem?, mine: Boolean, sub: Color, modifier: Modifier = Modifier, bare: Boolean = false) {
+    val read = mine && chat != null && chat.othersReadAt != null && !chat.othersReadAt.before(m.createdAt)
+    Row(modifier,
+        verticalAlignment = Alignment.CenterVertically) {
+        if (m.editedAt != null && !m.deleted && m.kind != "call") Text("изм. ", color = if (bare) Color.White else sub, fontSize = 11.sp)
+        if (chat?.isChannel == true) AppModel.msgViews[m.id]?.takeIf { it > 0 }?.let { v ->
+            Icon(Icons.Filled.Visibility, null, tint = if (bare) Color.White else sub, modifier = Modifier.size(13.dp))
+            Text(" " + viewsText(v) + "  ", color = if (bare) Color.White else sub, fontSize = 11.sp)
+        }
+        Text(Fmt.clock(m.createdAt), color = if (bare) Color.White else sub, fontSize = 11.sp)
+        if (mine && chat?.isChannel != true) {
+            Spacer(Modifier.width(3.dp))
+            androidx.compose.animation.AnimatedContent(if(m.pending) 0 else if(read) 2 else 1,transitionSpec={ (fadeIn(tween(180))+scaleIn(initialScale=0.7f)) togetherWith fadeOut(tween(130)) },label="receipt") { state -> Icon(when(state) { 0 -> Icons.Filled.Schedule; 2 -> Icons.Filled.DoneAll; else -> Icons.Filled.Done },null,tint=if(bare) Color.White else sub,modifier=Modifier.size(14.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun CallRecordContent(m: Message, chat: ChatItem?, mine: Boolean, fg: Color, sub: Color) {
+    val p = P
+    val st = m.metaStatus
+    val ended = st == "ended"
+    val status = when {
+        ended -> if (mine) "Исходящий" else "Входящий"
+        st == "rejected" -> "Отклонённый"
+        mine -> "Отменённый"
+        else -> "Пропущенный"
+    }
+    val title = status + if (m.isVideoCall) " видеозвонок" else " звонок"
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Box(Modifier.size(38.dp).clip(CircleShape).background(if (ended) p.a1 else p.danger.copy(alpha = 0.85f)), contentAlignment = Alignment.Center) {
+            Icon(if (m.isVideoCall) Icons.Filled.Videocam else Icons.Filled.Call, null, tint = Color.White, modifier = Modifier.size(21.dp))
+        }
+        // Measure the actual title and footer, not a full-width spacer or an overlay.
+        // Each child is measured only once, including on narrow screens.
+        Layout(content = {
+            Text(title, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            if (ended) Text(Fmt.duration(m.duration), color = sub, fontSize = 12.5.sp, maxLines = 1)
+            else Spacer(Modifier.size(0.dp))
+            BubbleMeta(m, chat, mine, sub)
+        }) { children, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val titlePlace = children[0].measure(loose)
+            val metaPlace = children[2].measure(loose)
+            val gap = if (ended) 8.dp.roundToPx() else 0
+            val durPlace = children[1].measure(loose.copy(maxWidth = (loose.maxWidth - metaPlace.width - gap).coerceAtLeast(0)))
+            val w = maxOf(titlePlace.width, durPlace.width + gap + metaPlace.width).coerceIn(constraints.minWidth, constraints.maxWidth)
+            val footerHeight = maxOf(durPlace.height, metaPlace.height)
+            val footerTop = titlePlace.height + 2.dp.roundToPx()
+            val h = (footerTop + footerHeight).coerceIn(constraints.minHeight, constraints.maxHeight)
+            layout(w, h) {
+                titlePlace.placeRelative(0, 0)
+                durPlace.placeRelative(0, footerTop + (footerHeight - durPlace.height) / 2)
+                metaPlace.placeRelative((w - metaPlace.width).coerceAtLeast(0), footerTop + (footerHeight - metaPlace.height) / 2)
             }
         }
     }

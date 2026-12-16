@@ -209,6 +209,39 @@ private struct ChatTextTimeLayout: Layout {
     }
 }
 
+/// Two-line call details: width is based on the title or the real footer.
+private struct CallDetailsLayout: Layout {
+    private func measure(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (CGFloat, CGSize, CGSize, CGSize) {
+        let title = subviews[0].sizeThatFits(.unspecified)
+        let duration = subviews[1].sizeThatFits(.unspecified)
+        let meta = subviews[2].sizeThatFits(.unspecified)
+        let gap: CGFloat = duration.width > 0 ? 8 : 0
+        let natural = max(title.width, duration.width + gap + meta.width)
+        let width = max(1, min(natural, proposal.width ?? natural))
+        let titleSize = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        let durationSize = subviews[1].sizeThatFits(ProposedViewSize(width: max(0, width - gap - meta.width), height: nil))
+        return (width, titleSize, durationSize, meta)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 3 else { return .zero }
+        let (width, title, duration, meta) = measure(proposal, subviews)
+        return CGSize(width: width, height: title.height + 2 + max(duration.height, meta.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let (_, title, duration, meta) = measure(ProposedViewSize(width: bounds.width, height: nil), subviews)
+        let footerY = bounds.minY + title.height + 2 + max(duration.height, meta.height) / 2
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: title.width, height: title.height))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: footerY), anchor: .leading,
+                          proposal: ProposedViewSize(width: duration.width, height: duration.height))
+        subviews[2].place(at: CGPoint(x: bounds.maxX, y: footerY), anchor: .trailing,
+                          proposal: ProposedViewSize(width: meta.width, height: meta.height))
+    }
+}
+
 /// Wrap channel reactions instead of letting their intrinsic width stretch media or overlap metadata.
 private struct ChannelReactionLayout: Layout {
     private func arrange(_ subviews: Subviews, width: CGFloat?) -> (CGSize, [CGRect]) {
@@ -746,7 +779,9 @@ struct MessageRow: View {
                             }
                             HStack { Spacer(minLength: 0); timeLine(onMedia: false) }
                         }
-                    } else if let b = m.body, !b.isEmpty, m.kind != "call" {
+                    } else if m.kind == "call" {
+                        callRecord
+                    } else if let b = m.body, !b.isEmpty {
                         media
                         // время — в одной строке с концом текста (как на сайте), без лишней строки снизу
                         let isBot = (model.chat(m.chatId)?.peerBot == true) || (m.senderId.flatMap { model.profiles[$0]?.isBot } ?? false) || (model.chat(m.chatId)?.peerId.flatMap { model.profiles[$0]?.isBot } ?? false)
@@ -909,7 +944,7 @@ struct MessageRow: View {
 
     private func timeLine(onMedia: Bool) -> some View {
         HStack(spacing: 3) {
-            if m.editedAt != nil { Text("изм.").font(.system(size: 11)) }
+            if m.editedAt != nil && m.kind != "call" { Text("изм.").font(.system(size: 11)) }
             if chat?.isChannel == true, let v = model.msgViews[m.id], v > 0 {
                 Image(systemName: "eye").font(.system(size: 11))
                 Text(viewsText(v)).font(.system(size: 11.5)).padding(.trailing, 4)
@@ -986,23 +1021,36 @@ struct MessageRow: View {
         case "file":
             FileBubbleView(m: m, mine: mine)
         case "call":
-            let st = m.metaStatus ?? ""
-            let missed = st == "missed" || st == "rejected"
-            HStack(spacing: 10) {
-                Image(systemName: m.isVideoCall ? "video.fill" : "phone.fill")
-                    .frame(width: 38, height: 38)
-                    .background(Circle().fill(missed ? Theme.danger.opacity(0.85) : (mine ? Color.white.opacity(0.2) : Theme.a1)))
-                    .foregroundColor(.white)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(callTitle(st)).font(.system(size: 15, weight: .semibold))
-                    if st == "ended" { Text(Fmt.duration(m.duration)).font(.caption).opacity(0.75) }
-                }
-                .foregroundColor(mine ? .white : Theme.text)
-            }
+            callRecord
         default:
             EmptyView()
         }
         }
+    }
+
+    private var callRecord: some View {
+        let st = m.metaStatus ?? ""
+        let failed = st != "ended"
+        return HStack(alignment: .center, spacing: 9) {
+            Image(systemName: m.isVideoCall ? "video.fill" : "phone.fill")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(failed ? Theme.danger.opacity(0.85) : Theme.a1))
+                .fixedSize()
+            CallDetailsLayout {
+                Text(callTitle(st))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(mine ? .white : Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(st == "ended" ? Fmt.duration(m.duration) : "")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(mine ? .white.opacity(0.75) : Theme.muted)
+                    .lineLimit(1)
+                timeLine(onMedia: false)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func callTitle(_ st: String) -> String {
