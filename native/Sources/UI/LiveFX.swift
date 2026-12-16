@@ -69,8 +69,6 @@ struct ReactionChip: View {
         if ghost {
             // The measuring copy has no Canvas, timeline or animation at all.
             Color.clear.frame(width: 18, height: 18)
-        } else if LiveEmoji.supports(emoji) {
-            LiveEmojiView(emoji: emoji, size: 20, frozen: true).frame(width: 18, height: 18)
         } else {
             Text(emoji).font(.system(size: 16)).frame(width: 18, height: 18)
         }
@@ -91,16 +89,16 @@ struct ReactionChip: View {
                 ? (mine ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.22)))
                 : (mine ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.a1.opacity(0.13)))))
         }
-        .buttonStyle(BouncyButtonStyle(drop: !ghost))
+        .buttonStyle(.plain)
         .overlay { if activeBurst && !ghost { EmojiBurst(emoji: emoji).id(burst).allowsHitTesting(false) } }
-        .animation(ghost || reducedMotion ? nil : .easeOut(duration: 0.16), value: count)
+        .animation(nil, value: count)
         .animation(ghost || reducedMotion ? nil : .spring(response: 0.24, dampingFraction: 0.75), value: pop)
         .task(id: burst) {
             guard activeBurst else { return }
             try? await Task.sleep(nanoseconds: 180_000_000)
             guard !Task.isCancelled else { return }
             pop = false
-            try? await Task.sleep(nanoseconds: 650_000_000)
+            try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
             activeBurst = false
         }
@@ -123,10 +121,6 @@ struct ReactionChip: View {
 struct EmojiBurst: View {
     let emoji: String
     @State private var go = false
-    private let parts: [(angle: Double, dist: CGFloat, size: CGFloat, spin: Double, delay: Double)] = (0..<5).map { i in
-        let a = Double(i) / 5 * 2 * .pi + Double.random(in: -0.25...0.25)
-        return (a, CGFloat.random(in: 34...58), CGFloat.random(in: 11...17), Double.random(in: -50...50), Double.random(in: 0...0.06))
-    }
 
     var body: some View {
         ZStack {
@@ -135,17 +129,8 @@ struct EmojiBurst: View {
                 .scaleEffect(go ? 2.1 : 0.6)
                 .offset(y: go ? -46 : 0)
                 .opacity(go ? 0 : 1)
-                .animation(.timingCurve(0.2, 0.9, 0.3, 1, duration: 0.85), value: go)
-            ForEach(parts.indices, id: \.self) { i in
-                let p = parts[i]
-                Text(emoji).font(.system(size: p.size))
-                    .scaleEffect(go ? 0.55 : 1.15)
-                    .rotationEffect(.degrees(go ? p.spin : 0))
-                    .offset(x: go ? cos(p.angle) * p.dist : 0,
-                            y: go ? sin(p.angle) * p.dist - 14 : 0)   // чуть вверх, как в Telegram
-                    .opacity(go ? 0 : 1)
-                    .animation(.timingCurve(0.15, 0.85, 0.35, 1, duration: 0.75).delay(p.delay), value: go)
-            }
+                .animation(.timingCurve(0.2, 0.9, 0.3, 1, duration: 0.48), value: go)
+
         }
         .onAppear { DispatchQueue.main.async { go = true } }
     }

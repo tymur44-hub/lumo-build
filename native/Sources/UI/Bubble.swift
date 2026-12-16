@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 private struct ChatSearchTermKey: EnvironmentKey { static let defaultValue = "" }
@@ -344,6 +345,8 @@ struct MessageRow: View {
     @State private var swipeActive = false
     @State private var noteText: String?
     @State private var rowTextCache = RowTextCache()
+    @State private var reactionSnapshot: [Reaction]?
+    private var messageReactions: [Reaction] { reactionSnapshot ?? model.reactions[m.id] ?? [] }
 
     private var mine: Bool { m.senderId == model.myId }
     private var isGroup: Bool { chat?.type == "group" }
@@ -352,6 +355,15 @@ struct MessageRow: View {
     static let quick = ["❤️", "👍", "😂", "😮", "😢", "🔥", "👏", "🎉"]
 
     var body: some View {
+        rowBody
+            .onAppear { reactionSnapshot = model.reactions[m.id] ?? [] }
+            .onReceive(model.reactionChanges.filter { $0 == m.id }) { _ in
+                reactionSnapshot = model.reactions[m.id] ?? []
+            }
+            .onChange(of: model.myId) { _ in reactionSnapshot = model.reactions[m.id] ?? [] }
+    }
+
+    @ViewBuilder private var rowBody: some View {
         if m.kind == "gift" {
             GiftMessageCard(m: m, chat: chat)
         } else if m.kind == "capsule" {
@@ -506,35 +518,35 @@ struct MessageRow: View {
     }
 
     private var interactiveContent: some View {
-        content
-        .task(id: m.id) { if m.id > 0 && !m.deleted { lumens.request(m.id, withComments: chat?.isChannel == true && lumens.linked(chat?.id) != nil) } }
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2) { Task { await model.react(m, "❤️") } }
-        .scaleEffect(pressing ? 0.96 : 1)
-        .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 14, pressing: { p in
-            guard !selecting, !m.deleted, m.id > 0 else { return }
-            withAnimation(.easeOut(duration: 0.18)) { pressing = p }
-        }, perform: {
-            guard !selecting, !m.deleted, m.id > 0 else { return }
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            withAnimation(.easeOut(duration: 0.12)) { pressing = false }
-            onMenu(m)
-        })
-        // настоящие реакции — поверх места, оставленного в пузыре, и вне его жестов
-        .overlayPreferenceValue(ReactAnchorKey.self) { a in
-            GeometryReader { g in
-                if let a = a {
-                    let r = g[a]
-                    if chat?.isChannel == true {
-                        reactionsRow.frame(width: r.width, height: r.height, alignment: .topLeading)
-                            .position(x: r.midX, y: r.midY)
-                    } else {
-                        reactionsRow.fixedSize().frame(width: r.width, height: r.height, alignment: .leading)
-                            .position(x: r.midX, y: r.midY)
-                    }
-                }
+        Group {
+            if reactionsInBubble {
+                content
+            } else {
+                messageGestures(content)
             }
         }
+        .task(id: m.id) { if m.id > 0 && !m.deleted { lumens.request(m.id, withComments: chat?.isChannel == true && lumens.linked(chat?.id) != nil) } }
+        .scaleEffect(pressing ? 0.96 : 1)
+    }
+
+    // Only the message body owns these gestures. Reaction buttons are real siblings,
+    // not a second overlay competing with the double tap / long press recognizers.
+    private func messageGestures<V: View>(_ view: V) -> some View {
+        view
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                guard !selecting, !m.deleted, m.id > 0 else { return }
+                Task { await model.react(m, "❤️") }
+            }
+            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 14, pressing: { p in
+                guard !selecting, !m.deleted, m.id > 0 else { return }
+                withAnimation(.easeOut(duration: 0.12)) { pressing = p }
+            }, perform: {
+                guard !selecting, !m.deleted, m.id > 0 else { return }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                withAnimation(.easeOut(duration: 0.12)) { pressing = false }
+                onMenu(m)
+            })
     }
 
     /// Свайп влево по сообщению — ответить
@@ -634,12 +646,8 @@ struct MessageRow: View {
     }
 
     private var channelLumen: Bool { chat?.isChannel == true && m.id > 0 && !m.deleted }
-    @ViewBuilder private var reactionsRow: some View { reactions(ghost: false) }
-
-    /// ghost — невидимая копия внутри пузыря (держит место); настоящие плашки рисуются поверх,
-    /// вне жестов пузыря (двойное нажатие / удержание), иначе нажатие на реакцию не доходило
-    @ViewBuilder private func reactions(ghost: Bool) -> some View {
-        let list = model.reactions[m.id] ?? []
+    @ViewBuilder private var reactionsRow: some View {
+        let list = messageReactions
         if !list.isEmpty || channelLumen {
             // Stable positions: the counter must not move chips around when somebody reacts.
             let groups = Dictionary(grouping: list, by: { $0.emoji }).sorted { $0.key < $1.key }
@@ -648,20 +656,18 @@ struct MessageRow: View {
                 if channelLumen {
                     LumenReactChip(count: lumens.tips[m.id] ?? 0) { lumenSheet = true }
                         .overlay(alignment: .topTrailing) {
-                            if !ghost {
-                                Image(systemName: "sparkle").font(.system(size: 7)).foregroundStyle(Theme.a2)
-                                    .offset(x: 2,y: -2).allowsHitTesting(false)
-                            }
+                            Image(systemName: "sparkle").font(.system(size: 7)).foregroundStyle(Theme.a2)
+                                .offset(x: 2,y: -2).allowsHitTesting(false)
                         }
                 }
                 ForEach(groups, id: \.key) { e, rs in
-                    ReactionChip(mid: m.id, emoji: e, count: rs.count, mine: rs.contains { $0.userId == model.myId }, onAccent: mine && reactionsInBubble, ghost: ghost) {
+                    ReactionChip(mid: m.id, emoji: e, count: rs.count, mine: rs.contains { $0.userId == model.myId }, onAccent: mine && reactionsInBubble) {
                         Task { await model.react(m, e) }
                     }
-                    .transition(ghost ? .identity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.opacity)
                 }
             }
-            .animation(ghost ? nil : .easeOut(duration: 0.17), value: groups.map { $0.key })
+            // No implicit layout animation on the whole row; only the tapped chip animates.
         }
     }
 
@@ -845,7 +851,7 @@ struct MessageRow: View {
 
     /// есть реакции внутри пузыря — время уезжает в строку реакций, в правый нижний угол (как в Telegram)
     private var timeInReacts: Bool {
-        guard reactionsInBubble, (!(model.reactions[m.id] ?? []).isEmpty || channelLumen) else { return false }
+        guard reactionsInBubble, (!messageReactions.isEmpty || channelLumen) else { return false }
         return timeOnBubble || m.kind == "image" || m.kind == "video"
     }
 
@@ -857,27 +863,27 @@ struct MessageRow: View {
         // фото и видео без подписи — тонкая рамка, как в Telegram
         let mediaOnly = (m.kind == "image" || m.kind == "video") && (m.body ?? "").isEmpty && m.replyTo == nil
             && (m.forwardedFrom ?? "").isEmpty && !(first && !mine && isGroup) && m.meta["story"] == nil
-        let hasReacts = !(model.reactions[m.id] ?? []).isEmpty || channelLumen
+        let hasReacts = !messageReactions.isEmpty || channelLumen
         let channel = chat?.isChannel == true
         let mediaPost = channel && (m.kind == "image" || m.kind == "video") && m.parts.isEmpty
         // All channel media components use 250 pt; the enclosing post uses exactly that width plus its actual insets.
         let postWidth: CGFloat? = mediaPost ? 250 + (mediaOnly ? 5 : 22) : (showComments ? min(UIScreen.main.bounds.width * 0.78, 560) : nil)
         let stack = channel ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(CompactChatBubbleLayout())
         return stack {
-                c().padding(.horizontal, mediaOnly ? 2.5 : 11).padding(.top, mediaOnly ? 2.5 : 6).padding(.bottom, mediaOnly ? 2.5 : 6)
+                Group {
+                    if reactionsInBubble { messageGestures(c()) } else { c() }
+                }.padding(.horizontal, mediaOnly ? 2.5 : 11).padding(.top, mediaOnly ? 2.5 : 6).padding(.bottom, mediaOnly ? 2.5 : 6)
                 // реакции — внутри пузыря, как в Telegram
                 if hasReacts && reactionsInBubble {
                     Group {
                         if channel && timeInReacts {
                             ChannelPostMetaLayout {
-                                reactions(ghost: true).opacity(0).allowsHitTesting(false)
-                                    .anchorPreference(key: ReactAnchorKey.self, value: .bounds) { $0 }
+                                reactionsRow
                                 timeLine(onMedia: false)
                             }
                         } else {
                             HStack(alignment: .bottom, spacing: 6) {
-                                reactions(ghost: true).opacity(0).allowsHitTesting(false)
-                                    .anchorPreference(key: ReactAnchorKey.self, value: .bounds) { $0 }
+                                reactionsRow
                                 if timeInReacts {
                                     Spacer(minLength: 4)
                                     timeLine(onMedia: false).fixedSize()
@@ -1013,11 +1019,6 @@ func viewsText(_ n: Int) -> String {
 }
 
 
-/// где внутри пузыря лежат реакции
-struct ReactAnchorKey: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? = nil
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) { value = value ?? nextValue() }
-}
 
 
 /// Сообщение, которое это устройство не смогло расшифровать: понятное объяснение и кнопка «Запросить ключ заново»

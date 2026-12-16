@@ -671,79 +671,98 @@ struct ChatView: View {
     private func menuOverlay(_ m: Message) -> some View {
         let mine = m.senderId == model.myId
         let acts = actions(m)
-        return ZStack {
-            Color.black.opacity(0.42).ignoresSafeArea()
-                .onTapGesture { closeMenu() }
-            ScrollView(showsIndicators: false) {
+        let album = feed.first(where: { $0.message.id == m.id })?.album ?? []
+        return GeometryReader { geo in
+            let height = max(1, geo.size.height - 24)
+            let reactionHeight: CGFloat = menuReactions.isEmpty ? 0 : 52
+            let available = max(1, height - reactionHeight - 20)
+            let actionsHeight = min(available * 0.48, CGFloat(54 + acts.count * 52))
+            let previewHeight = max(1, available - actionsHeight)
+            ZStack {
+                Color.black.opacity(0.42).ignoresSafeArea()
+                    .onTapGesture { closeMenu() }
                 VStack(alignment: mine ? .trailing : .leading, spacing: 10) {
-                    Spacer(minLength: 0)
-                    // реакции
                     if !menuReactions.isEmpty {
-                    HStack(spacing: 2) {
-                        ForEach(menuReactions, id: \.self) { e in
-                            Button {
-                                closeMenu()
-                                Task { await model.react(m, e) }
-                            } label: {
-                                Text(e).font(.system(size: 26)).frame(width: 38, height: 42)
-                            }
-                            .buttonStyle(BouncyButtonStyle())
-                        }
-                    }
-                    .padding(.horizontal, 6)
-                    .background(Capsule().fill(Theme.panel))
-                    .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
-                    }
-                    // само сообщение
-                    MessageRow(m: m, chat: chat, first: true, last: true,
-                               onReply: { _ in }, onEdit: { _ in }, onForward: { _ in },
-                               onImage: { _ in }, onVideo: { _ in }, onReport: { _ in }, swipeEnabled: false)
-                        .allowsHitTesting(false)
-                        .frame(maxHeight: 360, alignment: .top)
-                        .clipped()
-                    // действия — как в Telegram: время сверху, значки слева, «Выбрать» отдельно снизу
-                    VStack(spacing: 0) {
-                        menuHeader(m)
-                        Divider().overlay(Theme.line)
-                        ForEach(Array(acts.enumerated()), id: \.offset) { i, a in
-                            if a.separated { Divider().overlay(Theme.line).padding(.vertical, 4) }
-                            Button {
-                                closeMenu()
-                                a.run()
-                            } label: {
-                                HStack(spacing: 16) {
-                                    Image(systemName: a.icon).font(.system(size: 19)).frame(width: 26)
-                                    Text(a.title).font(.system(size: 17))
-                                    Spacer()
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 2) {
+                                ForEach(menuReactions, id: \.self) { e in
+                                    Button {
+                                        closeMenu()
+                                        Task { await model.react(m, e) }
+                                    } label: {
+                                        Text(e).font(.system(size: 26)).frame(width: 36, height: 42)
+                                    }.buttonStyle(.plain)
                                 }
-                                .foregroundColor(a.destructive ? Theme.danger : Theme.text)
-                                .padding(.horizontal, 18).frame(height: 48)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(RowButtonStyle())
+                            }.padding(.horizontal, 6)
                         }
+                        .frame(width: min(max(1, geo.size.width - 20), CGFloat(menuReactions.count * 38 + 12)), height: 46)
+                        .background(Capsule().fill(Theme.panel))
                     }
-                    .padding(.vertical, 4)
-                    .frame(width: 260)
-                    .background(
-                        RoundedRectangle(cornerRadius: 26)
-                            .fill(Theme.panel)
-                            .overlay(RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [Theme.a2.opacity(0.10), Theme.a1.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-                    )
-                    .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.25), lineWidth: 0.8))
-                    .clipShape(RoundedRectangle(cornerRadius: 26))
-                    .shadow(color: .black.opacity(0.2), radius: 18, y: 6)
+                    // No hard crop: short messages keep their natural size; long messages scroll
+                    // independently of the reaction strip and the action menu.
+                    ViewThatFits(in: .vertical) {
+                        menuMessagePreview(m, album: album).fixedSize(horizontal: false, vertical: true)
+                        ScrollView(showsIndicators: true) {
+                            menuMessagePreview(m, album: album).fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxHeight: previewHeight)
+                    }
+                    .frame(maxHeight: previewHeight)
+                    ViewThatFits(in: .vertical) {
+                        menuActionCard(m, acts: acts).fixedSize(horizontal: false, vertical: true)
+                        ScrollView(showsIndicators: true) {
+                            menuActionCard(m, acts: acts).fixedSize(horizontal: false, vertical: true)
+                        }.frame(width: 260, height: actionsHeight)
+                    }
+                    .frame(maxHeight: actionsHeight)
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 24)
-                .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
-                .frame(minHeight: UIScreen.main.bounds.height * 0.75, alignment: .center)
-                // нажатие на пустое место (и на само сообщение) — закрыть меню
-                .contentShape(Rectangle())
-                .onTapGesture { closeMenu() }
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: mine ? .trailing : .leading)
             }
         }
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        .transition(.opacity)
+    }
+
+    private func menuMessagePreview(_ m: Message, album: [Message]) -> some View {
+        MessageRow(m: m, chat: chat, first: true, last: true, album: album,
+                   onReply: { _ in }, onEdit: { _ in }, onForward: { _ in },
+                   onImage: { _ in }, onVideo: { _ in }, onReport: { _ in }, swipeEnabled: false)
+            .allowsHitTesting(false)
+    }
+
+    private func menuActionCard(_ m: Message, acts: [MsgAction]) -> some View {
+        VStack(spacing: 0) {
+            menuHeader(m)
+            Divider().overlay(Theme.line)
+            ForEach(Array(acts.enumerated()), id: \.offset) { i, a in
+                if a.separated { Divider().overlay(Theme.line).padding(.vertical, 4) }
+                Button {
+                    closeMenu()
+                    a.run()
+                } label: {
+                    HStack(spacing: 16) {
+                        Image(systemName: a.icon).font(.system(size: 19)).frame(width: 26)
+                        Text(a.title).font(.system(size: 17))
+                        Spacer()
+                    }
+                    .foregroundColor(a.destructive ? Theme.danger : Theme.text)
+                    .padding(.horizontal, 18).frame(height: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(RowButtonStyle())
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(width: 260)
+        .background(
+            RoundedRectangle(cornerRadius: 26)
+                .fill(Theme.panel)
+                .overlay(RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [Theme.a2.opacity(0.10), Theme.a1.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+        )
+        .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.25), lineWidth: 0.8))
+        .clipShape(RoundedRectangle(cornerRadius: 26))
+        .shadow(color: .black.opacity(0.2), radius: 18, y: 6)
     }
 
     // MARK: - лента

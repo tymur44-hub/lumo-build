@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import Contacts
 import UIKit
 import AudioToolbox
@@ -89,7 +90,8 @@ final class AppModel: ObservableObject {
     @Published var contactPhotos: [String: String] = [:]
     @Published var blockedByMe: Set<String> = []
     @Published var blockedMe: Set<String> = []
-    @Published var reactions: [Int: [Reaction]] = [:]
+    private(set) var reactions: [Int: [Reaction]] = [:]
+    let reactionChanges = PassthroughSubject<Int, Never>()
     private var reactionRevision: [Int: UUID] = [:]
     private var pendingReactions: [Int: Int] = [:]
 
@@ -104,6 +106,13 @@ final class AppModel: ObservableObject {
         guard !sameReactions(reactions[id] ?? [], list) else { return }
         reactionRevision[id] = UUID()
         reactions[id] = list
+        reactionChanges.send(id)
+    }
+
+    private func replaceReactions(_ next: [Int: [Reaction]]) {
+        let changed = Set(reactions.keys).union(next.keys).filter { !sameReactions(reactions[$0] ?? [], next[$0] ?? []) }
+        reactions = next
+        for id in changed { reactionChanges.send(id) }
     }
     /// Удалённые только у меня
     var hidden = Set<Int>()
@@ -489,7 +498,7 @@ final class AppModel: ObservableObject {
         chats = []
         chatsLoaded = false
         messages = [:]
-        reactions = [:]; reactionRevision = [:]; pendingReactions = [:]
+        replaceReactions([:]); reactionRevision = [:]; pendingReactions = [:]
         path = []
         contacts = []
         aliases = [:]
@@ -1528,7 +1537,7 @@ final class AppModel: ObservableObject {
                 if let rr = LocalCache.loadRows("react_" + chatId) {
                     var map = reactions
                     for r in rr { var x = Reaction(json: r); x.extra = r.bool("extra"); if map[x.messageId]?.contains(x) != true { map[x.messageId, default: []].append(x) } }
-                    reactions = map
+                    replaceReactions(map)
                 }
             }
         }
@@ -1595,7 +1604,7 @@ final class AppModel: ObservableObject {
                     let next = fetched[id] ?? []
                     if !sameReactions(map[id] ?? [], next) { map[id] = next; reactionRevision[id] = UUID(); changed = true }
                 }
-                if changed { reactions = map }
+                if changed { replaceReactions(map) }
                 if !older && ids.allSatisfy({ !pendingAtStart.contains($0) && (pendingReactions[$0] ?? 0) == 0 }) {
                     let cached: [JSON] = ids.flatMap { id in
                         (map[id] ?? []).map { r in ["message_id": r.messageId, "user_id": r.userId, "emoji": r.emoji, "extra": r.extra] as JSON }
