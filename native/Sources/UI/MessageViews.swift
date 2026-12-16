@@ -33,7 +33,7 @@ struct VoiceView: View {
                         if Listened.unheard(m, mine: mine) { UnheardDot(mine: mine) }
                         if isCurrent {
                             Button { player.cycleSpeed() } label: {
-                                Text(player.speed == 1.5 ? "1.5×" : player.speed == 2 ? "2×" : "1×").font(.system(size: 11, weight: .semibold)).foregroundColor(mine ? .white : Theme.a1)
+                                Text(player.speed == 1.25 ? "1,25×" : player.speed == 1.5 ? "1,5×" : player.speed == 2 ? "2×" : "1×").font(.system(size: 11, weight: .semibold)).foregroundColor(mine ? .white : Theme.a1)
                                     .padding(.horizontal, 6).padding(.vertical, 3).background((mine ? Color.white : Theme.a1).opacity(0.13), in: Capsule())
                             }.buttonStyle(.plain).accessibilityLabel("Скорость голосового")
                         }
@@ -282,7 +282,7 @@ struct VideoNoteView: View {
         .contentShape(Circle())
         .onTapGesture {
             if mp.messageId == message.id, mp.player != nil { mp.toggle() }
-            else { mp.play(url, messageId: message.id, chatId: message.chatId, inline: true); onPlay?() }
+            else { mp.play(url, messageId: message.id, chatId: message.chatId, senderId: message.senderId, inline: true); onPlay?() }
         }
         .onReceive(mp.$player) { p in
             let selected = mp.messageId == message.id ? p : nil
@@ -406,12 +406,17 @@ final class MiniNotePlayer: ObservableObject {
     @Published var inlineVisible = false
     private(set) var messageId: Int?
     private(set) var chatId: String?
+    private(set) var senderId: String?
+    @Published private(set) var speed: Float = 1
+    private var speedKey: String { "lm_voice_speed_" + (AppModel.shared.myId ?? "local") }
     private var observer: Any?
     private var endObs: NSObjectProtocol?
 
-    func play(_ url: URL, messageId: Int? = nil, chatId: String? = nil, inline: Bool = false) {
+    func play(_ url: URL, messageId: Int? = nil, chatId: String? = nil, senderId: String? = nil, inline: Bool = false) {
         stop()
-        self.messageId = messageId; self.chatId = chatId; self.inlineVisible = inline
+        self.messageId = messageId; self.chatId = chatId; self.senderId = senderId; self.inlineVisible = inline
+        let saved = UserDefaults.standard.float(forKey: speedKey)
+        speed = [Float(1), 1.25, 1.5, 2].contains(saved) ? saved : 1
         AudioPlayer.shared.stop()
         if AudioManager.shared.playing { AudioManager.shared.pause() }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
@@ -430,12 +435,24 @@ final class MiniNotePlayer: ObservableObject {
         paused = false
         progress = 0
         withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { player = p }
-        p.play()
+        p.playImmediately(atRate: speed)
     }
 
     func toggle() {
         guard let p = player else { return }
-        if !paused { p.pause(); paused = true } else { p.play(); paused = false }
+        if !paused { p.pause(); paused = true } else { p.playImmediately(atRate: speed); paused = false }
+    }
+
+    func cycleSpeed() {
+        speed = speed == 1 ? 1.25 : speed == 1.25 ? 1.5 : speed == 1.5 ? 2 : 1
+        UserDefaults.standard.set(speed, forKey: speedKey)
+        if !paused { player?.rate = speed }
+    }
+
+    func seek(_ fraction: Double) {
+        guard let p = player, let d = p.currentItem?.duration.seconds, d.isFinite, d > 0 else { return }
+        let f = min(1, max(0, fraction))
+        p.seek(to: CMTime(seconds: d * f, preferredTimescale: 600)); progress = f
     }
 
     func stop() {
@@ -445,7 +462,7 @@ final class MiniNotePlayer: ObservableObject {
         endObs = nil
         player?.pause()
         withAnimation(.easeOut(duration: 0.2)) { player = nil }
-        progress = 0; paused = false; inlineVisible = false; messageId = nil; chatId = nil
+        progress = 0; paused = false; inlineVisible = false; messageId = nil; chatId = nil; senderId = nil
     }
 }
 
@@ -455,7 +472,7 @@ struct MiniNoteOverlay: View {
     @State private var drag: CGFloat = 0
 
     var body: some View {
-        if let p = mp.player, model.loggedIn, !mp.inlineVisible || model.tab != .chats || model.path.last != mp.chatId {
+        if let p = mp.player, model.loggedIn, model.tab != .chats {
             ZStack(alignment: .topTrailing) {
                 ZStack {
                     PlayerLayerView(player: p)
@@ -501,50 +518,65 @@ struct MiniNoteOverlay: View {
 struct VoicePlaybackBar: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var audio = AudioPlayer.shared
+    @ObservedObject private var note = MiniNotePlayer.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var excludingChat: String? = nil
     var inFolders = false
-    private var visible: Bool { audio.currentId != nil && audio.chatId != nil && audio.chatId != excludingChat && model.loggedIn }
+    private var isVideo: Bool { note.player != nil && note.messageId != nil }
+    private var activeId: Int? { isVideo ? note.messageId : audio.currentId }
+    private var activeChat: String? { isVideo ? note.chatId : audio.chatId }
+    private var activeSender: String? { isVideo ? note.senderId : audio.senderId }
+    private var playing: Bool { isVideo ? !note.paused : audio.playing }
+    private var speed: Float { isVideo ? note.speed : audio.speed }
+    private var progress: Double { isVideo ? note.progress : audio.progress }
+    private var visible: Bool { activeId != nil && activeChat != nil && activeChat != excludingChat && model.loggedIn }
+    private func toggle() { if isVideo { note.toggle() } else if audio.playing { audio.pause() } else { audio.resume() } }
+    private func close() { if isVideo { note.stop() } else { audio.stop() } }
+    private func cycle() { if isVideo { note.cycleSpeed() } else { audio.cycleSpeed() } }
+    private func seek(_ f: Double) { if isVideo { note.seek(f) } else { audio.seek(f) } }
 
     var body: some View {
         VStack(spacing: 0) {
-            if visible, let id = audio.currentId, let chat = audio.chatId {
+            if visible, let id = activeId, let chat = activeChat {
                 VStack(spacing: 0) {
                     if inFolders { Rectangle().fill(Theme.line).frame(height: 0.5) }
                     ZStack(alignment: .bottomLeading) {
                         HStack(spacing: 2) {
-                            Button { audio.playing ? audio.pause() : audio.resume() } label: {
-                                Image(systemName: audio.playing ? "pause.fill" : "play.fill")
+                            if isVideo, let p = note.player, !note.inlineVisible || model.path.last != chat {
+                                PlayerLayerView(player: p).frame(width: 34, height: 34).clipShape(Circle()).allowsHitTesting(false)
+                            }
+                            Button { toggle() } label: {
+                                Image(systemName: playing ? "pause.fill" : "play.fill")
                                     .font(.system(size: 19, weight: .bold)).foregroundColor(Theme.text)
                                     .frame(width: 44, height: 44)
-                            }.buttonStyle(.plain).accessibilityLabel(audio.playing ? "Пауза" : "Продолжить")
+                            }.buttonStyle(.plain).accessibilityLabel(playing ? "Пауза" : "Продолжить")
                             Button {
                                 model.pendingJump = id
-                                model.open(chat)
+                                if model.tab != .chats || model.path.last != chat { model.open(chat) }
                             } label: {
                                 VStack(spacing: 2) {
-                                    Text(model.displayName(audio.senderId)).font(.system(size: 14, weight: .medium)).foregroundColor(Theme.text).lineLimit(1)
-                                    Text("Голосовое сообщение").font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1)
+                                    Text(model.displayName(activeSender)).font(.system(size: 14, weight: .medium)).foregroundColor(Theme.text).lineLimit(1)
+                                    Text(isVideo ? "Видеосообщение" : "Голосовое сообщение").font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1)
                                 }.frame(maxWidth: .infinity).contentShape(Rectangle())
                             }.buttonStyle(.plain)
-                            Button { audio.cycleSpeed() } label: {
+                            Button { cycle() } label: {
                                 VStack(spacing: 2) {
                                     HStack(spacing: 2) { ForEach(0..<3) { i in Capsule().frame(width: CGFloat(3+i*2), height: 1.5) } }
-                                    Text(audio.speed == 1.5 ? "1.5×" : audio.speed == 2 ? "2×" : "1×").font(.system(size: 13, weight: .medium))
+                                    Text(speed == 1.25 ? "1,25×" : speed == 1.5 ? "1,5×" : speed == 2 ? "2×" : "1×").font(.system(size: 13, weight: .medium))
                                     HStack(spacing: 2) { ForEach(0..<3) { i in Capsule().frame(width: CGFloat(3+i*2), height: 1.5) } }
                                 }.foregroundColor(Theme.muted).frame(width: 38, height: 44)
                             }.buttonStyle(.plain).accessibilityLabel("Скорость")
-                            Button { audio.stop() } label: {
+                            Button { close() } label: {
                                 Image(systemName: "xmark").font(.system(size: 16, weight: .medium)).foregroundColor(Theme.text).frame(width: 38, height: 44)
-                            }.buttonStyle(.plain).accessibilityLabel("Закрыть голосовое")
+                            }.buttonStyle(.plain).accessibilityLabel("Закрыть плеер")
                         }.padding(.horizontal, 5).frame(height: 48)
                         GeometryReader { g in
                             ZStack(alignment: .leading) {
                                 Rectangle().fill(Color.clear)
-                                Rectangle().fill(Theme.text).frame(width: max(0, min(g.size.width, g.size.width * audio.progress)), height: 2)
+                                Rectangle().fill(Theme.text).frame(width: max(0, min(g.size.width, g.size.width * progress)), height: 2)
                             }.frame(maxHeight: .infinity, alignment: .bottom)
                                 .contentShape(Rectangle())
-                                .gesture(DragGesture(minimumDistance: 0).onEnded { v in audio.seek(Double(v.location.x / max(1, g.size.width))) })
+                                .gesture(DragGesture(minimumDistance: 0).onEnded { v in seek(Double(v.location.x / max(1, g.size.width))) })
                         }.frame(height: 9)
                     }
                 }
@@ -559,3 +591,4 @@ struct VoicePlaybackBar: View {
         .animation(reduceMotion ? nil : .spring(response: 0.44, dampingFraction: 0.86), value: visible)
     }
 }
+

@@ -148,7 +148,7 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     private var speedKey: String { "lm_voice_speed_" + (AppModel.shared.myId ?? "local") }
     private func restoreSpeed() {
         let saved = UserDefaults.standard.float(forKey: speedKey)
-        speed = [Float(1), 1.5, 2].contains(saved) ? saved : 1
+        speed = [Float(1), 1.25, 1.5, 2].contains(saved) ? saved : 1
     }
     private var generation = UUID()
 
@@ -227,7 +227,7 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
     }
 
     func cycleSpeed() {
-        speed = speed == 1 ? 1.5 : speed == 1.5 ? 2 : 1
+        speed = speed == 1 ? 1.25 : speed == 1.25 ? 1.5 : speed == 1.5 ? 2 : 1
         UserDefaults.standard.set(speed, forKey: speedKey)
         if playing { player?.rate = speed }
         web?.evaluateJavaScript("a.playbackRate=\(speed)", completionHandler: nil)
@@ -289,3 +289,4 @@ final class AudioPlayer: NSObject, ObservableObject, WKScriptMessageHandler {
         progress = d.isFinite && d > 0 ? t / d : 0
     }
 }
+

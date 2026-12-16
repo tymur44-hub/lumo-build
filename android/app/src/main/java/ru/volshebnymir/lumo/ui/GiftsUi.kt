@@ -4,12 +4,10 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.util.LruCache
 import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import com.caverock.androidsvg.SVG
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -160,7 +160,7 @@ private object GiftArtworkCache {
         override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
     }
 
-    fun load(context: Context, id: String, svg: String?): Bitmap? {
+    fun load(context: Context, id: String): Bitmap? {
         val pngKey = "png:$id"
         bitmaps.get(pngKey)?.let { return it }
         val png = runCatching {
@@ -176,47 +176,50 @@ private object GiftArtworkCache {
             return png
         }
 
-        if (svg.isNullOrBlank()) return null
-        val svgKey = "svg:$id:${svg.hashCode()}"
-        bitmaps.get(svgKey)?.let { return it }
-        val rendered = runCatching {
-            val picture = SVG.getFromString(safeGiftSvg(svg)).renderToPicture(512, 512)
-            Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).also { Canvas(it).drawPicture(picture) }
-        }.getOrNull()
-        if (rendered != null) bitmaps.put(svgKey, rendered)
-        return rendered
+        return null
     }
 }
 
 private data class GiftArtLoad(val bitmap: Bitmap?)
 
-/** Резервный WebView включается только если SVG-рендерер не смог построить миниатюру. */
+/** SVG — в родном браузерном движке: градиенты, clipPath, CSS и SMIL сохраняются. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun GiftSvg(svg: String, modifier: Modifier = Modifier, animated: Boolean = true) {
     val motionCss = if (animated) "" else "svg,svg *{animation:none!important;transition:none!important}"
+    val clean = remember(svg) { safeGiftSvg(svg) }
+    val html = remember(clean, motionCss) {
+        """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+        <style>html,body{width:100%;height:100%;margin:0;padding:0;background:transparent;overflow:hidden}
+        body{display:grid;place-items:center}body>svg{width:100%!important;height:100%!important;max-width:100%;max-height:100%;display:block}
+        $motionCss</style></head><body>$clean</body></html>"""
+    }
     AndroidView(factory = { c ->
-        WebView(c).apply {
+        object : WebView(c) {
+            override fun onTouchEvent(event: android.view.MotionEvent): Boolean = false
+        }.apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
             isHorizontalScrollBarEnabled = false
             isClickable = false
+            isFocusable = false
             settings.javaScriptEnabled = false
             settings.domStorageEnabled = false
             settings.allowFileAccess = false
             settings.allowContentAccess = false
+            settings.blockNetworkLoads = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
             webViewClient = WebViewClient()
         }
     }, update = { web ->
-        if (web.tag != "$animated:$svg") {
-            web.tag = "$animated:$svg"
-            val html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'><style>html,body{width:100%;height:100%;margin:0;padding:0;background:transparent;overflow:hidden}body{display:flex;align-items:center;justify-content:center}svg{width:100%;height:100%;display:block;preserveAspectRatio:xMidYMid meet}$motionCss</style></head><body>" +
-                safeGiftSvg(svg) + "</body></html>"
+        if (web.tag != html) {
+            web.tag = html
             web.loadDataWithBaseURL("https://lumo.appassets.local/", html, "text/html", "UTF-8", null)
         }
-    }, modifier = modifier)
+    }, onRelease = { web -> web.stopLoading(); web.destroy() }, modifier = modifier)
 }
 
 @Composable
@@ -239,31 +242,32 @@ fun GiftThumb(id: String, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val localSvg = remember(id) { localGiftSvg(ctx, id) }
     val svg = Gifts.art[id] ?: localSvg
-    if (Gifts.art[id] == null && localSvg == null) LaunchedEffect(id) { Gifts.ensureArt() }
-    val loaded by produceState<GiftArtLoad?>(initialValue = null, id, svg) {
-        value = GiftArtLoad(withContext(Dispatchers.IO) { GiftArtworkCache.load(ctx, id, svg) })
-    }
-    when {
-        loaded?.bitmap != null -> Image(
-            loaded!!.bitmap!!.asImageBitmap(),
-            null,
-            modifier.clip(RoundedCornerShape(20.dp)),
-            contentScale = ContentScale.Fit
-        )
-        loaded != null && svg != null -> GiftSvg(svg, modifier, animated = false)
-        else -> GiftArtworkPlaceholder(modifier)
+    if (svg == null) LaunchedEffect(id) { Gifts.ensureArt() }
+    // The catalog and profile own eager rows. Keep animated WebViews only
+    // for artwork whose bounds intersect its visible window.
+    if (svg != null) {
+        var visible by remember(id) { mutableStateOf(false) }
+        Box(modifier.clip(RoundedCornerShape(20.dp)).onGloballyPositioned { coordinates ->
+            val rect = coordinates.boundsInWindow()
+            visible = rect.width > 1f && rect.height > 1f
+        }) {
+            if (visible) GiftSvg(svg, Modifier.matchParentSize(), animated = android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled())
+            else GiftArtworkPlaceholder(Modifier.matchParentSize())
+        }
+    } else {
+        val loaded by produceState<GiftArtLoad?>(initialValue = null, id) {
+            value = GiftArtLoad(withContext(Dispatchers.IO) { GiftArtworkCache.load(ctx, id) })
+        }
+        val bitmap = loaded?.bitmap
+        if (bitmap != null) Image(bitmap.asImageBitmap(), null, modifier.clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Fit)
+        else GiftArtworkPlaceholder(modifier)
     }
 }
 
-/** Оригинальный SVG-аниматор: без тяжёлого WebP-декодирования и с сохранением исходной геометрии подарка. */
+/** Полная анимация и корректное масштабирование как в карточке, так и в просмотре. */
 @Composable
 fun GiftAnimated(id: String, modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val localSvg = remember(id) { localGiftSvg(ctx, id) }
-    val svg = Gifts.art[id] ?: localSvg
-    if (svg == null) LaunchedEffect(id) { Gifts.ensureArt() }
-    if (svg != null) GiftSvg(svg, modifier.clip(RoundedCornerShape(26.dp)), animated = true)
-    else GiftThumb(id, modifier)
+    GiftThumb(id, modifier)
 }
 
 @Composable
@@ -650,3 +654,4 @@ fun GiftMessageCard(m: Message, chat: ChatItem?) {
         }
     }
 }
+

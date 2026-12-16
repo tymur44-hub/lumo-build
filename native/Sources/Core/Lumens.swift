@@ -388,74 +388,124 @@ struct CommentsView: View {
     @State private var text = ""
     @State private var busy = false
     @State private var loaded = false
+    @State private var failed = false
+    @State private var atBottom = true
+    @State private var jumpToBottom = false
+    @State private var request = 0
+
+    private var channel: ChatItem? { model.chats.first { $0.id == chatId } }
+    private var canSend: Bool { !busy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if let p = model.findMessage(postId, in: chatId) {
-                    Text(p.preview).font(.system(size: 14)).foregroundColor(Theme.muted).lineLimit(3)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 14).padding(.top, 6)
-                }
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if loaded && list.isEmpty {
-                                Text("Комментариев пока нет. Напишите первый.").foregroundColor(Theme.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(40)
-                            }
-                            ForEach(list) { c in
-                                HStack(alignment: .top, spacing: 10) {
-                                    AvatarView(name: model.displayName(c.senderId), url: c.senderId.flatMap { model.profiles[$0]?.avatarURL },
-                                               color: c.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 36)
-                                        // нажатие на аватар — профиль комментатора
-                                        .onTapGesture {
-                                            guard let u = c.senderId else { return }
-                                            dismiss()
-                                            Task { try? await Task.sleep(nanoseconds: 350_000_000); await model.openProfile(u) }
-                                        }
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(model.displayName(c.senderId)).font(.system(size: 14, weight: .bold))
-                                            .foregroundColor(Theme.nameColor(c.senderId.flatMap { model.profiles[$0]?.color } ?? 0))
-                                        Text(c.body ?? "").font(.system(size: 16)).foregroundColor(Theme.text)
-                                        Text(Fmt.clock(c.createdAt)).font(.system(size: 11)).foregroundColor(Theme.muted).frame(maxWidth: .infinity, alignment: .trailing)
-                                    }
-                                    .padding(.horizontal, 12).padding(.vertical, 8)
-                                    .background(Theme.bubble, in: RoundedRectangle(cornerRadius: 16))
-                                }
-                                .id(c.id)
-                            }
-                        }
-                        .padding(14)
-                    }
-                    .onChange(of: list.count) { _ in if let l = list.last { withAnimation { proxy.scrollTo(l.id, anchor: .bottom) } } }
-                }
-                HStack(spacing: 8) {
-                    TextField("Комментарий", text: $text, axis: .vertical).lineLimit(1...5).padding(.horizontal, 16).padding(.vertical, 11)
-                        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 22))
-                    Button { send() } label: {
-                        Image(systemName: "paperplane.fill").foregroundColor(.white).frame(width: 46, height: 46)
-                            .background(Circle().fill(text.trimmingCharacters(in: .whitespaces).isEmpty ? AnyShapeStyle(Theme.panel2) : AnyShapeStyle(Theme.accent)))
-                    }
-                    .disabled(busy)
-                }
-                .padding(10)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold)).foregroundColor(Theme.a1).frame(width: 44, height: 44)
+                }.buttonStyle(.plain).accessibilityLabel("Назад")
+                VStack(spacing: 2) {
+                    Text("Комментарии").font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text)
+                    Text(loaded ? "\(list.count) \(commentWord(list.count))" : (channel?.displayName ?? "Канал"))
+                        .font(.system(size: 12)).foregroundColor(Theme.muted).lineLimit(1)
+                }.frame(maxWidth: .infinity)
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            }.padding(.horizontal, 10).padding(.vertical, 4)
+            if let post = model.findMessage(postId, in: chatId) {
+                HStack(spacing: 10) {
+                    Capsule().fill(Theme.a1).frame(width: 3)
+                    AvatarView(name: channel?.displayName ?? "Канал", url: channel?.displayAvatar, color: channel?.displayColor ?? 0, size: 36)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(channel?.displayName ?? "Публикация").font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.a1).lineLimit(1)
+                        Text(post.preview).font(.system(size: 14)).foregroundColor(Theme.text).lineLimit(2)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 65).padding(10).background(Theme.panel, in: RoundedRectangle(cornerRadius: 16)).padding(.horizontal, 14).padding(.bottom, 10)
             }
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle(list.isEmpty ? "Комментарии" : "\(list.count) \(commentWord(list.count))")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Закрыть") { dismiss() } } }
+            Rectangle().fill(Theme.line).frame(height: 0.5)
+            if failed && loaded {
+                Button { Task { await reload() } } label: { Label("Не удалось обновить · Повторить", systemImage: "arrow.clockwise").font(.caption).foregroundColor(Theme.a1).padding(8) }
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        if !loaded {
+                            if failed {
+                                Button("Не удалось загрузить. Повторить") { Task { await reload() } }.foregroundColor(Theme.a1).frame(maxWidth: .infinity).padding(32)
+                            } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
+                        } else if list.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 36, weight: .light)).foregroundColor(Theme.a1)
+                                Text("Пока нет комментариев").font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text)
+                                Text("Начните обсуждение этой публикации.").font(.system(size: 14)).foregroundColor(Theme.muted)
+                            }.frame(maxWidth: .infinity).padding(.vertical, 46)
+                        }
+                        ForEach(list) { c in commentRow(c).id(c.id) }
+                        Color.clear.frame(height: 1).id("comment-bottom")
+                            .onAppear { atBottom = true }.onDisappear { atBottom = false }
+                    }.padding(.horizontal, 14).padding(.vertical, 16)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: list.last?.id) { _ in
+                    if atBottom || jumpToBottom { withAnimation(.easeOut(duration: 0.22)) { proxy.scrollTo("comment-bottom", anchor: .bottom) } }
+                    jumpToBottom = false
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField("Написать комментарий…", text: $text, axis: .vertical).lineLimit(1...5)
+                    .padding(.horizontal, 15).padding(.vertical, 12).background(Theme.panel2, in: RoundedRectangle(cornerRadius: 23))
+                    .onChange(of: text) { v in if v.count > 2000 { text = String(v.prefix(2000)) } }
+                Button { send() } label: {
+                    ZStack {
+                        Circle().fill(canSend ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.panel2))
+                        if busy { ProgressView().tint(Theme.muted) }
+                        else { Image(systemName: "arrow.up").font(.system(size: 20, weight: .semibold)).foregroundColor(canSend ? .white : Theme.muted) }
+                    }.frame(width: 46, height: 46)
+                }.buttonStyle(.plain).disabled(!canSend).accessibilityLabel("Отправить комментарий")
+            }.padding(10).background(Theme.panel)
         }
+        .background(Theme.bg.ignoresSafeArea())
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
         .task {
             while !Task.isCancelled { await reload(); try? await Task.sleep(nanoseconds: 4_000_000_000) }
         }
         .onDisappear { Lumens.shared.refreshComments(postId) }
     }
 
+    private func commentRow(_ c: Message) -> some View {
+        let own = c.senderId == model.myId
+        return HStack(alignment: .bottom, spacing: 8) {
+            if own { Spacer(minLength: 30) }
+            if !own {
+                AvatarView(name: model.displayName(c.senderId), url: c.senderId.flatMap { model.profiles[$0]?.avatarURL },
+                           color: c.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 34)
+                    .onTapGesture {
+                        guard let u = c.senderId else { return }
+                        dismiss()
+                        Task { try? await Task.sleep(nanoseconds: 350_000_000); await model.openProfile(u) }
+                    }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(own ? "Вы" : model.displayName(c.senderId)).font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Theme.nameColor(c.senderId.flatMap { model.profiles[$0]?.color } ?? 0)).lineLimit(1)
+                Text(c.body ?? c.preview).font(.system(size: 16)).foregroundColor(Theme.text).fixedSize(horizontal: false, vertical: true)
+                Text(Fmt.clock(c.createdAt)).font(.system(size: 11)).foregroundColor(Theme.muted).frame(maxWidth: .infinity, alignment: .trailing)
+            }.padding(.horizontal, 12).padding(.vertical, 9)
+                .background(own ? Theme.a1.opacity(0.14) : Theme.panel, in: RoundedRectangle(cornerRadius: 18))
+                .frame(maxWidth: 470, alignment: own ? .trailing : .leading)
+            if !own { Spacer(minLength: 22) }
+        }
+    }
+
     private func reload() async {
-        let a = ((try? await API.shared.rpc("lm_comments", ["p_post": postId])) as? [JSON]) ?? []
-        list = a.map { Message(json: $0) }
-        await model.loadProfiles(list.compactMap { $0.senderId })
-        loaded = true
+        request += 1
+        let seq = request
+        do {
+            guard let a = try await API.shared.rpc("lm_comments", ["p_post": postId]) as? [JSON] else { if seq == request { failed = true }; return }
+            let next = a.map { Message(json: $0) }
+            await model.loadProfiles(next.compactMap { $0.senderId })
+            guard seq == request, !Task.isCancelled else { return }
+            if !loaded { jumpToBottom = true }
+            list = next; loaded = true; failed = false
+        } catch { if seq == request && !Task.isCancelled { failed = true } }
     }
 
     private func send() {
@@ -464,12 +514,14 @@ struct CommentsView: View {
         busy = true
         Task {
             defer { busy = false }
-            do { _ = try await API.shared.rpc("lm_comment_add", ["p_post": postId, "p_body": t]); text = ""; await reload() }
-            catch { model.say(error.localizedDescription) }
+            do {
+                _ = try await API.shared.rpc("lm_comment_add", ["p_post": postId, "p_body": t])
+                if text.trimmingCharacters(in: .whitespacesAndNewlines) == t { text = "" }
+                jumpToBottom = true; await reload()
+            } catch { model.say(error.localizedDescription) }
         }
     }
 }
-
 
 /// Люмены как реакция на пост канала (без имени получателя)
 struct LumenReactSheet: View {
@@ -624,3 +676,4 @@ struct ReadersSheet: View {
         }
     }
 }
+

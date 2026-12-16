@@ -339,58 +339,102 @@ fun TipPill(m: Message, mine: Boolean) {
 fun CommentsScreen(chatId: String, postId: Int) {
     val p = P
     val scope = rememberCoroutineScope()
-    var list by remember { mutableStateOf<List<Message>>(emptyList()) }
-    var text by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var loaded by remember { mutableStateOf(false) }
+    var list by remember(postId) { mutableStateOf<List<Message>>(emptyList()) }
+    var text by remember(postId) { mutableStateOf("") }
+    var busy by remember(postId) { mutableStateOf(false) }
+    var loaded by remember(postId) { mutableStateOf(false) }
+    var failed by remember(postId) { mutableStateOf(false) }
+    var followBottom by remember(postId) { mutableStateOf(true) }
+    var request by remember(postId) { mutableIntStateOf(0) }
     val post = AppModel.findMessage(postId, chatId)
+    val channel = AppModel.chats.firstOrNull { it.id == chatId }
     val state = rememberLazyListState()
-    suspend fun reload() {
-        val a = runCatching { Api.rpc("lm_comments", jsonOf("p_post" to postId)) as? org.json.JSONArray }.getOrNull().objects()
-        list = a.map { Message.from(it) }
-        AppModel.loadProfiles(list.mapNotNull { it.senderId })
-        loaded = true
+    suspend fun reload(forceScroll: Boolean = false) {
+        val seq = ++request
+        try {
+            val a = Api.rpc("lm_comments", jsonOf("p_post" to postId)) as? org.json.JSONArray
+            if (a == null) { if (seq == request) failed = true; return }
+            val next = a.objects().map { Message.from(it) }
+            AppModel.loadProfiles(next.mapNotNull { it.senderId })
+            if (seq != request) return
+            followBottom = forceScroll || !loaded || (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= list.lastIndex - 1
+            list = next; loaded = true; failed = false
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { if (seq == request) failed = true }
     }
     LaunchedEffect(postId) { while (true) { reload(); delay(4000) } }
-    LaunchedEffect(list.size) { if (list.isNotEmpty()) state.animateScrollToItem(list.size - 1) }
-    DisposableEffect(Unit) { onDispose { Lumens.refreshComments(postId) } }
+    LaunchedEffect(list.lastOrNull()?.id) { if (list.isNotEmpty() && followBottom) state.animateScrollToItem(list.lastIndex) }
+    DisposableEffect(postId) { onDispose { Lumens.refreshComments(postId) } }
+    val canSend = text.isNotBlank() && !busy
     Column(Modifier.fillMaxSize().background(p.bg).imePadding()) {
-        TopBar(if (list.isEmpty()) "Комментарии" else "${list.size} ${plr(list.size.toLong(), "комментарий", "комментария", "комментариев")}")
+        TopBar("Комментарии")
+        if (loaded) Text("${list.size} ${lumenCommentWord(list.size)}", color = p.muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
         post?.let {
-            Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.panel).padding(12.dp)) {
-                Text(it.preview, color = p.muted, maxLines = 3, fontSize = 14.sp)
-            }
-        }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (loaded && list.isEmpty()) item { Text("Комментариев пока нет. Напишите первый.", color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp)) }
-            items(list, key = { it.id }) { c ->
-                val pr = c.senderId?.let { AppModel.profiles[it] }
-                Row(verticalAlignment = Alignment.Top) {
-                    Avatar(AppModel.displayName(c.senderId), pr?.avatarUrl, pr?.color ?: 0, 36.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.clip(RoundedCornerShape(16.dp)).background(p.bubble).padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(AppModel.displayName(c.senderId), color = p.nameColor(pr?.color ?: 0), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        RichText(c.body ?: "", p.text, false)
-                        Text(Fmt.clock(c.createdAt), color = p.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.End))
-                    }
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.panel).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(3.dp).height(42.dp).clip(CircleShape).background(p.a1))
+                Spacer(Modifier.width(10.dp))
+                Avatar(channel?.displayName ?: "Канал", channel?.displayAvatar, channel?.displayColor ?: 0, 36.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(channel?.displayName ?: "Публикация", color = p.a1, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                    Text(it.preview, color = p.text, maxLines = 2, fontSize = 14.sp, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).clip(RoundedCornerShape(22.dp)).background(p.panel2).padding(horizontal = 16.dp, vertical = 12.dp)) {
-                if (text.isEmpty()) Text("Комментарий", color = p.muted)
+        Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.muted.copy(alpha = 0.25f)))
+        if (failed && loaded) TextButton(onClick = { scope.launch { reload() } }, modifier = Modifier.fillMaxWidth()) { Text("Не удалось обновить · Повторить", color = p.a1) }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = state, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!loaded) item {
+                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    if (failed) TextButton(onClick = { scope.launch { reload() } }) { Text("Не удалось загрузить. Повторить", color = p.a1) }
+                    else androidx.compose.material3.CircularProgressIndicator(color = p.a1, modifier = Modifier.size(26.dp))
+                }
+            }
+            if (loaded && list.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 42.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Filled.ChatBubbleOutline, null, tint = p.a1, modifier = Modifier.size(40.dp))
+                    Text("Пока нет комментариев", color = p.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Начните обсуждение этой публикации.", color = p.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+                }
+            }
+            items(list, key = { it.id }) { c ->
+                val pr = c.senderId?.let { AppModel.profiles[it] }
+                val own = c.senderId == AppModel.myId
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if(own) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
+                    if (own) Spacer(Modifier.width(40.dp))
+                    else {
+                        Avatar(AppModel.displayName(c.senderId), pr?.avatarUrl, pr?.color ?: 0, 34.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Column(Modifier.weight(1f, fill = false).widthIn(max = 470.dp).clip(RoundedCornerShape(18.dp)).background(if(own) p.a1.copy(alpha=.14f) else p.panel).padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if(own) "Вы" else AppModel.displayName(c.senderId), color = p.nameColor(pr?.color ?: 0), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                        RichText(c.body ?: c.preview, p.text, false)
+                        Text(Fmt.clock(c.createdAt), color = p.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.End))
+                    }
+                    if (!own) Spacer(Modifier.width(22.dp))
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().background(p.panel).navigationBarsPadding().padding(10.dp), verticalAlignment = Alignment.Bottom) {
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(23.dp)).background(p.panel2).padding(horizontal = 15.dp, vertical = 12.dp)) {
+                if (text.isEmpty()) Text("Написать комментарий…", color = p.muted, fontSize = 16.sp)
                 BasicTextField(text, { text = it.take(2000) }, textStyle = TextStyle(color = p.text, fontSize = 16.sp), cursorBrush = SolidColor(p.a1), maxLines = 5, modifier = Modifier.fillMaxWidth())
             }
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(46.dp).clip(CircleShape).background(if (text.isBlank()) SolidColor(p.panel2) else p.accent).bouncy {
-                if (text.isBlank() || busy) return@bouncy
-                busy = true; val t = text
+            Box(Modifier.size(46.dp).clip(CircleShape).background(if (!canSend) SolidColor(p.panel2) else p.accent).clickable(enabled = canSend) {
+                if (!canSend) return@clickable
+                busy = true; val t = text.trim()
                 scope.launch {
-                    try { Api.rpc("lm_comment_add", jsonOf("p_post" to postId, "p_body" to t)); text = ""; reload() }
-                    catch (e: Exception) { AppModel.say(e.message ?: "Ошибка") }
-                    busy = false
+                    try {
+                        Api.rpc("lm_comment_add", jsonOf("p_post" to postId, "p_body" to t))
+                        if (text.trim() == t) text = ""
+                        reload(forceScroll = true)
+                    } catch (e: Exception) { AppModel.say(e.message ?: "Ошибка") } finally { busy = false }
                 }
-            }, contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.White) }
+            }, contentAlignment = Alignment.Center) {
+                if (busy) androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(22.dp), color = p.muted, strokeWidth = 2.dp)
+                else Icon(Icons.Filled.ArrowUpward, "Отправить комментарий", tint = if(canSend) Color.White else p.muted)
+            }
         }
     }
 }
@@ -494,3 +538,4 @@ fun ReadersDialog(m: Message, onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClose) { Text("Готово") } })
 }
+

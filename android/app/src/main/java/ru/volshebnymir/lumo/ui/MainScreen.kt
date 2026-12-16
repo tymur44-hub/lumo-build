@@ -375,7 +375,7 @@ fun MainScreen() {
                 holder.SaveableStateProvider(keyOf(s)) { ScreenContent(s) }
             }
         }
-        if(FloatingNote.player != null && (top !is Screen.Chat || top != Screen.Chat(FloatingNote.chatId ?: ""))) {
+        if(FloatingNote.player != null && top !is Screen.Chat && !(top == null && AppModel.tab == Tab.Chats)) {
             FloatingNoteOverlay(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top=76.dp,end=12.dp))
         }
     }
@@ -658,6 +658,7 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
                 }
             }
         } else {
+            VoiceFlowBar()
             if (q.isBlank()) FlowSearchHome { closeSearch() } else Discovery(q, results) { closeSearch() }
         }
     }
@@ -1021,3 +1022,4 @@ fun ArchiveRow(list: List<ChatItem>) {
         }
     }
 }
+

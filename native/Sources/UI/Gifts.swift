@@ -90,16 +90,20 @@ final class GiftStore: ObservableObject {
 struct GiftThumb: View {
     let id: String
     @ObservedObject private var store = GiftStore.shared
-    private var hasBundledSVG: Bool {
-        Bundle.main.url(forResource: "gift_" + id, withExtension: "svg") != nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var artwork: String? {
+        if let source = store.art[id] { return source }
+        guard let u = Bundle.main.url(forResource: "gift_" + id, withExtension: "svg") else { return nil }
+        return try? String(contentsOf: u, encoding: .utf8)
     }
+
     var body: some View {
         Group {
-            if let u = Bundle.main.url(forResource: "gift_" + id, withExtension: "png"), let img = UIImage(contentsOfFile: u.path) {
-                Image(uiImage: img).resizable().scaledToFit()
-            } else if hasBundledSVG || store.art[id] != nil {
-                // В списке показываем исходный рисунок без тяжёлой SVG-анимации.
-                GiftWebView(id: id, animated: false)
+            if let svg = artwork {
+                GiftWebView(svg: svg, animated: !reduceMotion).allowsHitTesting(false)
+            } else if let u = Bundle.main.url(forResource: "gift_" + id, withExtension: "png"), let img = UIImage(contentsOfFile: u.path) {
+                Image(uiImage: img).resizable().scaledToFit().task { await store.ensureArt() }
             } else {
                 ZStack {
                     LinearGradient(colors: [Color(hex: 0x35345f), Color(hex: 0x20243f)], startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -114,35 +118,41 @@ struct GiftThumb: View {
 }
 
 struct GiftWebView: UIViewRepresentable {
-    let id: String
+    let svg: String
     var animated: Bool = true
 
+    final class Coordinator { var html = "" }
+    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> WKWebView {
-        let w = WKWebView(frame: .zero)
+        let config = WKWebViewConfiguration()
+        config.defaultWebpagePreferences.allowsContentJavaScript = false
+        let w = WKWebView(frame: .zero, configuration: config)
         w.isOpaque = false
         w.backgroundColor = .clear
         w.scrollView.backgroundColor = .clear
         w.scrollView.isScrollEnabled = false
         w.isUserInteractionEnabled = false
-        var svg = ""
-        if let u = Bundle.main.url(forResource: "gift_" + id, withExtension: "svg"),
-           let s = try? String(contentsOf: u, encoding: .utf8) { svg = s }
-        else if let s = GiftStore.shared.art[id] { svg = s }
-        let motionCSS = animated ? "" : "svg,svg *{animation:none!important;transition:none!important}"
-        let html = "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}svg{width:100%;height:100%;display:block;preserveAspectRatio:xMidYMid meet}\(motionCSS)</style></head><body>\(svg)</body></html>"
-        w.loadHTMLString(html, baseURL: nil)
         return w
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        let motionCSS = animated ? "" : "svg,svg *{animation:none!important;transition:none!important}"
+        let html = """
+        <!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'>
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+        <style>html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}body{display:grid;place-items:center}body>svg{width:100%!important;height:100%!important;max-width:100%;max-height:100%;display:block}\(motionCSS)</style>
+        </head><body>\(svg)</body></html>
+        """
+        guard context.coordinator.html != html else { return }
+        context.coordinator.html = html
+        uiView.loadHTMLString(html, baseURL: nil)
+    }
 }
 
 struct GiftAnimated: View {
     let id: String
     var body: some View {
-        GiftWebView(id: id, animated: true)
-            .aspectRatio(1, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        GiftThumb(id: id)
     }
 }
 
@@ -669,3 +679,4 @@ struct GiftMessageCard: View {
         .sheet(item: $open) { o in OwnedGiftSheet(o: o).environmentObject(model) }
     }
 }
+
