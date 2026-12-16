@@ -159,6 +159,63 @@ private struct BotButtonRowLayout: Layout {
     }
 }
 
+/// Wrap channel reactions instead of letting their intrinsic width stretch media or overlap metadata.
+private struct ChannelReactionLayout: Layout {
+    private func arrange(_ subviews: Subviews, width: CGFloat?) -> (CGSize, [CGRect]) {
+        let limit = max(1, width ?? .greatestFiniteMagnitude)
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, usedWidth: CGFloat = 0
+        var rects: [CGRect] = []
+        for view in subviews {
+            let ideal = view.sizeThatFits(.unspecified)
+            let size = view.sizeThatFits(ProposedViewSize(width: min(ideal.width, limit), height: nil))
+            if x > 0 && x + size.width > limit {
+                y += rowHeight + 4; x = 0; rowHeight = 0
+            }
+            rects.append(CGRect(x: x, y: y, width: size.width, height: size.height))
+            usedWidth = max(usedWidth, x + size.width)
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + 4
+        }
+        return (CGSize(width: min(limit, usedWidth), height: y + rowHeight), rects)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width).0
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = arrange(subviews, width: bounds.width).1
+        for (i, view) in subviews.enumerated() {
+            let rect = frames[i]
+            view.place(at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY + rect.minY), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: rect.width, height: rect.height))
+        }
+    }
+}
+
+/// Keep time and views at the lower right, on the same row when there is room.
+private struct ChannelPostMetaLayout: Layout {
+    private func measure(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (CGFloat, CGSize, CGSize, Bool) {
+        let ideal = subviews[0].sizeThatFits(.unspecified)
+        let meta = subviews[1].sizeThatFits(.unspecified)
+        let width = max(1, proposal.width ?? (ideal.width + 8 + meta.width))
+        let inline = ideal.width + 8 + meta.width <= width
+        let chips = subviews[0].sizeThatFits(ProposedViewSize(width: inline ? ideal.width : width, height: nil))
+        return (width, chips, meta, inline)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let (width, chips, meta, inline) = measure(proposal, subviews)
+        return CGSize(width: width, height: inline ? max(chips.height, meta.height) : chips.height + 3 + meta.height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let (_, chips, meta, inline) = measure(ProposedViewSize(width: bounds.width, height: nil), subviews)
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: inline ? bounds.maxY - chips.height : bounds.minY),
+                          anchor: .topLeading, proposal: ProposedViewSize(width: chips.width, height: chips.height))
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing,
+                          proposal: ProposedViewSize(width: meta.width, height: meta.height))
+    }
+}
+
 /// Measure the message independently. Buttons cannot propose a wider size back to the bubble.
 private struct BotMessageLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -397,8 +454,13 @@ struct MessageRow: View {
             GeometryReader { g in
                 if let a = a {
                     let r = g[a]
-                    reactionsRow.fixedSize().frame(width: r.width, height: r.height, alignment: .leading)
-                        .position(x: r.midX, y: r.midY)
+                    if chat?.isChannel == true {
+                        reactionsRow.frame(width: r.width, height: r.height, alignment: .topLeading)
+                            .position(x: r.midX, y: r.midY)
+                    } else {
+                        reactionsRow.fixedSize().frame(width: r.width, height: r.height, alignment: .leading)
+                            .position(x: r.midX, y: r.midY)
+                    }
                 }
             }
         }
@@ -467,25 +529,27 @@ struct MessageRow: View {
         let hs = Array((lumens.heads[m.id] ?? []).prefix(3))
         return Button { onComments(m) } label: {
             VStack(spacing: 0) {
-                Rectangle().fill(Theme.line).frame(height: 0.7)
-                HStack(spacing: 10) {
+                Rectangle().fill(mine ? Color.white.opacity(0.18) : Theme.line).frame(height: 0.7)
+                HStack(spacing: 7) {
                     if n > 0, !hs.isEmpty {
                         HStack(spacing: -10) {
                             ForEach(Array(hs.enumerated()), id: \.offset) { i, uid in
-                                AvatarView(name: model.displayName(uid), url: model.profiles[uid]?.avatarURL, color: model.profiles[uid]?.color ?? 0, size: 30)
-                                    .overlay(Circle().stroke(Theme.bubble, lineWidth: 2))
+                                AvatarView(name: model.displayName(uid), url: model.profiles[uid]?.avatarURL, color: model.profiles[uid]?.color ?? 0, size: 27)
+                                    .overlay(Circle().stroke(mine ? Color.white.opacity(0.8) : Theme.bubble, lineWidth: 1.5))
                                     .zIndex(Double(3 - i))
                             }
                         }
                     } else {
-                        Image(systemName: "bubble.left").font(.system(size: 19, weight: .regular))
+                        Image(systemName: "bubble.left").font(.system(size: 17, weight: .regular))
                     }
-                    Text(n == 0 ? "Оставить комментарий" : "\(n) \(commentWord(n))").font(.system(size: 17, weight: .regular))
-                    Spacer(minLength: 12)
-                    Image(systemName: "chevron.right").font(.system(size: 15, weight: .semibold))
+                    Text(n == 0 ? "Оставить комментарий" : "\(n) \(commentWord(n))")
+                        .font(.system(size: 14.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.76)
+                        .layoutPriority(1)
+                    Spacer(minLength: 3)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
                 }
-                .foregroundColor(Theme.a2)
-                .padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 8)
+                .foregroundColor(mine ? Color.white.opacity(0.92) : Theme.a2)
+                .padding(.horizontal, 10).padding(.vertical, 9)
                 .contentShape(Rectangle())
             }
         }
@@ -512,7 +576,8 @@ struct MessageRow: View {
             let groups = Dictionary(grouping: list, by: { $0.emoji }).sorted {
                 $0.value.count != $1.value.count ? $0.value.count > $1.value.count : (first[$0.key] ?? 0) < (first[$1.key] ?? 0)
             }
-            HStack(spacing: 4) {
+            let layout = chat?.isChannel == true ? AnyLayout(ChannelReactionLayout()) : AnyLayout(HStackLayout(spacing: 4))
+            layout {
                 if channelLumen {
                     LumenReactChip(count: lumens.tips[m.id] ?? 0) { lumenSheet = true }
                         .overlay(alignment: .topTrailing) {
@@ -656,12 +721,19 @@ struct MessageRow: View {
                             }
                         }
                     } else if m.kind == "image" || m.kind == "video" {
-                        media.overlay(alignment: .bottomTrailing) {
-                            if !timeInReacts { timeLine(onMedia: false)
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 7).padding(.vertical, 3)
-                                .background(Capsule().fill(Color.black.opacity(0.45)))
-                                .padding(.trailing, 6).padding(.bottom, 3) }
+                        if chat?.isChannel == true {
+                            VStack(alignment: .trailing, spacing: 3) {
+                                media
+                                if !timeInReacts { timeLine(onMedia: false).padding(.trailing, 5) }
+                            }
+                        } else {
+                            media.overlay(alignment: .bottomTrailing) {
+                                if !timeInReacts { timeLine(onMedia: false)
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 7).padding(.vertical, 3)
+                                    .background(Capsule().fill(Color.black.opacity(0.45)))
+                                    .padding(.trailing, 6).padding(.bottom, 3) }
+                            }
                         }
                     } else if m.kind == "voice" {
                         // у голосового время на отдельной строке справа, чтобы не налезало на кнопку расшифровки
@@ -690,7 +762,7 @@ struct MessageRow: View {
 
     /// есть реакции внутри пузыря — время уезжает в строку реакций, в правый нижний угол (как в Telegram)
     private var timeInReacts: Bool {
-        guard reactionsInBubble, !showComments, (!(model.reactions[m.id] ?? []).isEmpty || channelLumen) else { return false }
+        guard reactionsInBubble, (!(model.reactions[m.id] ?? []).isEmpty || channelLumen) else { return false }
         return timeOnBubble || m.kind == "image" || m.kind == "video"
     }
 
@@ -703,24 +775,39 @@ struct MessageRow: View {
         let mediaOnly = (m.kind == "image" || m.kind == "video") && (m.body ?? "").isEmpty && m.replyTo == nil
             && (m.forwardedFrom ?? "").isEmpty && !(first && !mine && isGroup) && m.meta["story"] == nil
         let hasReacts = !(model.reactions[m.id] ?? []).isEmpty || channelLumen
+        let channel = chat?.isChannel == true
+        let mediaPost = channel && (m.kind == "image" || m.kind == "video") && m.parts.isEmpty
+        // All channel media components use 250 pt; the enclosing post uses exactly that width plus its actual insets.
+        let postWidth: CGFloat? = mediaPost ? 250 + (mediaOnly ? 5 : 22) : (showComments ? min(UIScreen.main.bounds.width * 0.78, 560) : nil)
         return VStack(alignment: .leading, spacing: 0) {
                 c().padding(.horizontal, mediaOnly ? 2.5 : 11).padding(.top, mediaOnly ? 2.5 : 6).padding(.bottom, mediaOnly ? 2.5 : 6)
                 // реакции — внутри пузыря, как в Telegram
                 if hasReacts && reactionsInBubble {
-                    HStack(alignment: .bottom, spacing: 6) {
-                        reactions(ghost: true).opacity(0).allowsHitTesting(false)
-                            .anchorPreference(key: ReactAnchorKey.self, value: .bounds) { $0 }
-                        if timeInReacts {
-                            Spacer(minLength: 4)
-                            timeLine(onMedia: false).fixedSize()
+                    Group {
+                        if channel && timeInReacts {
+                            ChannelPostMetaLayout {
+                                reactions(ghost: true).opacity(0).allowsHitTesting(false)
+                                    .anchorPreference(key: ReactAnchorKey.self, value: .bounds) { $0 }
+                                timeLine(onMedia: false)
+                            }
+                        } else {
+                            HStack(alignment: .bottom, spacing: 6) {
+                                reactions(ghost: true).opacity(0).allowsHitTesting(false)
+                                    .anchorPreference(key: ReactAnchorKey.self, value: .bounds) { $0 }
+                                if timeInReacts {
+                                    Spacer(minLength: 4)
+                                    timeLine(onMedia: false).fixedSize()
+                                }
+                            }
                         }
                     }
-                    .padding(.horizontal, mediaOnly ? 6 : 9).padding(.top, mediaOnly ? 4 : 0).padding(.bottom, 4)
+                    .padding(.horizontal, mediaOnly ? 6 : 9).padding(.top, mediaOnly ? 4 : 0).padding(.bottom, channel ? 6 : 4)
                     .transition(.opacity)
                 }
-                if showComments { commentsFooter.frame(minWidth: 240).frame(maxWidth: m.kind == "image" || m.kind == "video" ? 250 : nil) }
+                if showComments { commentsFooter.frame(maxWidth: .infinity) }
             }
-            .frame(maxWidth: min(UIScreen.main.bounds.width * 0.78, 560), alignment: .leading)
+            .frame(width: postWidth, alignment: .leading)
+            .frame(maxWidth: postWidth == nil ? min(UIScreen.main.bounds.width * 0.78, 560) : nil, alignment: .leading)
             .background(
                 Group {
                     if mine { shape.fill(ex.bubFill(m.chatId)) } else { shape.fill(Theme.bubble) }
@@ -912,23 +999,24 @@ private struct StoryReplyQuote: View {
             }
         } label: {
             HStack(spacing: 8) {
-                Capsule().fill(mine ? .white : Theme.a1).frame(width: 3)
+                Capsule().fill(mine ? .white : Theme.a1).frame(width: 3, height: 46)
                 if let s = story, s.kind != "video", !s.noShot, let u = URL(string: s.mediaURL) {
                     CachedImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color.white.opacity(0.1) }
                         .frame(width: 38,height: 48).clipShape(RoundedRectangle(cornerRadius: 7))
                 } else {
-                    Image(systemName: kind == "video" ? "play.rectangle" : "photo").font(.title2)
-                        .frame(width: 36,height: 46)
+                    Image(systemName: kind == "video" ? "play.circle.fill" : "photo").font(.system(size: 28))
+                        .frame(width: 36,height: 36)
                 }
-                if shared {
-                    Text("История").font(.system(size:13,weight:.semibold))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("История").font(.system(size: 13, weight: .bold))
+                    Text(story == nil ? "Открыть историю" : (kind == "video" ? "Видео" : "Фото"))
+                        .font(.system(size: 12)).opacity(0.8)
                 }
-                if shared { Spacer(minLength: 0) }
-                if loading { ProgressView().tint(mine ? .white : Theme.a1) }
-                else { Image(systemName:"chevron.right").font(.caption2) }
+                if loading { ProgressView().tint(mine ? .white : Theme.a1).frame(width: 16, height: 16) }
+                else { Image(systemName:"chevron.right").font(.system(size: 15)).frame(width: 15) }
             }.foregroundColor(mine ? .white : Theme.a1).padding(7)
                 .background((mine ? Color.white : Theme.a1).opacity(0.13),in:RoundedRectangle(cornerRadius:10))
-                .frame(minHeight:56).fixedSize(horizontal:false,vertical:true)
+                .fixedSize(horizontal: true, vertical: true).padding(.vertical, 3)
         }.buttonStyle(.plain)
         .accessibilityLabel("Открыть историю")
         .fullScreenCover(item:$selected) { s in StoryViewer(startUser:s.userId,startId:s.id).environmentObject(model) }
