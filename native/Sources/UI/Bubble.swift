@@ -284,6 +284,27 @@ private struct BotMessageLayout: Layout {
     }
 }
 
+private final class RowTextCache {
+    private struct Key: Hashable {
+        let body: String
+        let commands: Bool
+        let message: Int
+        let search: String
+        let spoilerOpen: Bool
+    }
+    private var values: [Key: AttributedString] = [:]
+    func text(_ body: String, commands: Bool, message: Int, search: String) -> AttributedString {
+        let spoilerKey = String(message)
+        let key = Key(body: body, commands: commands, message: message, search: search,
+                      spoilerOpen: SpoilerState.shared.open.contains(spoilerKey))
+        if let value = values[key] { return value }
+        let value = searchMarked(richText(body, cmds: commands, spoilerKey: spoilerKey), search)
+        if values.count >= 12 { values.removeAll(keepingCapacity: true) }
+        values[key] = value
+        return value
+    }
+}
+
 /// Одна строка ленты: сообщение с учётом группировки (как на сайте: «хвостик» у последнего, аватар в группах)
 struct MessageRow: View {
     @Environment(\.chatSearchTerm) private var searchTerm
@@ -322,6 +343,7 @@ struct MessageRow: View {
     @State private var swipeHit = false
     @State private var swipeActive = false
     @State private var noteText: String?
+    @State private var rowTextCache = RowTextCache()
 
     private var mine: Bool { m.senderId == model.myId }
     private var isGroup: Bool { chat?.type == "group" }
@@ -619,12 +641,8 @@ struct MessageRow: View {
     @ViewBuilder private func reactions(ghost: Bool) -> some View {
         let list = model.reactions[m.id] ?? []
         if !list.isEmpty || channelLumen {
-            // порядок стабильный: по числу, при равенстве — в порядке появления
-            // (порядок словаря случаен и менялся при каждой перерисовке — реакции «моргали»)
-            let first = Dictionary(list.enumerated().map { ($0.element.emoji, $0.offset) }, uniquingKeysWith: { a, _ in a })
-            let groups = Dictionary(grouping: list, by: { $0.emoji }).sorted {
-                $0.value.count != $1.value.count ? $0.value.count > $1.value.count : (first[$0.key] ?? 0) < (first[$1.key] ?? 0)
-            }
+            // Stable positions: the counter must not move chips around when somebody reacts.
+            let groups = Dictionary(grouping: list, by: { $0.emoji }).sorted { $0.key < $1.key }
             let layout = chat?.isChannel == true ? AnyLayout(ChannelReactionLayout()) : AnyLayout(HStackLayout(spacing: 4))
             layout {
                 if channelLumen {
@@ -640,10 +658,10 @@ struct MessageRow: View {
                     ReactionChip(mid: m.id, emoji: e, count: rs.count, mine: rs.contains { $0.userId == model.myId }, onAccent: mine && reactionsInBubble, ghost: ghost) {
                         Task { await model.react(m, e) }
                     }
-                    .transition(chat?.isChannel == true ? .opacity : .scale(scale:0.2).combined(with:.opacity))
+                    .transition(ghost ? .identity : .scale(scale: 0.85).combined(with: .opacity))
                 }
             }
-            .animation(chat?.isChannel == true ? .easeOut(duration:0.18) : .spring(response: 0.36, dampingFraction: 0.58), value: groups.map { "\($0.key)\($0.value.count)" })
+            .animation(ghost ? nil : .easeOut(duration: 0.17), value: groups.map { $0.key })
         }
     }
 
@@ -728,7 +746,7 @@ struct MessageRow: View {
                         let isBot = (model.chat(m.chatId)?.peerBot == true) || (m.senderId.flatMap { model.profiles[$0]?.isBot } ?? false) || (model.chat(m.chatId)?.peerId.flatMap { model.profiles[$0]?.isBot } ?? false)
                         let segs = quoteSegments(b)
                         if segs.count == 1 && !segs[0].quote {
-                            let styled = Text(searchMarked(richText(b, cmds: isBot, spoilerKey: "\(m.id)"), searchTerm))
+                            let styled = Text(rowTextCache.text(b, commands: isBot, message: m.id, search: searchTerm))
                                 .foregroundColor(mine ? .white : Theme.text)
                                 .font(.system(size: look.fontSize))
                             if timeInReacts {
@@ -753,7 +771,7 @@ struct MessageRow: View {
                         } else {
                             VStack(alignment: .leading, spacing: 5) {
                                 ForEach(Array(segs.enumerated()), id: \.offset) { k, sg in
-                                    let t = Text(searchMarked(richText(sg.text, cmds: isBot, spoilerKey: "\(m.id)"), searchTerm)).foregroundColor(mine ? .white : Theme.text)
+                                    let t = Text(rowTextCache.text(sg.text, commands: isBot, message: m.id, search: searchTerm)).foregroundColor(mine ? .white : Theme.text)
                                         .font(.system(size: look.fontSize))
                                         .tint(mine ? .white : Theme.a2)
                                         .fixedSize(horizontal: false, vertical: true)

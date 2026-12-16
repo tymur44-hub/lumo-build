@@ -15,11 +15,22 @@ struct LiveEmojiView: View {
     /// момент нажатия: после него анимация на секунду становится сильнее
     var tapAt: Date = .distantPast
     var fps: Double = 60
+    var frozen = false
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / fps)) { tl in
-            let t = tl.date.timeIntervalSinceReferenceDate
-            let boost = max(0, 1 - tl.date.timeIntervalSince(tapAt) / 0.9)
+        Group {
+            if frozen {
+                drawing(t: 0.35, boost: 0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1 / fps)) { tl in
+                    drawing(t: tl.date.timeIntervalSinceReferenceDate, boost: max(0, 1 - tl.date.timeIntervalSince(tapAt) / 0.9))
+                }
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    private func drawing(t: Double, boost: Double) -> some View {
             Canvas { ctx, sz in
                 let s = min(sz.width, sz.height)
                 ctx.translateBy(x: sz.width / 2, y: sz.height / 2)
@@ -28,8 +39,6 @@ struct LiveEmojiView: View {
                 else if emoji == "🔥" { Painter.fire(&ctx, t, boost) }
                 else { Painter.face(&ctx, t, emoji, boost) }
             }
-        }
-        .frame(width: size, height: size)
     }
 }
 

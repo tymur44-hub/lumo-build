@@ -34,7 +34,11 @@ struct OnlineDot: View {
 final class ReactionFX {
     static let shared = ReactionFX()
     private var fresh: [String: Date] = [:]
-    func mark(_ mid: Int, _ emoji: String) { fresh["\(mid)|\(emoji)"] = Date() }
+    func mark(_ mid: Int, _ emoji: String) {
+        let now = Date()
+        if fresh.count >= 64 { fresh = fresh.filter { now.timeIntervalSince($0.value) < 2.5 } }
+        fresh["\(mid)|\(emoji)"] = now
+    }
     /// забрать отметку (true — эффект надо проиграть)
     func take(_ mid: Int, _ emoji: String) -> Bool {
         let k = "\(mid)|\(emoji)"
@@ -57,20 +61,30 @@ struct ReactionChip: View {
     var ghost = false
     let action: () -> Void
     @State private var burst = 0
+    @State private var activeBurst = false
     @State private var pop = false
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+
+    @ViewBuilder private var reactionIcon: some View {
+        if ghost {
+            // The measuring copy has no Canvas, timeline or animation at all.
+            Color.clear.frame(width: 18, height: 18)
+        } else if LiveEmoji.supports(emoji) {
+            LiveEmojiView(emoji: emoji, size: 20, frozen: true).frame(width: 18, height: 18)
+        } else {
+            Text(emoji).font(.system(size: 16)).frame(width: 18, height: 18)
+        }
+    }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 3) {
-                AnimatedEmoji(emoji: emoji, size: 16, tappable: false, small: true)
-                    .frame(width: 18, height: 18)
-                    .scaleEffect(pop ? 1.35 : 1)
-                    .rotationEffect(.degrees(pop ? -12 : 0))
+                reactionIcon
+                    .scaleEffect(pop ? 1.20 : 1)
+                    .rotationEffect(.degrees(pop ? -7 : 0))
                 Text("\(count)").font(.system(size: 12.5, weight: .bold)).foregroundColor(onAccent ? (mine ? Theme.a1 : .white) : (mine ? .white : Theme.text))
                     .monospacedDigit()
-                    .id(count)
-                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity),
-                                            removal: .move(edge: .top).combined(with: .opacity)))
+                    .contentTransition(.opacity)
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(onAccent
@@ -78,9 +92,18 @@ struct ReactionChip: View {
                 : (mine ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.a1.opacity(0.13)))))
         }
         .buttonStyle(BouncyButtonStyle(drop: !ghost))
-        .overlay { if burst > 0 { EmojiBurst(emoji: emoji).id(burst).allowsHitTesting(false) } }
-        .animation(.spring(response: 0.32, dampingFraction: 0.62), value: count)
-        .animation(.spring(response: 0.28, dampingFraction: 0.4), value: pop)
+        .overlay { if activeBurst && !ghost { EmojiBurst(emoji: emoji).id(burst).allowsHitTesting(false) } }
+        .animation(ghost || reducedMotion ? nil : .easeOut(duration: 0.16), value: count)
+        .animation(ghost || reducedMotion ? nil : .spring(response: 0.24, dampingFraction: 0.75), value: pop)
+        .task(id: burst) {
+            guard activeBurst else { return }
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled else { return }
+            pop = false
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard !Task.isCancelled else { return }
+            activeBurst = false
+        }
         .onAppear { if !ghost, ReactionFX.shared.take(mid, emoji) { play() } }
         .onChange(of: count) { [count] new in
             if !ghost, new > count, ReactionFX.shared.take(mid, emoji) { play() }
@@ -88,10 +111,11 @@ struct ReactionChip: View {
     }
 
     private func play() {
-        burst += 1
-        pop = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { pop = false }
         if mine { UIImpactFeedbackGenerator(style: .soft).impactOccurred(intensity: 0.8) }
+        guard !ghost, !reducedMotion else { return }
+        activeBurst = true
+        pop = true
+        burst += 1
     }
 }
 
@@ -99,8 +123,8 @@ struct ReactionChip: View {
 struct EmojiBurst: View {
     let emoji: String
     @State private var go = false
-    private let parts: [(angle: Double, dist: CGFloat, size: CGFloat, spin: Double, delay: Double)] = (0..<9).map { i in
-        let a = Double(i) / 9 * 2 * .pi + Double.random(in: -0.25...0.25)
+    private let parts: [(angle: Double, dist: CGFloat, size: CGFloat, spin: Double, delay: Double)] = (0..<5).map { i in
+        let a = Double(i) / 5 * 2 * .pi + Double.random(in: -0.25...0.25)
         return (a, CGFloat.random(in: 34...58), CGFloat.random(in: 11...17), Double.random(in: -50...50), Double.random(in: 0...0.06))
     }
 

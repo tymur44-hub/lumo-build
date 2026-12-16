@@ -1996,7 +1996,29 @@ final class ChatScrollInfo: ObservableObject {
     private var visible: [Int: Date] = [:]
     var viewport: CGSize = .zero
     private(set) var snapshot: ChatScrollSpot?
+    private var lastCapture: TimeInterval = 0
+    private var captureTask: DispatchWorkItem?
+    private var latestFrames: [Int: CGRect] = [:]
+
     func capture(_ frames: [Int: CGRect]) {
+        latestFrames = frames
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastCapture >= 0.075 {
+            captureTask?.cancel(); captureTask = nil
+            captureLatest()
+        } else if captureTask == nil {
+            let item = DispatchWorkItem { [weak self] in
+                self?.captureTask = nil
+                self?.captureLatest()
+            }
+            captureTask = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.075, execute: item)
+        }
+    }
+
+    private func captureLatest() {
+        lastCapture = ProcessInfo.processInfo.systemUptime
+        let frames = latestFrames
         let h = viewport.height
         guard h > 0, !frames.isEmpty else { return }
         if let b = frames[Int.min], b.maxY > 0, b.minY < h { snapshot = ChatScrollSpot(id: nil, anchor: 0); return }

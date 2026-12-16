@@ -90,6 +90,21 @@ final class AppModel: ObservableObject {
     @Published var blockedByMe: Set<String> = []
     @Published var blockedMe: Set<String> = []
     @Published var reactions: [Int: [Reaction]] = [:]
+    private var reactionRevision: [Int: UUID] = [:]
+    private var pendingReactions: [Int: Int] = [:]
+
+    private func sameReactions(_ lhs: [Reaction], _ rhs: [Reaction]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        // Server ordering is unspecified. Compare without reordering the current UI.
+        func key(_ r: Reaction) -> String { r.userId + "|" + r.emoji + (r.extra ? "|1" : "|0") }
+        return lhs.map(key).sorted() == rhs.map(key).sorted()
+    }
+
+    private func updateReactionList(_ id: Int, _ list: [Reaction]) {
+        guard !sameReactions(reactions[id] ?? [], list) else { return }
+        reactionRevision[id] = UUID()
+        reactions[id] = list
+    }
     /// Удалённые только у меня
     var hidden = Set<Int>()
     @Published var typing: [String: [String: String]] = [:]
@@ -474,6 +489,7 @@ final class AppModel: ObservableObject {
         chats = []
         chatsLoaded = false
         messages = [:]
+        reactions = [:]; reactionRevision = [:]; pendingReactions = [:]
         path = []
         contacts = []
         aliases = [:]
@@ -1563,16 +1579,30 @@ final class AppModel: ObservableObject {
         let ids = arr.map { $0.id }
         if !ids.isEmpty {
             let inIds = "in.(" + ids.map(String.init).joined(separator: ",") + ")"
+            let revisions = reactionRevision
+            let pendingAtStart = Set(ids.filter { (pendingReactions[$0] ?? 0) > 0 })
             async let rrT = try? API.shared.select("lm_reactions", ["select": "message_id,user_id,emoji", "message_id": inIds])
             async let rxT = try? API.shared.select("lm_reactions_extra", ["select": "message_id,user_id,emoji", "message_id": inIds])
-            let rr = (await rrT) ?? []
-            let rx = (await rxT) ?? []
-            var map = reactions
-            for id in ids { map[id] = [] }
-            for r in rr { let x = Reaction(json: r); map[x.messageId, default: []].append(x) }
-            for r in rx { var x = Reaction(json: r); x.extra = true; map[x.messageId, default: []].append(x) }
-            reactions = map
-            if !older { LocalCache.saveRows("react_" + chatId, rr + rx.map { var j = $0; j["extra"] = true; return j }) }
+            let (rrResult, rxResult) = await (rrT, rxT)
+            guard myId == me else { return }
+            if let rr = rrResult, let rx = rxResult {
+                var fetched: [Int: [Reaction]] = [:]
+                for r in rr { let x = Reaction(json: r); fetched[x.messageId, default: []].append(x) }
+                for r in rx { var x = Reaction(json: r); x.extra = true; fetched[x.messageId, default: []].append(x) }
+                var map = reactions
+                var changed = false
+                for id in ids where !pendingAtStart.contains(id) && (pendingReactions[id] ?? 0) == 0 && reactionRevision[id] == revisions[id] {
+                    let next = fetched[id] ?? []
+                    if !sameReactions(map[id] ?? [], next) { map[id] = next; reactionRevision[id] = UUID(); changed = true }
+                }
+                if changed { reactions = map }
+                if !older && ids.allSatisfy({ !pendingAtStart.contains($0) && (pendingReactions[$0] ?? 0) == 0 }) {
+                    let cached: [JSON] = ids.flatMap { id in
+                        (map[id] ?? []).map { r in ["message_id": r.messageId, "user_id": r.userId, "emoji": r.emoji, "extra": r.extra] as JSON }
+                    }
+                    LocalCache.saveRows("react_" + chatId, cached)
+                }
+            }
         }
         var need = arr.compactMap { $0.replyTo }
         if let pm = chat(chatId)?.pinnedMessageId { need.append(pm) }
@@ -1865,6 +1895,13 @@ final class AppModel: ObservableObject {
 
     func react(_ m: Message, _ emoji: String) async {
         guard let me = myId, m.id > 0 else { return }
+        pendingReactions[m.id, default: 0] += 1
+        defer {
+            if myId == me {
+                let left = (pendingReactions[m.id] ?? 1) - 1
+                if left > 0 { pendingReactions[m.id] = left } else { pendingReactions[m.id] = nil }
+            }
+        }
         let list = reactions[m.id] ?? []
         let mine = list.filter { $0.userId == me }
         let others = list.filter { $0.userId != me }
@@ -1874,31 +1911,36 @@ final class AppModel: ObservableObject {
             try? await API.shared.raw("DELETE", "/rest/v1/" + table, query: q)
         }
         if let had = mine.first(where: { $0.emoji == emoji }) {
-            reactions[m.id] = others + mine.filter { $0.emoji != emoji }
+            updateReactionList(m.id, others + mine.filter { $0.emoji != emoji })
             await delRow(had.extra ? "lm_reactions_extra" : "lm_reactions", emoji)
             return
         }
         let row: JSON = ["message_id": m.id, "user_id": me, "chat_id": m.chatId, "emoji": emoji]
+        if isPremium && mine.count >= 3 { say("Можно поставить не больше 3 реакций"); return }
         ReactionFX.shared.mark(m.id, emoji)
+        var sentRevision: UUID?
         do {
             if !isPremium {
                 // бесплатно: одна реакция, новая заменяет прежнюю
-                reactions[m.id] = others + [Reaction(messageId: m.id, userId: me, emoji: emoji)]
+                updateReactionList(m.id, others + [Reaction(messageId: m.id, userId: me, emoji: emoji)])
+                sentRevision = reactionRevision[m.id]
                 try await API.shared.raw("POST", "/rest/v1/lm_reactions", query: [URLQueryItem(name: "on_conflict", value: "message_id,user_id")],
                                          body: row, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
                 return
             }
-            if mine.count >= 3 { say("Можно поставить не больше 3 реакций"); return }
             if !mine.contains(where: { !$0.extra }) {
-                reactions[m.id] = others + mine + [Reaction(messageId: m.id, userId: me, emoji: emoji)]
+                updateReactionList(m.id, others + mine + [Reaction(messageId: m.id, userId: me, emoji: emoji)])
+                sentRevision = reactionRevision[m.id]
                 try await API.shared.raw("POST", "/rest/v1/lm_reactions", query: [URLQueryItem(name: "on_conflict", value: "message_id,user_id")],
                                          body: row, headers: ["Prefer": "resolution=merge-duplicates,return=minimal"])
             } else {
-                reactions[m.id] = others + mine + [Reaction(messageId: m.id, userId: me, emoji: emoji, extra: true)]
+                updateReactionList(m.id, others + mine + [Reaction(messageId: m.id, userId: me, emoji: emoji, extra: true)])
+                sentRevision = reactionRevision[m.id]
                 try await API.shared.raw("POST", "/rest/v1/lm_reactions_extra", body: row, headers: ["Prefer": "return=minimal"])
             }
         } catch {
-            reactions[m.id] = list
+            guard myId == me else { return }
+            if reactionRevision[m.id] == sentRevision { updateReactionList(m.id, list) }
             say(error.localizedDescription)
         }
     }
@@ -2077,20 +2119,22 @@ final class AppModel: ObservableObject {
                 let old = d.dict("old_record")
                 if let mid = old.int("message_id"), let uid = old.str("user_id"), uid != myId {
                     let e = old.str("emoji")
-                    reactions[mid]?.removeAll { $0.userId == uid && $0.extra == isExtra && (e == nil || $0.emoji == e) }
+                    let next = (reactions[mid] ?? []).filter { !($0.userId == uid && $0.extra == isExtra && (e == nil || $0.emoji == e)) }
+                    updateReactionList(mid, next)
                     if let c = old.str("chat_id"), unseenReact[c] != nil { reactionArrived(chatId: c) }
                 }
             } else {
                 var r = Reaction(json: rec)
                 r.extra = isExtra
                 guard r.messageId > 0, r.userId != myId else { return }
+                var list = reactions[r.messageId] ?? []
+                guard !list.contains(r) else { return }
                 if let c = rec.str("chat_id") { reactionArrived(chatId: c) }
                 ReactionFX.shared.mark(r.messageId, r.emoji)
-                var list = reactions[r.messageId] ?? []
                 if !isExtra { list.removeAll { $0.userId == r.userId && !$0.extra } }
                 list.removeAll { $0.userId == r.userId && $0.emoji == r.emoji }
                 list.append(r)
-                reactions[r.messageId] = list
+                updateReactionList(r.messageId, list)
             }
         case "lm_chat_wall":
             Task { await loadChatWalls() }
