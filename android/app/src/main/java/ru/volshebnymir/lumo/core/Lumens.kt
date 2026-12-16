@@ -17,6 +17,9 @@ data class LedgerRow(val id: Long, val delta: Long, val kind: String, val refUse
 /** Люмены — внутренняя валюта Lumo, а также настройки каналов (реакции, обсуждение) и счётчики комментариев */
 object Lumens {
     var balance by mutableStateOf(0L)
+    var transferLimit by mutableStateOf<Int?>(null)
+    var tipLimit by mutableStateOf<Int?>(null)
+    var transferWithoutDebit by mutableStateOf(false)
     var streak by mutableStateOf(0)
     var canClaim by mutableStateOf(false)
     val tips = mutableStateMapOf<Int, Long>()
@@ -31,6 +34,7 @@ object Lumens {
     private var job: Job? = null
 
     fun reset() {
+        transferLimit = null; tipLimit = null; transferWithoutDebit = false
         balance = 0; streak = 0; canClaim = false
         tips.clear(); comments.clear(); cfg.clear()
         askedTips.clear(); askedComments.clear(); pendTips.clear(); pendComments.clear()
@@ -38,6 +42,9 @@ object Lumens {
 
     suspend fun load() {
         val j = runCatching { Api.rpc("lm_wallet_me") }.getOrNull() as? JSONObject ?: return
+        transferLimit = if (j.isNull("transfer_limit")) null else j.optInt("transfer_limit")
+        tipLimit = if (j.isNull("tip_limit")) null else j.optInt("tip_limit")
+        transferWithoutDebit = j.optBoolean("transfer_without_debit")
         balance = j.optLong("balance"); streak = j.optInt("streak"); canClaim = j.optBoolean("can_claim")
     }
 

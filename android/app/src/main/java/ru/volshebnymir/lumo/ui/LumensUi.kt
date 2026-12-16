@@ -230,14 +230,15 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 fun LumenSendDialog(userId: String, msgId: Int? = null, onClose: () -> Unit) {
     val p=P
     val scope=rememberCoroutineScope()
-    val owner=AppModel.staffRole=="owner"
+    val owner=Lumens.transferWithoutDebit
     var amount by remember(userId) { mutableStateOf("5") }
     var review by remember(userId) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val n=amount.toIntOrNull() ?: 0
-    val valid=n>0 && (owner || n.toLong()<=Lumens.balance)
+    val limit = if (msgId == null) Lumens.transferLimit else Lumens.tipLimit
+    val valid=n>0 && limit != null && n <= limit && (owner || n.toLong()<=Lumens.balance)
     LaunchedEffect(userId) { Lumens.load() }
     SheetDialog({ if (!busy) { if(review && !done) review=false else onClose() } }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(19.dp),verticalArrangement=Arrangement.spacedBy(19.dp),horizontalAlignment=Alignment.CenterHorizontally) {
@@ -280,7 +281,7 @@ fun LumenSendDialog(userId: String, msgId: Int? = null, onClose: () -> Unit) {
                             }
                             Text("СУММА ПЕРЕВОДА",color=p.muted,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
                             Row(Modifier.fillMaxWidth().background(p.panel,RoundedCornerShape(20.dp)).padding(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                BasicTextField(amount,{amount=it.filter { c->c.isDigit() }.take(if(owner)7 else 4)},textStyle=TextStyle(color=p.text,fontSize=44.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center),cursorBrush=SolidColor(p.a1),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),modifier=Modifier.weight(1f),singleLine=true)
+                                BasicTextField(amount,{amount=it.filter { c->c in '0'..'9' }},textStyle=TextStyle(color=p.text,fontSize=44.sp,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center),cursorBrush=SolidColor(p.a1),keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),modifier=Modifier.weight(1f),singleLine=true)
                                 LumenIcon(30.dp)
                             }
                             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
@@ -289,7 +290,10 @@ fun LumenSendDialog(userId: String, msgId: Int? = null, onClose: () -> Unit) {
                                 }
                             }
                             GiftDetailRow("Останется в кошельке",if(owner)"Без списания" else if(valid)"${Lumens.balance-n} лм" else "—")
-                            if(!valid && n>0) Text("Недостаточно люменов",color=p.danger,fontSize=13.sp)
+                            if(limit != null) GiftDetailRow("Лимит за перевод","$limit лм")
+                            else TextButton(onClick={scope.launch { Lumens.load() }}) { Text("Повторить загрузку лимита") }
+                            if(limit != null && n > limit) Text("Превышен лимит перевода",color=p.danger,fontSize=13.sp)
+                            else if(!owner && n.toLong()>Lumens.balance) Text("Недостаточно люменов",color=p.danger,fontSize=13.sp)
                         }
                         failure?.let { Text(it,color=p.danger,fontSize=13.sp) }
                         GradientButton(if(step==1) "Подтвердить перевод" else "Продолжить", loading = busy, enabled = valid && !busy) {

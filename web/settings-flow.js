@@ -330,13 +330,13 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
   function transfer({uid,msgId,rp,owner,lw,gem,nm,onTip,picker}){
     const me=S.me?.id;if(!me||!uid||uid===me)return;
     const screen=open('Перевод люменов','Сумма · 1 из 2','transfer');
-    let amount='5',balance=null,step=0,busy=false,error='',done=false;const own=owner(),name=nm(uid)||'Получатель';
+    let amount='5',balance=null,limit=null,step=0,busy=false,error='',done=false,own=false;const name=nm(uid)||'Получатель';
     const fmt=n=>Number(n).toLocaleString('ru-RU');const remaining=()=>own?'Без списания':balance===null||Number(amount)>balance?'—':fmt(balance-Number(amount))+' лм';
-    const valid=()=>Number.isSafeInteger(Number(amount))&&Number(amount)>0&&(own||(balance!==null&&Number(amount)<=balance));
+    const valid=()=>Number.isSafeInteger(Number(amount))&&Number(amount)>0&&limit!==null&&Number(amount)<=limit&&(own||(balance!==null&&Number(amount)<=balance));
     const active=()=>screen.page.isConnected&&S.me?.id===me;
     const art=n=>{const x=el('span','');x.innerHTML=gem(n);return x};
     const row=(label,value)=>{const x=el('div','lm-row'),b=el('b','',value);x.append(el('span','',label),b);return {x,b}};
-    const load=async()=>{try{const w=await rp('lm_wallet_me');if(!active())return;const v=Number(w?.balance);if(!Number.isFinite(v)||v<0)throw Error('Баланс недоступен');balance=v;error='';if(!busy&&!done&&step===0){sync?.()}}catch(e){if(active()&&!done){error='Не удалось загрузить баланс. Повторите попытку.';sync?.()}}};
+    const load=async()=>{try{const w=await rp('lm_wallet_me');if(!active())return;const v=Number(w?.balance);if(!Number.isFinite(v)||v<0)throw Error('Баланс недоступен');const l=msgId?w?.tip_limit:w?.transfer_limit;if(!Number.isInteger(l)||l<0)throw Error('Лимит недоступен');balance=v;limit=l;own=w.transfer_without_debit===true;error='';if(!busy&&!done&&step===0){sync?.()}}catch(e){if(active()&&!done){error='Не удалось загрузить баланс. Повторите попытку.';sync?.()}}};
     let sync=null;
     const finish=()=>{if(!busy)screen.close()};
     screen.onClose=()=>{if(done&&picker?.page.isConnected&&stack[stack.length-1]===picker)picker.close()};
@@ -349,12 +349,12 @@ body:has(#pane:not(.hidden) .lmsflow .pmtop) #tophead{display:none!important}
       let err=el('p','lm-error',error),go=button('lm-primary',step===1?'Подтвердить перевод':'Продолжить',()=>{});
       if(step===0){
         const bal=el('div','lm-balance'),num=el('strong','');bal.append(el('div','lm-brand','Lumo Wallet'),el('small','','Доступный баланс'),num);
-        const box=el('div','lm-amount'),input=el('input','');input.type='text';input.inputMode='numeric';input.pattern='[0-9]*';input.maxLength=own?7:4;input.value=amount;input.setAttribute('aria-label','Сумма перевода');box.append(input,art(30));
+        const box=el('div','lm-amount'),input=el('input','');input.type='text';input.inputMode='numeric';input.pattern='[0-9]*';input.value=amount;input.setAttribute('aria-label','Сумма перевода');box.append(input,art(30));
         const chips=el('div','lm-amount-chips');for(const n of [10,50,100,250,500]){const b=button('',String(n),()=>{amount=String(n);input.value=amount;input.blur();sync()});b.dataset.amount=String(n);chips.append(b)}
-        const rem=row('Останется в кошельке',remaining());stage.append(bal,el('div','lm-label','СУММА ПЕРЕВОДА'),box,chips,rem.x);
+        const rem=row('Останется в кошельке',remaining()),lim=row('Лимит за перевод','—');stage.append(bal,el('div','lm-label','СУММА ПЕРЕВОДА'),box,chips,rem.x,lim.x);
         const reload=button('lm-primary','Повторить загрузку баланса',()=>{error='';sync();load()});reload.style.background='var(--panel2)';reload.style.color='var(--a1)';
-        sync=()=>{num.replaceChildren(document.createTextNode(balance===null?'—':fmt(balance)),art(26));rem.b.textContent=remaining();for(const b of chips.children)b.setAttribute('aria-pressed',String(Number(amount)===Number(b.dataset.amount)));err.textContent=error||(!own&&balance!==null&&Number(amount)>balance?'Недостаточно люменов':'');go.disabled=!valid()||busy;reload.hidden=balance!==null||!error};
-        input.oninput=()=>{amount=input.value.replace(/\D/g,'').slice(0,own?7:4);input.value=amount;sync()};input.onkeydown=e=>{if(e.key==='Enter'&&valid()){e.preventDefault();go.click()}};
+        sync=()=>{num.replaceChildren(document.createTextNode(balance===null?'—':fmt(balance)),art(26));rem.b.textContent=remaining();lim.b.textContent=limit===null?'—':fmt(limit)+' лм';for(const b of chips.children)b.setAttribute('aria-pressed',String(Number(amount)===Number(b.dataset.amount)));err.textContent=error||(limit!==null&&Number(amount)>limit?'Превышен лимит перевода':!own&&balance!==null&&Number(amount)>balance?'Недостаточно люменов':'');go.disabled=!valid()||busy;reload.hidden=limit!==null||!error};
+        input.oninput=()=>{amount=input.value.replace(/\D/g,'');input.value=amount;sync()};input.onkeydown=e=>{if(e.key==='Enter'&&valid()){e.preventDefault();go.click()}};
         go.onclick=()=>{if(!active()||!valid()||busy)return;input.blur();step=1;error='';draw()};stage.append(err,reload,go);sync();
       }else{
         const icons=el('div','lm-review-icons'),arrow=el('span','');arrow.innerHTML=ic('send');icons.append(art(48),arrow,recipient(uid,name,56));

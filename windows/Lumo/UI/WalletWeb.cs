@@ -93,7 +93,7 @@ public sealed class WalletWeb : Grid, IFillPage
             }
             var data = new JsonObject
             {
-                ["balance"] = w.Long("balance") ?? 0, ["streak"] = w.Int("streak") ?? 0, ["canClaim"] = w.Bool("can_claim"),
+                ["balance"] = w.Long("balance") ?? 0, ["transferLimit"] = w.Int("transfer_limit"), ["withoutDebit"] = w.Bool("transfer_without_debit"), ["streak"] = w.Int("streak") ?? 0, ["canClaim"] = w.Bool("can_claim"),
                 ["premium"] = Store.Me?.Premium == true,
                 ["until"] = until != null && DateTimeOffset.TryParse(until, out var ud) ? ud.ToLocalTime().ToString("d MMMM yyyy", new System.Globalization.CultureInfo("ru-RU")) : null,
                 ["ops"] = ops,
@@ -122,6 +122,7 @@ public sealed class WalletWeb : Grid, IFillPage
                 var to = await Gifts.PickRecipient();
                 if (string.IsNullOrEmpty(to)) { await Done(); return; }
                 sendTo = to;
+                await Push();
                 await web.CoreWebView2.ExecuteScriptAsync("lumo.askAmount(" + JsonValue.Create(Store.DisplayName(to))!.ToJsonString() + ")");
                 break;
             }
@@ -321,9 +322,9 @@ function premSheet(sel=12){open(`<div class="sh"><button class="x" title="Зак
 window.lumo={render(d){D=d;draw()},error(e){document.getElementById('app').innerHTML='<div class="err">'+esc(e)+'</div>'},idle(){busy=false},
  askAmount(name){open(`<div class="sh"><button class="x" title="Закрыть">${I.x}</button><div class="sb"><span>Баланс</span><b>${gem()}${fmt(D?D.balance:0)}</b></div></div>
  <div class="mini"><div class="glow"></div>${gem('big')}</div><h2>Отправить люмены</h2><div class="sub">для ${esc(name)}</div>
- <div class="inp">${gem()}<input id="am" value="10" inputmode="numeric" maxlength="6"></div><button class="btn pri wide" id="amB">Отправить</button>`);
- const am=document.getElementById('am');am.focus();am.select();am.oninput=()=>{am.value=am.value.replace(/\D/g,'').slice(0,6)};
- const go=()=>{const n=+am.value||0;if(n<=0)return;post({t:'send',amount:n});close()};document.getElementById('amB').onclick=go;am.onkeydown=e=>{if(e.key==='Enter')go()}}};
+ <div class="inp">${gem()}<input id="am" value="10" inputmode="numeric"></div><button class="btn pri wide" id="amB">Отправить</button><div class="sub" id="amLimit"></div>`);
+ const am=document.getElementById('am'),b=document.getElementById('amB'),hint=document.getElementById('amLimit');const limit=D?.transferLimit;const valid=()=>Number.isInteger(+am.value)&&+am.value>0&&Number.isInteger(limit)&&+am.value<=limit&&(D.withoutDebit||+am.value<=D.balance);const sync=()=>{b.disabled=!valid();hint.textContent=Number.isInteger(limit)?'Лимит за перевод: '+fmt(limit)+' лм':'Лимит недоступен. Откройте кошелёк повторно.'};am.focus();am.select();am.oninput=()=>{am.value=am.value.replace(/\D/g,'');sync()};sync();
+ const go=()=>{if(!valid()||busy)return;busy=true;post({t:'send',amount:+am.value});close()};b.onclick=go;am.onkeydown=e=>{if(e.key==='Enter')go()}}};
 </script></body></html>
 """;
 }

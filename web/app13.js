@@ -3546,10 +3546,10 @@ async function lxWallet(){
 
 /* ---------- отправка люменов ---------- */
 function lxSend(uid,msgId){
-  let amt=5, busy=false; const own=owner();
+  let amt=5, busy=false, limit=null, bal=null, own=false;
   const close=modal('',`<div id="lxs">${live(70)}
   <div class="lxrc"><div class="t">Получатель<b>${esc(nm(uid))}</b></div></div>
-  <div class="lxamt"><input id="lxA" inputmode="numeric" value="5" maxlength="${own?7:4}">${gem(30)}</div>
+  <div class="lxamt"><input id="lxA" inputmode="numeric" value="5">${gem(30)}</div>
   <div class="lxchips">${[1,5,10,50,100,500].map(v=>`<button data-v="${v}">${v}</button>`).join('')}</div>
   <div class="lxnote" id="lxN">${own?'Вы владелец: люмены начисляются без списания с вашего счёта':'Загрузка баланса…'}</div>
   <button class="lxbtn" id="lxGo">Отправить</button><button class="lxbtn alt" id="lxNo">Закрыть</button></div>`,[]);
@@ -3558,9 +3558,10 @@ function lxSend(uid,msgId){
   inp.oninput=()=>{ inp.value=inp.value.replace(/\D/g,''); sync(); }; sync();
   ov.querySelectorAll('.lxchips button').forEach(b=>b.onclick=()=>{ inp.value=b.dataset.v; sync(); });
   document.getElementById('lxNo').onclick=close;
-  if(!own) rp('lm_wallet_me').then(w=>{ const n=document.getElementById('lxN'); if(n) n.textContent='На вашем счёте: '+w.balance+' '+lw(w.balance); }).catch(()=>{});
+  const go=document.getElementById('lxGo');go.disabled=true;
+  rp('lm_wallet_me').then(w=>{const n=document.getElementById('lxN'),l=msgId?w.tip_limit:w.transfer_limit;if(!Number.isInteger(l)||l<0)throw Error('Лимит недоступен');limit=l;bal=Number(w.balance);own=w.transfer_without_debit===true;if(n)n.textContent=(own?'Без списания':'На вашем счёте: '+bal+' '+lw(bal))+' · Лимит: '+limit;go.disabled=false;}).catch(()=>{const n=document.getElementById('lxN');if(n)n.textContent='Лимит недоступен. Откройте перевод повторно.';});
   document.getElementById('lxGo').onclick=async()=>{
-    const n=+inp.value||0; if(n<1||busy) return; busy=true; document.getElementById('lxGo').disabled=true;
+    const n=+inp.value||0; if(!Number.isInteger(n)||n<1||busy||limit===null)return;if(n>limit){toast('Превышен лимит перевода');return}if(!own&&n>bal){toast('Недостаточно люменов');return} busy=true; document.getElementById('lxGo').disabled=true;
     try{
       if(msgId){ await rp('lm_wallet_tip',{p_message:msgId,p_amount:n}); LX.tips.set(msgId,(LX.tips.get(msgId)||0)+n); decorate(); }
       else await rp('lm_wallet_send',{p_user:uid,p_amount:n});

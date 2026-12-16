@@ -22,6 +22,9 @@ func commentWord(_ n: Int) -> String {
 final class Lumens: ObservableObject {
     static let shared = Lumens()
     @Published var balance = 0
+    @Published var transferLimit: Int?
+    @Published var tipLimit: Int?
+    @Published var transferWithoutDebit = false
     @Published var streak = 0
     @Published var canClaim = false
     @Published var tips: [Int: Int] = [:]
@@ -34,12 +37,14 @@ final class Lumens: ObservableObject {
     private var flushTask: Task<Void, Never>?
 
     func reset() {
+        transferLimit = nil; tipLimit = nil; transferWithoutDebit = false
         balance = 0; streak = 0; canClaim = false; tips = [:]; comments = [:]; heads = [:]; cfg = [:]
         askedTips = []; askedComments = []; pendTips = []; pendComments = []
     }
 
     func load() async {
         guard let j = (try? await API.shared.rpc("lm_wallet_me")) as? JSON else { return }
+        transferLimit = j.int("transfer_limit"); tipLimit = j.int("tip_limit"); transferWithoutDebit = j.bool("transfer_without_debit")
         balance = j.int("balance") ?? 0; streak = j.int("streak") ?? 0; canClaim = j.bool("can_claim")
     }
 
@@ -219,13 +224,14 @@ struct SendLumensSheet: View {
     @FocusState private var focused: Bool
 
     private var amount: Int { Int(text) ?? 0 }
-    private var owner: Bool { model.staffRole == "owner" }
+    private var owner: Bool { lumens.transferWithoutDebit }
 
     @State private var reviewing = false
     @State private var failure: String?
     @Environment(\.accessibilityReduceMotion) private var reduced
 
-    private var valid: Bool { amount > 0 && (owner || amount <= lumens.balance) }
+    private var limit: Int? { msgId == nil ? lumens.transferLimit : lumens.tipLimit }
+    private var valid: Bool { amount > 0 && limit.map { amount <= $0 } == true && (owner || amount <= lumens.balance) }
 
     var body: some View {
         ScrollView {
@@ -286,7 +292,7 @@ struct SendLumensSheet: View {
                             TextField("0", text: $text).keyboardType(.numberPad).focused($focused)
                                 .multilineTextAlignment(.center).font(.system(size: 44, weight: .bold, design: .rounded)).foregroundColor(Theme.text)
                                 .onChange(of: text) { t in
-                                    let f = String(t.filter { $0.isNumber }.prefix(owner ? 7 : 4))
+                                    let f = String(t.filter { $0.isASCII && $0.isNumber })
                                     if f != t { text = f }
                                 }
                             LumenGem(size: 30)
@@ -301,7 +307,10 @@ struct SendLumensSheet: View {
                             }
                         }
                         transferRow("Останется в кошельке", owner ? "Без списания" : valid ? "\(lumens.balance - amount) лм" : "—")
-                        if !valid && amount > 0 { Text("Недостаточно люменов").font(.footnote).foregroundColor(Theme.danger) }
+                        if let limit { transferRow("Лимит за перевод", "\(limit.formatted()) лм") }
+                        else { Button("Повторить загрузку лимита") { Task { await lumens.load() } } }
+                        if let limit, amount > limit { Text("Превышен лимит перевода").font(.footnote).foregroundColor(Theme.danger) }
+                        else if !owner && amount > lumens.balance { Text("Недостаточно люменов").font(.footnote).foregroundColor(Theme.danger) }
                     }
                     if let error = failure { Text(error).font(.footnote).foregroundColor(Theme.danger) }
                     actionButton(reviewing ? "Подтвердить перевод" : "Продолжить") {
