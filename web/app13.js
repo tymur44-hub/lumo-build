@@ -2468,7 +2468,7 @@ items.push(...chatActs(c));
 if(c.type!=='private') items.push(['logout',c.type==='channel'?'Покинуть канал':'Покинуть группу',leaveChat,'red']);
 dropMenu(e.currentTarget,items); };
 }
-function closeChat(fromPop){ if(fromPop!==true&&history.state&&history.state.lumoChat){ history.back(); return; } if(S.cur) saveDraft(); S.cur=null; stopPlaying(); $('#app').classList.remove('inchat'); setTimeout(()=>{ if(!S.cur){ $('#chat').classList.add('hidden'); $('#empty').classList.remove('hidden'); } },innerWidth<=800?260:0); $('#info').classList.add('hidden'); typChan=null; renderList(); }
+function closeChat(fromPop){ if(fromPop!==true&&history.state&&history.state.lumoChat){ history.back(); return; } if(S.cur) saveDraft(); S.cur=null; if(!window.lumoMessagePlayer?.owns(playing))stopPlaying(); $('#app').classList.remove('inchat'); setTimeout(()=>{ if(!S.cur){ $('#chat').classList.add('hidden'); $('#empty').classList.remove('hidden'); } },innerWidth<=800?260:0); $('#info').classList.add('hidden'); typChan=null; renderList(); }
 let muteBusy=false;
 async function toggleMute(){ const c=cur(); if(!c||muteBusy) return; muteBusy=true; c.muted=!c.muted;
  renderHead(); renderList(); updateComposer(); if(!$('#info').classList.contains('hidden')) renderInfo(); toast(c.muted?'Уведомления выключены':'Уведомления включены');

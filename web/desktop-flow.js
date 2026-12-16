@@ -150,12 +150,12 @@
   const previousRestore=restoreMedia;
   restoreMedia=function(){
     const result=previousRestore.apply(this,arguments);
-    if(playing?.type==='vn'&&boxFor(playing.id)?.querySelector('video')!==playing.el)stopPlaying();
+    if(!window.lumoMessagePlayer?.owns(playing)&&playing?.type==='vn'&&boxFor(playing.id)?.querySelector('video')!==playing.el)stopPlaying();
     decorate();return result;
   };
   const previousOpen=openChat;
   openChat=function(id){
-    if(S.cur!==id&&playing?.type==='vn')stopPlaying();
+    if(S.cur!==id&&playing?.type==='vn'&&!window.lumoMessagePlayer?.owns(playing))stopPlaying();
     return previousOpen.apply(this,arguments);
   };
   let scrollSerial=0;

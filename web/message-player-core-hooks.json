@@ -1,0 +1,26 @@
+[
+  {
+    "find": "if(playing?.type!=='voice'||!window.lumoWebMedia)stopPlaying();",
+    "replace": "if(!window.lumoMessagePlayer?.owns(playing)&&(playing?.type!=='voice'||!window.lumoWebMedia))stopPlaying();"
+  },
+  {
+    "find": "if(typeof playing!=='undefined'&&playing?.type==='voice'&&voiceOwner===S.me?.id)return",
+    "replace": "if(typeof playing!=='undefined'&&playing?.type==='voice'&&voiceOwner===S.me?.id&&!window.lumoMessagePlayer?.owns(playing))return"
+  },
+  {
+    "find": "if(playing?.type==='voice'&&voiceOwner&&voiceOwner!==S.me?.id)stopPlaying();",
+    "replace": "if(playing?.type==='voice'&&voiceOwner&&voiceOwner!==S.me?.id&&!window.lumoMessagePlayer?.owns(playing))stopPlaying();"
+  },
+  {
+    "find": "window.lumoWebMedia={mini,player,previewDoc,musicPlay};",
+    "replace": "window.lumoWebMedia={mini,player,previewDoc,musicPlay,stopMusic:()=>{if(music){music.pause();music=null;track=null;mini()}}};"
+  },
+  {
+    "find": "if(playing?.type==='vn'&&boxFor(playing.id)?.querySelector('video')!==playing.el)stopPlaying();",
+    "replace": "if(!window.lumoMessagePlayer?.owns(playing)&&playing?.type==='vn'&&boxFor(playing.id)?.querySelector('video')!==playing.el)stopPlaying();"
+  },
+  {
+    "find": "if(S.cur!==id&&playing?.type==='vn')stopPlaying();",
+    "replace": "if(S.cur!==id&&playing?.type==='vn'&&!window.lumoMessagePlayer?.owns(playing))stopPlaying();"
+  }
+]
