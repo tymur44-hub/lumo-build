@@ -1168,6 +1168,11 @@ return `<div class="rep" data-jump="${m.reply_to}"><span class="bar"></span><div
 }
 function waveHtml(w,n=40){ w=(w&&w.length?w:Array.from({length:n},(_,i)=>8+((i*37)%17))); return w.map(v=>`<i style="height:${Math.max(3,Math.round(v/31*28))}px"></i>`).join(''); }
 /* LUMO_VERIFIED_WALLET_RECEIPTS_20261216 */
+function walletReceiptGem(id,size){
+  const gem=(s=22)=>`<svg class="lxgem" width="${s}" height="${s}" viewBox="0 0 64 64"><defs><linearGradient id="lxg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset=".5" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ff5e8a"/></linearGradient></defs><polygon points="32,1.3 58.6,16.6 58.6,47.3 32,62.7 5.4,47.4 5.4,16.6" fill="url(#lxg1)" stroke="#fff" stroke-opacity=".4" stroke-width="2.9" stroke-linejoin="round"/><polygon points="32,13.4 35.4,28.6 50.6,32 35.4,35.4 32,50.6 28.6,35.4 13.4,32 28.6,28.6" fill="#fff"/></svg>`;
+  const draw=window.lumoChannelPostMetrics?.(id)?.gem||gem;
+  return draw(size).replaceAll('lxg1','wrGem'+Number(id)+'s'+size);
+}
 function installWalletDetails(){
  if(document.getElementById('lm-receipt-sheet-css'))return;
  const style=document.createElement('style');style.id='lm-receipt-sheet-css';
@@ -1195,6 +1200,10 @@ dialog.lm-receipt-sheet::backdrop{background:#12132e55;backdrop-filter:blur(4px)
 .wr-fields b{overflow-wrap:anywhere;font-weight:650}
 .wr-fields .av{width:30px;height:30px;flex-shrink:0;font-size:12px;border-radius:50%}
 .lm-receipt-sheet .wr-done{width:100%;padding:15px;background:linear-gradient(110deg,#875aff,#6036ed);color:white;border-radius:26px;font-size:18px;font-weight:650;margin-top:16px}
+dialog.lm-receipt-sheet.wr-leaving{animation:wrExit .24s cubic-bezier(.4,0,.7,1) both}
+dialog.lm-receipt-sheet.wr-leaving::backdrop{animation:wrShade .24s ease-out both}
+@keyframes wrExit{from{transform:var(--wr-start);opacity:var(--wr-opacity)}to{opacity:0;transform:translateY(38px) scale(.98)}}
+@keyframes wrShade{from{opacity:1}to{opacity:0}}
 @keyframes wrOpen{from{transform:translateY(60%);opacity:0}to{transform:none;opacity:1}}
 @keyframes wrFloat{50%{transform:translateY(-6px)}}
 @media(min-width:700px){dialog.lm-receipt-sheet{inset:0;margin:auto;border-radius:30px;max-width:92vw}}
@@ -1209,8 +1218,19 @@ dialog.lm-receipt-sheet::backdrop{background:#12132e55;backdrop-filter:blur(4px)
   const day=new Date(m.created_at).toLocaleDateString('ru-RU',{year:'numeric',month:'long',day:'numeric'}).replace(/ г\.$/,'');
   const dialog=document.createElement('dialog');dialog.className='lm-receipt-sheet';dialog.setAttribute('aria-labelledby','wr-heading');
   const value=sel=>esc(card.querySelector('.lm-wallet-receipt-'+sel)?.textContent||'');
-  dialog.innerHTML=`<div class="lm-receipt-body" style="--gift:${premium?'#8555ee':'#ffa42b'};--glow:${premium?'#9255ff29':'#ffaf3c30'}"><div class="wr-head"><div id="wr-heading">${premium?'Детали подарка':'Детали перевода'}</div><button class="wr-x" aria-label="Закрыть">×</button></div><div class="wr-art ${premium?'premium':''}" aria-hidden="true"><div class="lm-wallet-receipt-gem">${premium?'★':'✦'}</div></div><div class="wr-value">${value('title')}</div><div class="wr-ok"><span>✓</span>${premium?value('status'):'Перевод выполнен'}</div><div class="wr-fields"><div><span>${mine?'Получатель':'Отправитель'}</span>${avatar({name,avatar:c?.peer_avatar,color:c?.peer_color})}<b>${esc(name)}</b></div>${premium?'<div><span>Срок</span><b>'+value('term')+'</b></div>':''}<div><span>Дата</span><b>${esc(day)}</b></div><div><span>Время</span><b>${esc(fmtT(m.created_at))}</b></div></div><button class="wr-done">Готово</button></div>`;
-  const close=()=>dialog.close();
+  dialog.innerHTML=`<div class="lm-receipt-body" style="--gift:${premium?'#8555ee':'#ffa42b'};--glow:${premium?'#9255ff29':'#ffaf3c30'}"><div class="wr-head"><div id="wr-heading">${premium?'Детали подарка':'Детали перевода'}</div><button class="wr-x" aria-label="Закрыть">×</button></div><div class="wr-art ${premium?'premium':''}" aria-hidden="true">${premium?'<div class="lm-wallet-receipt-gem">★</div>':walletReceiptGem(m.id,102)}</div><div class="wr-value">${value('title')}</div><div class="wr-ok"><span>✓</span>${premium?value('status'):'Перевод выполнен'}</div><div class="wr-fields"><div><span>${mine?'Получатель':'Отправитель'}</span>${avatar({name,avatar:c?.peer_avatar,color:c?.peer_color})}<b>${esc(name)}</b></div>${premium?'<div><span>Срок</span><b>'+value('term')+'</b></div>':''}<div><span>Дата</span><b>${esc(day)}</b></div><div><span>Время</span><b>${esc(fmtT(m.created_at))}</b></div></div><button class="wr-done">Готово</button></div>`;
+  const close=()=>{
+    if(!dialog.open||dialog.classList.contains('wr-leaving'))return;
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches){dialog.close();return}
+    const style=getComputedStyle(dialog);
+    dialog.style.setProperty('--wr-start',style.transform);
+    dialog.style.setProperty('--wr-opacity',style.opacity);
+    const finish=()=>{clearTimeout(timer);if(dialog.open)dialog.close()};
+    const timer=setTimeout(finish,330);
+    dialog.addEventListener('animationend',ev=>{if(ev.target===dialog&&ev.animationName==='wrExit')finish()});
+    dialog.classList.add('wr-leaving');
+  };
+  dialog.addEventListener('cancel',ev=>{ev.preventDefault();close()});
   dialog.addEventListener('close',()=>{dialog.remove();if(button.isConnected)button.focus({preventScroll:true})},{once:true});
   dialog.onclick=ev=>{if(ev.target===dialog||ev.target.closest('.wr-x,.wr-done'))close()};
   const head=dialog.querySelector('.wr-head');let start=null;
@@ -1234,7 +1254,7 @@ function walletReceiptHtml(m){
     st.textContent='.lm-wallet-receipt{display:flex;justify-content:center;width:100%;margin:12px 0}.lm-wallet-receipt-card{--gift:#f59c35;box-sizing:border-box;width:min(280px,86%);padding:16px;border:1px solid color-mix(in srgb,var(--gift) 38%,transparent);border-radius:26px;background:linear-gradient(180deg,color-mix(in srgb,var(--gift) 20%,var(--panel,#fff)),var(--panel,#fff));color:var(--text);text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px;box-shadow:0 2px 8px #0000000a}.lm-wallet-receipt-card.premium{--gift:#8160f5}.lm-wallet-receipt-art{height:76px;width:76px;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--gift) 18%,transparent)}.lm-wallet-receipt-gem{display:grid;place-items:center;width:54px;height:60px;clip-path:polygon(50% 0,95% 25%,95% 75%,50% 100%,5% 75%,5% 25%);background:linear-gradient(145deg,#ffe08a,#ef9836 55%,#f2608d);color:white;font-size:43px;line-height:1}.premium .lm-wallet-receipt-gem{clip-path:none;background:none;color:var(--gift);font-size:57px}.lm-wallet-receipt-title{font-size:23px;font-weight:800;line-height:1.15;overflow-wrap:anywhere}.lm-wallet-receipt-who,.lm-wallet-receipt-status{font-size:13px;color:var(--muted);overflow-wrap:anywhere}.lm-wallet-receipt-term{font-weight:700;color:var(--gift)}.lm-wallet-receipt-time{font-size:11px;color:var(--muted);align-self:flex-end}';
     document.head.appendChild(st);
   }
-  return `<div class="lm-wallet-receipt" data-id="${Number(m.id)}"><div class="lm-wallet-receipt-card ${premium?'premium':''}"><div class="lm-wallet-receipt-art" aria-hidden="true"><div class="lm-wallet-receipt-gem">${premium?'★':'✦'}</div></div><div class="lm-wallet-receipt-who">${esc(who)}</div><div class="lm-wallet-receipt-title">${esc(title)}</div>${premium?`<div class="lm-wallet-receipt-term">${esc(term)}</div>`:''}<div class="lm-wallet-receipt-status">${esc(state)}</div><button type="button" class="lm-open-details">Подробнее</button><div class="lm-wallet-receipt-time">${esc(fmtT(m.created_at))}</div></div></div>`;
+  return `<div class="lm-wallet-receipt" data-id="${Number(m.id)}"><div class="lm-wallet-receipt-card ${premium?'premium':''}"><div class="lm-wallet-receipt-art" aria-hidden="true">${premium?'<div class="lm-wallet-receipt-gem">★</div>':walletReceiptGem(m.id,58)}</div><div class="lm-wallet-receipt-who">${esc(who)}</div><div class="lm-wallet-receipt-title">${esc(title)}</div>${premium?`<div class="lm-wallet-receipt-term">${esc(term)}</div>`:''}<div class="lm-wallet-receipt-status">${esc(state)}</div><button type="button" class="lm-open-details">Подробнее</button><div class="lm-wallet-receipt-time">${esc(fmtT(m.created_at))}</div></div></div>`;
 }
 function msgHtml(m,prev,next){
 if(!m.deleted&&(m.kind==='lumen_transfer'||m.kind==='premium_gift'))return walletReceiptHtml(m);
