@@ -16,7 +16,27 @@ extension CallManager {
 }
 
 /// Свёрнутый звонок: аудио — плашка сверху, видео — плавающее окошко (можно перетаскивать к любому углу)
+struct MiniCallLayout: ViewModifier {
+    @EnvironmentObject var calls: CallManager
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            if !calls.showUI && !calls.video && calls.state != .idle && calls.state != .incoming {
+                MiniCallOverlay(audio: true)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 12)
+                    .layoutPriority(1)
+            }
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .overlay {
+            if calls.video { MiniCallOverlay() }
+        }
+    }
+}
+
 struct MiniCallOverlay: View {
+    var audio = false
     @EnvironmentObject var calls: CallManager
     @State private var now = Date()
     @State private var corner: Int = 1          // 0 — слева сверху, 1 — справа сверху, 2 — слева снизу, 3 — справа снизу
@@ -34,13 +54,17 @@ struct MiniCallOverlay: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                if visible {
-                    if calls.video { videoWindow(geo) } else { audioBar.frame(maxHeight: .infinity, alignment: .top) }
+        Group {
+            if audio {
+                audioBar
+            } else {
+                GeometryReader { geo in
+                    ZStack {
+                        if visible && calls.video { videoWindow(geo) }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .animation(.spring(response: 0.5, dampingFraction: 0.82), value: visible)
         .onReceive(tick) { now = $0 }
@@ -50,16 +74,16 @@ struct MiniCallOverlay: View {
 
     private var audioBar: some View {
         HStack(spacing: 10) {
-            ZStack {
-                Circle().fill(Color.white.opacity(0.22)).frame(width: 34, height: 34)
-                Image(systemName: "phone.fill").font(.system(size: 14, weight: .bold)).foregroundColor(.white)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(calls.peerName).font(.system(size: 14, weight: .bold)).foregroundColor(.white).lineLimit(1)
-                Text(line).font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundColor(.white.opacity(0.85))
-                    .contentTransition(.numericText())
-            }
-            Spacer(minLength: 6)
+            Button { grow() } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "phone.fill").font(.system(size: 13, weight: .bold))
+                    Text(calls.peerName).font(.system(size: 14, weight: .bold)).lineLimit(1)
+                    Text(line).font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .lineLimit(1).foregroundColor(.white.opacity(0.9))
+                        .contentTransition(.numericText())
+                    Spacer(minLength: 0)
+                }.foregroundColor(.white).frame(height: 40).contentShape(Rectangle())
+            }.buttonStyle(.plain)
             Button { calls.toggleMute() } label: {
                 Image(systemName: calls.muted ? "mic.slash.fill" : "mic.fill").font(.system(size: 14, weight: .bold)).foregroundColor(.white)
                     .frame(width: 34, height: 34).background(Circle().fill(Color.white.opacity(calls.muted ? 0.4 : 0.18)))
@@ -69,15 +93,12 @@ struct MiniCallOverlay: View {
                     .frame(width: 34, height: 34).background(Circle().fill(Theme.danger))
             }.buttonStyle(BouncyButtonStyle())
         }
-        .padding(.leading, 8).padding(.trailing, 6).padding(.vertical, 6)
-        .background(LinearGradient(colors: [Color(hex: 0x22c55e), Color(hex: 0x16a34a)], startPoint: .leading, endPoint: .trailing), in: Capsule())
-        .shadow(color: Color(hex: 0x16a34a).opacity(0.45), radius: 14, y: 6)
+        .padding(.leading, 14).padding(.trailing, 4)
+        .background(LinearGradient(colors: [Color(hex: 0x16af57), Color(hex: 0x128741)], startPoint: .leading, endPoint: .trailing), in: Capsule())
+        .shadow(color: Color.black.opacity(0.10), radius: 3, y: 1)
         .scaleEffect(pressed ? 0.96 : 1)
         .padding(.horizontal, 14).padding(.top, 4)
-        .contentShape(Capsule())
-        .onTapGesture { grow() }
-        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity).combined(with: .scale(scale: 0.6, anchor: .top)),
-                                removal: .scale(scale: 1.4, anchor: .top).combined(with: .opacity)))
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 
     // MARK: видео — окошко

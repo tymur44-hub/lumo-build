@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 struct ChatCfg { var reactions: [String]?; var linked: String? }
 struct LedgerRow: Identifiable { let id: Int; let delta: Int; let kind: String; let refUser: String?; let at: Date }
@@ -237,27 +238,87 @@ private enum LumenCut {
 private struct LumenSpin {
     var start = Date()
     var origin = SIMD2<Double>.zero
-    var velocity = SIMD2<Double>.zero
-    var settling = false
+    var travel = SIMD2<Double>.zero
+    var duration = 0.0
+
+    init() {}
+
+    init(angle: SIMD2<Double>, velocity: SIMD2<Double>, reduced: Bool) {
+        origin = angle
+        let peak = min(32.0, max(abs(velocity.x), abs(velocity.y)))
+        duration = reduced ? 0.35 : (peak < 4 ? 0.65 : 1.45 + peak * 0.05)
+        let turn = 2 * Double.pi
+        for axis in 0..<2 {
+            let v = min(32.0, max(-32.0, velocity[axis]))
+            var target = (angle[axis] / turn).rounded() * turn
+            if !reduced && abs(v) >= max(4, peak * 0.28) {
+                // Pick a forward face before coasting. No reverse correction at the end.
+                let projected = angle[axis] + v * duration / 3
+                target = (projected / turn).rounded() * turn
+                if (target - angle[axis]) * (v > 0 ? 1 : -1) < Double.pi {
+                    target += v > 0 ? turn : -turn
+                }
+            }
+            travel[axis] = target - angle[axis]
+        }
+    }
 
     func pose(at date: Date, reduced: Bool) -> SIMD2<Double> {
         let age = max(0, date.timeIntervalSince(start))
-        let turn = 2 * Double.pi
-        if settling && age < 1.5 {
-            let t = min(age / 1.25, 1)
-            let coast = 1 - pow(1 - t, 4)
-            let u = max(0, (age - 0.25) / 1.25)
-            let ease = u*u*u*(10 + u*(6*u - 15))
-            let travel = velocity * 0.3125
-            let end = origin + travel
-            let snap = SIMD2<Double>((end.x / turn).rounded(), (end.y / turn).rounded()) * turn
-            return origin + travel * coast + (snap - end) * ease
+        if age < duration {
+            let remaining = 1 - age / duration
+            return origin + travel * (1 - remaining * remaining * remaining)
         }
-        let idle = max(0, age - (settling ? 3.0 : 0))
+        let idle = max(0, age - duration - (duration > 0 ? 1.5 : 0))
         let ramp = min(1.0, idle)
-        let angle = (idle - ramp + ramp*ramp*0.5) * turn / 20
-        return reduced ? .zero : SIMD2<Double>(angle.truncatingRemainder(dividingBy: turn), 0)
+        let angle = (idle - ramp + ramp*ramp*0.5) * Double.pi / 10
+        return reduced ? .zero : SIMD2<Double>(angle, 0)
     }
+}
+
+private struct LumenTouch: UIViewRepresentable {
+    let move: (CGPoint, CGPoint, Bool) -> Void
+    let reset: () -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var owner: LumenTouch
+        var recent = CGPoint.zero
+        var sampled = 0.0
+        init(_ owner: LumenTouch) { self.owner = owner }
+
+        @objc func pan(_ gesture: UIPanGestureRecognizer) {
+            let now = CACurrentMediaTime()
+            let translation = gesture.translation(in: nil)
+            var velocity = gesture.velocity(in: nil)
+            let done = gesture.state != .began && gesture.state != .changed
+            if gesture.state == .began { recent = .zero }
+            if done && now - sampled < 0.09 && hypot(velocity.x, velocity.y) < 30 {
+                velocity = recent
+            }
+            recent = velocity
+            sampled = now
+            owner.move(translation, velocity, done)
+        }
+        @objc func doubleTap(_ gesture: UITapGestureRecognizer) { owner.reset() }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            guard let view = gestureRecognizer.view, let ancestor = other.view else { return false }
+            return other is UIPanGestureRecognizer && view !== ancestor && view.isDescendant(of: ancestor)
+        }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.pan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+        tap.numberOfTapsRequired = 2
+        view.addGestureRecognizer(tap)
+        return view
+    }
+    func updateUIView(_ uiView: UIView, context: Context) { context.coordinator.owner = self }
 }
 
 struct LumenGem: View {
@@ -265,13 +326,22 @@ struct LumenGem: View {
     var interactive = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var spin = LumenSpin()
-    @GestureState private var drag: DragPose? = nil
-    private struct DragPose {
-        var start: SIMD2<Double>
-        var angle: SIMD2<Double>
+    @State private var dragBase: SIMD2<Double>?
+    @State private var dragAngle: SIMD2<Double>?
+    private func delta(_ distance: CGPoint) -> SIMD2<Double> {
+        SIMD2<Double>(Double(distance.x), -Double(distance.y)) * (4.1 / Double(size))
     }
-    private func delta(_ distance: CGSize) -> SIMD2<Double> {
-        SIMD2<Double>(Double(distance.width), -Double(distance.height)) * (4.1 / Double(size))
+    private func move(_ distance: CGPoint, _ velocity: CGPoint, _ done: Bool) {
+        let base = dragBase ?? spin.pose(at: Date(), reduced: reduced)
+        let angle = base + delta(distance)
+        if done {
+            spin = LumenSpin(angle: angle, velocity: delta(velocity), reduced: reduced)
+            dragBase = nil
+            dragAngle = nil
+        } else {
+            dragBase = base
+            dragAngle = angle
+        }
     }
     private func crystal(_ angle: SIMD2<Double>) -> some View {
         Canvas { ctx, sz in
@@ -280,22 +350,15 @@ struct LumenGem: View {
     }
     var body: some View {
         if interactive {
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduced || drag != nil)) { tick in
-                crystal(drag?.angle ?? spin.pose(at: tick.date, reduced: reduced))
+            TimelineView(.animation(minimumInterval: 1.0 / 60)) { tick in
+                crystal(dragAngle ?? spin.pose(at: tick.date, reduced: reduced))
+            }
+            .overlay {
+                LumenTouch(move: move, reset: {
+                    spin = LumenSpin(angle: spin.pose(at: Date(), reduced: reduced), velocity: .zero, reduced: reduced)
+                })
             }
             .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                .updating($drag) { value, angle, _ in
-                    let base = angle?.start ?? spin.pose(at: value.time, reduced: reduced)
-                    angle = DragPose(start: base, angle: base + delta(value.translation))
-                }
-                .onEnded { v in
-                    let end = drag?.angle ?? (spin.pose(at: v.time, reduced: reduced) + delta(v.translation))
-                    let projected = delta(v.predictedEndTranslation) - delta(v.translation)
-                    let speed = SIMD2<Double>(max(-24, min(24, projected.x*2)), max(-24, min(24, projected.y*2)))
-                    spin = reduced ? LumenSpin() : LumenSpin(start: v.time, origin: end, velocity: speed, settling: true)
-                })
-            .onTapGesture(count: 2) { spin = LumenSpin(start: Date().addingTimeInterval(-1.5), settling: true) }
             .accessibilityLabel("Люмен").accessibilityHint("Проведите пальцем, чтобы повернуть кристалл")
         } else { crystal(SIMD2<Double>(-0.22, 0.13)) }
     }
