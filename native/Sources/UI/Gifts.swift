@@ -697,7 +697,7 @@ struct WalletReceiptCard: View {
     }
     private var title: String {
         let n = m.meta.int("amount") ?? 0
-        return premium ? "Lumo Premium" : "\(mine ? "" : "+")\(n.formatted()) \(lumenWord(n))"
+        return premium ? "Lumo Premium" : "\(mine ? "" : "+")\(n.formatted(.number.locale(Locale(identifier: "ru_RU")))) \(lumenWord(n))"
     }
     private var who: String { mine ? "Вы → \(model.displayName(chat?.peerId))" : model.displayName(m.senderId) }
     private var state: String { premium ? (mine ? "Подписка подарена" : "Подписка активирована") : (mine ? "Люмены отправлены" : "Зачислено на баланс") }
@@ -724,10 +724,82 @@ struct WalletReceiptCard: View {
         .background(RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [accent.opacity(0.21), Theme.panel], startPoint: .top, endPoint: .bottom)))
         .overlay(RoundedRectangle(cornerRadius: 26).stroke(accent.opacity(0.38), lineWidth: 1))
         .frame(maxWidth: .infinity).padding(.horizontal, 22).padding(.vertical, 8)
-        .alert(title, isPresented: $details) {
-            Button("Закрыть", role: .cancel) {}
-        } message: {
-            Text([who, state, premium ? duration : "", m.meta.str("until_label") ?? "", m.createdAt.formatted(), "Операция подтверждена сервером Lumo"].filter { !$0.isEmpty }.joined(separator: "\n"))
+        .sheet(isPresented: $details) {
+            WalletDetailView(title: title, name: model.displayName(mine ? chat?.peerId : m.senderId),
+                             chat: chat, date: m.createdAt, mine: mine, premium: premium, term: duration)
         }
+    }
+}
+
+private struct WalletDetailView: View {
+    let title: String
+    let name: String
+    let chat: ChatItem?
+    let date: Date
+    let mine: Bool
+    let premium: Bool
+    let term: String
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var floating = false
+    private var accent: Color { Color(hex: premium ? 0x8954ff : 0xffab29) }
+    private var day: String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ru_RU")
+        f.dateFormat = "d MMMM yyyy"
+        return f.string(from: date)
+    }
+    private func line(_ label: String, _ value: String, person: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Text(label).foregroundColor(Theme.muted)
+            Spacer(minLength: 4)
+            if person { AvatarView(name: name, url: chat?.displayAvatar, color: chat?.displayColor ?? 0, size: 30) }
+            Text(value).fontWeight(.semibold).foregroundColor(Theme.text).multilineTextAlignment(.trailing).lineLimit(2)
+        }.font(.system(size: 16)).frame(minHeight: 44)
+    }
+    private var jewel: some View {
+        ZStack {
+            Circle().fill(accent.opacity(0.23)).frame(width: 106,height: 106).blur(radius: 24)
+            if premium {
+                Image(systemName: "star.fill").font(.system(size: 86)).foregroundStyle(LinearGradient(colors: [.purple,accent,.indigo], startPoint: .topLeading, endPoint: .bottomTrailing))
+            } else { LumenGem(size: 100) }
+            Text("✦").font(.title2).offset(x: -72,y: 14)
+            Text("✦").font(.headline).offset(x: 70,y: -24)
+        }.foregroundColor(accent).shadow(color: accent.opacity(0.25), radius: 8, y: 6)
+        .offset(y: floating ? -4 : 3).accessibilityHidden(true)
+        .onAppear { if !reduce { withAnimation(.easeInOut(duration: 1.65).repeatForever(autoreverses: true)) { floating = true } } }
+    }
+    private var panel: some View {
+        VStack(spacing: 10) {
+            ZStack(alignment: .trailing) {
+                Text(premium ? "Детали подарка" : "Детали перевода").font(.system(size: 21,weight: .bold)).frame(maxWidth: .infinity)
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.headline).foregroundColor(Theme.muted).frame(width: 34,height: 34).background(Color.gray.opacity(0.14),in: Circle()).frame(width: 44,height: 44) }.accessibilityLabel("Закрыть")
+            }
+            ScrollView {
+                VStack(spacing: 9) {
+                    jewel.padding(.vertical, 6)
+                    Text(title).font(.system(size: 31,weight: .heavy,design: .rounded)).lineLimit(1).minimumScaleFactor(0.58)
+                    Label(premium ? (mine ? "Подписка подарена" : "Подписка активирована") : "Перевод выполнен", systemImage: "checkmark.circle.fill").font(.headline).foregroundColor(.green)
+                    VStack(spacing: 0) {
+                        line(mine ? "Получатель" : "Отправитель",name,person: true)
+                        if premium { Divider(); line("Срок",term) }
+                        Divider()
+                        line("Дата",day)
+                        Divider()
+                        line("Время",Fmt.clock(date))
+                    }.padding(.horizontal,16).padding(.vertical,6).background(Color.gray.opacity(0.1),in: RoundedRectangle(cornerRadius: 20)).padding(.top,10)
+                }.padding(.horizontal, 2)
+            }
+            Button { dismiss() } label: {
+                Text("Готово").font(.headline).foregroundColor(.white).frame(maxWidth: .infinity,minHeight: 52)
+                    .background(LinearGradient(colors: [Color(hex: 0x875aff),Color(hex: 0x6036ed)], startPoint: .leading,endPoint: .trailing),in: Capsule())
+            }
+        }.foregroundColor(Theme.text).padding(.horizontal,16).padding(.top,18).padding(.bottom,10)
+        .background(Theme.panel.ignoresSafeArea())
+    }
+    var body: some View {
+        if #available(iOS 16.0, *) {
+            panel.presentationDetents([.height(premium ? 559 : 515), .large]).presentationDragIndicator(.visible)
+        } else { panel }
     }
 }
