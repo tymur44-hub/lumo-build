@@ -32,8 +32,8 @@ let before=dims();selStart(1);selToggle(2);await new Promise(r=>requestAnimation
 console.log(width,JSON.stringify(a));assert(a.blocked&&a.picked===2&&a.after.length===5&&a.after.every((x,i)=>x[0]>180&&x[3]===1&&x[1]===a.before[i][1]&&x[2]===a.before[i][2]))
 }
 await p.evaluate(()=>{const e=document.createElement('div');e.style.cssText='position:fixed;top:80px;left:100px;z-index:2147483647';e.innerHTML='<lumo-crystal size="62" spin id="wallet-test"></lumo-crystal>';document.body.append(e)})
-const gem=p.locator('#wallet-test canvas'), pixels=()=>gem.evaluate(c=>c.toDataURL())
-await gem.press('Home')
+const gem=p.locator('#wallet-test canvas'), pixels=()=>gem.evaluate(c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.reduce((a,b)=>Math.imul(a^b,16777619),2166136261))
+await p.locator('#wallet-test').press('Home')
 const origin=await pixels()
 await gem.click()
 assert.equal(await p.locator('dialog[open]').count(),0)
