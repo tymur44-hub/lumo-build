@@ -93,7 +93,7 @@ struct GiftThumb: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var artwork: String? {
-        if let source = store.art[id] { return source }
+        if let source = store.art[id] { return source.replacingOccurrences(of: "<feMergeNode in=\"SourceGraphic\"/></filter>", with: "<feMergeNode in=\"SourceGraphic\"/></feMerge></filter>") }
         guard let u = Bundle.main.url(forResource: "gift_" + id, withExtension: "svg") else { return nil }
         return try? String(contentsOf: u, encoding: .utf8)
     }
@@ -140,7 +140,7 @@ struct GiftWebView: UIViewRepresentable {
         let html = """
         <!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'>
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
-        <style>html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}body{display:grid;place-items:center}body>svg{width:100%!important;height:100%!important;max-width:100%;max-height:100%;display:block}\(motionCSS)</style>
+        <style>html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden}body{display:flex;align-items:center;justify-content:center}body>svg{width:100%!important;height:100%!important;max-width:100%;max-height:100%;display:block}\(motionCSS)</style>
         </head><body>\(svg)</body></html>
         """
         guard context.coordinator.html != html else { return }
@@ -680,3 +680,54 @@ struct GiftMessageCard: View {
     }
 }
 
+
+
+// Confirmed by the server, not a balance-changing action.
+struct WalletReceiptCard: View {
+    @EnvironmentObject private var model: AppModel
+    let m: Message
+    let chat: ChatItem?
+    @State private var details = false
+    private var mine: Bool { m.senderId == model.myId }
+    private var premium: Bool { m.kind == "premium_gift" }
+    private var accent: Color { premium ? Color(hex: 0x8160f5) : Color(hex: 0xf59c35) }
+    private var months: Int { m.meta.int("months") ?? 0 }
+    private var duration: String {
+        switch months { case 1: return "1 месяц"; case 6: return "6 месяцев"; case 12: return "1 год"; default: return "\(months) мес." }
+    }
+    private var title: String {
+        let n = m.meta.int("amount") ?? 0
+        return premium ? "Lumo Premium" : "\(mine ? "" : "+")\(n.formatted()) \(lumenWord(n))"
+    }
+    private var who: String { mine ? "Вы → \(model.displayName(chat?.peerId))" : model.displayName(m.senderId) }
+    private var state: String { premium ? (mine ? "Подписка подарена" : "Подписка активирована") : (mine ? "Люмены отправлены" : "Зачислено на баланс") }
+    var body: some View {
+        VStack(spacing: 7) {
+            ZStack {
+                Circle().fill(accent.opacity(0.16)).frame(width: 76, height: 76)
+                if premium {
+                    Image(systemName: "star.fill").font(.system(size: 49, weight: .semibold)).foregroundColor(accent)
+                } else { LumenGem(size: 58) }
+            }
+            Text(who).font(.system(size: 13)).foregroundColor(Theme.muted)
+            Text(title).font(.system(size: 23, weight: .black, design: .rounded)).foregroundColor(Theme.text)
+            if premium { Text(duration).font(.system(size: 16, weight: .bold)).foregroundColor(accent) }
+            Text(state).font(.system(size: 13)).foregroundColor(Theme.muted)
+            Button { details = true } label: {
+                Text("Подробнее").font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
+                    .frame(maxWidth: .infinity).padding(.vertical, 11)
+                    .background(accent.opacity(0.18), in: RoundedRectangle(cornerRadius: 15))
+            }.buttonStyle(.plain).padding(.top, 5)
+            Text(Fmt.clock(m.createdAt)).font(.system(size: 11)).foregroundColor(Theme.muted).frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .multilineTextAlignment(.center).padding(16).frame(maxWidth: 280)
+        .background(RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [accent.opacity(0.21), Theme.panel], startPoint: .top, endPoint: .bottom)))
+        .overlay(RoundedRectangle(cornerRadius: 26).stroke(accent.opacity(0.38), lineWidth: 1))
+        .frame(maxWidth: .infinity).padding(.horizontal, 22).padding(.vertical, 8)
+        .alert(title, isPresented: $details) {
+            Button("Закрыть", role: .cancel) {}
+        } message: {
+            Text([who, state, premium ? duration : "", m.meta.str("until_label") ?? "", m.createdAt.formatted(), "Операция подтверждена сервером Lumo"].filter { !$0.isEmpty }.joined(separator: "\n"))
+        }
+    }
+}

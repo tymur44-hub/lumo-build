@@ -31,6 +31,32 @@ public sealed class BubbleView : Grid
         if (chat?.IsChannel == true && chat.CanPost) mine = m.SenderId == Store.MyId;
         Padding = new Thickness(16, tail ? 6 : 1, 16, 1);
 
+        if (!m.Deleted && m.Kind is ("lumen_transfer" or "premium_gift"))
+        {
+            var premium = m.Kind == "premium_gift";
+            var accent = premium ? T.B(0xFF8160F5) : T.B(0xFFF59C35);
+            var amount = m.Meta.Long("amount") ?? 0;
+            var months = m.Meta.Long("months") ?? 0;
+            var term = months == 1 ? "1 месяц" : months == 6 ? "6 месяцев" : months == 12 ? "1 год" : $"{months} мес.";
+            var state = premium ? (mine ? "Подписка подарена" : "Подписка активирована") : (mine ? "Люмены отправлены" : "Зачислено на баланс");
+            var title = premium ? "Lumo Premium" : (mine ? "" : "+") + amount.ToString("N0") + " люм.";
+            var who = mine ? "Вы → " + (chat?.DisplayName ?? "Получатель") : Store.DisplayName(m.SenderId);
+            var info = new StackPanel { Width = 250, Spacing = 7 };
+            void AddCentered(string value, double size, Brush tint, bool bold = false) {
+                var t = T.Txt(value, size, tint, bold: bold); t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.Wrap; info.Children.Add(t);
+            }
+            AddCentered(premium ? "★" : "✦", 52, accent, true);
+            AddCentered(who, 13, T.Muted);
+            AddCentered(title, 23, T.Text, true);
+            if (premium) AddCentered(term, 16, accent, true);
+            AddCentered(state, 13, T.Muted);
+            var details = new Expander { Header = "Подробнее", HorizontalAlignment = HorizontalAlignment.Stretch, Content = T.Txt((premium && m.Meta.Str("until_label") is string until ? "Действует до " + until + "\n" : "") + "Операция подтверждена сервером Lumo", 13, T.Muted) };
+            info.Children.Add(details);
+            var time = T.Txt(Fmt.Clock(m.CreatedAt), 11, T.Muted); time.HorizontalAlignment = HorizontalAlignment.Right; info.Children.Add(time);
+            Children.Add(new Border { Background = T.Panel, BorderBrush = accent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(26), Padding = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Center, Child = info });
+            return;
+        }
+
         if (m.Kind == "system")
         {
             var pill = new Border { Background = T.B(0x26FFFFFF), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 5, 12, 5), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 6) };
@@ -677,3 +703,4 @@ public static class VideoPreview
         return host;
     }
 }
+

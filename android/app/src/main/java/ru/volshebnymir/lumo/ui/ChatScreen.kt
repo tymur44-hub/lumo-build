@@ -936,6 +936,7 @@ private fun MessageRow(
     } else null
     var lumenDlg by remember { mutableStateOf(false) }
     if (lumenDlg && chat != null) LumenReactDialog(m, chat.displayName) { lumenDlg = false }
+    if (!m.deleted && (m.kind == "lumen_transfer" || m.kind == "premium_gift")) { WalletReceiptCard(m, chat); return }
     if (m.kind == "gift") { GiftMessageCard(m, chat); return }
     if (m.kind == "system" && (m.meta.has("streak") || m.meta.has("streak_lost"))) { StreakSystemPill(m); return }
     if (m.kind == "capsule_open") { CapsuleOpenPill(m) { onReplyTap(it) }; return }
@@ -1155,13 +1156,21 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
             else if (special != null) SpecialCard(special, fg, mine,m.chatId)
             else if (m.kind == "text") RichText(m.body, fg, mine, cmdChat = cmdChat) else RichText(m.body, fg, mine, Modifier.padding(horizontal = 6.dp, vertical = 3.dp), cmdChat)
         }
-        if (chat?.isChannel == true && m.id>0 && !m.deleted) Reactions(m,mine,channel=true,onLumen=onLumen,insideBubble = !bare)
-        else if (!bare && !m.deleted && chat?.isSystemLumo != true) Reactions(m, mine, insideBubble = true)
+        val hasChannelFooter = chat?.isChannel == true && m.id > 0 && !m.deleted
+        if (hasChannelFooter) {
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Reactions(m, mine, channel = true, onLumen = onLumen, insideBubble = !bare, modifier = Modifier.weight(1f))
+                Box(Modifier.heightIn(min = 28.dp), contentAlignment = Alignment.CenterEnd) {
+                    BubbleMeta(m, chat, mine, sub)
+                }
+            }
+        } else if (!bare && !m.deleted && chat?.isSystemLumo != true) Reactions(m, mine, insideBubble = true)
         BotButtons(m, mine)
         val grp = if (chat?.isChannel == true) Lumens.linked(chat.id) else null
         LaunchedEffect(m.id) { if (m.id > 0 && !m.deleted && chat?.isSystemLumo != true) Lumens.request(m.id, grp != null) }
         // Calls own their footer; other message kinds keep the existing timestamp row.
-        if (m.kind != "call" || m.deleted) {
+        if (!hasChannelFooter && (m.kind != "call" || m.deleted)) {
             BubbleMeta(m, chat, mine, sub,
                 modifier = Modifier.align(Alignment.End).then(if (bare) Modifier.padding(top = 3.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 7.dp, vertical = 1.dp) else pad),
                 bare = bare)
@@ -1341,12 +1350,12 @@ fun RichText(s: String, color: Color, mine: Boolean, modifier: Modifier = Modifi
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:()->Unit={}, insideBubble:Boolean=false) {
+private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:()->Unit={}, insideBubble:Boolean=false, modifier: Modifier = Modifier) {
     val p = P
     val scope = rememberCoroutineScope()
     val rs = AppModel.reactions[m.id].orEmpty()
     if (rs.isEmpty() && !channel) return
-    FlowRow(Modifier.padding(top = 4.dp, bottom = if (insideBubble) 2.dp else 0.dp),
+    FlowRow(modifier.padding(top = if (channel) 0.dp else 4.dp, bottom = if (insideBubble && !channel) 2.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if(channel) LumenReactChip(m,onLumen)
         rs.groupBy { it.emoji }.toList().sortedByDescending { it.second.size }.forEach { (e, l) ->
@@ -1386,7 +1395,7 @@ private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f,1f)
                     }.clip(CircleShape).background(fill)
                         .bouncy { scope.launch { AppModel.react(m, e) } }
-                        .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        .heightIn(min = 28.dp).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(e, fontSize = 15.sp)
                         androidx.compose.animation.AnimatedContent(cnt, transitionSpec = {
                             (androidx.compose.animation.slideInVertically { it } + fadeIn()) togetherWith
@@ -2032,3 +2041,4 @@ private fun StoryReplyQuote(id:Int,kind:String,shared:Boolean,mine:Boolean) {
         else Icon(Icons.Filled.ChevronRight,null,tint=ink,modifier=Modifier.size(15.dp))
     }
 }
+

@@ -494,7 +494,7 @@ fun LumenReactDialog(m: Message, channel: String, onClose: () -> Unit) {
 fun LumenReactChip(m: Message, onClick: () -> Unit) {
     val p = P
     val n = Lumens.tips[m.id] ?: 0L
-    Row(Modifier.padding(top = 3.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFF5B04A).copy(alpha = 0.22f))
+    Row(Modifier.heightIn(min = 28.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFFF5B04A).copy(alpha = 0.22f))
         .border(1.dp, Color(0xFFF5B04A).copy(alpha = 0.5f), RoundedCornerShape(16.dp)).bouncy(onClick).padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box { LumenIcon(17.dp);Text("✧",color=Color(0xFFFFD98A),fontSize=8.sp,modifier=Modifier.align(Alignment.TopEnd)) }
         if (n > 0) Text(" $n", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -538,4 +538,5 @@ fun ReadersDialog(m: Message, onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClose) { Text("Готово") } })
 }
+
 

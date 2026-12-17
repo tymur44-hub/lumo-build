@@ -402,7 +402,9 @@ struct MessageRow: View {
     }
 
     @ViewBuilder private var rowBody: some View {
-        if m.kind == "gift" {
+        if !m.deleted && (m.kind == "lumen_transfer" || m.kind == "premium_gift") {
+            WalletReceiptCard(m: m, chat: chat)
+        } else if m.kind == "gift" {
             GiftMessageCard(m: m, chat: chat)
         } else if m.kind == "capsule" {
             HStack(alignment: .bottom, spacing: 6) {
@@ -1159,3 +1161,4 @@ private struct StoryReplyQuote: View {
         .fullScreenCover(item:$selected) { s in StoryViewer(startUser:s.userId,startId:s.id).environmentObject(model) }
     }
 }
+

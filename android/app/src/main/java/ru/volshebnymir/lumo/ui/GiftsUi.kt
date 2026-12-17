@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -166,7 +165,7 @@ private object GiftArtworkCache {
         val png = runCatching {
             context.assets.open("gifts/$id.png").use { stream ->
                 BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply {
-                    inSampleSize = 2
+                    inSampleSize = 1
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                 })
             }
@@ -192,7 +191,7 @@ fun GiftSvg(svg: String, modifier: Modifier = Modifier, animated: Boolean = true
         """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
         <style>html,body{width:100%;height:100%;margin:0;padding:0;background:transparent;overflow:hidden}
-        body{display:grid;place-items:center}body>svg{width:100%!important;height:100%!important;max-width:100%;max-height:100%;display:block}
+        body{display:flex;align-items:center;justify-content:center}body>svg{width:100%!important;height:100%!important;max-width:100%;max-height:100%;display:block}
         $motionCss</style></head><body>$clean</body></html>"""
     }
     AndroidView(factory = { c ->
@@ -210,14 +209,14 @@ fun GiftSvg(svg: String, modifier: Modifier = Modifier, animated: Boolean = true
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.blockNetworkLoads = true
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
+            settings.useWideViewPort = false
+            settings.loadWithOverviewMode = false
             webViewClient = WebViewClient()
         }
     }, update = { web ->
         if (web.tag != html) {
             web.tag = html
-            web.loadDataWithBaseURL("https://lumo.appassets.local/", html, "text/html", "UTF-8", null)
+            web.loadData(android.util.Base64.encodeToString(html.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP), "text/html", "base64")
         }
     }, onRelease = { web -> web.stopLoading(); web.destroy() }, modifier = modifier)
 }
@@ -237,30 +236,65 @@ private fun GiftArtworkPlaceholder(modifier: Modifier) {
     }
 }
 
+/** Local artwork uses Android's native animated WebP decoder rather than embedded WebViews. */
 @Composable
 fun GiftThumb(id: String, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val hasMotion = android.os.Build.VERSION.SDK_INT >= 28 && (android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled())
     val localSvg = remember(id) { localGiftSvg(ctx, id) }
-    val svg = Gifts.art[id] ?: localSvg
-    if (svg == null) LaunchedEffect(id) { Gifts.ensureArt() }
-    // The catalog and profile own eager rows. Keep animated WebViews only
-    // for artwork whose bounds intersect its visible window.
-    if (svg != null) {
-        var visible by remember(id) { mutableStateOf(false) }
-        Box(modifier.clip(RoundedCornerShape(20.dp)).onGloballyPositioned { coordinates ->
-            val rect = coordinates.boundsInWindow()
-            visible = rect.width > 1f && rect.height > 1f
-        }) {
-            if (visible) GiftSvg(svg, Modifier.matchParentSize(), animated = android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled())
-            else GiftArtworkPlaceholder(Modifier.matchParentSize())
-        }
-    } else {
-        val loaded by produceState<GiftArtLoad?>(initialValue = null, id) {
-            value = GiftArtLoad(withContext(Dispatchers.IO) { GiftArtworkCache.load(ctx, id) })
-        }
+    val remoteSvg = Gifts.art[id]
+    val loaded by produceState<GiftArtLoad?>(initialValue = null, id) {
+        value = GiftArtLoad(withContext(Dispatchers.IO) { GiftArtworkCache.load(ctx, id) })
+    }
+    var visible by remember(id) { mutableStateOf(false) }
+    val drawable by produceState<android.graphics.drawable.Drawable?>(initialValue = null, id, hasMotion, visible) {
+        value = if (hasMotion && visible) withContext(Dispatchers.IO) {
+            runCatching {
+                android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(ctx.assets, "gifts/$id.webp")) { decoder, info, _ ->
+                    val w = info.size.width
+                    val h = info.size.height
+                    val ratio = minOf(1f, 480f / maxOf(w, h))
+                    decoder.setTargetSize((w * ratio).toInt().coerceAtLeast(1), (h * ratio).toInt().coerceAtLeast(1))
+                }
+            }.getOrNull()
+        } else null
+    }
+    if (remoteSvg == null && localSvg == null) LaunchedEffect(id) { Gifts.ensureArt() }
+    Box(modifier.clip(RoundedCornerShape(20.dp)).onGloballyPositioned {
+        val rect = it.boundsInWindow()
+        visible = rect.width > 1f && rect.height > 1f
+    }) {
         val bitmap = loaded?.bitmap
-        if (bitmap != null) Image(bitmap.asImageBitmap(), null, modifier.clip(RoundedCornerShape(20.dp)), contentScale = ContentScale.Fit)
-        else GiftArtworkPlaceholder(modifier)
+        if (bitmap != null) {
+            Image(bitmap.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Fit)
+        } else {
+            GiftArtworkPlaceholder(Modifier.matchParentSize())
+        }
+        // Never hide a decoded preview while the animation is loading or if decoding fails.
+        val art = drawable
+        if (art != null && visible) {
+            AndroidView(factory = { c -> android.widget.ImageView(c).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                isClickable = false
+                isFocusable = false
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            } }, update = { image ->
+                if (image.drawable !== art) {
+                    (image.drawable as? android.graphics.drawable.Animatable)?.stop()
+                    image.setImageDrawable(art)
+                    if (android.os.Build.VERSION.SDK_INT >= 28 && art is android.graphics.drawable.AnimatedImageDrawable) {
+                        art.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
+                    }
+                    (art as? android.graphics.drawable.Animatable)?.start()
+                }
+            }, onRelease = { image ->
+                (image.drawable as? android.graphics.drawable.Animatable)?.stop()
+                image.setImageDrawable(null)
+            }, modifier = Modifier.matchParentSize())
+        } else if (loaded != null && bitmap == null && visible) {
+            // Future server artwork is still supported; the bundled catalogue never relies on a WebView.
+            (remoteSvg ?: localSvg)?.let { GiftSvg(it, Modifier.matchParentSize(), animated = hasMotion) }
+        }
     }
 }
 
@@ -655,3 +689,51 @@ fun GiftMessageCard(m: Message, chat: ChatItem?) {
     }
 }
 
+
+
+/** A confirmed transfer or subscription gift, created only by the transaction RPC. */
+@Composable
+fun WalletReceiptCard(m: Message, chat: ChatItem?) {
+    val p = P
+    val mine = m.senderId == AppModel.myId
+    val premium = m.kind == "premium_gift"
+    val amount = m.meta.optInt("amount")
+    val months = m.meta.optInt("months")
+    val duration = when (months) { 1 -> "1 месяц"; 6 -> "6 месяцев"; 12 -> "1 год"; else -> "$months мес." }
+    val accent = if (premium) Color(0xFF8160F5) else Color(0xFFF59C35)
+    val title = if (premium) "Lumo Premium" else "${if (mine) "" else "+"}$amount ${lumenWord(amount.toLong())}"
+    val who = if (mine) "Вы → ${AppModel.displayName(chat?.peerId)}" else AppModel.displayName(m.senderId)
+    val state = if (premium) (if (mine) "Подписка подарена" else "Подписка активирована") else (if (mine) "Люмены отправлены" else "Зачислено на баланс")
+    var details by remember(m.id) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = 280.dp).fillMaxWidth(.86f).clip(RoundedCornerShape(26.dp))
+            .background(Brush.verticalGradient(listOf(accent.copy(alpha = .21f), p.panel)))
+            .border(1.dp, accent.copy(alpha = .38f), RoundedCornerShape(26.dp)).padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(76.dp).clip(CircleShape).background(accent.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+                if (premium) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Star, null, tint = accent, modifier = Modifier.size(52.dp))
+                else LumenIcon(58.dp)
+            }
+            Spacer(Modifier.height(9.dp))
+            Text(who, color = p.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text(title, color = p.text, fontWeight = FontWeight.Black, fontSize = 23.sp, textAlign = TextAlign.Center)
+            if (premium) Text(duration, color = accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(state, color = p.muted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(12.dp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(accent.copy(alpha = .18f))
+                .bouncy { details = true }.padding(10.dp), contentAlignment = Alignment.Center) {
+                Text("Подробнее", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            }
+            Text(Fmt.clock(m.createdAt), color = p.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
+        }
+    }
+    if (details) AlertDialog(onDismissRequest = { details = false }, title = { Text(title) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(who); Text(state)
+            if (premium) { Text("Срок: $duration"); m.meta.optString("until_label").takeIf { it.isNotBlank() }?.let { Text("Действует до $it") } }
+            Text("Дата: " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale("ru")).format(m.createdAt))
+            Text("Операция подтверждена сервером Lumo", color = p.muted, fontSize = 13.sp)
+        }
+    }, confirmButton = { TextButton({ details = false }) { Text("Закрыть") } })
+}
