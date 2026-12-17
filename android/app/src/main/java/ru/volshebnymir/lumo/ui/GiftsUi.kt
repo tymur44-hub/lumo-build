@@ -701,7 +701,7 @@ fun WalletReceiptCard(m: Message, chat: ChatItem?) {
     val months = m.meta.optInt("months")
     val duration = when (months) { 1 -> "1 месяц"; 6 -> "6 месяцев"; 12 -> "1 год"; else -> "$months мес." }
     val accent = if (premium) Color(0xFF8160F5) else Color(0xFFF59C35)
-    val title = if (premium) "Lumo Premium" else "${if (mine) "" else "+"}$amount ${lumenWord(amount.toLong())}"
+    val title = if (premium) "Lumo Premium" else "${if (mine) "" else "+"}${java.text.NumberFormat.getIntegerInstance(java.util.Locale("ru")).format(amount)} ${lumenWord(amount.toLong())}"
     val who = if (mine) "Вы → ${AppModel.displayName(chat?.peerId)}" else AppModel.displayName(m.senderId)
     val state = if (premium) (if (mine) "Подписка подарена" else "Подписка активирована") else (if (mine) "Люмены отправлены" else "Зачислено на баланс")
     var details by remember(m.id) { mutableStateOf(false) }
@@ -728,12 +728,59 @@ fun WalletReceiptCard(m: Message, chat: ChatItem?) {
             Text(Fmt.clock(m.createdAt), color = p.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.End).padding(top = 6.dp))
         }
     }
-    if (details) AlertDialog(onDismissRequest = { details = false }, title = { Text(title) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(who); Text(state)
-            if (premium) { Text("Срок: $duration"); m.meta.optString("until_label").takeIf { it.isNotBlank() }?.let { Text("Действует до $it") } }
-            Text("Дата: " + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale("ru")).format(m.createdAt))
-            Text("Операция подтверждена сервером Lumo", color = p.muted, fontSize = 13.sp)
+    if (details) WalletDetailsSheet(chat, m, title, state, premium, mine, duration, accent) { details = false }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun WalletDetailsSheet(chat: ChatItem?, m: Message, title: String, status: String, premium: Boolean, mine: Boolean, term: String, accent: Color, close: () -> Unit) {
+    val p = P
+    val scope = rememberCoroutineScope()
+    val sheet = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val dismiss: () -> Unit = { scope.launch { sheet.hide(); close() }; Unit }
+    val name = AppModel.displayName(if (mine) chat?.peerId else m.senderId)
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = p.panel,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp), dragHandle = null) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(38.dp, 5.dp).clip(CircleShape).background(p.muted.copy(alpha = .4f)))
+            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                Text(if (premium) "Детали подарка" else "Детали перевода", color = p.text, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 40.dp), textAlign = TextAlign.Center)
+                androidx.compose.material3.IconButton(onClick = dismiss, modifier = Modifier.align(Alignment.CenterEnd)) {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Close, "Закрыть", tint = p.muted, modifier = Modifier.size(34.dp).background(p.muted.copy(alpha=.12f), CircleShape).padding(7.dp))
+                }
+            }
+            val anim = androidx.compose.animation.core.rememberInfiniteTransition(label = "receipt")
+            val lift by anim.animateFloat(initialValue = 3f, targetValue = -4f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(1650), androidx.compose.animation.core.RepeatMode.Reverse), label = "lift")
+            Box(Modifier.size(190.dp, 122.dp).background(Brush.radialGradient(listOf(accent.copy(alpha=.24f), Color.Transparent))).offset(y = lift.dp), contentAlignment = Alignment.Center) {
+                if (premium) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Star, null, tint = accent, modifier = Modifier.size(106.dp))
+                else LumenIcon(100.dp)
+                Text("✦", fontSize = 24.sp, color = accent, modifier = Modifier.offset((-72).dp, 10.dp))
+                Text("✦", fontSize = 18.sp, color = accent, modifier = Modifier.offset(70.dp, (-24).dp))
+            }
+            Text(title, color = p.text, fontSize = 30.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center)
+            Text("✓  " + if (premium) status else "Перевод выполнен", color = Color(0xFF22AD59), fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
+            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp).background(p.muted.copy(alpha=.1f), RoundedCornerShape(20.dp)).padding(horizontal = 14.dp, vertical = 6.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min=46.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (mine) "Получатель" else "Отправитель", color=p.muted, fontSize=15.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Row(Modifier.weight(1f), horizontalArrangement=Arrangement.End, verticalAlignment=Alignment.CenterVertically) {
+                        Avatar(name,chat?.displayAvatar,chat?.displayColor ?: 0,30.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(name,color=p.text,fontSize=15.sp,fontWeight=FontWeight.Bold,maxLines=2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                }
+                val rows = listOfNotNull(if (premium) "Срок" to term else null, "Дата" to java.text.SimpleDateFormat("d MMMM yyyy",java.util.Locale("ru")).format(m.createdAt), "Время" to Fmt.clock(m.createdAt))
+                rows.forEach { (label, value) ->
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(p.muted.copy(alpha=.15f)))
+                    Row(Modifier.fillMaxWidth().heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Text(label,color=p.muted,fontSize=15.sp,modifier=Modifier.weight(1f))
+                        Text(value,color=p.text,fontSize=15.sp,fontWeight=FontWeight.SemiBold)
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().heightIn(min=52.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(Color(0xFF875AFF),Color(0xFF6036ED)))).clickable(onClick=dismiss),contentAlignment=Alignment.Center) {
+                Text("Готово",color=Color.White,fontSize=18.sp,fontWeight=FontWeight.Bold)
+            }
         }
-    }, confirmButton = { TextButton({ details = false }) { Text("Закрыть") } })
+    }
 }

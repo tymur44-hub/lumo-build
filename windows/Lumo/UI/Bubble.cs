@@ -39,7 +39,7 @@ public sealed class BubbleView : Grid
             var months = m.Meta.Long("months") ?? 0;
             var term = months == 1 ? "1 месяц" : months == 6 ? "6 месяцев" : months == 12 ? "1 год" : $"{months} мес.";
             var state = premium ? (mine ? "Подписка подарена" : "Подписка активирована") : (mine ? "Люмены отправлены" : "Зачислено на баланс");
-            var title = premium ? "Lumo Premium" : (mine ? "" : "+") + amount.ToString("N0") + " люм.";
+            var title = premium ? "Lumo Premium" : (mine ? "" : "+") + amount.ToString("N0",System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + (amount % 100 is >= 11 and <= 14 ? " люменов" : amount % 10 == 1 ? " люмен" : amount % 10 is >= 2 and <= 4 ? " люмена" : " люменов");
             var who = mine ? "Вы → " + (chat?.DisplayName ?? "Получатель") : Store.DisplayName(m.SenderId);
             var info = new StackPanel { Width = 250, Spacing = 7 };
             void AddCentered(string value, double size, Brush tint, bool bold = false) {
@@ -50,7 +50,47 @@ public sealed class BubbleView : Grid
             AddCentered(title, 23, T.Text, true);
             if (premium) AddCentered(term, 16, accent, true);
             AddCentered(state, 13, T.Muted);
-            var details = new Expander { Header = "Подробнее", HorizontalAlignment = HorizontalAlignment.Stretch, Content = T.Txt((premium && m.Meta.Str("until_label") is string until ? "Действует до " + until + "\n" : "") + "Операция подтверждена сервером Lumo", 13, T.Muted) };
+            var details = new Button { Content = "Подробнее", HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(14) };
+            details.Click += async (_, _) => {
+                var dialog = new ContentDialog { XamlRoot = this.XamlRoot, PrimaryButtonText = "Готово", DefaultButton = ContentDialogButton.Primary };
+                var stack = new StackPanel { Spacing = 12, MinWidth = 250 };
+                var header = new Grid();
+                var heading = T.Txt(premium ? "Детали подарка" : "Детали перевода", 20, T.Text, bold:true);
+                heading.HorizontalAlignment = HorizontalAlignment.Center;
+                heading.VerticalAlignment = VerticalAlignment.Center;
+                header.Children.Add(heading);
+                header.Children.Add(T.IconButton("\uE711", "Закрыть", () => dialog.Hide()));
+                ((FrameworkElement)header.Children[1]).HorizontalAlignment = HorizontalAlignment.Right;
+                stack.Children.Add(header);
+                void CenterLine(string value, double size, Brush tint) {
+                    var item = T.Txt(value, size, tint, bold:true); item.TextAlignment = TextAlignment.Center; stack.Children.Add(item);
+                }
+                CenterLine(premium ? "★" : "✦", 70, accent);
+                CenterLine(title, 26, T.Text);
+                CenterLine("✓  " + (premium ? state : "Перевод выполнен"), 16, T.B(0xFF25BE64));
+                var rows = new StackPanel { Spacing = 12 };
+                void Line(string label, string value, bool person = false) {
+                    var row = new Grid { ColumnSpacing = 8 };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    var key = T.Txt(label,14,T.Muted); key.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(key);
+                    var valueBox = new Grid { ColumnSpacing = 6 };
+                    valueBox.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    valueBox.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    if (person && chat != null) {
+                        var face = new AvatarView(28); face.Set(value,chat.DisplayAvatar,chat.DisplayColor,false); valueBox.Children.Add(face);
+                    }
+                    var txt = T.Txt(value,14,T.Text,bold:true,lines:1); txt.MaxWidth = 148; txt.VerticalAlignment = VerticalAlignment.Center;
+                    Grid.SetColumn(txt,1); valueBox.Children.Add(txt);
+                    valueBox.HorizontalAlignment = HorizontalAlignment.Right; Grid.SetColumn(valueBox,1); row.Children.Add(valueBox); rows.Children.Add(row);
+                }
+                Line(mine ? "Получатель" : "Отправитель",chat?.DisplayName ?? Store.DisplayName(m.SenderId),true);
+                if (premium) Line("Срок",term);
+                Line("Дата",m.CreatedAt.LocalDateTime.ToString("d MMMM yyyy",System.Globalization.CultureInfo.GetCultureInfo("ru-RU")));
+                Line("Время",Fmt.Clock(m.CreatedAt));
+                stack.Children.Add(new Border { Background = T.Panel2, Padding = new Thickness(14), CornerRadius = new CornerRadius(18), Child = rows });
+                dialog.Content = stack; await dialog.ShowAsync();
+            };
             info.Children.Add(details);
             var time = T.Txt(Fmt.Clock(m.CreatedAt), 11, T.Muted); time.HorizontalAlignment = HorizontalAlignment.Right; info.Children.Add(time);
             Children.Add(new Border { Background = T.Panel, BorderBrush = accent, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(26), Padding = new Thickness(16), HorizontalAlignment = HorizontalAlignment.Center, Child = info });
