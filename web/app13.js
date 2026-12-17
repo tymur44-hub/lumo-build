@@ -1188,13 +1188,14 @@ if (!customElements.get('lumo-crystal')) {
    facet(4,c);facet(5,Array.from({length:8},(_,i)=>{let r=i%2 ? .143 : .54;return [r*Math.cos(i*Math.PI/4),r*Math.sin(i*Math.PI/4),side*.27]}));
  }
  customElements.define('lumo-crystal',class extends HTMLElement{
+   disconnectedCallback(){this.watch?.disconnect();this.suspend?.()}
    connectedCallback(){
-     if(this.canvas)return;
+     if(this.canvas){this.watch?.observe(this);return}
      const w=Number(this.getAttribute('size'))||100,cv=this.canvas=document.createElement('canvas');
      this.style.cssText='display:inline-flex;flex:none;vertical-align:middle;line-height:0;width:'+w+'px;height:'+w+'px';
      cv.width=cv.height=Math.ceil(w*Math.min(devicePixelRatio||1,3));cv.style.cssText='width:100%;height:100%';this.append(cv);
      const ctx=cv.getContext('2d');if(!ctx)return;
-     let yaw=-.22,tilt=.13,drag=null;
+     let yaw=0,tilt=0,drag=null;
      const paint=()=>{
        const ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(tilt),sb=Math.sin(tilt);
        const rotate=([x,y,z])=>{let d=z*ca-x*sa;return [x*ca+z*sa,y*cb-d*sb,y*sb+d*cb]};
@@ -1222,13 +1223,65 @@ if (!customElements.get('lumo-crystal')) {
      if(!this.hasAttribute('spin'))return;
      this.style.touchAction='none';this.style.userSelect='none';this.style.cursor='grab';this.tabIndex=0;
      this.setAttribute('aria-label','Повернуть люмен пальцем или стрелками');
-     this.onpointerdown=e=>{if(!e.isPrimary||e.button!==0)return;this.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,e.pointerId];this.style.cursor='grabbing'};
-     this.onpointermove=e=>{if(drag?.[2]!==e.pointerId)return;yaw+=(e.clientX-drag[0])*4.1/w;tilt-=(e.clientY-drag[1])*4.1/w;drag=[e.clientX,e.clientY,e.pointerId];paint()};
-     this.onlostpointercapture=()=>{drag=null;this.style.cursor='grab'};
+     const reduced=matchMedia('(prefers-reduced-motion: reduce)'),turn=2*Math.PI;
+     let frame=0,visible=false,started=performance.now(),coast=null,lastPaint=0;
+     const stop=()=>{cancelAnimationFrame(frame);frame=0};
+     const schedule=()=>{if(!frame&&visible&&!drag&&!reduced.matches)frame=requestAnimationFrame(tick)};
+     function tick(now){
+       frame=0;
+       if(drag||!visible||reduced.matches)return;
+       const age=Math.max(0,(now-started)/1000);
+       if(coast&&age<1.5){
+         const t=Math.max(0,1-age/1.25),u=Math.max(0,(age-.25)/1.25);
+         const ease=u*u*u*(10+u*(6*u-15));
+         const pos=([start,v])=>{
+           const travel=v*.3125,end=start+travel;
+           return start+travel*(1-t**4)+(Math.round(end/turn)*turn-end)*ease
+         };
+         yaw=pos(coast[0]);tilt=pos(coast[1]);paint()
+       }else if(now-lastPaint>=30){
+         const idle=Math.max(0,age-(coast?3:0)),r=Math.min(1,idle);
+         yaw=((idle-r+r*r*.5)%20)*turn/20;tilt=0;paint();lastPaint=now
+       }
+       schedule()
+     }
+     function release(vx=0,vy=0){
+       drag=null;started=performance.now();coast=[[yaw,vx],[tilt,vy]];
+       if(reduced.matches){yaw=tilt=0;paint()}
+       schedule()
+     }
+     const reset=()=>{yaw=tilt=0;release();started-=1500;paint()};
+     this.suspend=()=>{visible=false;drag=null;stop();this.style.cursor='grab'};
+     this.watch=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;if(visible)schedule();else stop()});
+     this.watch.observe(this);
+     this.onpointerdown=e=>{
+       if(!e.isPrimary||e.button!==0)return;
+       stop();this.setPointerCapture(e.pointerId);
+       drag={id:e.pointerId,x:e.clientX,y:e.clientY,t:e.timeStamp,vx:0,vy:0};this.style.cursor='grabbing'
+     };
+     this.onpointermove=e=>{
+       if(drag?.id!==e.pointerId)return;
+       const dx=(e.clientX-drag.x)*4.1/w,dy=(drag.y-e.clientY)*4.1/w,dt=Math.max(4,e.timeStamp-drag.t);
+       const speed=(v,d)=>Math.min(24,Math.max(-24,(dt<90?v*.38:0)+620*d/dt));
+       yaw+=dx;tilt+=dy;
+       drag={id:drag.id,x:e.clientX,y:e.clientY,t:e.timeStamp,vx:speed(drag.vx,dx),vy:speed(drag.vy,dy)};
+       paint()
+     };
+     this.onpointerup=e=>{
+       if(drag?.id!==e.pointerId)return;
+       if(e.timeStamp-drag.t>90)release();else release(drag.vx,drag.vy)
+     };
+     this.onlostpointercapture=()=>{if(drag)release();this.style.cursor='grab'};
      this.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});
      this.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation()});
-     this.ondblclick=e=>{e?.stopPropagation();yaw=-.22;tilt=.13;paint()};
-     this.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Home')return this.ondblclick();yaw+=e.key==='ArrowRight' ? .2:e.key==='ArrowLeft'?-.2:0;tilt+=e.key==='ArrowUp' ? .2:e.key==='ArrowDown'?-.2:0;paint()};
+     this.ondblclick=e=>{e.stopPropagation();reset()};
+     this.onkeydown=e=>{
+       if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(e.key))return;
+       e.preventDefault();e.stopPropagation();if(e.key==='Home')return reset();
+       yaw+=e.key==='ArrowRight' ? .2:e.key==='ArrowLeft'?-.2:0;
+       tilt+=e.key==='ArrowUp' ? .2:e.key==='ArrowDown'?-.2:0;
+       paint();if(!reduced.matches)release()
+     };
    }
  })
 }
@@ -3645,7 +3698,7 @@ const nm=id=>profName(id);
 const st=document.createElement('style'); st.textContent=`
 .lxgem{display:block}.lxlive{position:relative;margin:0 auto 10px;display:flex;align-items:center;justify-content:center}
 .lxhalo{position:absolute;inset:8%;border-radius:50%;background:radial-gradient(circle,rgba(255,179,71,.55),transparent 68%);animation:lxp 3s ease-in-out infinite}
-.lxgw{animation:lxsw 2.6s ease-in-out infinite;position:relative}
+.lxgw{position:relative}
 .lxlive i{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;background:#ffe08a;transform:rotate(45deg);border-radius:2px;opacity:0;animation:lxsp 3s linear infinite}
 @keyframes lxp{0%,100%{transform:scale(.92);opacity:.7}50%{transform:scale(1.1);opacity:1}}
 @keyframes lxsw{0%,100%{transform:rotate(-8deg) scale(.97)}50%{transform:rotate(8deg) scale(1.05)}}
