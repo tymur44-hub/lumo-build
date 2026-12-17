@@ -1220,24 +1220,20 @@ if (!customElements.get('lumo-crystal')) {
      };
      paint();
      if(!this.hasAttribute('spin'))return;
-     this.style.touchAction='none';this.style.cursor='grab';this.tabIndex=0;
+     this.style.touchAction='none';this.style.userSelect='none';this.style.cursor='grab';this.tabIndex=0;
      this.setAttribute('aria-label','Повернуть люмен пальцем или стрелками');
      this.onpointerdown=e=>{if(!e.isPrimary||e.button!==0)return;this.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,e.pointerId];this.style.cursor='grabbing'};
      this.onpointermove=e=>{if(drag?.[2]!==e.pointerId)return;yaw+=(e.clientX-drag[0])*4.1/w;tilt-=(e.clientY-drag[1])*4.1/w;drag=[e.clientX,e.clientY,e.pointerId];paint()};
      this.onlostpointercapture=()=>{drag=null;this.style.cursor='grab'};
-     this.ondblclick=()=>{yaw=-.22;tilt=.13;paint()};
+     this.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});
+     this.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation()});
+     this.ondblclick=e=>{e?.stopPropagation();yaw=-.22;tilt=.13;paint()};
      this.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Home')return this.ondblclick();yaw+=e.key==='ArrowRight' ? .2:e.key==='ArrowLeft'?-.2:0;tilt+=e.key==='ArrowUp' ? .2:e.key==='ArrowDown'?-.2:0;paint()};
    }
  })
 }
-function showLumenCrystal(){
- const d=document.createElement('dialog');
- d.style.cssText='border:none;border-radius:28px;padding:24px;color:white;text-align:center;background:radial-gradient(#613442,#201833,#100f1e);max-width:95vw;box-shadow:0 12px 64px #0006';
- d.innerHTML='<strong style="font-size:21px">Люмен</strong><div style="margin:18px auto"><lumo-crystal size="228" spin></lumo-crystal></div><div style="font-size:13px">Поверните кристалл пальцем или мышью</div><button style="margin-top:20px;background:#7657f6;color:white;border:0;border-radius:20px;padding:12px 28px">Готово</button>';
- d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();
-}
 function walletReceiptGem(id,size){
-  if(size>=48&&window.customElements?.get("lumo-crystal"))return '<lumo-crystal size="'+Number(size)+'"'+(size>=80?' spin':'')+'></lumo-crystal>';
+  if(size>=48&&window.customElements?.get("lumo-crystal"))return '<lumo-crystal size="'+Number(size)+'" spin></lumo-crystal>';
   const gem=(s=22)=>`<svg class="lxgem" width="${s}" height="${s}" viewBox="0 0 64 64"><defs><linearGradient id="lxg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset=".5" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ff5e8a"/></linearGradient></defs><polygon points="32,1.3 58.6,16.6 58.6,47.3 32,62.7 5.4,47.4 5.4,16.6" fill="url(#lxg1)" stroke="#fff" stroke-opacity=".4" stroke-width="2.9" stroke-linejoin="round"/><polygon points="32,13.4 35.4,28.6 50.6,32 35.4,35.4 32,50.6 28.6,35.4 13.4,32 28.6,28.6" fill="#fff"/></svg>`;
   const draw=window.lumoChannelPostMetrics?.(id)?.gem||gem;
   return draw(size).replaceAll('lxg1','wrGem'+Number(id)+'s'+size);
