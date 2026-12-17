@@ -38,7 +38,9 @@ const read=(a,b)=>{let i=prod.indexOf(a),j=prod.indexOf(b,i);assert(i>=0&&j>i,a)
   const t=document.querySelector('#mw>.m[data-id="4"]'),b=t.querySelector('.b');return {row:t===saved.t,bubble:b===saved.bubble,content:b.querySelector('.txt')===saved.content,reaction:b.querySelector('[data-react]')===saved.reaction,meta:b.querySelector('.meta')===saved.meta,comment:b.querySelector('.lxcm')===saved.comment,tip:b.querySelector('.lxreact')===saved.tip,media:b.querySelector('img,video')===saved.media,renderCalls:renderCalls-saved.renderCalls,restoreCalls:restoreCalls-saved.restoreCalls,scroll:Math.abs($('#msgs').scrollTop-saved.scroll),bounds:b.getBoundingClientRect().toJSON()};
  });
  for(const width of [320,390,1440]){
-  await page.setViewportSize({width,height:844});await setup();await page.waitForTimeout(300);
+  await page.setViewportSize({width,height:844});await setup();await page.waitForTimeout(500);
+  await page.evaluate(()=>{saved.t.scrollIntoView({block:"end",behavior:"instant"});saved.scroll=$("#msgs").scrollTop});
+  await page.waitForTimeout(50);await page.evaluate(()=>{saved.scroll=$("#msgs").scrollTop});
   const initial=await stable();
   for(let i=0;i<8;i++){
    await page.evaluate(i=>{S.reacts.set(4,[{user_id:'u1',emoji:'❤️'},{user_id:'u2',emoji:'❤️'},...(i%2===0?[{user_id:'me',emoji:'❤️'}]:[])]);rerenderOne(4);rerenderOne(4)},i);

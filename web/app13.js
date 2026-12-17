@@ -1167,7 +1167,24 @@ const nm=r? (r.sender_id?profName(r.sender_id):'') : ''; const tx=r? previewOf(r
 return `<div class="rep" data-jump="${m.reply_to}"><span class="bar"></span><div class="rt"><b>${esc(nm||'Ответ')}</b><span>${tx}</span></div></div>`;
 }
 function waveHtml(w,n=40){ w=(w&&w.length?w:Array.from({length:n},(_,i)=>8+((i*37)%17))); return w.map(v=>`<i style="height:${Math.max(3,Math.round(v/31*28))}px"></i>`).join(''); }
+/* LUMO_VERIFIED_WALLET_RECEIPTS_20261216 */
+function walletReceiptHtml(m){
+  const premium=m.kind==='premium_gift',mine=m.sender_id===S.me.id,mt=m.meta||{},c=cur();
+  const amount=Math.max(0,Number(mt.amount)||0),months=Math.max(0,Number(mt.months)||0);
+  const word=n=>n%100>=11&&n%100<=14?'люменов':n%10===1?'люмен':n%10>=2&&n%10<=4?'люмена':'люменов';
+  const term=months===1?'1 месяц':months===6?'6 месяцев':months===12?'1 год':months+' мес.';
+  const title=premium?'Lumo Premium':(mine?'':'+')+amount.toLocaleString('ru-RU')+' '+word(amount);
+  const who=mine?'Вы → '+(c?.peer_name||profName(c?.peer_id)):profName(m.sender_id);
+  const state=premium?(mine?'Подписка подарена':'Подписка активирована'):(mine?'Люмены отправлены':'Зачислено на баланс');
+  if(!document.getElementById('lm-wallet-receipt-style')){
+    const st=document.createElement('style');st.id='lm-wallet-receipt-style';
+    st.textContent='.lm-wallet-receipt{display:flex;justify-content:center;width:100%;margin:12px 0}.lm-wallet-receipt-card{--gift:#f59c35;box-sizing:border-box;width:min(280px,86%);padding:16px;border:1px solid color-mix(in srgb,var(--gift) 38%,transparent);border-radius:26px;background:linear-gradient(180deg,color-mix(in srgb,var(--gift) 20%,var(--panel,#fff)),var(--panel,#fff));color:var(--text);text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px;box-shadow:0 2px 8px #0000000a}.lm-wallet-receipt-card.premium{--gift:#8160f5}.lm-wallet-receipt-art{height:76px;width:76px;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--gift) 18%,transparent)}.lm-wallet-receipt-gem{display:grid;place-items:center;width:54px;height:60px;clip-path:polygon(50% 0,95% 25%,95% 75%,50% 100%,5% 75%,5% 25%);background:linear-gradient(145deg,#ffe08a,#ef9836 55%,#f2608d);color:white;font-size:43px;line-height:1}.premium .lm-wallet-receipt-gem{clip-path:none;background:none;color:var(--gift);font-size:57px}.lm-wallet-receipt-title{font-size:23px;font-weight:800;line-height:1.15;overflow-wrap:anywhere}.lm-wallet-receipt-who,.lm-wallet-receipt-status{font-size:13px;color:var(--muted);overflow-wrap:anywhere}.lm-wallet-receipt-term{font-weight:700;color:var(--gift)}.lm-wallet-receipt-detail{width:100%;text-align:left;font-size:13px;color:var(--muted);margin-top:5px}.lm-wallet-receipt-detail summary{cursor:pointer;display:block;text-align:center;padding:11px;border-radius:15px;background:color-mix(in srgb,var(--gift) 18%,transparent);font-size:14px;font-weight:650;color:var(--text);list-style:none}.lm-wallet-receipt-detail summary::-webkit-details-marker{display:none}.lm-wallet-receipt-detail p{margin:8px 0 0}.lm-wallet-receipt-time{font-size:11px;color:var(--muted);align-self:flex-end}';
+    document.head.appendChild(st);
+  }
+  return `<div class="lm-wallet-receipt" data-id="${Number(m.id)}"><div class="lm-wallet-receipt-card ${premium?'premium':''}"><div class="lm-wallet-receipt-art" aria-hidden="true"><div class="lm-wallet-receipt-gem">${premium?'★':'✦'}</div></div><div class="lm-wallet-receipt-who">${esc(who)}</div><div class="lm-wallet-receipt-title">${esc(title)}</div>${premium?`<div class="lm-wallet-receipt-term">${esc(term)}</div>`:''}<div class="lm-wallet-receipt-status">${esc(state)}</div><details class="lm-wallet-receipt-detail"><summary>Подробнее</summary>${premium&&mt.until_label?`<p>Действует до ${esc(mt.until_label)}</p>`:''}<p>Операция подтверждена сервером Lumo.</p></details><div class="lm-wallet-receipt-time">${esc(fmtT(m.created_at))}</div></div></div>`;
+}
 function msgHtml(m,prev,next){
+if(!m.deleted&&(m.kind==='lumen_transfer'||m.kind==='premium_gift'))return walletReceiptHtml(m);
 if(m.kind==='gift'&&!m.deleted&&window.lxGiftMsg) return window.lxGiftMsg(m);
 if(window.lfMsg){ const lfh=window.lfMsg(m); if(lfh) return lfh; }
 if(m.kind==='system') return `<div class="sys" data-id="${m.id}"><span>${esc(m.body)}</span></div>`;
