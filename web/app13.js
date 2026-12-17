@@ -1168,7 +1168,60 @@ return `<div class="rep" data-jump="${m.reply_to}"><span class="bar"></span><div
 }
 function waveHtml(w,n=40){ w=(w&&w.length?w:Array.from({length:n},(_,i)=>8+((i*37)%17))); return w.map(v=>`<i style="height:${Math.max(3,Math.round(v/31*28))}px"></i>`).join(''); }
 /* LUMO_VERIFIED_WALLET_RECEIPTS_20261216 */
+function installWalletDetails(){
+ if(document.getElementById('lm-receipt-sheet-css'))return;
+ const style=document.createElement('style');style.id='lm-receipt-sheet-css';
+ style.textContent=`
+.lm-wallet-receipt-card button.lm-open-details{display:block;width:100%;border:0;cursor:pointer;margin-top:5px;border-radius:16px;padding:12px;background:color-mix(in srgb,var(--gift) 18%,transparent);color:inherit;font:inherit;font-size:15px;font-weight:650}
+dialog.lm-receipt-sheet{box-sizing:border-box;position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,460px);max-width:100%;max-height:93vh;max-height:93dvh;padding:0;border:0;border-radius:32px 32px 0 0;color:var(--text,#141633);background:var(--panel,#fff);overflow:auto;overscroll-behavior:contain;box-shadow:0 12px 64px #0e133b33;animation:wrOpen .3s ease-out}
+dialog.lm-receipt-sheet::backdrop{background:#12132e55;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.lm-receipt-body{padding:10px 16px max(16px,env(safe-area-inset-bottom));text-align:center;background:radial-gradient(ellipse at 50% 25%,var(--glow),transparent 55%)}
+.lm-receipt-sheet .wr-head{position:relative;touch-action:none;padding:26px 36px 8px;font-size:21px;font-weight:750}
+.wr-head:before{content:'';position:absolute;top:0;left:calc(50% - 19px);width:38px;height:5px;border-radius:10px;background:#88899a66}
+.lm-receipt-sheet button{border:none;cursor:pointer;font:inherit}
+.lm-receipt-sheet .wr-x{position:absolute;right:0;top:14px;border-radius:50%;width:36px;height:36px;line-height:1;font-size:26px;background:#88899a22;color:var(--muted,#777)}
+.wr-art{display:grid;place-items:center;position:relative;width:158px;height:122px;margin:auto;color:var(--gift);animation:wrFloat 3.2s ease-in-out infinite;filter:drop-shadow(0 6px 9px var(--glow))}
+.wr-art:before,.wr-art:after{content:'✦';position:absolute;left:0;top:60%;font-size:23px}
+.wr-art:after{left:auto;right:0;top:18%;font-size:17px}
+.wr-art .lm-wallet-receipt-gem{width:96px;height:106px;font-size:72px}
+.wr-art.premium .lm-wallet-receipt-gem{font-size:98px}
+.wr-value{font-size:clamp(23px,7vw,32px);font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.wr-ok{color:#20aa58;font-size:17px;font-weight:650;margin:9px auto 18px}
+.wr-ok span{display:inline-grid;place-items:center;background:#20b25d;border-radius:50%;color:white;width:21px;height:21px;margin-right:6px}
+.wr-fields{border-radius:20px;background:#898ba51a;padding:6px 14px}
+.wr-fields>div{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;text-align:right}
+.wr-fields>div+div{border-top:1px solid #898ba533}
+.wr-fields span{margin-right:auto;color:var(--muted,#75768e)}
+.wr-fields b{overflow-wrap:anywhere;font-weight:650}
+.wr-fields .av{width:30px;height:30px;flex-shrink:0;font-size:12px;border-radius:50%}
+.lm-receipt-sheet .wr-done{width:100%;padding:15px;background:linear-gradient(110deg,#875aff,#6036ed);color:white;border-radius:26px;font-size:18px;font-weight:650;margin-top:16px}
+@keyframes wrOpen{from{transform:translateY(60%);opacity:0}to{transform:none;opacity:1}}
+@keyframes wrFloat{50%{transform:translateY(-6px)}}
+@media(min-width:700px){dialog.lm-receipt-sheet{inset:0;margin:auto;border-radius:30px;max-width:92vw}}
+@media(prefers-reduced-motion:reduce){dialog.lm-receipt-sheet,.wr-art{animation:none}}`;
+ document.head.append(style);
+ document.addEventListener('click',e=>{
+  const button=e.target.closest?.('.lm-open-details');if(!button)return;
+  e.preventDefault();e.stopPropagation();
+  const card=button.closest('.lm-wallet-receipt'),m=card&&findMsg(Number(card.dataset.id));
+  if(!m||m.deleted||!['premium_gift','lumen_transfer'].includes(m.kind)||document.querySelector('.lm-receipt-sheet'))return;
+  const mine=m.sender_id===S.me.id,premium=m.kind==='premium_gift',c=cur(),name=c?.peer_id?chatName(c):profName(m.sender_id);
+  const day=new Date(m.created_at).toLocaleDateString('ru-RU',{year:'numeric',month:'long',day:'numeric'}).replace(/ г\.$/,'');
+  const dialog=document.createElement('dialog');dialog.className='lm-receipt-sheet';dialog.setAttribute('aria-labelledby','wr-heading');
+  const value=sel=>esc(card.querySelector('.lm-wallet-receipt-'+sel)?.textContent||'');
+  dialog.innerHTML=`<div class="lm-receipt-body" style="--gift:${premium?'#8555ee':'#ffa42b'};--glow:${premium?'#9255ff29':'#ffaf3c30'}"><div class="wr-head"><div id="wr-heading">${premium?'Детали подарка':'Детали перевода'}</div><button class="wr-x" aria-label="Закрыть">×</button></div><div class="wr-art ${premium?'premium':''}" aria-hidden="true"><div class="lm-wallet-receipt-gem">${premium?'★':'✦'}</div></div><div class="wr-value">${value('title')}</div><div class="wr-ok"><span>✓</span>${premium?value('status'):'Перевод выполнен'}</div><div class="wr-fields"><div><span>${mine?'Получатель':'Отправитель'}</span>${avatar({name,avatar:c?.peer_avatar,color:c?.peer_color})}<b>${esc(name)}</b></div>${premium?'<div><span>Срок</span><b>'+value('term')+'</b></div>':''}<div><span>Дата</span><b>${esc(day)}</b></div><div><span>Время</span><b>${esc(fmtT(m.created_at))}</b></div></div><button class="wr-done">Готово</button></div>`;
+  const close=()=>dialog.close();
+  dialog.addEventListener('close',()=>{dialog.remove();if(button.isConnected)button.focus({preventScroll:true})},{once:true});
+  dialog.onclick=ev=>{if(ev.target===dialog||ev.target.closest('.wr-x,.wr-done'))close()};
+  const head=dialog.querySelector('.wr-head');let start=null;
+  head.onpointerdown=ev=>{if(!ev.target.closest('button')){start=ev.clientY;head.setPointerCapture(ev.pointerId)}};
+  head.onpointerup=ev=>{if(start!==null&&ev.clientY-start>60)close();start=null};
+  head.onpointercancel=()=>{start=null};
+  document.body.append(dialog);dialog.showModal();
+ },true);
+}
 function walletReceiptHtml(m){
+  installWalletDetails();
   const premium=m.kind==='premium_gift',mine=m.sender_id===S.me.id,mt=m.meta||{},c=cur();
   const amount=Math.max(0,Number(mt.amount)||0),months=Math.max(0,Number(mt.months)||0);
   const word=n=>n%100>=11&&n%100<=14?'люменов':n%10===1?'люмен':n%10>=2&&n%10<=4?'люмена':'люменов';
@@ -1178,10 +1231,10 @@ function walletReceiptHtml(m){
   const state=premium?(mine?'Подписка подарена':'Подписка активирована'):(mine?'Люмены отправлены':'Зачислено на баланс');
   if(!document.getElementById('lm-wallet-receipt-style')){
     const st=document.createElement('style');st.id='lm-wallet-receipt-style';
-    st.textContent='.lm-wallet-receipt{display:flex;justify-content:center;width:100%;margin:12px 0}.lm-wallet-receipt-card{--gift:#f59c35;box-sizing:border-box;width:min(280px,86%);padding:16px;border:1px solid color-mix(in srgb,var(--gift) 38%,transparent);border-radius:26px;background:linear-gradient(180deg,color-mix(in srgb,var(--gift) 20%,var(--panel,#fff)),var(--panel,#fff));color:var(--text);text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px;box-shadow:0 2px 8px #0000000a}.lm-wallet-receipt-card.premium{--gift:#8160f5}.lm-wallet-receipt-art{height:76px;width:76px;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--gift) 18%,transparent)}.lm-wallet-receipt-gem{display:grid;place-items:center;width:54px;height:60px;clip-path:polygon(50% 0,95% 25%,95% 75%,50% 100%,5% 75%,5% 25%);background:linear-gradient(145deg,#ffe08a,#ef9836 55%,#f2608d);color:white;font-size:43px;line-height:1}.premium .lm-wallet-receipt-gem{clip-path:none;background:none;color:var(--gift);font-size:57px}.lm-wallet-receipt-title{font-size:23px;font-weight:800;line-height:1.15;overflow-wrap:anywhere}.lm-wallet-receipt-who,.lm-wallet-receipt-status{font-size:13px;color:var(--muted);overflow-wrap:anywhere}.lm-wallet-receipt-term{font-weight:700;color:var(--gift)}.lm-wallet-receipt-detail{width:100%;text-align:left;font-size:13px;color:var(--muted);margin-top:5px}.lm-wallet-receipt-detail summary{cursor:pointer;display:block;text-align:center;padding:11px;border-radius:15px;background:color-mix(in srgb,var(--gift) 18%,transparent);font-size:14px;font-weight:650;color:var(--text);list-style:none}.lm-wallet-receipt-detail summary::-webkit-details-marker{display:none}.lm-wallet-receipt-detail p{margin:8px 0 0}.lm-wallet-receipt-time{font-size:11px;color:var(--muted);align-self:flex-end}';
+    st.textContent='.lm-wallet-receipt{display:flex;justify-content:center;width:100%;margin:12px 0}.lm-wallet-receipt-card{--gift:#f59c35;box-sizing:border-box;width:min(280px,86%);padding:16px;border:1px solid color-mix(in srgb,var(--gift) 38%,transparent);border-radius:26px;background:linear-gradient(180deg,color-mix(in srgb,var(--gift) 20%,var(--panel,#fff)),var(--panel,#fff));color:var(--text);text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px;box-shadow:0 2px 8px #0000000a}.lm-wallet-receipt-card.premium{--gift:#8160f5}.lm-wallet-receipt-art{height:76px;width:76px;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--gift) 18%,transparent)}.lm-wallet-receipt-gem{display:grid;place-items:center;width:54px;height:60px;clip-path:polygon(50% 0,95% 25%,95% 75%,50% 100%,5% 75%,5% 25%);background:linear-gradient(145deg,#ffe08a,#ef9836 55%,#f2608d);color:white;font-size:43px;line-height:1}.premium .lm-wallet-receipt-gem{clip-path:none;background:none;color:var(--gift);font-size:57px}.lm-wallet-receipt-title{font-size:23px;font-weight:800;line-height:1.15;overflow-wrap:anywhere}.lm-wallet-receipt-who,.lm-wallet-receipt-status{font-size:13px;color:var(--muted);overflow-wrap:anywhere}.lm-wallet-receipt-term{font-weight:700;color:var(--gift)}.lm-wallet-receipt-time{font-size:11px;color:var(--muted);align-self:flex-end}';
     document.head.appendChild(st);
   }
-  return `<div class="lm-wallet-receipt" data-id="${Number(m.id)}"><div class="lm-wallet-receipt-card ${premium?'premium':''}"><div class="lm-wallet-receipt-art" aria-hidden="true"><div class="lm-wallet-receipt-gem">${premium?'★':'✦'}</div></div><div class="lm-wallet-receipt-who">${esc(who)}</div><div class="lm-wallet-receipt-title">${esc(title)}</div>${premium?`<div class="lm-wallet-receipt-term">${esc(term)}</div>`:''}<div class="lm-wallet-receipt-status">${esc(state)}</div><details class="lm-wallet-receipt-detail"><summary>Подробнее</summary>${premium&&mt.until_label?`<p>Действует до ${esc(mt.until_label)}</p>`:''}<p>Операция подтверждена сервером Lumo.</p></details><div class="lm-wallet-receipt-time">${esc(fmtT(m.created_at))}</div></div></div>`;
+  return `<div class="lm-wallet-receipt" data-id="${Number(m.id)}"><div class="lm-wallet-receipt-card ${premium?'premium':''}"><div class="lm-wallet-receipt-art" aria-hidden="true"><div class="lm-wallet-receipt-gem">${premium?'★':'✦'}</div></div><div class="lm-wallet-receipt-who">${esc(who)}</div><div class="lm-wallet-receipt-title">${esc(title)}</div>${premium?`<div class="lm-wallet-receipt-term">${esc(term)}</div>`:''}<div class="lm-wallet-receipt-status">${esc(state)}</div><button type="button" class="lm-open-details">Подробнее</button><div class="lm-wallet-receipt-time">${esc(fmtT(m.created_at))}</div></div></div>`;
 }
 function msgHtml(m,prev,next){
 if(!m.deleted&&(m.kind==='lumen_transfer'||m.kind==='premium_gift'))return walletReceiptHtml(m);
