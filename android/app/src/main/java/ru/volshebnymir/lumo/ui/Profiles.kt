@@ -21,7 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -341,8 +341,8 @@ fun PersonScreen(userId: String) {
                         var phoneMenu by remember(number) { mutableStateOf(false) }
                         Box(Modifier.fillMaxWidth()) {
                             InfoLine(formatted, "Мобильный") { phoneMenu = true }
-                            androidx.compose.material3.DropdownMenu(expanded = phoneMenu, onDismissRequest = { phoneMenu = false }) {
-                                androidx.compose.material3.DropdownMenuItem(
+                            LumoMenu(expanded = phoneMenu, onDismissRequest = { phoneMenu = false }) {
+                                LumoMenuItem(
                                     text = { Text("Позвонить по телефону") },
                                     leadingIcon = { Icon(Icons.Filled.Phone, null) },
                                     onClick = {
@@ -350,7 +350,7 @@ fun PersonScreen(userId: String) {
                                         runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", number, null))) }
                                             .onFailure { AppModel.say("Телефонные звонки недоступны") }
                                     })
-                                androidx.compose.material3.DropdownMenuItem(
+                                LumoMenuItem(
                                     text = { Text("Копировать номер") },
                                     leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                                     onClick = { phoneMenu = false; copy(ctx, number) })
@@ -395,7 +395,7 @@ fun PersonScreen(userId: String) {
     alias?.let { FlowContactEditor(userId) { alias=null } }
     if (report) ReportDialog(userId, null, null) { report = false }
     if (safety) SafetyDialog(userId) { safety = false }
-    if (confirmBlock) AlertDialog(onDismissRequest = { confirmBlock = false }, title = { Text("Заблокировать ${AppModel.displayName(userId)}?") },
+    if (confirmBlock) LumoAlert(onDismissRequest = { confirmBlock = false }, title = { Text("Заблокировать ${AppModel.displayName(userId)}?") },
         text = { Text("Человек не сможет писать и звонить вам") },
         confirmButton = { TextButton({ confirmBlock = false; scope.launch { AppModel.setBlocked(userId, true) } }) { Text("Заблокировать", color = p.danger) } },
         dismissButton = { TextButton({ confirmBlock = false }) { Text("Отмена") } })
@@ -571,13 +571,13 @@ fun InfoScreen(chatId: String) {
                             }
                             if (role == "owner" || role == "admin") Text(if (role == "owner") "владелец" else "админ", color = p.a1, fontSize = 13.sp)
                         }
-                        androidx.compose.material3.DropdownMenu(memberMenu?.first == uid, { memberMenu = null }) {
-                            androidx.compose.material3.DropdownMenuItem(text = { Text("Профиль") }, onClick = { memberMenu = null; AppModel.push(Screen.Person(uid)) })
-                            androidx.compose.material3.DropdownMenuItem(text = { Text("Написать") }, onClick = { memberMenu = null; scope.launch { AppModel.openDM(uid) } })
-                            if (owner && role != "owner") androidx.compose.material3.DropdownMenuItem(
+                        LumoMenu(memberMenu?.first == uid, { memberMenu = null }) {
+                            LumoMenuItem(text = { Text("Профиль") }, onClick = { memberMenu = null; AppModel.push(Screen.Person(uid)) })
+                            LumoMenuItem(text = { Text("Написать") }, onClick = { memberMenu = null; scope.launch { AppModel.openDM(uid) } })
+                            if (owner && role != "owner") LumoMenuItem(
                                 text = { Text(if (role == "admin") "Снять админа" else "Сделать админом") },
                                 onClick = { memberMenu = null; scope.launch { AppModel.setRole(chatId, uid, if (role == "admin") "member" else "admin"); reload() } })
-                            if (admin && role != "owner" && (owner || role != "admin")) androidx.compose.material3.DropdownMenuItem(
+                            if (admin && role != "owner" && (owner || role != "admin")) LumoMenuItem(
                                 text = { Text("Исключить", color = p.danger) },
                                 onClick = { memberMenu = null; scope.launch { AppModel.removeMember(chatId, uid); reload() } })
                         }
@@ -591,14 +591,14 @@ fun InfoScreen(chatId: String) {
         viewer?.let { MediaViewer(it) { viewer = null } }
     }
     if (confirmLeave && c != null) ChatDeleteFlow(c) { confirmLeave = false }
-    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("Очистить историю?") }, text = { Text("Сообщения исчезнут только у вас") },
+    if (confirmClear) LumoAlert(onDismissRequest = { confirmClear = false }, title = { Text("Очистить историю?") }, text = { Text("Сообщения исчезнут только у вас") },
         confirmButton = { TextButton({ confirmClear = false; scope.launch { AppModel.clearChat(chatId) } }) { Text("Очистить", color = p.danger) } },
         dismissButton = { TextButton({ confirmClear = false }) { Text("Отмена") } })
     if (report) ReportDialog(null, chatId, null) { report = false }
     if (edit && c != null) {
         var t by remember { mutableStateOf(c.title ?: "") }
         var d by remember { mutableStateOf(c.description ?: "") }
-        AlertDialog(onDismissRequest = { edit = false }, title = { Text("Изменить") },
+        LumoAlert(onDismissRequest = { edit = false }, title = { Text("Изменить") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { LumoField(t, { t = it }, "Название"); LumoField(d, { d = it.take(300) }, "Описание", singleLine = false) } },
             confirmButton = { TextButton({ if (t.isNotBlank()) { edit = false; scope.launch { AppModel.saveChat(chatId, t.trim(), d.trim()) } } }) { Text("Сохранить") } },
             dismissButton = { TextButton({ edit = false }) { Text("Отмена") } })
@@ -606,7 +606,7 @@ fun InfoScreen(chatId: String) {
     if (adding) {
         val picked = remember { mutableStateListOf<String>() }
         val cand = AppModel.contacts.filter { id -> members.none { it.first == id } }
-        AlertDialog(onDismissRequest = { adding = false }, title = { Text("Добавить участников") },
+        LumoAlert(onDismissRequest = { adding = false }, title = { Text("Добавить участников") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     if (cand.isEmpty()) Text("Все ваши контакты уже в группе", color = p.muted)
@@ -872,7 +872,9 @@ fun EditProfileScreen() {
             java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { clear(); set(y, m - 1, d) }.timeInMillis
         }
         val st = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = init, yearRange = 1920..java.util.Calendar.getInstance().get(java.util.Calendar.YEAR))
-        androidx.compose.material3.DatePickerDialog(onDismissRequest = { datePick = false },
+        LumoAlert(onDismissRequest = { datePick = false },
+            text = { androidx.compose.material3.DatePicker(st, title = null, headline = null, showModeToggle = true,
+                colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = Color.Transparent)) },
             confirmButton = { TextButton({
                 st.selectedDateMillis?.let { ms ->
                     val c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = ms }
@@ -883,11 +885,11 @@ fun EditProfileScreen() {
             dismissButton = { Row {
                 if (birthday != null) TextButton({ birthday = null; datePick = false }) { Text("Удалить", color = p.danger) }
                 TextButton({ datePick = false }) { Text("Отмена") }
-            } }) { androidx.compose.material3.DatePicker(st, title = null, headline = null, showModeToggle = true) }
+            } })
     }
     if (channelPick) {
         val mine = AppModel.chats.filter { it.isChannel && it.role == "owner" }
-        AlertDialog(onDismissRequest = { channelPick = false }, title = { Text("Канал в профиле") },
+        LumoAlert(onDismissRequest = { channelPick = false }, title = { Text("Канал в профиле") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     if (mine.isEmpty()) Text("У вас пока нет своих каналов. Создайте канал — и его можно будет показать в профиле.", color = p.muted)
@@ -910,7 +912,7 @@ fun EditProfileScreen() {
     if (extraDlg) ProfileExtraDialog { extraDlg = false }
     if (pwDialog) {
         var pw by remember { mutableStateOf("") }
-        AlertDialog(onDismissRequest = { pwDialog = false }, title = { Text("Новый пароль") },
+        LumoAlert(onDismissRequest = { pwDialog = false }, title = { Text("Новый пароль") },
             text = { LumoField(pw, { pw = it }, "Не меньше 6 символов", password = true) },
             confirmButton = { TextButton({
                 if (pw.length < 6) { AppModel.say("Пароль слишком короткий"); return@TextButton }
@@ -919,7 +921,7 @@ fun EditProfileScreen() {
             }) { Text("Сохранить") } },
             dismissButton = { TextButton({ pwDialog = false }) { Text("Отмена") } })
     }
-    if (delAcc) AlertDialog(onDismissRequest = { delAcc = false }, title = { Text("Удалить аккаунт навсегда?") },
+    if (delAcc) LumoAlert(onDismissRequest = { delAcc = false }, title = { Text("Удалить аккаунт навсегда?") },
         text = { Text("Профиль, переписки и файлы будут удалены. Это нельзя отменить.") },
         confirmButton = { TextButton({ delAcc = false; scope.launch { runCatching { AppModel.deleteAccount() }.onFailure { AppModel.say(it.message ?: "Ошибка") } } }) { Text("Удалить", color = p.danger) } },
         dismissButton = { TextButton({ delAcc = false }) { Text("Отмена") } })
@@ -1323,12 +1325,12 @@ fun EditChatScreen(chatId: String) {
                                     }
                                     if (role == "owner" || role == "admin") Text(if (role == "owner") "владелец" else "админ", color = p.a1, fontSize = 13.sp)
                                 }
-                                androidx.compose.material3.DropdownMenu(memberMenu == uid, { memberMenu = null }) {
-                                    androidx.compose.material3.DropdownMenuItem(text = { Text("Профиль") }, onClick = { memberMenu = null; AppModel.push(Screen.Person(uid)) })
-                                    if (owner && role != "owner") androidx.compose.material3.DropdownMenuItem(
+                                LumoMenu(memberMenu == uid, { memberMenu = null }) {
+                                    LumoMenuItem(text = { Text("Профиль") }, onClick = { memberMenu = null; AppModel.push(Screen.Person(uid)) })
+                                    if (owner && role != "owner") LumoMenuItem(
                                         text = { Text(if (role == "admin") "Снять админа" else "Сделать админом") },
                                         onClick = { memberMenu = null; scope.launch { AppModel.setRole(chatId, uid, if (role == "admin") "member" else "admin"); reload() } })
-                                    if (role != "owner" && (owner || role != "admin")) androidx.compose.material3.DropdownMenuItem(
+                                    if (role != "owner" && (owner || role != "admin")) LumoMenuItem(
                                         text = { Text("Исключить", color = p.danger) },
                                         onClick = { memberMenu = null; scope.launch { AppModel.removeMember(chatId, uid); reload() } })
                                 }

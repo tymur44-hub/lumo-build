@@ -155,7 +155,7 @@ private fun ValueRow(icon: androidx.compose.ui.graphics.vector.ImageVector, colo
 
 @Composable
 fun ConfirmDialog(text: String, ok: String, onDismiss: () -> Unit, onOk: () -> Unit) {
-    androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss, text = { Text(text) },
+    LumoAlert(onDismissRequest = onDismiss, text = { Text(text) },
         confirmButton = { androidx.compose.material3.TextButton(onClick = onOk) { Text(ok, color = P.danger) } },
         dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Отмена") } })
 }

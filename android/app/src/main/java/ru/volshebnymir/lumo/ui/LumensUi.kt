@@ -20,7 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -587,7 +587,7 @@ fun LumenReactDialog(m: Message, channel: String, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
     val n = amount.coerceIn(1f, maxOf(1, maxV).toFloat()).toInt()
-    AlertDialog(
+    LumoAlert(
         onDismissRequest = { if (!busy) onClose() }, containerColor = p.panel,
         title = { Text("Реакция люменами", color = p.text) },
         text = {
@@ -651,7 +651,7 @@ fun ReadersDialog(m: Message, onClose: () -> Unit) {
         AppModel.loadProfiles(out.map { it.first })
         rows = out; loaded = true
     }
-    AlertDialog(onDismissRequest = onClose, containerColor = p.panel, title = { Text("Просмотры", color = p.text) },
+    LumoAlert(onDismissRequest = onClose, containerColor = p.panel, title = { Text("Просмотры", color = p.text) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (loaded && rows.isEmpty()) Text("Пока никто не прочитал", color = p.muted)

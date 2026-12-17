@@ -116,7 +116,7 @@ fun FlowSearchHome(onClose:()->Unit) {
 @Composable
 fun FlowAddToFolder(chatId:String,onClose:()->Unit,onDone:()->Unit) {
     FlowFolders.sync()
-    AlertDialog(onDismissRequest=onClose,title={Text("Добавить в папку")},text={
+    LumoAlert(onDismissRequest=onClose,title={Text("Добавить в папку")},text={
         Column {
             FlowFolders.items.forEach{f->TextButton({FlowFolders.add(f.id,chatId);onDone()}){Text(f.icon+" "+f.name)}}
             listOf("private" to "Личные","group" to "Группы","channel" to "Каналы").filter{FlowFolders.canRestore(it.first,chatId)}.forEach{(id,title)->TextButton({FlowFolders.restore(id,chatId);onDone()}){Text(title)}}
@@ -133,12 +133,12 @@ fun FlowPersonMenu(userId:String,chat:ChatItem?,open:Boolean,onClose:()->Unit,on
     var confirmDelete by remember{mutableStateOf(false)}
     if(chat!=null && style==1) BubbleColorDialog(chat.id){style=0}
     if(chat!=null && style==2) ChatWallDialog(chat.id,chat.peerName,chat.isPrivate){style=0}
-    if(chat!=null && confirmClear) AlertDialog(onDismissRequest={confirmClear=false},title={Text("Очистить историю?")},text={Text("Сообщения исчезнут только у вас")},confirmButton={TextButton({confirmClear=false;AppModel.scope.launch{AppModel.clearChat(chat.id)}}){Text("Очистить",color=p.danger)}},dismissButton={TextButton({confirmClear=false}){Text("Отмена")}})
+    if(chat!=null && confirmClear) LumoAlert(onDismissRequest={confirmClear=false},title={Text("Очистить историю?")},text={Text("Сообщения исчезнут только у вас")},confirmButton={TextButton({confirmClear=false;AppModel.scope.launch{AppModel.clearChat(chat.id)}}){Text("Очистить",color=p.danger)}},dismissButton={TextButton({confirmClear=false}){Text("Отмена")}})
     if(chat!=null && confirmDelete) ChatDeleteFlow(chat){confirmDelete=false}
     val scope=rememberCoroutineScope()
     val bot=AppModel.profiles[userId]?.isBot==true || chat?.peerBot==true
-    DropdownMenu(open,onClose) {
-        @Composable fun item(title:String,ic:androidx.compose.ui.graphics.vector.ImageVector,danger:Boolean=false,go:()->Unit) { DropdownMenuItem(text={Text(title,color=if(danger)p.danger else p.text)},leadingIcon={Icon(ic,null,tint=if(danger)p.danger else p.text)},onClick=go) }
+    LumoMenu(open,onClose) {
+        @Composable fun item(title:String,ic:androidx.compose.ui.graphics.vector.ImageVector,danger:Boolean=false,go:()->Unit) { LumoMenuItem(text={Text(title,color=if(danger)p.danger else p.text)},leadingIcon={Icon(ic,null,tint=if(danger)p.danger else p.text)},onClick=go) }
         if(page=="main") {
             if(chat!=null) {
                 item(if(chat.isChannel) "Поиск по каналу" else "Поиск по переписке",Icons.Filled.Search){onClose();AppModel.inlineSearchFor=chat.id;AppModel.open(chat.id)}

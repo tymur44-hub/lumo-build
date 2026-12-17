@@ -23,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -432,10 +432,10 @@ fun PostViewer(st: JSONObject, mine: Boolean, onClose: () -> Unit) {
                 Text(ru.volshebnymir.lumo.core.Fmt.listTime(st.date("created_at")), color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
                 if (mine) Box {
                     RoundIcon(Icons.Filled.MoreHoriz, tint = Color.White) { menu = true }
-                    androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
-                        androidx.compose.material3.DropdownMenuItem(text = { Text(if (pinned) "Убрать из профиля" else "Опубликовать в профиле") },
+                    LumoMenu(menu, { menu = false }) {
+                        LumoMenuItem(text = { Text(if (pinned) "Убрать из профиля" else "Опубликовать в профиле") },
                             leadingIcon = { Icon(Icons.Filled.PushPin, null) }, onClick = { menu = false; scope.launch { AppModel.setStoryPinned(id, !pinned); pinned = !pinned } })
-                        androidx.compose.material3.DropdownMenuItem(text = { Text("Удалить", color = P.danger) }, leadingIcon = { Icon(Icons.Filled.Delete, null, tint = P.danger) },
+                        LumoMenuItem(text = { Text("Удалить", color = P.danger) }, leadingIcon = { Icon(Icons.Filled.Delete, null, tint = P.danger) },
                             onClick = { menu = false; confirm = true })
                     }
                 }
@@ -446,7 +446,7 @@ fun PostViewer(st: JSONObject, mine: Boolean, onClose: () -> Unit) {
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))).navigationBarsPadding().padding(16.dp))
         }
     }
-    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text("Удалить историю навсегда?") },
+    if (confirm) LumoAlert(onDismissRequest = { confirm = false }, title = { Text("Удалить историю навсегда?") },
         confirmButton = { TextButton({ confirm = false; scope.launch { runCatching { ru.volshebnymir.lumo.core.Api.rpc("lm_story_delete", ru.volshebnymir.lumo.core.jsonOf("p_id" to id)) }; AppModel.loadStories(); AppModel.loadMe(); onClose() } }) { Text("Удалить", color = P.danger) } },
         dismissButton = { TextButton({ confirm = false }) { Text("Отмена") } })
 }
@@ -508,9 +508,9 @@ fun StoryArchiveScreen(postsOnly: Boolean, onClose: () -> Unit) {
             Text(if (selecting) "Выбрано: ${selected.size}" else "Мои истории", color = p.text, fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
             Box {
                 RoundIcon(Icons.Filled.MoreHoriz) { menu = true }
-                androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
-                    androidx.compose.material3.DropdownMenuItem(text = { Text(if (selecting) "Отменить выбор" else "Выбрать несколько") }, onClick = { menu = false; selecting = !selecting; selected = emptySet() })
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Создать историю") }, onClick = { menu = false; onClose(); Ui.addStory = true })
+                LumoMenu(menu, { menu = false }) {
+                    LumoMenuItem(text = { Text(if (selecting) "Отменить выбор" else "Выбрать несколько") }, onClick = { menu = false; selecting = !selecting; selected = emptySet() })
+                    LumoMenuItem(text = { Text("Создать историю") }, onClick = { menu = false; onClose(); Ui.addStory = true })
                 }
             }
         }
@@ -563,11 +563,11 @@ fun StoryArchiveScreen(postsOnly: Boolean, onClose: () -> Unit) {
                                     if (selecting) Icon(if (id in selected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked, null, tint = Color.White, modifier = Modifier.padding(6.dp))
                                     else {
                                         RoundIcon(Icons.Filled.MoreHoriz, size = 32.dp, tint = Color.White, bg = Color.Black.copy(alpha = .5f)) { cardMenu = true }
-                                        androidx.compose.material3.DropdownMenu(cardMenu, { cardMenu = false }) {
-                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Открыть") }, onClick = { cardMenu = false; open = st })
-                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Статистика") }, onClick = { cardMenu = false; viewers = null; stats = st })
-                                            androidx.compose.material3.DropdownMenuItem(text = { Text(if (st.optBoolean("pinned")) "Убрать из профиля" else "Закрепить в профиле") }, onClick = { cardMenu = false; scope.launch { AppModel.setStoryPinned(id, !st.optBoolean("pinned")); rev++ } })
-                                            androidx.compose.material3.DropdownMenuItem(text = { Text("Удалить", color = p.danger) }, onClick = { cardMenu = false; deleteIds = listOf(id) })
+                                        LumoMenu(cardMenu, { cardMenu = false }) {
+                                            LumoMenuItem(text = { Text("Открыть") }, onClick = { cardMenu = false; open = st })
+                                            LumoMenuItem(text = { Text("Статистика") }, onClick = { cardMenu = false; viewers = null; stats = st })
+                                            LumoMenuItem(text = { Text(if (st.optBoolean("pinned")) "Убрать из профиля" else "Закрепить в профиле") }, onClick = { cardMenu = false; scope.launch { AppModel.setStoryPinned(id, !st.optBoolean("pinned")); rev++ } })
+                                            LumoMenuItem(text = { Text("Удалить", color = p.danger) }, onClick = { cardMenu = false; deleteIds = listOf(id) })
                                         }
                                     }
                                 }
@@ -598,7 +598,7 @@ fun StoryArchiveScreen(postsOnly: Boolean, onClose: () -> Unit) {
         LaunchedEffect(st.optInt("id")) {
             viewers = runCatching { (ru.volshebnymir.lumo.core.Api.rpc("lm_story_viewers", ru.volshebnymir.lumo.core.jsonOf("p_id" to st.optInt("id"))) as? org.json.JSONArray)?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it) } }.orEmpty() }.getOrDefault(emptyList())
         }
-        AlertDialog(onDismissRequest = { stats = null }, title = { Text("Статистика истории") }, confirmButton = { TextButton({ stats = null }) { Text("Закрыть") } }, text = {
+        LumoAlert(onDismissRequest = { stats = null }, title = { Text("Статистика истории") }, confirmButton = { TextButton({ stats = null }) { Text("Закрыть") } }, text = {
             Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text("${st.optInt("views")} просмотров", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = p.text)
                 val v = viewers
@@ -624,7 +624,7 @@ fun StoryArchiveScreen(postsOnly: Boolean, onClose: () -> Unit) {
             }
         })
     }
-    if (deleteIds.isNotEmpty()) AlertDialog(onDismissRequest = { deleteIds = emptyList() }, title = { Text("Удалить истории навсегда?") },
+    if (deleteIds.isNotEmpty()) LumoAlert(onDismissRequest = { deleteIds = emptyList() }, title = { Text("Удалить истории навсегда?") },
         confirmButton = { TextButton({ val ids = deleteIds; deleteIds = emptyList(); scope.launch { ids.forEach { id -> runCatching { ru.volshebnymir.lumo.core.Api.rpc("lm_story_delete", ru.volshebnymir.lumo.core.jsonOf("p_id" to id)) } }; AppModel.loadStories(); AppModel.loadMe(); selected = emptySet(); selecting = false; rev++ } }) { Text("Удалить", color = p.danger) } },
         dismissButton = { TextButton({ deleteIds = emptyList() }) { Text("Отмена") } })
 }
@@ -640,7 +640,7 @@ fun PeoplePickDialog(title: String, initial: Set<String>, onDone: (Set<String>) 
     val p = P
     var sel by remember { mutableStateOf(initial) }
     val people = AppModel.contacts.toList()
-    AlertDialog(onDismissRequest = onDismiss, containerColor = p.panel,
+    LumoAlert(onDismissRequest = onDismiss, containerColor = p.panel,
         title = { Text(title, color = p.text) },
         text = {
             if (people.isEmpty()) Text("В контактах пока никого", color = p.muted)

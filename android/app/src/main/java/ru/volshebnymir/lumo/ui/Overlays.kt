@@ -47,7 +47,7 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -184,10 +184,10 @@ fun StoriesBar() {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         var myMenu by remember { mutableStateOf(false) }
         Column(Modifier.width(78.dp).combinedClickable(onClick = { if (mine != null) Ui.storyUser = AppModel.myId else Ui.addStory = true }, onLongClick = { myMenu = true }), horizontalAlignment = Alignment.CenterHorizontally) {
-            androidx.compose.material3.DropdownMenu(myMenu, { myMenu = false }) {
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Добавить историю") }, leadingIcon = { Icon(Icons.Filled.Add, null) }, onClick = { myMenu = false; Ui.addStory = true })
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Опубликованные истории") }, leadingIcon = { Icon(Icons.Filled.GridOn, null) }, onClick = { myMenu = false; Ui.storyArchive = "posts" })
-                androidx.compose.material3.DropdownMenuItem(text = { Text("Архив историй") }, leadingIcon = { Icon(Icons.Filled.Archive, null) }, onClick = { myMenu = false; Ui.storyArchive = "archive" })
+            LumoMenu(myMenu, { myMenu = false }) {
+                LumoMenuItem(text = { Text("Добавить историю") }, leadingIcon = { Icon(Icons.Filled.Add, null) }, onClick = { myMenu = false; Ui.addStory = true })
+                LumoMenuItem(text = { Text("Опубликованные истории") }, leadingIcon = { Icon(Icons.Filled.GridOn, null) }, onClick = { myMenu = false; Ui.storyArchive = "posts" })
+                LumoMenuItem(text = { Text("Архив историй") }, leadingIcon = { Icon(Icons.Filled.Archive, null) }, onClick = { myMenu = false; Ui.storyArchive = "archive" })
             }
             Box {
                 if (activeDecor()?.stories == true) Canvas(Modifier.matchParentSize()) { drawCircle(Color(0xFFD5B16B), radius=size.minDimension/2-1.dp.toPx(), style=androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx())) }
@@ -355,7 +355,7 @@ fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
     }
     shareStory?.let { item -> StoryForwardPicker(item){shareStory=null} }
     viewers?.let { list ->
-        AlertDialog(onDismissRequest = { viewers = null }, title = { Text("Просмотры") }, confirmButton = { TextButton({ viewers = null }) { Text("Закрыть") } },
+        LumoAlert(onDismissRequest = { viewers = null }, title = { Text("Просмотры") }, confirmButton = { TextButton({ viewers = null }) { Text("Закрыть") } },
             text = {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                     if (list.isEmpty()) Text("Пока никто не посмотрел")
@@ -370,7 +370,7 @@ fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
                 }
             })
     }
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Удалить историю?") },
+    if (confirmDelete) LumoAlert(onDismissRequest = { confirmDelete = false }, title = { Text("Удалить историю?") },
         confirmButton = { TextButton({ confirmDelete = false; scope.launch { AppModel.deleteStory(s); if (AppModel.stories.none { it.userId == AppModel.myId }) onClose() } }) { Text("Удалить", color = p.danger) } },
         dismissButton = { TextButton({ confirmDelete = false }) { Text("Отмена") } })
 }
@@ -643,7 +643,7 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
         }
         }
     }
-    if(creative)AlertDialog(onDismissRequest={creative=false},title={Text("Добавить на историю")},text={Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){creative=false;layers.add();drawing=false};StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){creative=false;tool="stickers"};if(isVideo)StoryEditorTool(Icons.Filled.MusicNote,"Музыка",Modifier.weight(1f)){creative=false;musicPicker.launch(arrayOf("audio/*"))}}},confirmButton={TextButton(onClick={creative=false}){Text("Закрыть")}})
+    if(creative)LumoAlert(onDismissRequest={creative=false},title={Text("Добавить на историю")},text={Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){StoryEditorTool(Icons.Filled.TextFields,"Текст",Modifier.weight(1f)){creative=false;layers.add();drawing=false};StoryEditorTool(Icons.Filled.EmojiEmotions,"Стикеры",Modifier.weight(1f)){creative=false;tool="stickers"};if(isVideo)StoryEditorTool(Icons.Filled.MusicNote,"Музыка",Modifier.weight(1f)){creative=false;musicPicker.launch(arrayOf("audio/*"))}}},confirmButton={TextButton(onClick={creative=false}){Text("Закрыть")}})
     if(tool.isNotEmpty()) StoryToolDialog(tool,design,onSticker={e->if(e!="×"){layers.add(e,true);drawing=false}}){tool=""}
     androidx.compose.animation.AnimatedVisibility(share, enter = androidx.compose.animation.slideInVertically { it / 3 } + androidx.compose.animation.fadeIn(),
         exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut()) {
@@ -1033,7 +1033,7 @@ fun StoryAudiencePicker(aud: String, allow: List<String>, onAud: (String) -> Uni
     if (dlg) {
         var sel by remember { mutableStateOf(allow.toSet()) }
         val people = AppModel.contacts.toList()
-        AlertDialog(
+        LumoAlert(
             onDismissRequest = { dlg = false },
             containerColor = p.panel,
             title = { Text(if (aud == "only") "Кто увидит" else "Скрыть от", color = p.text) },
@@ -1141,7 +1141,7 @@ private fun StoryEditorTool(icon:androidx.compose.ui.graphics.vector.ImageVector
 }
 @Composable
 private fun StoryToolDialog(tool:String,design:StoryPhotoDesign,onSticker:(String)->Unit,onClose:()->Unit){
-    AlertDialog(onDismissRequest=onClose,title={Text(when(tool){"text"->"Текст истории";"stickers"->"Стикеры и эмоции";else->"Фильтры"})},text={
+    LumoAlert(onDismissRequest=onClose,title={Text(when(tool){"text"->"Текст истории";"stickers"->"Стикеры и эмоции";else->"Фильтры"})},text={
         Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
             when(tool){
                 "text"->{

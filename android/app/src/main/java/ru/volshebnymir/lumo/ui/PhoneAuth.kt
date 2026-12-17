@@ -346,7 +346,7 @@ fun SuccessBurst(title: String) {
 fun PhoneReminderDialog() {
     val scope = rememberCoroutineScope()
     val first = PhoneStore.status == "remind"
-    AlertDialog(
+    LumoAlert(
         onDismissRequest = { PhoneStore.reminderShown = true },
         title = { Text("Привяжите номер телефона") },
         text = { Text(if (first) "Теперь в Lumo можно входить по номеру и защитить аккаунт кодом. Привязать номер нужно в течение 7 дней."
@@ -417,7 +417,7 @@ fun TwoFaScreen() {
             busy = false
         }
     }
-    if (confirmOff) AlertDialog(onDismissRequest = { confirmOff = false },
+    if (confirmOff) LumoAlert(onDismissRequest = { confirmOff = false },
         title = { Text("Отключить защиту?") },
         text = { LumoField(old, { old = it }, "Пароль", password = true) },
         confirmButton = { TextButton({

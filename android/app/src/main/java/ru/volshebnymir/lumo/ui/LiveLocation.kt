@@ -256,6 +256,6 @@ private suspend fun ownLocation(ctx:Context):GeoPoint?=suspendCancellableCorouti
                 }
             }
         }
-        confirm?.let{foot->AlertDialog(onDismissRequest={confirm=null},title={Text("Построить маршрут?")},text={Text("Начальная и конечная точки будут отправлены сервису OSRM / FOSSGIS (OpenStreetMap). Сервис может сохранять запросы. Маршрут отображается внутри Lumo.")},confirmButton={TextButton(onClick={confirm=null;if(LiveLocationService.hasPermission(ctx))routeNow(foot)else{pendingRoute=foot;permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))}}){Text("Построить")}},dismissButton={TextButton(onClick={confirm=null}){Text("Отмена")}})}
+        confirm?.let{foot->LumoAlert(onDismissRequest={confirm=null},title={Text("Построить маршрут?")},text={Text("Начальная и конечная точки будут отправлены сервису OSRM / FOSSGIS (OpenStreetMap). Сервис может сохранять запросы. Маршрут отображается внутри Lumo.")},confirmButton={TextButton(onClick={confirm=null;if(LiveLocationService.hasPermission(ctx))routeNow(foot)else{pendingRoute=foot;permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION))}}){Text("Построить")}},dismissButton={TextButton(onClick={confirm=null}){Text("Отмена")}})}
     }
 }

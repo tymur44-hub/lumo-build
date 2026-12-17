@@ -20,8 +20,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -177,9 +177,9 @@ fun CreateChatWizard(mode: String, onClose: () -> Unit) {
                                     Box(Modifier.size(34.dp).clip(CircleShape).background(p.muted.copy(alpha = 0.7f)).clickable { menu = true }, contentAlignment = Alignment.Center) {
                                         Icon(Icons.Filled.MoreHoriz, null, tint = Color.White, modifier = Modifier.size(20.dp))
                                     }
-                                    DropdownMenu(menu, { menu = false }) {
-                                        DropdownMenuItem(text = { Text("Копировать") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = { menu = false; copy(ctx, link); AppModel.say("Ссылка скопирована") })
-                                        DropdownMenuItem(text = { Text("Создать новую") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = { menu = false; invite = newCode() })
+                                    LumoMenu(menu, { menu = false }) {
+                                        LumoMenuItem(text = { Text("Копировать") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = { menu = false; copy(ctx, link); AppModel.say("Ссылка скопирована") })
+                                        LumoMenuItem(text = { Text("Создать новую") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = { menu = false; invite = newCode() })
                                     }
                                 }
                             }

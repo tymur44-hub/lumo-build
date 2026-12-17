@@ -25,7 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -302,7 +302,7 @@ fun ChatDeleteFlow(c: ChatItem, onDismiss: () -> Unit) {
     val owner = c.role == "owner"
     val name = c.displayName
     if (warn) {
-        AlertDialog(onDismissRequest = onDismiss, title = { Text("Внимание!") },
+        LumoAlert(onDismissRequest = onDismiss, title = { Text("Внимание!") },
             text = {
                 Text(when {
                     c.isPrivate -> "Если удалить этот чат у обоих, вся переписка будет потеряна у вас и у собеседника. Вы точно хотите его удалить?"
@@ -314,7 +314,7 @@ fun ChatDeleteFlow(c: ChatItem, onDismiss: () -> Unit) {
             dismissButton = { TextButton(onDismiss) { Text("Отмена") } })
         return
     }
-    AlertDialog(onDismissRequest = onDismiss,
+    LumoAlert(onDismissRequest = onDismiss,
         title = { Text(if (c.isPrivate) "Удалить чат с «$name»?" else "«$name»", maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column {

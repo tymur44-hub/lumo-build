@@ -11,9 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 
 import ru.volshebnymir.lumo.core.askPremium
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -68,17 +65,6 @@ import java.util.Locale
 
 private val dtFmt = SimpleDateFormat("d MMM, HH:mm", Locale("ru"))
 
-/** Сначала дата, потом время */
-fun pickDateTime(ctx: Context, onPicked: (Date) -> Unit) {
-    val now = Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) }
-    DatePickerDialog(ctx, { _, y, m, d ->
-        TimePickerDialog(ctx, { _, h, min ->
-            val c = Calendar.getInstance().apply { set(y, m, d, h, min, 0) }
-            if (c.timeInMillis < System.currentTimeMillis() + 15_000) AppModel.say("Выберите время в будущем") else onPicked(c.time)
-        }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show()
-    }, now.get(Calendar.YEAR), now.get(Calendar.MONTH), now.get(Calendar.DAY_OF_MONTH)).apply { datePicker.minDate = System.currentTimeMillis() - 1000 }.show()
-}
-
 /** Исчезающие сообщения и статистика канала в информации о чате */
 @Composable
 fun PremiumChatCard(c: ChatItem?) {
@@ -101,7 +87,7 @@ fun PremiumChatCard(c: ChatItem?) {
         }
     }
     Spacer(Modifier.height(14.dp))
-    if (ttlDlg) AlertDialog(onDismissRequest = { ttlDlg = false }, title = { Text("Исчезающие сообщения") },
+    if (ttlDlg) LumoAlert(onDismissRequest = { ttlDlg = false }, title = { Text("Исчезающие сообщения") },
         text = {
             Column {
                 Text("Сообщения в этом чате будут удаляться у всех через выбранное время после отправки.", color = p.muted, fontSize = 14.sp)
@@ -147,7 +133,7 @@ fun ScheduledDialog(chatId: String, onClose: () -> Unit) {
     val items = remember { mutableStateListOf<Scheduled>() }
     var loaded by remember { mutableStateOf(false) }
     LaunchedEffect(chatId) { items.clear(); items.addAll(AppModel.scheduledList(chatId)); loaded = true }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Запланированные") }, text = {
+    LumoAlert(onDismissRequest = onClose, title = { Text("Запланированные") }, text = {
         Column {
             if (loaded && items.isEmpty()) Text("Запланированных сообщений нет", color = p.muted)
             items.forEach { it ->

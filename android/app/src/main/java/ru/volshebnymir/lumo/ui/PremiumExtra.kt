@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -151,7 +151,7 @@ object Extra {
 fun BubbleColorDialog(chatId: String, onClose: () -> Unit) {
     val p = P
     val cur = Extra.bub[chatId] ?: 0
-    AlertDialog(onDismissRequest = onClose, title = { Text("Цвет ваших сообщений") }, text = {
+    LumoAlert(onDismissRequest = onClose, title = { Text("Цвет ваших сообщений") }, text = {
         Column {
             Text("Только для этого чата, на этом устройстве.", color = p.muted, fontSize = 14.sp)
             Spacer(Modifier.height(10.dp))
@@ -187,7 +187,7 @@ fun ProfileExtraDialog(onClose: () -> Unit) {
         val l = o?.optJSONArray("links")
         if (l != null) for (i in 0 until minOf(3, l.length())) { val x = l.optJSONObject(i) ?: continue; titles[i] = x.optString("title"); urls[i] = x.optString("url") }
     }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Расширенный профиль") }, text = {
+    LumoAlert(onDismissRequest = onClose, title = { Text("Расширенный профиль") }, text = {
         Column {
             Text("До 3 ссылок в вашем профиле.", color = p.muted, fontSize = 14.sp)
             for (i in 0 until 3) {

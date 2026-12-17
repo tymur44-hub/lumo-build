@@ -43,7 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -189,6 +189,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         }
     }
     var menuFor by remember { mutableStateOf<Message?>(null) }
+    val pickSchedule = rememberLumoSchedulePicker()
     var showScheduled by remember { mutableStateOf(false) }
     var viewer by remember { mutableStateOf<Message?>(null) }
     var forwarding by remember { mutableStateOf<List<Message>?>(null) }
@@ -327,6 +328,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         val ownMessage = msgs.lastOrNull()?.senderId == AppModel.myId
         if (!list.isScrollInProgress && (followLatest || anchoredAtOldNewest || ownMessage)) {
             androidx.compose.runtime.withFrameNanos { }
+            if (list.isScrollInProgress) return@LaunchedEffect
             list.animateScrollToItem(0)
             followLatest = true
         }
@@ -577,7 +579,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                         2 -> showScheduled = true
                         else -> if (t.isNotEmpty()) run {
                             if (which == 0) { text = ""; val r = reply?.id; reply = null; scope.launch { AppModel.send(chatId, "text", t, meta = org.json.JSONObject().put("silent", true), replyTo = r) } }
-                            else pickDateTime(ctx) { at ->
+                            else pickSchedule { at ->
                                 val r = reply?.id
                                 scope.launch { if (AppModel.scheduleMessage(chatId, t, at, r)) { text = ""; reply = null; AppModel.say("Запланировано") } }
                             }
@@ -777,16 +779,16 @@ fun ChatMenu(c: ChatItem) {
     if (wallDlg) ChatWallDialog(c.id, c.peerName, c.isPrivate) { wallDlg = false }
     Box {
         RoundIcon(Icons.Filled.MoreVert) { menuPage="main"; open = true }
-        androidx.compose.material3.DropdownMenu(open, { open = false; menuPage="main" }) {
+        LumoMenu(open, { open = false; menuPage="main" }) {
             @Composable fun item(icon: androidx.compose.ui.graphics.vector.ImageVector, t: String, danger: Boolean = false, f: () -> Unit) =
-                androidx.compose.material3.DropdownMenuItem(text = { Text(t, color = if (danger) p.danger else p.text) }, leadingIcon = { Icon(icon, null, tint = if (danger) p.danger else p.text) }, onClick = { open = false; f() })
+                LumoMenuItem(text = { Text(t, color = if (danger) p.danger else p.text) }, leadingIcon = { Icon(icon, null, tint = if (danger) p.danger else p.text) }, onClick = { open = false; f() })
             if(menuPage == "main") {
             item(Icons.Filled.Search, if (c.isChannel) "Поиск по каналу" else "Поиск по переписке") { AppModel.inlineSearchFor = c.id; AppModel.open(c.id) }
             item(if (c.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff, if (c.muted) "Включить уведомления" else "Без звука") { scope.launch { AppModel.setMuted(c.id, !c.muted) } }
-            if(AppModel.isPremium && !c.isSystemLumo) androidx.compose.material3.DropdownMenuItem(text={Text("Оформление")},leadingIcon={Icon(Icons.Filled.Palette,null)},onClick={menuPage="style"})
-            androidx.compose.material3.DropdownMenuItem(text={Text("Управление чатом")},leadingIcon={Icon(Icons.Filled.Shield,null)},onClick={menuPage="manage"})
+            if(AppModel.isPremium && !c.isSystemLumo) LumoMenuItem(text={Text("Оформление")},leadingIcon={Icon(Icons.Filled.Palette,null)},onClick={menuPage="style"})
+            LumoMenuItem(text={Text("Управление чатом")},leadingIcon={Icon(Icons.Filled.Shield,null)},onClick={menuPage="manage"})
             } else {
-            androidx.compose.material3.DropdownMenuItem(text={Text("Назад")},onClick={menuPage="main"})
+            LumoMenuItem(text={Text("Назад")},onClick={menuPage="main"})
             if(menuPage=="style") {
                 if(AppModel.isPremium) item(Icons.Filled.Palette,"Цвет сообщений") { bubDlg=true }
                 if(AppModel.isPremium && !c.isChannel) item(Icons.Filled.Wallpaper,"Обои чата") { wallDlg=true }
@@ -812,7 +814,7 @@ fun ChatMenu(c: ChatItem) {
             }
         }
     }
-    if (confirmClear) AlertDialog(onDismissRequest = { confirmClear = false }, title = { Text("Очистить историю?") }, text = { Text("Сообщения исчезнут только у вас") },
+    if (confirmClear) LumoAlert(onDismissRequest = { confirmClear = false }, title = { Text("Очистить историю?") }, text = { Text("Сообщения исчезнут только у вас") },
         confirmButton = { TextButton({ confirmClear = false; scope.launch { AppModel.clearChat(c.id) } }) { Text("Очистить", color = p.danger) } },
         dismissButton = { TextButton({ confirmClear = false }) { Text("Отмена") } })
     if (confirmLeave) ChatDeleteFlow(c) { confirmLeave = false }
@@ -944,24 +946,8 @@ private fun MessageRow(
     val bg by androidx.compose.animation.animateColorAsState(bgTarget, tween(300), label = "bg")
     // One insertion animation is owned by the lazy-list item, not by the bubble itself.
     val rowGestures = modifier.fillMaxWidth().background(bg)
-            .pointerInput(m.id) {
-                // Cancel the release tap after vertical motion without stealing moves from LazyColumn.
-                val pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
-                    var scrolled = false
-                    while (true) {
-                        val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id } ?: break
-                        val delta = change.position - down.position
-                        if (kotlin.math.abs(delta.y) > viewConfiguration.touchSlop * 0.8f &&
-                            kotlin.math.abs(delta.y) > kotlin.math.abs(delta.x)) scrolled = true
-                        if (!change.pressed) {
-                            if (scrolled) change.consume()
-                            break
-                        }
-                    }
-                }
-            }
+            // LazyColumn must see the final up to launch its fling. combinedClickable
+            // already cancels taps when the vertical scroll consumes movement.
             .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
                 onClick = { onTap(m) }, onDoubleClick = quickHeart, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) })
             .pointerInput(m.id, selecting) {

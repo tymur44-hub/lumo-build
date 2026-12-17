@@ -27,7 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -183,6 +183,7 @@ private fun IconBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, col
 /** Выбор времени «Ответить позже» */
 @Composable
 fun RemindPickerDialog(m: Message, onClose: () -> Unit) {
+    val pickSchedule = rememberLumoSchedulePicker()
     val p = P
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -231,7 +232,7 @@ fun RemindPickerDialog(m: Message, onClose: () -> Unit) {
                         }
                     }
                     Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(1.dp).background(p.line))
-                    Row(Modifier.fillMaxWidth().clickable { pickDateTime(ctx) { d -> pick(d) } }.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { pickSchedule { d -> pick(d) } }.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.CalendarMonth, null, tint = p.a1, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(18.dp))
                         Text("Выбрать время", color = p.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -515,7 +516,7 @@ fun DndScreen() {
 @Composable
 fun DndSummaryDialog() {
     val s = Dnd.summary ?: return
-    AlertDialog(onDismissRequest = { Dnd.summary = null }, title = { Text("Пока вас не было") }, text = { Text(s) },
+    LumoAlert(onDismissRequest = { Dnd.summary = null }, title = { Text("Пока вас не было") }, text = { Text(s) },
         confirmButton = { TextButton({ Dnd.summary = null }) { Text("Хорошо") } })
 }
 
@@ -716,6 +717,7 @@ fun CapsuleOpenPill(m: Message, onJump: (Int) -> Unit) {
 /** Создание капсулы */
 @Composable
 fun CapsuleComposeDialog(chatId: String, replyTo: Int?, onClose: () -> Unit) {
+    val pickSchedule = rememberLumoSchedulePicker()
     val p = P
     val ctx = LocalContext.current
     var text by remember { mutableStateOf("") }
@@ -771,7 +773,7 @@ fun CapsuleComposeDialog(chatId: String, replyTo: Int?, onClose: () -> Unit) {
                     presets.forEachIndexed { i, (t, d) -> Chip(t, preset == i, colors = ORANGE) { preset = i; at = d } }
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).clickable { pickDateTime(ctx) { d -> at = d; preset = -1 } }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.panel).clickable { pickSchedule { d -> at = d; preset = -1 } }
                     .padding(horizontal = 14.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.CalendarMonth, null, tint = p.a1, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(12.dp))

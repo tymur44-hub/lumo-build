@@ -39,7 +39,7 @@ fun FlowContactEditor(userId:String,onClose:()->Unit){
         runCatching { Api.select("lm_contacts",mapOf("select" to "note,photo","contact_id" to "eq."+userId)).firstOrNull() }.onSuccess{row->note=row?.optString("note").orEmpty();photo=row?.optString("photo")?.takeIf{it.isNotBlank()&&it!="null"};loaded=true}.onFailure{AppModel.say("Не удалось загрузить контакт")}
     }
     val pick=rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()){uri->if(uri!=null)scope.launch{newBytes=withContext(Dispatchers.IO){MediaUtil.read(ctx,uri)?.let{MediaUtil.jpeg(it)}?.first}}}
-    if(remove) AlertDialog(onDismissRequest={remove=false},title={Text("Удалить контакт?")},confirmButton={TextButton({remove=false;scope.launch{AppModel.removeContact(userId);onClose()}}){Text("Удалить",color=p.danger)}},dismissButton={TextButton({remove=false}){Text("Отмена")}})
+    if(remove) LumoAlert(onDismissRequest={remove=false},title={Text("Удалить контакт?")},confirmButton={TextButton({remove=false;scope.launch{AppModel.removeContact(userId);onClose()}}){Text("Удалить",color=p.danger)}},dismissButton={TextButton({remove=false}){Text("Отмена")}})
     Dialog(onDismissRequest={if(!busy)onClose()},properties=DialogProperties(usePlatformDefaultWidth=false)){
         Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding().imePadding()){
             Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){

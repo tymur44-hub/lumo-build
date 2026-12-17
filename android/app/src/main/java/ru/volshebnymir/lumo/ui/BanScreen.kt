@@ -16,7 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -155,7 +155,7 @@ private fun BannedScreen(ban: BanInfo) {
             AppealScreen { appeal = false }
         }
     }
-    if (confirmOut) AlertDialog(onDismissRequest = { confirmOut = false }, title = { Text("Выйти из аккаунта?") },
+    if (confirmOut) LumoAlert(onDismissRequest = { confirmOut = false }, title = { Text("Выйти из аккаунта?") },
         confirmButton = { TextButton({ confirmOut = false; AppModel.logout() }) { Text("Выйти", color = p.danger) } },
         dismissButton = { TextButton({ confirmOut = false }) { Text("Отмена") } })
 }

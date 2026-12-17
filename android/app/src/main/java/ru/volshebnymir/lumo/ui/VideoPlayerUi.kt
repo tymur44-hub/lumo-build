@@ -41,8 +41,8 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -283,9 +283,9 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
                             Modifier.height(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f)).clickable { menu = true; poke() }.padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center
                         ) { Text(rateText(speed), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        LumoMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { r ->
-                                DropdownMenuItem(
+                                LumoMenuItem(
                                     text = { Text(rateText(r) + if (r == speed) "   •" else "") },
                                     onClick = { speed = r; player.setPlaybackSpeed(r); menu = false; poke() }
                                 )
@@ -297,11 +297,11 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
                     }
                     Box{
                         VpCircle(Icons.Filled.MoreHoriz){more=true;poke()}
-                        DropdownMenu(more,{more=false}){
-                            DropdownMenuItem(text={Text(if(fill)"Исходные пропорции" else "Заполнить экран")},onClick={fill=!fill;more=false})
-                            DropdownMenuItem(text={Text(if(loop)"Выключить повтор" else "Повтор видео")},onClick={loop=!loop;player.repeatMode=if(loop)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF;more=false})
-                            DropdownMenuItem(text={Text("Заблокировать управление")},onClick={locked=true;visible=false;more=false})
-                            DropdownMenuItem(text={Text("Сохранить видео")},onClick={more=false;onSave()})
+                        LumoMenu(more,{more=false}){
+                            LumoMenuItem(text={Text(if(fill)"Исходные пропорции" else "Заполнить экран")},onClick={fill=!fill;more=false})
+                            LumoMenuItem(text={Text(if(loop)"Выключить повтор" else "Повтор видео")},onClick={loop=!loop;player.repeatMode=if(loop)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF;more=false})
+                            LumoMenuItem(text={Text("Заблокировать управление")},onClick={locked=true;visible=false;more=false})
+                            LumoMenuItem(text={Text("Сохранить видео")},onClick={more=false;onSave()})
                         }
                     }
                 }

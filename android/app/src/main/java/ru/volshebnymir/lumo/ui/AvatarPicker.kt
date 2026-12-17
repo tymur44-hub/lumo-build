@@ -145,7 +145,7 @@ fun AvatarPickerDialog(onClose: () -> Unit) {
             }
         }
     }
-    if (askDelete) androidx.compose.material3.AlertDialog(onDismissRequest = { askDelete = false },
+    if (askDelete) LumoAlert(onDismissRequest = { askDelete = false },
         title = { Text("Удалить фото профиля?") },
         confirmButton = { androidx.compose.material3.TextButton({ askDelete = false; scope.launch { runCatching { AppModel.setAvatar(null) }; onClose() } }) { Text("Удалить", color = p.danger) } },
         dismissButton = { androidx.compose.material3.TextButton({ askDelete = false }) { Text("Отмена") } })

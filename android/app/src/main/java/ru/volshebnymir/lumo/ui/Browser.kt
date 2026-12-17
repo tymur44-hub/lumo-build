@@ -16,8 +16,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -74,14 +74,14 @@ fun BrowserHost() {
                 }
                 Box {
                     RoundIcon(Icons.Filled.MoreVert) { menu = true }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text("Поделиться") }, leadingIcon = { Icon(Icons.Filled.Share, null) }, onClick = {
+                    LumoMenu(menu, { menu = false }) {
+                        LumoMenuItem(text = { Text("Поделиться") }, leadingIcon = { Icon(Icons.Filled.Share, null) }, onClick = {
                             menu = false
                             ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, cur), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         })
-                        DropdownMenuItem(text = { Text("Скопировать ссылку") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = { menu = false; copy(ctx, cur) })
-                        DropdownMenuItem(text = { Text("Обновить") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = { menu = false; web?.reload() })
-                        DropdownMenuItem(text = { Text("Открыть в браузере") }, leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) }, onClick = {
+                        LumoMenuItem(text = { Text("Скопировать ссылку") }, leadingIcon = { Icon(Icons.Filled.ContentCopy, null) }, onClick = { menu = false; copy(ctx, cur) })
+                        LumoMenuItem(text = { Text("Обновить") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = { menu = false; web?.reload() })
+                        LumoMenuItem(text = { Text("Открыть в браузере") }, leadingIcon = { Icon(Icons.Filled.OpenInBrowser, null) }, onClick = {
                             menu = false
                             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(cur)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                         })

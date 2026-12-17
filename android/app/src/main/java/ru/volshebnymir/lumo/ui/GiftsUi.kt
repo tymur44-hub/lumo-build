@@ -24,7 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -459,7 +459,7 @@ fun OwnedGiftDialog(o0: OwnedGift, onClose: () -> Unit) {
             }
         }
     }
-    if (confirmSell) AlertDialog(onDismissRequest = { confirmSell = false }, title = { Text("Обменять подарок?") },
+    if (confirmSell) LumoAlert(onDismissRequest = { confirmSell = false }, title = { Text("Обменять подарок?") },
         text = { Text("«${o.name}» пропадёт из профиля. Вы получите $refund ${lumenWord(refund.toLong())} — это меньше цены подарка.") },
         confirmButton = { TextButton({ confirmSell = false; busy = true; scope.launch { try { val r = Gifts.sell(o.id); AppModel.say("Получено: $r ${lumenWord(r.toLong())}"); onClose() } catch (e: Exception) { AppModel.say(e.message ?: "Ошибка"); busy = false } } }) { Text("Обменять", color = p.danger) } },
         dismissButton = { TextButton({ confirmSell = false }) { Text("Отмена") } })

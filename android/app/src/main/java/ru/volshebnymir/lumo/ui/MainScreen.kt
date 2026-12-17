@@ -110,8 +110,8 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.SlowMotionVideo
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+
+
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -583,10 +583,10 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
             Box {
                 Text("Изм.", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
                     modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(p.panel2).bouncy { editMenu = true }.padding(horizontal = 16.dp, vertical = 11.dp))
-                androidx.compose.material3.DropdownMenu(editMenu, { editMenu = false }) {
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Новый чат, группа или канал") }, leadingIcon = { Icon(Icons.Filled.EditNote, null) },
+                LumoMenu(editMenu, { editMenu = false }) {
+                    LumoMenuItem(text = { Text("Новый чат, группа или канал") }, leadingIcon = { Icon(Icons.Filled.EditNote, null) },
                         onClick = { editMenu = false; AppModel.push(Screen.NewChat) })
-                    androidx.compose.material3.DropdownMenuItem(text = { Text("Архив историй") }, leadingIcon = { Icon(Icons.Filled.Archive, null) },
+                    LumoMenuItem(text = { Text("Архив историй") }, leadingIcon = { Icon(Icons.Filled.Archive, null) },
                         onClick = { editMenu = false; Ui.storyArchive = "archive" })
                 }
             }

@@ -8,7 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -92,7 +92,7 @@ fun DevicesScreen() {
             color = p.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
     }
     if (confirmAll) {
-        AlertDialog(onDismissRequest = { confirmAll = false },
+        LumoAlert(onDismissRequest = { confirmAll = false },
             title = { Text("Завершить все другие сеансы?") },
             confirmButton = { TextButton({ confirmAll = false; scope.launch { others.forEach { AppModel.endSession(it.id) }; items = AppModel.loadSessions() } }) { Text("Завершить", color = p.danger) } },
             dismissButton = { TextButton({ confirmAll = false }) { Text("Отмена") } })

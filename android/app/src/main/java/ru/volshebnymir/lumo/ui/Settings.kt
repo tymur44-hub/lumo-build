@@ -26,7 +26,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
+
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -81,7 +81,7 @@ fun SettingsScreen(bottomPadding: androidx.compose.ui.unit.Dp = 12.dp) {
     var query by remember{mutableStateOf("")};var accounts by remember{mutableStateOf(false)};var invite by remember{mutableStateOf(false)};var logout by remember{mutableStateOf(false)}
     LaunchedEffect(Unit){AppModel.loadExtras();Lumens.load()}
     if(invite)InviteDialog{invite=false}
-    if(logout)AlertDialog(onDismissRequest={logout=false},title={Text("Выйти из аккаунта?")},confirmButton={TextButton({logout=false;AppModel.logout()}){Text("Выйти",color=p.danger)}},dismissButton={TextButton({logout=false}){Text("Отмена")}})
+    if(logout)LumoAlert(onDismissRequest={logout=false},title={Text("Выйти из аккаунта?")},confirmButton={TextButton({logout=false;AppModel.logout()}){Text("Выйти",color=p.danger)}},dismissButton={TextButton({logout=false}){Text("Отмена")}})
     if(accounts)androidx.compose.ui.window.Dialog(onDismissRequest={accounts=false},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
         Column(Modifier.fillMaxWidth().padding(20.dp).clip(RoundedCornerShape(26.dp)).background(p.panel).heightIn(max=540.dp).verticalScroll(rememberScrollState()).padding(16.dp)){
             Row(verticalAlignment=Alignment.CenterVertically){Text("Аккаунты",fontSize=22.sp,fontWeight=FontWeight.Bold,color=p.text,modifier=Modifier.weight(1f));RoundIcon(Icons.Filled.Close){accounts=false}}
@@ -477,7 +477,7 @@ fun ReportDialog(user: String?, chat: String?, message: Int?, onClose: () -> Uni
     val scope = rememberCoroutineScope()
     var reason by remember { mutableStateOf(ru.volshebnymir.lumo.core.ReportReason.spam) }
     var comment by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = onClose, title = { Text("Пожаловаться") },
+    LumoAlert(onDismissRequest = onClose, title = { Text("Пожаловаться") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Жалобу увидит только администрация Lumo.", color = p.muted, fontSize = 13.sp)
@@ -522,12 +522,12 @@ fun FullScreenPrompt() {
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    if (step == 1) AlertDialog(onDismissRequest = { step = 0; prefs.edit().putBoolean("fsi_asked2", true).apply() },
+    if (step == 1) LumoAlert(onDismissRequest = { step = 0; prefs.edit().putBoolean("fsi_asked2", true).apply() },
         title = { Text("Звонки на заблокированном экране") },
         text = { Text("Разрешите Lumo показывать входящий звонок на весь экран — тогда экран включится, и можно будет сразу ответить или отклонить.") },
         confirmButton = { TextButton({ step = 0; prefs.edit().putBoolean("fsi_asked2", true).apply(); openFullScreenSettings(ctx) }) { Text("Разрешить") } },
         dismissButton = { TextButton({ step = 0; prefs.edit().putBoolean("fsi_asked2", true).apply() }) { Text("Позже") } })
-    if (step == 2) AlertDialog(onDismissRequest = { step = 0; prefs.edit().putBoolean("ovl_asked", true).apply() },
+    if (step == 2) LumoAlert(onDismissRequest = { step = 0; prefs.edit().putBoolean("ovl_asked", true).apply() },
         title = { Text("Звонок поверх других приложений") },
         text = { Text("Включите для Lumo «Поверх других приложений» — тогда экран звонка откроется сразу, даже если Lumo свёрнут или телефон заблокирован.") },
         confirmButton = { TextButton({ step = 0; prefs.edit().putBoolean("ovl_asked", true).apply(); openOverlaySettings(ctx) }) { Text("Открыть настройки") } },
@@ -609,7 +609,7 @@ fun InviteDialog(onClose: () -> Unit) {
         canClaim = j.optBoolean("can_claim")
     }
     LaunchedEffect(Unit) { load() }
-    AlertDialog(onDismissRequest = onClose, containerColor = p.panel,
+    LumoAlert(onDismissRequest = onClose, containerColor = p.panel,
         title = { Text("Пригласить друзей", color = p.text, fontWeight = FontWeight.Bold) },
         text = {
             Column {
