@@ -232,31 +232,72 @@ private enum LumenCut {
     }
 }
 
+// Angles in radians. Integrate a decaying release velocity, then align both axes
+// with the front using a smooth correction with zero initial and final speed.
+private struct LumenSpin {
+    var start = Date()
+    var origin = SIMD2<Double>.zero
+    var velocity = SIMD2<Double>.zero
+    var settling = false
+
+    func pose(at date: Date, reduced: Bool) -> SIMD2<Double> {
+        let age = max(0, date.timeIntervalSince(start))
+        let turn = 2 * Double.pi
+        if settling && age < 1.5 {
+            let t = min(age / 1.25, 1)
+            let coast = 1 - pow(1 - t, 4)
+            let u = max(0, (age - 0.25) / 1.25)
+            let ease = u*u*u*(10 + u*(6*u - 15))
+            let travel = velocity * 0.3125
+            let end = origin + travel
+            let snap = SIMD2<Double>((end.x / turn).rounded(), (end.y / turn).rounded()) * turn
+            return origin + travel * coast + (snap - end) * ease
+        }
+        let idle = max(0, age - (settling ? 3.0 : 0))
+        let ramp = min(1.0, idle)
+        let angle = (idle - ramp + ramp*ramp*0.5) * turn / 20
+        return reduced ? .zero : SIMD2<Double>(angle.truncatingRemainder(dividingBy: turn), 0)
+    }
+}
+
 struct LumenGem: View {
     var size: CGFloat = 20
     var interactive = false
-    @State private var yaw = -0.22
-    @State private var tilt = 0.13
-    @GestureState private var shift = CGSize.zero
-    private var crystal: some View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var spin = LumenSpin()
+    @GestureState private var drag: DragPose? = nil
+    private struct DragPose {
+        var start: SIMD2<Double>
+        var angle: SIMD2<Double>
+    }
+    private func delta(_ distance: CGSize) -> SIMD2<Double> {
+        SIMD2<Double>(Double(distance.width), -Double(distance.height)) * (4.1 / Double(size))
+    }
+    private func crystal(_ angle: SIMD2<Double>) -> some View {
         Canvas { ctx, sz in
-            let y = yaw + Double(shift.width / size)*4.1
-            let x = tilt - Double(shift.height / size)*4.1
-            LumenCut.paint(&ctx, sz, y, x)
+            LumenCut.paint(&ctx, sz, angle.x, angle.y)
         }.frame(width: size, height: size)
     }
     var body: some View {
         if interactive {
-            crystal.contentShape(Circle())
-                .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
-                    .updating($shift) { v,s,_ in s = v.translation }
-                    .onEnded { v in
-                        yaw += Double(v.translation.width/size)*4.1
-                        tilt -= Double(v.translation.height/size)*4.1
-                    })
-                .onTapGesture(count: 2) { yaw = -0.22; tilt = 0.13 }
-                .accessibilityLabel("Люмен").accessibilityHint("Проведите пальцем, чтобы повернуть кристалл")
-        } else { crystal }
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduced || drag != nil)) { tick in
+                crystal(drag?.angle ?? spin.pose(at: tick.date, reduced: reduced))
+            }
+            .contentShape(Circle())
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                .updating($drag) { value, angle, _ in
+                    let base = angle?.start ?? spin.pose(at: value.time, reduced: reduced)
+                    angle = DragPose(start: base, angle: base + delta(value.translation))
+                }
+                .onEnded { v in
+                    let end = drag?.angle ?? (spin.pose(at: v.time, reduced: reduced) + delta(v.translation))
+                    let projected = delta(v.predictedEndTranslation) - delta(v.translation)
+                    let speed = SIMD2<Double>(max(-24, min(24, projected.x*2)), max(-24, min(24, projected.y*2)))
+                    spin = reduced ? LumenSpin() : LumenSpin(start: v.time, origin: end, velocity: speed, settling: true)
+                })
+            .onTapGesture(count: 2) { spin = LumenSpin(start: Date().addingTimeInterval(-1.5), settling: true) }
+            .accessibilityLabel("Люмен").accessibilityHint("Проведите пальцем, чтобы повернуть кристалл")
+        } else { crystal(SIMD2<Double>(-0.22, 0.13)) }
     }
 }
 
@@ -269,7 +310,6 @@ struct LumenLive: View {
         TimelineView(.animation) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             let pulse = 1 + 0.07 * sin(t * 3.4)
-            let sway = 9 * sin(t * 2.6)
             ZStack {
                 Canvas { ctx, sz in
                     let c = CGPoint(x: sz.width / 2, y: sz.height / 2)
@@ -291,7 +331,7 @@ struct LumenLive: View {
                         ctx.stroke(p, with: .color(col.opacity(a)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
                     }
                 }
-                LumenGem(size: size, interactive: true).scaleEffect(pulse).rotationEffect(.degrees(sway))
+                LumenGem(size: size, interactive: true)
             }
         }
         .frame(width: size * 2.2, height: size * 2.2)
