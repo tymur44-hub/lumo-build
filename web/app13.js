@@ -718,7 +718,7 @@ async function loadCalls(){
 const {data,error}=await sb.from('lm_messages').select('id,chat_id,sender_id,meta,created_at').eq('kind','call').order('id',{ascending:false}).limit(100);
 if(error) return; S.calls=data; S.callsLoaded=true; renderCalls(); updateTabBadges();
 }
-function callPeer(m){ const c=S.chatMap.get(m.chat_id); if(!c||c.type!=='private') return null; return {chat:c,p:S.profiles.get(c.peer_id)||{id:c.peer_id,name:c.peer_name,avatar_url:c.peer_avatar,color:c.peer_color}}; }
+function callPeer(m){ const c=S.chatMap.get(m.chat_id); if(!c||c.type!=='private'||c.peer_bot||isBotUser(c.peer_id)) return null; return {chat:c,p:S.profiles.get(c.peer_id)||{id:c.peer_id,name:c.peer_name,avatar_url:c.peer_avatar,color:c.peer_color}}; }
 function renderCalls(){
 if(S.tab!=='calls') return;
 if(!S.callsLoaded){ $('#pane').innerHTML='<div style="text-align:center;color:var(--muted);padding:40px">Загрузка\u2026</div>'; return; }
@@ -1168,7 +1168,76 @@ return `<div class="rep" data-jump="${m.reply_to}"><span class="bar"></span><div
 }
 function waveHtml(w,n=40){ w=(w&&w.length?w:Array.from({length:n},(_,i)=>8+((i*37)%17))); return w.map(v=>`<i style="height:${Math.max(3,Math.round(v/31*28))}px"></i>`).join(''); }
 /* LUMO_VERIFIED_WALLET_RECEIPTS_20261216 */
+// Same ring diameters, bevels and projection as the mobile wallet.
+if (!customElements.get('lumo-crystal')) {
+ const faces=[], ring=(r,z)=>Array.from({length:6},(_,i)=>[r*Math.sin(i*Math.PI/3),-r*Math.cos(i*Math.PI/3),z]);
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ function facet(band,pts){
+   const diff=p=>p.map((x,i)=>x-pts[0][i]),a=diff(pts[1]),b=diff(pts[2]);
+   const n=a.map((_,i)=>a[(i+1)%3]*b[(i+2)%3]-b[(i+1)%3]*a[(i+2)%3]);
+   const k=Math.sign(dot(n,pts[0]))/Math.hypot(...n);
+   faces.push({band,pts,n:n.map(v=>v*k)});
+ }
+ const top=ring(.96,.075),bottom=ring(.96,-.075);
+ for(let i=0;i<6;i++){let j=(i+1)%6;facet(0,[top[i],top[j],bottom[j],bottom[i]])}
+ for(const side of [1,-1]){
+   const a=side>0?top:bottom,b=ring(.86,.19*side),c=ring(.68,.27*side);
+   for(let i=0;i<6;i++){
+     let j=(i+1)%6;facet(1,[a[i],a[j],b[j],b[i]]);facet(2,[b[i],b[j],c[i]]);facet(3,[c[i],b[j],c[j]])
+   }
+   facet(4,c);facet(5,Array.from({length:8},(_,i)=>{let r=i%2 ? .143 : .54;return [r*Math.cos(i*Math.PI/4),r*Math.sin(i*Math.PI/4),side*.27]}));
+ }
+ customElements.define('lumo-crystal',class extends HTMLElement{
+   connectedCallback(){
+     if(this.canvas)return;
+     const w=Number(this.getAttribute('size'))||100,cv=this.canvas=document.createElement('canvas');
+     this.style.cssText='display:inline-flex;flex:none;vertical-align:middle;line-height:0;width:'+w+'px;height:'+w+'px';
+     cv.width=cv.height=Math.ceil(w*Math.min(devicePixelRatio||1,3));cv.style.cssText='width:100%;height:100%';this.append(cv);
+     const ctx=cv.getContext('2d');if(!ctx)return;
+     let yaw=-.22,tilt=.13,drag=null;
+     const paint=()=>{
+       const ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(tilt),sb=Math.sin(tilt);
+       const rotate=([x,y,z])=>{let d=z*ca-x*sa;return [x*ca+z*sa,y*cb-d*sb,y*sb+d*cb]};
+       const u=cv.width*.49;ctx.clearRect(0,0,cv.width,cv.width);
+       for(const {band,n,pts} of faces){
+         let normal=rotate(n),[x,y,z]=normal;
+         if(4.5*z<=dot(n,pts[0]))continue;
+         ctx.beginPath();
+         for(const point of pts){
+           const [a,b,c]=rotate(point),k=u*4.5/(4.5-c);
+           ctx.lineTo(cv.width/2+a*k,cv.width/2+b*k)
+         }
+         ctx.closePath();
+         const flash=Math.max(0,-.27*x-.35*y+.897*z)**32;
+         let l=Math.min(1,Math.max(0,-.44*x-.64*y+.63*z)*.72+.7*flash+(band===3 ? .18 : 0));
+         const colors=band===5?['white','#fff5c5','white']:band===4?['#ffec94','#ffac32','#ff7134','#ef3466']:
+           ['rgb(255,'+(112+140*l)+','+(20+176*l)+')','rgb('+(186+69*l)+','+(31+161*l)+','+(15+31*l)+')'];
+         const fill=ctx.createLinearGradient(u*(.28+.4*x),0,u*1.65,u*1.95);
+         colors.forEach((v,i)=>fill.addColorStop(i/(colors.length-1),v));ctx.fillStyle=fill;ctx.fill();
+         if(flash>.025){ctx.fillStyle='rgba(255,255,255,'+flash*.52+')';ctx.fill()}
+         ctx.lineWidth=Math.max(.35,u*.012);ctx.strokeStyle='rgba(255,255,255,'+(.16+.38*l)+')';ctx.stroke()
+       }
+     };
+     paint();
+     if(!this.hasAttribute('spin'))return;
+     this.style.touchAction='none';this.style.cursor='grab';this.tabIndex=0;
+     this.setAttribute('aria-label','Повернуть люмен пальцем или стрелками');
+     this.onpointerdown=e=>{if(!e.isPrimary||e.button!==0)return;this.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,e.pointerId];this.style.cursor='grabbing'};
+     this.onpointermove=e=>{if(drag?.[2]!==e.pointerId)return;yaw+=(e.clientX-drag[0])*4.1/w;tilt-=(e.clientY-drag[1])*4.1/w;drag=[e.clientX,e.clientY,e.pointerId];paint()};
+     this.onlostpointercapture=()=>{drag=null;this.style.cursor='grab'};
+     this.ondblclick=()=>{yaw=-.22;tilt=.13;paint()};
+     this.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(e.key))return;e.preventDefault();e.stopPropagation();if(e.key==='Home')return this.ondblclick();yaw+=e.key==='ArrowRight' ? .2:e.key==='ArrowLeft'?-.2:0;tilt+=e.key==='ArrowUp' ? .2:e.key==='ArrowDown'?-.2:0;paint()};
+   }
+ })
+}
+function showLumenCrystal(){
+ const d=document.createElement('dialog');
+ d.style.cssText='border:none;border-radius:28px;padding:24px;color:white;text-align:center;background:radial-gradient(#613442,#201833,#100f1e);max-width:95vw;box-shadow:0 12px 64px #0006';
+ d.innerHTML='<strong style="font-size:21px">Люмен</strong><div style="margin:18px auto"><lumo-crystal size="228" spin></lumo-crystal></div><div style="font-size:13px">Поверните кристалл пальцем или мышью</div><button style="margin-top:20px;background:#7657f6;color:white;border:0;border-radius:20px;padding:12px 28px">Готово</button>';
+ d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();document.body.append(d);d.showModal();
+}
 function walletReceiptGem(id,size){
+  if(size>=48&&window.customElements?.get("lumo-crystal"))return '<lumo-crystal size="'+Number(size)+'"'+(size>=80?' spin':'')+'></lumo-crystal>';
   const gem=(s=22)=>`<svg class="lxgem" width="${s}" height="${s}" viewBox="0 0 64 64"><defs><linearGradient id="lxg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset=".5" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ff5e8a"/></linearGradient></defs><polygon points="32,1.3 58.6,16.6 58.6,47.3 32,62.7 5.4,47.4 5.4,16.6" fill="url(#lxg1)" stroke="#fff" stroke-opacity=".4" stroke-width="2.9" stroke-linejoin="round"/><polygon points="32,13.4 35.4,28.6 50.6,32 35.4,35.4 32,50.6 28.6,35.4 13.4,32 28.6,28.6" fill="#fff"/></svg>`;
   const draw=window.lumoChannelPostMetrics?.(id)?.gem||gem;
   return draw(size).replaceAll('lxg1','wrGem'+Number(id)+'s'+size);
@@ -2190,7 +2259,7 @@ async function getIce(){
 }
 async function pingCallTg(peer,video){ try{ const {data:{session}}=await sb.auth.getSession(); await fetch(FN+'/call',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token},body:JSON.stringify({peer_id:peer,video})}); }catch{} }
 async function startCall(video){
-const c=cur(); if(!c||c.type!=='private'||c.peer_id===S.me.id) return; if(C.st) return toast('Вы уже в звонке');
+const c=cur(); if(c&&(c.peer_bot||isBotUser(c.peer_id)))return; if(!c||c.type!=='private'||c.peer_id===S.me.id) return; if(C.st) return toast('Вы уже в звонке');
 { const bs=peerState(c); if(bs) return toast(bs.t); }
 try{ C.ctx=new (window.AudioContext||window.webkitAudioContext)(); C.ctx.resume?.(); }catch{}
 callAudioInit(); C.speaker=!!video;
@@ -3572,7 +3641,7 @@ const owner=()=>S.staff==='owner';
 const lw=n=>plural(Number(n)||0,'люмен','люмена','люменов');
 const RAR={rare:['Редкий','#22c7e0'],epic:['Эпический','#ff8a3d'],legendary:['Легендарный','#b069ff'],mythic:['Мифический','#ffc247'],ultra:['Божественный','#ff2ec4']};
 const gem=(s=22)=>`<svg class="lxgem" width="${s}" height="${s}" viewBox="0 0 64 64"><defs><linearGradient id="lxg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset=".5" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ff5e8a"/></linearGradient></defs><polygon points="32,1.3 58.6,16.6 58.6,47.3 32,62.7 5.4,47.4 5.4,16.6" fill="url(#lxg1)" stroke="#fff" stroke-opacity=".4" stroke-width="2.9" stroke-linejoin="round"/><polygon points="32,13.4 35.4,28.6 50.6,32 35.4,35.4 32,50.6 28.6,35.4 13.4,32 28.6,28.6" fill="#fff"/></svg>`;
-const live=(s=84)=>{ let sp=''; for(let i=0;i<10;i++){ const a=i*36; sp+=`<i style="--a:${a}deg;animation-delay:-${(i*.3).toFixed(1)}s"></i>`; } return `<div class="lxlive" style="width:${s*2}px;height:${s*1.6}px"><div class="lxhalo"></div>${sp}<div class="lxgw">${gem(s)}</div></div>`; };
+const live=(s=84)=>{ let sp=''; for(let i=0;i<10;i++){ const a=i*36; sp+=`<i style="--a:${a}deg;animation-delay:-${(i*.3).toFixed(1)}s"></i>`; } return `<div class="lxlive" style="width:${s*2}px;height:${s*1.6}px"><div class="lxhalo"></div>${sp}<div class="lxgw"><lumo-crystal size="${s}" spin></lumo-crystal></div></div>`; };
 const artUrl=id=>{ if(!LX.art[id]) LX.art[id]='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(LXA.svg(id)); return LX.art[id]; };
 const nm=id=>profName(id);
 
