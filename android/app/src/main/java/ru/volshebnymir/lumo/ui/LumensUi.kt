@@ -95,22 +95,85 @@ private object LumenCut {
     }
 }
 
+private class LumenSpin {
+    var angles by mutableStateOf(Offset.Zero)
+    var dragging = false
+    var started = android.os.SystemClock.uptimeMillis()
+    var origin = Offset.Zero
+    var velocity = Offset.Zero
+    var settling = false
+    fun release(speed: Offset) {
+        dragging = false
+        origin = angles
+        velocity = speed
+        started = android.os.SystemClock.uptimeMillis()
+        settling = true
+    }
+    fun reset() {
+        angles = Offset.Zero
+        release(Offset.Zero)
+        started -= 1500L
+    }
+    fun advance() {
+        if (dragging) return
+        val age = (android.os.SystemClock.uptimeMillis() - started) / 1000f
+        val turn = 2f * kotlin.math.PI.toFloat()
+        if (settling && age < 1.5f) {
+            val t = (1f - age/1.25f).coerceIn(0f,1f)
+            val u = ((age-.25f)/1.25f).coerceIn(0f,1f)
+            val ease = u*u*u*(10f+u*(6f*u-15f))
+            val travel = velocity * .3125f
+            val end = origin + travel
+            val snap = Offset(kotlin.math.round(end.x/turn),kotlin.math.round(end.y/turn)) * turn
+            angles = origin + travel * (1f-t*t*t*t) + (snap-end) * ease
+        } else {
+            val idle = (age - (if (settling) 3f else 0f)).coerceAtLeast(0f)
+            val ramp = idle.coerceAtMost(1f)
+            angles = Offset(((idle-ramp+ramp*ramp*.5f)%20f)*turn/20f,0f)
+        }
+    }
+}
+
 @Composable
 fun LumenIcon(size: Dp = 20.dp, modifier: Modifier = Modifier, interactive: Boolean = false) {
-    var yaw by remember { mutableFloatStateOf(-.22f) }
-    var tilt by remember { mutableFloatStateOf(.13f) }
+    val spin = remember { LumenSpin() }
     val diameter = size
-    val drag = if (!interactive) Modifier else Modifier.pointerInput(size) {
+    val reduced = android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled()
+    if (interactive && !reduced) LaunchedEffect(spin) {
+        while (true) withFrameNanos { spin.advance() }
+    }
+    val drag = if (!interactive) Modifier else Modifier.pointerInput(size, reduced) {
         val factor = 4.1f / diameter.toPx()
-        detectDragGestures { change, delta ->
+        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
+        var last = 0L
+        detectDragGestures(
+            onDragStart = {
+                spin.dragging = true
+                tracker.resetTracking()
+                last = android.os.SystemClock.uptimeMillis()
+            },
+            onDragEnd = {
+                if (reduced) spin.reset()
+                else {
+                    val speed = tracker.calculateVelocity()
+                    val stale = android.os.SystemClock.uptimeMillis() - last > 90L
+                    spin.release(if (stale) Offset.Zero else Offset(
+                        (speed.x*factor).coerceIn(-24f,24f),(-speed.y*factor).coerceIn(-24f,24f)))
+                }
+            },
+            onDragCancel = { if (reduced) spin.reset() else spin.release(Offset.Zero) }
+        ) { change, delta ->
             change.consume()
-            yaw += delta.x*factor
-            tilt -= delta.y*factor
+            last = change.uptimeMillis
+            tracker.addPosition(last, change.position)
+            spin.angles += Offset(delta.x,-delta.y)*factor
         }
     }.pointerInput(Unit) {
-        detectTapGestures(onDoubleTap = { yaw = -.22f; tilt = .13f })
+        detectTapGestures(onDoubleTap = { spin.reset() })
     }
     Canvas(modifier.size(size).then(drag)) {
+        val yaw = if (interactive) spin.angles.x else -.22f
+        val tilt = if (interactive) spin.angles.y else .13f
         val ca = cos(yaw); val sa = sin(yaw)
         val cb = cos(tilt); val sb = sin(tilt)
         val unit = this.size.minDimension * .49f
@@ -262,7 +325,6 @@ fun LumenLive(size: Dp = 96.dp, modifier: Modifier = Modifier) {
     val tr = androidx.compose.animation.core.rememberInfiniteTransition(label = "lumen")
     val t by tr.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(3000, easing = androidx.compose.animation.core.LinearEasing)), label = "t")
     val pulse by tr.animateFloat(0.9f, 1.08f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "p")
-    val sway by tr.animateFloat(-9f, 9f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "s")
     Box(modifier.size(size * 2.2f), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val c = center
@@ -280,7 +342,7 @@ fun LumenLive(size: Dp = 96.dp, modifier: Modifier = Modifier) {
                 drawLine(col.copy(alpha = a), Offset(x, y - r), Offset(x, y + r), 2.2f * density, androidx.compose.ui.graphics.StrokeCap.Round)
             }
         }
-        LumenIcon(size, Modifier.graphicsLayer { rotationZ = sway; scaleX = pulse; scaleY = pulse }, interactive = true)
+        LumenIcon(size, interactive = true)
     }
 }
 
