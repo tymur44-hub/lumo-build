@@ -241,7 +241,7 @@ struct CallView: View {
         .onChange(of: calls.state) { if $0 == .idle { selfLarge = false } }
         .onChange(of: calls.remoteVideo) { CallPiP.shared.setTrack(calls.video ? $0 : nil) }
         .onChange(of: calls.relayImage) { if let im = $0 { CallPiP.shared.push(im) } }
-        .clipShape(RoundedRectangle(cornerRadius: min(44, pull / 2), style: .continuous))
+        .background(Color(hex: 0x11121D).ignoresSafeArea())
         .scaleEffect(1 - pull / 1100, anchor: .top)
         .offset(y: pull)
         .animation(pull == 0 ? .spring(response: 0.36, dampingFraction: 0.76) : nil, value: pull)
@@ -249,6 +249,8 @@ struct CallView: View {
         .onAppear { CallPiP.shared.setTrack(calls.video ? calls.remoteVideo : nil) }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: banner?.text)
         .animation(.spring(response: 0.45, dampingFraction: 0.7), value: calls.callCode)
+        .background(Color(hex: 0x11121D).ignoresSafeArea())
+        .preferredColorScheme(.dark)
         .statusBarHidden(showRemote || showRelay)
     }
 

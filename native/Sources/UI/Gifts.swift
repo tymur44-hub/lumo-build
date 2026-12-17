@@ -580,7 +580,7 @@ struct LumenInfoSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(spacing: 10) {
-            ZStack { StarSparkles().frame(width: 280, height: 140); LumenGem(size: 84) }.padding(.top, 10)
+            ZStack { StarSparkles().frame(width: 280, height: 140); LumenGem(size: 84, interactive: true) }.padding(.top, 10)
             Text("Для чего нужны люмены?").font(.system(size: 22, weight: .black)).foregroundColor(Theme.text)
             Text("Возможности люменов Lumo:").font(.system(size: 14)).foregroundColor(Theme.muted)
             VStack(alignment: .leading, spacing: 16) {
@@ -762,7 +762,7 @@ private struct WalletDetailView: View {
             Circle().fill(accent.opacity(0.23)).frame(width: 106,height: 106).blur(radius: 24)
             if premium {
                 Image(systemName: "star.fill").font(.system(size: 86)).foregroundStyle(LinearGradient(colors: [.purple,accent,.indigo], startPoint: .topLeading, endPoint: .bottomTrailing))
-            } else { LumenGem(size: 100) }
+            } else { LumenGem(size: 100, interactive: true) }
             Text("✦").font(.title2).offset(x: -72,y: 14)
             Text("✦").font(.headline).offset(x: 70,y: -24)
         }.foregroundColor(accent).shadow(color: accent.opacity(0.25), radius: 8, y: 6)

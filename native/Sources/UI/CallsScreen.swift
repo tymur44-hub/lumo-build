@@ -30,7 +30,7 @@ struct CallsView: View {
     private var groups: [CallGroup] {
         var out: [[CallEntry]] = []
         for m in model.calls {
-            guard let c = model.chat(m.chatId), c.isPrivate else { continue }
+            guard let c = model.chat(m.chatId), c.isPrivate, !c.peerBot, !model.isBotUser(c.peerId), c.peerId != model.myId else { continue }
             let e = entry(m, c)
             if onlyMissed && !CallRowView.isMissed(m, mine: model.myId) { continue }
             if var last = out.last, last[0].chat.id == c.id,
@@ -95,7 +95,7 @@ struct CallsView: View {
     private var quickContacts: [ChatItem] {
         var seen = Set<String>()
         return Array(model.calls.compactMap { m -> ChatItem? in
-            guard let c = model.chat(m.chatId), c.isPrivate, !c.peerBot,
+            guard let c = model.chat(m.chatId), c.isPrivate, !c.peerBot, !model.isBotUser(c.peerId),
                   c.peerId != model.myId, model.peerBlockText(c.peerId) == nil,
                   seen.insert(c.id).inserted else { return nil }
             return c
@@ -272,7 +272,7 @@ struct NewCallSheet: View {
     @State private var q = ""
 
     private var list: [ChatItem] {
-        let l = model.chats.filter { $0.isPrivate && $0.peerId != nil }
+        let l = model.chats.filter { $0.isPrivate && $0.peerId != nil && $0.peerId != model.myId && !$0.peerBot && !model.isBotUser($0.peerId) }
         let s = q.trimmingCharacters(in: .whitespaces).lowercased()
         return s.isEmpty ? l : l.filter { $0.displayName.lowercased().contains(s) }
     }

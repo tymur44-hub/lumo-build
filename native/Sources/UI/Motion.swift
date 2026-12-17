@@ -13,18 +13,17 @@ enum Motion {
 /// Работает и на экранах со спрятанной панелью навигации.
 final class FullSwipeBack: NSObject, UIGestureRecognizerDelegate {
     static let shared = FullSwipeBack()
-    private var installed = Set<ObjectIdentifier>()
+    private let installed = NSHashTable<UINavigationController>.weakObjects()
 
     func install(on nav: UINavigationController) {
-        let key = ObjectIdentifier(nav)
         guard let edge = nav.interactivePopGestureRecognizer else { return }
         // SwiftUI при скрытой верхней панели сам выключает свайп назад и меняет делегата — каждый раз возвращаем
         // Zoom owns its own interactive dismissal; never install a second pop there.
         if #available(iOS 18, *), nav.topViewController?.preferredTransition != nil { edge.isEnabled = false; return }
         edge.isEnabled = true
         edge.delegate = self
-        guard !installed.contains(key), let targets = edge.value(forKey: "targets") as? NSArray else { return }
-        installed.insert(key)
+        guard !installed.contains(nav), let targets = edge.value(forKey: "targets") as? NSArray else { return }
+        installed.add(nav)
         let pan = UIPanGestureRecognizer()
         pan.setValue(targets, forKey: "targets")
         pan.delegate = self
@@ -40,16 +39,22 @@ final class FullSwipeBack: NSObject, UIGestureRecognizerDelegate {
         if let pan = g as? UIPanGestureRecognizer, !(g is UIScreenEdgePanGestureRecognizer) {
             let v = pan.velocity(in: pan.view), t = pan.translation(in: pan.view)
             // только движение вправо и явно горизонтальное — прокрутка и свайп «ответить» не мешают
-            guard v.x > 0, abs(v.x) > abs(v.y) * 1.4, t.x >= 0 else { return false }
+            let start = pan.location(in: pan.view).x - t.x
+            let nearEdge = start <= 68
+            guard v.x > 0, abs(v.x) > abs(v.y) * (nearEdge ? 1.15 : 1.5), t.x >= 0 else { return false }
             // не трогаем горизонтальные ленты (альбомы, истории, ползунки)
             let p = pan.location(in: pan.view)
-            guard p.x > 28 else { return false }
             if let hit = pan.view?.hitTest(p, with: nil), blocksSwipe(hit) { return false }
         }
         return true
     }
 
-    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { false }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        guard let pan = g as? UIPanGestureRecognizer, !(g is UIScreenEdgePanGestureRecognizer),
+              other is UIPanGestureRecognizer, !(other is UIScreenEdgePanGestureRecognizer),
+              let host = g.view, other.view !== host, other.view?.isDescendant(of: host) == true else { return false }
+        return pan.location(in: host).x - pan.translation(in: host).x <= 68
+    }
 
     /// жесты содержимого (нажатие и удержание на кружке, фото и т. п.) не мешают свайпу назад;
     /// с прокруткой списка — не одновременно, чтобы чат не ехал вбок и вниз сразу

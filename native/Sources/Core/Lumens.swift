@@ -143,33 +143,140 @@ final class Lumens: ObservableObject {
 }
 
 /// Значок люмена: огранённый кристалл с четырёхлучевой искрой. Нарисован вручную, без эмодзи
+// Convex hexagonal cut. Each face is projected from the same solid on both platforms.
+private enum LumenCut {
+    typealias V = SIMD3<Double>
+    struct Face {
+        let vertices: [V]
+        let normal: V
+        let band: Int
+        init(_ points: [V], _ band: Int) {
+            vertices = points
+            let a = points[1] - points[0], b = points[2] - points[0]
+            var n = V(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+            let p = points[0]
+            if n.x*p.x+n.y*p.y+n.z*p.z < 0 { n = -n }
+            normal = n / sqrt(n.x*n.x+n.y*n.y+n.z*n.z)
+            self.band = band
+        }
+    }
+    static let facets: [Face] = {
+        func ring(_ r: Double, _ z: Double) -> [V] {
+            (0..<6).map { i in
+                let a = Double(i) * Double.pi / 3 - Double.pi / 2
+                return V(cos(a)*r, sin(a)*r, z)
+            }
+        }
+        var result = [Face]()
+        let top = ring(0.96, 0.075), bottom = ring(0.96, -0.075)
+        for i in 0..<6 {
+            let j = (i+1)%6
+            result.append(Face([top[i], top[j], bottom[j], bottom[i]], 0))
+        }
+        for sign in [1.0, -1.0] {
+            let a = sign > 0 ? top : bottom
+            let b = ring(0.86, 0.19 * sign), c = ring(0.68, 0.27 * sign)
+            for i in 0..<6 {
+                let j = (i+1)%6
+                result.append(Face([a[i], a[j], b[j], b[i]], 1))
+                result.append(Face([b[i], b[j], c[i]], 2))
+                result.append(Face([c[i], b[j], c[j]], 3))
+            }
+            result.append(Face(c, 4))
+            let star: [V] = (0..<8).map { i in
+                let angle = Double(i) * Double.pi / 4
+                let radius = i % 2 == 0 ? 0.54 : 0.143
+                return V(cos(angle)*radius, sin(angle)*radius, sign*0.27)
+            }
+            result.append(Face(star, 5))
+        }
+        return result
+    }()
+
+    static func paint(_ ctx: inout GraphicsContext, _ size: CGSize, _ yaw: Double, _ tilt: Double) {
+        let ca = cos(yaw), sa = sin(yaw), cb = cos(tilt), sb = sin(tilt)
+        let unit = min(size.width,size.height) * 0.49
+        func rotate(_ p: V) -> V {
+            let z = p.z*ca - p.x*sa
+            return V(p.x*ca+p.z*sa, p.y*cb-z*sb, p.y*sb+z*cb)
+        }
+        func project(_ p: V) -> CGPoint {
+            let k = unit * CGFloat(4.5 / (4.5-p.z))
+            return CGPoint(x: size.width/2 + CGFloat(p.x)*k, y: size.height/2 + CGFloat(p.y)*k)
+        }
+        for face in facets {
+            let n = rotate(face.normal), p = rotate(face.vertices[0])
+            guard n.z * 4.5 > n.x*p.x+n.y*p.y+n.z*p.z else { continue }
+            var path = Path()
+            path.move(to: project(p))
+            for v in face.vertices.dropFirst() { path.addLine(to: project(rotate(v))) }
+            path.closeSubpath()
+            let light = max(0, -0.44*n.x-0.64*n.y+0.63*n.z)
+            let flash = pow(max(0, -0.27*n.x-0.35*n.y+0.897*n.z), 32)
+            let l = min(1.0, light * 0.72 + flash*0.70 + (face.band == 3 ? 0.18 : 0))
+            let start = CGPoint(x: unit * CGFloat(0.28 + 0.4*n.x), y: 0)
+            let end = CGPoint(x: unit * 1.65, y: unit * 1.95)
+            let palette: [Color]
+            if face.band == 5 {
+                palette = [.white, Color(hex: 0xfff5c5), .white]
+            } else if face.band == 4 {
+                palette = [Color(hex: 0xffec94), Color(hex: 0xffac32), Color(hex: 0xff7134), Color(hex: 0xef3466)]
+            } else {
+                palette = [Color(red: 1, green: 0.44+0.55*l, blue: 0.08+0.69*l),
+                           Color(red: 0.73+0.27*l, green: 0.12+0.63*l, blue: 0.06+0.12*l)]
+            }
+            ctx.fill(path, with: .linearGradient(Gradient(colors: palette), startPoint: start, endPoint: end))
+            if flash > 0.025 { ctx.fill(path, with: .color(.white.opacity(flash*0.52))) }
+            ctx.stroke(path, with: .color(.white.opacity(0.16 + l*0.38)), lineWidth: max(0.35, unit*0.012))
+        }
+    }
+}
+
 struct LumenGem: View {
     var size: CGFloat = 20
-    var body: some View {
+    var interactive = false
+    @State private var yaw = -0.22
+    @State private var tilt = 0.13
+    @GestureState private var shift = CGSize.zero
+    private var crystal: some View {
         Canvas { ctx, sz in
-            let w = min(sz.width, sz.height)
-            let c = CGPoint(x: sz.width / 2, y: sz.height / 2)
-            var hex = Path()
-            for i in 0..<6 {
-                let a = Double(i) * .pi / 3 - .pi / 2
-                let p = CGPoint(x: c.x + CGFloat(cos(a)) * w * 0.48, y: c.y + CGFloat(sin(a)) * w * 0.48)
-                if i == 0 { hex.move(to: p) } else { hex.addLine(to: p) }
-            }
-            hex.closeSubpath()
-            ctx.fill(hex, with: .linearGradient(Gradient(colors: [Color(hex: 0xffe08a), Color(hex: 0xff9a3d), Color(hex: 0xff5e8a)]),
-                                                startPoint: .zero, endPoint: CGPoint(x: w, y: w)))
-            ctx.stroke(hex, with: .color(.white.opacity(0.4)), style: StrokeStyle(lineWidth: w * 0.045, lineJoin: .round))
-            var star = Path()
-            for i in 0..<8 {
-                let a = Double(i) * .pi / 4 - .pi / 2
-                let r = i % 2 == 0 ? w * 0.29 : w * 0.075
-                let p = CGPoint(x: c.x + CGFloat(cos(a)) * r, y: c.y + CGFloat(sin(a)) * r)
-                if i == 0 { star.move(to: p) } else { star.addLine(to: p) }
-            }
-            star.closeSubpath()
-            ctx.fill(star, with: .color(.white))
+            let y = yaw + Double(shift.width / size)*4.1
+            let x = tilt - Double(shift.height / size)*4.1
+            LumenCut.paint(&ctx, sz, y, x)
+        }.frame(width: size, height: size)
+    }
+    var body: some View {
+        if interactive {
+            crystal.contentShape(Circle())
+                .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                    .updating($shift) { v,s,_ in s = v.translation }
+                    .onEnded { v in
+                        yaw += Double(v.translation.width/size)*4.1
+                        tilt -= Double(v.translation.height/size)*4.1
+                    })
+                .onTapGesture(count: 2) { yaw = -0.22; tilt = 0.13 }
+                .accessibilityLabel("Люмен").accessibilityHint("Проведите пальцем, чтобы повернуть кристалл")
+        } else { crystal }
+    }
+}
+
+struct WalletCrystal: View {
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            LumenGem(size: 76).rotationEffect(.degrees(12)).shadow(color: .orange.opacity(0.34), radius: 11, y: 6)
+        }.buttonStyle(.plain).accessibilityLabel("Рассмотреть люмен")
+        .sheet(isPresented: $open) {
+            ZStack {
+                RadialGradient(colors: [Color(hex: 0x613442),Color(hex: 0x201833),Color(hex: 0x100f1e)], center: .center, startRadius: 5, endRadius: 300).ignoresSafeArea()
+                VStack(spacing: 20) {
+                    Text("Люмен").font(.title2.bold())
+                    LumenGem(size: 232, interactive: true).shadow(color: .orange.opacity(0.35), radius: 20, y: 12)
+                    Text("Проведите пальцем, чтобы повернуть.\nДвойное касание вернёт исходный вид.").font(.footnote).multilineTextAlignment(.center).opacity(0.8)
+                    Button("Готово") { open = false }.buttonStyle(.borderedProminent).tint(.indigo)
+                }.foregroundColor(.white)
+            }.presentationDetents([.height(475)]).preferredColorScheme(.dark)
         }
-        .frame(width: size, height: size)
     }
 }
 
@@ -204,7 +311,7 @@ struct LumenLive: View {
                         ctx.stroke(p, with: .color(col.opacity(a)), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
                     }
                 }
-                LumenGem(size: size).scaleEffect(pulse).rotationEffect(.degrees(sway))
+                LumenGem(size: size, interactive: true).scaleEffect(pulse).rotationEffect(.degrees(sway))
             }
         }
         .frame(width: size * 2.2, height: size * 2.2)

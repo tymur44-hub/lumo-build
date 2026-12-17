@@ -327,9 +327,7 @@ struct WalletView: View {
                 .frame(width: 210, height: 110).rotationEffect(.degrees(-34)).offset(x: 70, y: 30)
             Ellipse().strokeBorder(Color(hex: 0x8AD7FF).opacity(0.36), lineWidth: 2)
                 .frame(width: 220, height: 100).rotationEffect(.degrees(-34)).offset(x: 66, y: 15)
-            LumenGem(size: 76).rotationEffect(.degrees(18))
-                .shadow(color: Color(hex: 0xB4B1FF).opacity(0.7), radius: 16).padding(24)
-                .accessibilityHidden(true)
+            WalletCrystal().padding(24)
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Label("Lumo Wallet", systemImage: "wallet.bifold.fill").font(.system(size: 16, weight: .semibold))
@@ -345,7 +343,7 @@ struct WalletView: View {
                     Text(lumenWord(lumens.balance)).font(.system(size: 14, weight: .semibold))
                 }.lineLimit(1).minimumScaleFactor(0.52).padding(.trailing, 82)
                 Text("Внутренний баланс Lumo").font(.caption).foregroundColor(.white.opacity(0.72))
-            }.foregroundColor(.white).padding(22)
+            }.foregroundColor(.white).padding(22).allowsHitTesting(false)
         }
         .frame(height: 195)
         .clipShape(RoundedRectangle(cornerRadius: 28))
