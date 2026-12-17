@@ -36,20 +36,20 @@ final class CallRelay: NSObject, RTCVideoRenderer, @unchecked Sendable {
     func startAudio() -> Bool {
         if running { return true }
         let e = AVAudioEngine()
-        if !muted {
-        let input = e.inputNode
-        try? input.setVoiceProcessingEnabled(true)
-        let inFmt = input.outputFormat(forBus: 0)
-        guard inFmt.sampleRate > 0, inFmt.channelCount > 0 else { return false }
-        converter = AVAudioConverter(from: inFmt, to: fmt16)
+        hasInput = !muted
+        if hasInput {
+            let input = e.inputNode
+            try? input.setVoiceProcessingEnabled(true)
+            let inFmt = input.outputFormat(forBus: 0)
+            guard inFmt.sampleRate > 0, inFmt.channelCount > 0 else { return false }
+            converter = AVAudioConverter(from: inFmt, to: fmt16)
+            input.installTap(onBus: 0, bufferSize: 1024, format: inFmt) { [weak self] buf, _ in
+                self?.capture(buf)
+            }
         }
         let p = AVAudioPlayerNode()
         e.attach(p)
         e.connect(p, to: e.mainMixerNode, format: fmt16)
-        hasInput = !muted
-        if hasInput { e.inputNode.installTap(onBus: 0, bufferSize: 1024, format: inFmt) { [weak self] buf, _ in
-            self?.capture(buf)
-        } }
         e.prepare()
         do { try e.start() } catch {
             if hasInput { e.inputNode.removeTap(onBus: 0) }
