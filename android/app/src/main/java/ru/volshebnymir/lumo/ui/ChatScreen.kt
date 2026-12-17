@@ -944,6 +944,24 @@ private fun MessageRow(
     val bg by androidx.compose.animation.animateColorAsState(bgTarget, tween(300), label = "bg")
     // One insertion animation is owned by the lazy-list item, not by the bubble itself.
     val rowGestures = modifier.fillMaxWidth().background(bg)
+            .pointerInput(m.id) {
+                // Cancel the release tap after vertical motion without stealing moves from LazyColumn.
+                val pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+                    var scrolled = false
+                    while (true) {
+                        val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == down.id } ?: break
+                        val delta = change.position - down.position
+                        if (kotlin.math.abs(delta.y) > viewConfiguration.touchSlop * 0.8f &&
+                            kotlin.math.abs(delta.y) > kotlin.math.abs(delta.x)) scrolled = true
+                        if (!change.pressed) {
+                            if (scrolled) change.consume()
+                            break
+                        }
+                    }
+                }
+            }
             .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
                 onClick = { onTap(m) }, onDoubleClick = quickHeart, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) })
             .pointerInput(m.id, selecting) {

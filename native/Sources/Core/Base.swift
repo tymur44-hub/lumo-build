@@ -324,18 +324,18 @@ enum Net {
         }
     }
 
-    private static var tunUntil: Date {
-        get { Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "lm_tun_until")) }
-        set { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: "lm_tun_until") }
+    private static func stillCurrent(_ start: Date) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return start == lastPick
     }
 
     /// Даём узлу фору. При медленном запуске используем проверенный резерв.
     static func pick(force: Bool = false) async {
         lock.lock()
         if !force && Date().timeIntervalSince(lastPick) < 20 { lock.unlock(); return }
-        lastPick = Date()
-        lock.unlock()
         let started = Date()
+        lastPick = started
+        lock.unlock()
         let chosen: Mode? = await withTaskGroup(of: (Mode, Bool).self) { g -> Mode? in
             g.addTask { (.proxy, await ok(Config.proxyURL)) }
             g.addTask { (.direct, await ok(Config.supabaseURL)) }
@@ -344,7 +344,7 @@ enum Net {
             var pending = true
             g.addTask { try? await Task.sleep(nanoseconds: 1_800_000_000); return (.direct, false) }
             for await (m, good) in g {
-                if Task.isCancelled { g.cancelAll(); return nil }
+                if Task.isCancelled || !stillCurrent(started) { g.cancelAll(); return nil }
                 if m == .tunnel {
                     if good { g.cancelAll(); return .tunnel }
                     pending = false
@@ -358,11 +358,15 @@ enum Net {
             }
             return fallback
         }
+        guard stillCurrent(started) else { return }
         switch chosen {
         case .proxy: set(.proxy, Config.proxyURL)
         case .direct: set(.direct, Config.supabaseURL)
         case .tunnel: set(.tunnel, Config.supabaseURL)
-        case nil: break
+        case nil:
+            lock.lock()
+            if lastPick == started { lastPick = .distantPast }
+            lock.unlock()
         }
         diag = "прямой: \(getWhy("прямой"))\nзеркало: \(getWhy("зеркало"))\nузел: \(Fast.isRunning ? "запущен" : "нет") (\(Fast.lastMsg.prefix(330)))\nчерез узел: \(getWhy("узел"))\nрежим: \(mode)"
     }
@@ -373,6 +377,7 @@ enum Net {
             g.addTask { await pick(force: true) }
             g.addTask { try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000)) }
             _ = await g.next()
+            g.cancelAll()
         }
     }
 
@@ -397,11 +402,11 @@ enum Net {
         monitor = m
     }
 
-    /// Запрос завис при «рабочем» прямом пути — переходим на локальный узел на 30 минут
+    /// Запрос завис при «рабочем» прямом пути — переходим на проверенный локальный узел
     static func escalate() async -> Bool {
         if mode == .tunnel { return false }
         guard Fast.ensure(), await ok(Config.supabaseURL, tunnelSession) else { return false }
-        tunUntil = Date().addingTimeInterval(30 * 60)
+        lock.lock(); lastPick = Date(); lock.unlock()
         set(.tunnel, Config.supabaseURL)
         return true
     }

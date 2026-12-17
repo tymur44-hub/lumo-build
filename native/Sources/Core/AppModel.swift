@@ -524,6 +524,7 @@ final class AppModel: ObservableObject {
             Realtime.shared.ensureConnected()
             if let oc = onlineChannel { Realtime.shared.track(oc, ["at": Int(Date().timeIntervalSince1970 * 1000)]) }
             presence(true)
+            Task { await loadBlocks() }
             Task {
                 if E2E.shared.status == .needRestore || (E2E.shared.status == .ready && !E2E.shared.backedUp), let uid = myId { await E2E.shared.setup(uid) }
                 await refreshing {

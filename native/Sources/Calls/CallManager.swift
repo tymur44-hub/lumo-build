@@ -75,6 +75,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     private var iceQueue: [RTCIceCandidate] = []
     private var audioTrack: RTCAudioTrack?
     private var micSender: RTCRtpSender?
+    private var interruptionVersion = 0
     private var interrupted = false
     private var systemHeld = false
     private var headset: Bool {
@@ -172,6 +173,8 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     /// Другой звук прервал разговор (звонок по сотовой сети, Siri, будильник) — ставим на удержание, потом возвращаем
     private func audioInterrupted(began: Bool, resume: Bool) {
         guard state == .active || state == .connecting else { return }
+        interruptionVersion += 1
+        let token = interruptionVersion, id = callId
         if began {
             interrupted = true
             setHold(true, tellPeer: true)
@@ -179,10 +182,10 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
             // системный звонок закончился — снимаем удержание и заново включаем звук
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 let cm = CallManager.shared
-                guard cm.state == .active || cm.state == .connecting else { return }
+                guard cm.callId == id, cm.interruptionVersion == token, cm.state == .active || cm.state == .connecting else { return }
                 cm.interrupted = false
                 cm.setHold(cm.systemHeld, tellPeer: true)
-                if cm.uuid == nil || cm.manualUsed { cm.manualAudio() }
+                if !cm.onHold && (cm.uuid == nil || cm.manualUsed) { cm.manualAudio() }
             }
         }
     }
@@ -516,6 +519,8 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
                 speaker = !headset
                 applySpeaker()
             }
+        case "hb":
+            if p["held"] != nil { peerHold = p.bool("held") }
         case "hold":
             peerHold = p.bool("on")
             if peerHold { poor = false }
@@ -701,7 +706,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         if localVideo == nil { enableVideo(); return }
         camOff.toggle()
         if !camOff && !speaker { speaker = !headset; applySpeaker() }
-        localVideo?.isEnabled = !camOff
+        localVideo?.isEnabled = !camOff && !onHold
         if let p = peerId { sig(p, ["t": "media", "camOff": camOff]) }
     }
 
@@ -902,6 +907,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
             videoSource = vs
             capturer = RTCCameraVideoCapturer(delegate: vs)
             localVideo = f.videoTrack(with: vs, trackId: "v0")
+            localVideo?.isEnabled = !camOff && !onHold
             if useRelay { localVideo?.add(relay) }
             front = true
             startCapture()
@@ -1157,7 +1163,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         heartbeat = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self = self, self.state == .active, let peer = self.peerId else { return }
-                self.sig(peer, ["t": "hb"])
+                self.sig(peer, ["t": "hb", "held": self.onHold])
             }
         }
         lastPeer = Date()
@@ -1241,6 +1247,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     }
 
     private func relayTick() {
+        if onHold { pendingJPEG = nil; return }
         guard state == .connecting || state == .active, let peer = peerId else { return }
         let direct = pc?.connectionState == .connected
         if p2p != direct { p2p = direct }
@@ -1301,6 +1308,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         guard state == .active else { return }
         let connected = pc?.connectionState == .connected
         let silent = Date().timeIntervalSince(lastPeer)
+        if (onHold || peerHold) && silent < 600 { return }
         if !connected && downSince == nil { startReconnect(fast: false) }
         let down = downSince.map { Date().timeIntervalSince($0) } ?? 0
         if (!connected && down > 45) || (!connected && silent > 45) || silent > 60 {

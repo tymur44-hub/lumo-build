@@ -176,7 +176,8 @@ object AppModel {
     private var started = false
     private val replyCache = mutableMapOf<Int, Message>()
     private val cleared = mutableMapOf<String, Date>()
-    private val notified = mutableSetOf<Int>()
+    private val notified = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
+    fun claimNotification(id: Int) = notified.add(id)
     private val typingChannels = mutableMapOf<String, Realtime.Channel>()
     private val typingClear = mutableMapOf<String, Job>()
     private var lastTypingSent = 0L
@@ -1311,7 +1312,7 @@ object AppModel {
             if (m.kind !in listOf("gift","premium_gift","lumen_transfer") || quiet) return
         }
         if (m.kind == "call" && (m.metaStatus == null || m.metaStatus == "ended" || m.metaStatus == "rejected")) return
-        if (!notified.add(m.id)) return
+        if (!claimNotification(m.id)) return
         scope.launch {
             if (chat(m.chatId) == null) loadChats()
             val ch = chat(m.chatId)
@@ -1336,7 +1337,7 @@ object AppModel {
             val av = if (ch == null || ch.isPrivate) (pr?.avatarUrl ?: ch?.displayAvatar) else ch.displayAvatar
             val col = if (ch == null || ch.isPrivate) (pr?.color ?: ch?.displayColor ?: 0) else ch.displayColor
             if (isActive) {
-                if (!quiet && openChatId != m.chatId && peekChatId != m.chatId) flowBanner = ru.volshebnymir.lumo.ui.FlowBanner(m.id,m.chatId,if (urgent) "Срочно · $title" else title,body,av,col)
+                if (!quiet && (m.kind in listOf("gift","premium_gift","lumen_transfer") || (openChatId != m.chatId && peekChatId != m.chatId))) flowBanner = ru.volshebnymir.lumo.ui.FlowBanner(m.id,m.chatId,if (urgent) "Срочно · $title" else title,body,av,col)
                 return@launch
             }
             Notifier.message(ctx, m.id, if (urgent) "Срочно · $title" else title, body, m.chatId, quiet = quiet, urgent = urgent,

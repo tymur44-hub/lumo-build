@@ -78,6 +78,7 @@ object Calls {
     private var listening = false
     private fun syncMic() {
         val off = muted || onHold
+        adm?.setMicrophoneMute(off)
         audioTrack?.setEnabled(!off)
         micSender?.setTrack(if (off) null else audioTrack, false)
         Relay.muted = off
@@ -92,6 +93,7 @@ object Calls {
         peerId?.let { sig(it, jsonOf("t" to "hold", "on" to value)) }
         updateProximity()
     }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         scope.launch { if (listening) hold(change < 0) }
     }
@@ -136,7 +138,6 @@ object Calls {
     val eglBase: EglBase by lazy { EglBase.create() }
 
     private lateinit var ctx: Context
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     // ---------- звук исходящего звонка ----------
     // «Звонок…» — двойной «пип» каждые 1,6 с; «Вызов…» — длинные гудки 425 Гц (1 с звука, 4 с тишины), как в телефонной сети
@@ -407,6 +408,7 @@ object Calls {
             "nocall" -> { end("missed", why = "peer_nocall"); AppModel.say("Пользователь ограничил входящие звонки") }
             "cancel" -> end("missed", remote = true, why = "peer_cancel")
             "hangup" -> end(if (startedAt != null) "ended" else "missed", remote = true, why = "peer_hangup")
+            "hb" -> if (p.has("held")) peerHold = p.bool("held")
             "hold" -> peerHold = p.bool("on")
             "media" -> {
                 peerCamOff = p.bool("camOff")
@@ -503,7 +505,7 @@ object Calls {
         if (localVideo == null) { enableVideo(); return }
         camOff = !camOff
         if (!camOff && !speaker) { speaker = !headset(); applySpeaker() }
-        localVideo?.setEnabled(!camOff)
+        localVideo?.setEnabled(!camOff && !onHold)
         if (camOff) runCatching { capturer?.stopCapture() } else runCatching { capturer?.startCapture(1280, 720, 30) }
         peerId?.let { sig(it, jsonOf("t" to "media", "camOff" to camOff)) }
         updateProximity()
@@ -588,7 +590,7 @@ object Calls {
             focus = req
             a.requestAudioFocus(req)
         } else a.requestAudioFocus(focusListener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        if (granted == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) hold(true)
+        if (granted != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) hold(true)
         a.mode = AudioManager.MODE_IN_COMMUNICATION
         applySpeaker()
     }
@@ -602,19 +604,32 @@ object Calls {
         if (Build.VERSION.SDK_INT >= 26) focus?.let { a.abandonAudioFocusRequest(it) }
         else @Suppress("DEPRECATION") { a.abandonAudioFocus(focusListener) }
         focus = null
-        if (Build.VERSION.SDK_INT >= 31) runCatching { a.clearCommunicationDevice() } else @Suppress("DEPRECATION") { a.isSpeakerphoneOn = false }
+        if (Build.VERSION.SDK_INT >= 31) runCatching { a.clearCommunicationDevice() } else @Suppress("DEPRECATION") {
+            if (legacySco) runCatching { a.stopBluetoothSco() }
+            legacySco = false
+            a.isSpeakerphoneOn = false
+        }
         if (a.mode == AudioManager.MODE_IN_COMMUNICATION) a.mode = savedMode
     }
 
+    private var legacySco = false
     private fun applySpeaker() {
+        if (onHold) return
         val a = am()
         if (Build.VERSION.SDK_INT >= 31) {
-            val devs = a.availableCommunicationDevices
+            val devs = runCatching { a.availableCommunicationDevices }.getOrNull() ?: return
             val want = if (speaker) devs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
             else devs.firstOrNull { headsetType(it.type) }
                 ?: devs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
             if (want != null) runCatching { a.setCommunicationDevice(want) }
-        } else @Suppress("DEPRECATION") { a.isSpeakerphoneOn = speaker }
+        } else @Suppress("DEPRECATION") {
+            val sco = !speaker && a.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+            if (sco != legacySco) runCatching {
+                if (sco) a.startBluetoothSco() else a.stopBluetoothSco()
+                legacySco = sco
+            }
+            a.isSpeakerphoneOn = speaker
+        }
         updateProximity()
     }
 
@@ -647,7 +662,7 @@ object Calls {
             cap.initialize(th, ctx, vs.capturerObserver)
             cap.startCapture(1280, 720, 30)
             capturer = cap; videoSource = vs; texHelper = th
-            localVideo = f.createVideoTrack("v0", vs).also { if (useRelay) it.addSink(Relay.sink) }
+            localVideo = f.createVideoTrack("v0", vs).also { it.setEnabled(!onHold && !camOff); if (useRelay) it.addSink(Relay.sink) }
         }
         updateProximity()
     }
@@ -830,7 +845,7 @@ object Calls {
         if (startedAt != null || state != State.Connecting) return
         startedAt = now(); state = State.Active; statusText = ""
         heartbeat?.cancel()
-        heartbeat = scope.launch { while (state == State.Active) { delay(4000); peerId?.let { sig(it, jsonOf("t" to "hb")) } } }
+        heartbeat = scope.launch { while (state == State.Active) { delay(4000); peerId?.let { sig(it, jsonOf("t" to "hb", "held" to onHold)) } } }
         lastPeer = now()
     }
 
@@ -847,6 +862,7 @@ object Calls {
     }
 
     private fun relayTick() {
+        if (onHold) { pendingJPEG = null; Relay.stopAudio(); return }
         if (state != State.Connecting && state != State.Active) return
         val peer = peerId ?: return
         val d = direct()
@@ -879,6 +895,7 @@ object Calls {
         val enc = p.str("e") ?: return
         if (!E2E.isEnc(enc)) return
         val med = runCatching { JSONObject(E2E.decrypt(sc, enc) ?: return) }.getOrNull() ?: return
+        if (onHold) return
         med.str("a")?.let { Relay.play(it) }
         med.str("v")?.let { v ->
             bg.execute {
@@ -905,6 +922,7 @@ object Calls {
         }
         if (state != State.Active) return
         val silent = now() - lastPeer
+        if ((onHold || peerHold) && silent < 600_000) return
         val d = direct()
         if (!d && downSince == 0L) startReconnect(false)
         val down = if (downSince > 0) now() - downSince else 0L
@@ -937,7 +955,12 @@ object Calls {
         override fun onRenegotiationNeeded() {}
         override fun onAddTrack(r: RtpReceiver?, streams: Array<out MediaStream>?) {}
         override fun onTrack(t: RtpTransceiver) {
-            val track = t.receiver.track() as? VideoTrack ?: return
+            val received = t.receiver.track()
+            if (received is RtcAudioTrack) {
+                if (onHold) received.setEnabled(false)
+                return
+            }
+            val track = received as? VideoTrack ?: return
             scope.launch {
                 remoteVideo = track
                 if (!video && state == State.Active) { video = true; speaker = !headset(); applySpeaker() }

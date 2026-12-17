@@ -53,13 +53,28 @@ object Push {
             return
         }
 
-        // A live socket is not proof that the realtime event was delivered.
-        // Keep the push as a fallback whenever the app is in the background.
-        if (AppModel.isActive && AppModel.openChatId == chat) return
-        if (AppModel.chat(chat)?.muted == true) return
-        if (AppModel.isActive && Realtime.isOpen && AppModel.loggedIn) return
-
+        val receipt = data["kind"] in listOf("gift", "lumen_transfer", "premium_gift")
         val id = data["id"]?.toLongOrNull()?.toInt() ?: chat.hashCode()
+        if (AppModel.chat(chat)?.muted == true) return
+        if (!receipt && AppModel.isActive && (AppModel.openChatId == chat || (Realtime.isOpen && AppModel.loggedIn))) return
+        if (receipt && AppModel.isActive) {
+            // Give the realtime event time to render the richer in-app banner.
+            AppModel.scope.launch {
+                kotlinx.coroutines.delay(900)
+                if (AppModel.chat(chat)?.muted == true || !AppModel.claimNotification(id)) return@launch
+                val title = data["title"] ?: "Lumo"
+                val body = data["body"] ?: "Новое сообщение"
+                val row = AppModel.chat(chat)
+                val quiet = ru.volshebnymir.lumo.ui.Dnd.active
+                if (!AppModel.isActive) Notifier.message(ctx, id, title, body, chat, quiet = quiet)
+                else if (!quiet) {
+                    Notifier.beep()
+                    AppModel.flowBanner = ru.volshebnymir.lumo.ui.FlowBanner(id,chat,title,body,row?.displayAvatar,row?.displayColor ?: 0)
+                }
+            }
+            return
+        }
+        if (receipt && !AppModel.claimNotification(id)) return
         val title = data["title"]?.takeIf { it.isNotBlank() } ?: "Lumo"
         var body = data["body"] ?: ""
         if (data["enc"] == "1") {

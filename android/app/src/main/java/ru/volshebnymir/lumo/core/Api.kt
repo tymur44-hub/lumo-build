@@ -2,7 +2,7 @@ package ru.volshebnymir.lumo.core
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -53,6 +53,18 @@ object Net {
             .connectTimeout(6, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
     }
     private var lastPick = 0L
+    private var generation = 0L
+    @Synchronized private fun beginProbe(force: Boolean): Long? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && lastPick != 0L && now - lastPick < 20_000L) return null
+        lastPick = now
+        return ++generation
+    }
+    @Synchronized private fun selectRoute(token: Long, route: Mode?) {
+        if (token != generation) return
+        if (route == null) lastPick = 0L
+        else set(route, if (route == Mode.PROXY) Config.PROXY else Config.SUPABASE)
+    }
 
     fun init(c: Context) {
         prefs = c.getSharedPreferences("lumo_net", Context.MODE_PRIVATE)
@@ -85,37 +97,43 @@ object Net {
         override fun connectFailed(uri: java.net.URI?, sa: java.net.SocketAddress?, e: java.io.IOException?) {}
     }
 
-    private fun tunUntil() = prefs.getLong("tun_until", 0L)
-
-    /** Проверить пути и выбрать работающий (не чаще раза в 20 секунд). Локальный узел поднимается параллельно.
-     *  Если недавно запросы зависали напрямую — держимся за узел: проверка «прямой: ок» обманчива, режутся только большие ответы. */
+    /** Проверяем реальную загрузку через узел, зеркало и прямой путь. */
     suspend fun pick(force: Boolean = false) = withContext(Dispatchers.IO) {
-        if (!force && System.currentTimeMillis() - lastPick < 20_000) return@withContext
-        lastPick = System.currentTimeMillis()
-        kotlinx.coroutines.coroutineScope {
-            val a = async { ok(probe, Config.SUPABASE) }
-            val b = async { ok(probe, Config.PROXY) }
-            val t = async { Fast.ensure() && ok(tunProbe, Config.SUPABASE) }
-            // Prefer a verified tunnel. Use a provisional route during a slow cold start.
-            if (kotlinx.coroutines.withTimeoutOrNull(1800L) { t.await() } != true) {
-                if (b.isCompleted && b.await()) set(Mode.PROXY, Config.PROXY)
-                else if (a.isCompleted && a.await()) set(Mode.DIRECT, Config.SUPABASE)
-            }
-            when {
-                t.await() -> set(Mode.TUNNEL, Config.SUPABASE)
-                b.await() -> set(Mode.PROXY, Config.PROXY)
-                a.await() -> set(Mode.DIRECT, Config.SUPABASE)
-                else -> lastPick = 0L
+        val token = beginProbe(force) ?: return@withContext
+        val results = kotlinx.coroutines.channels.Channel<Pair<Mode?, Boolean>>(4)
+        launch { results.trySend(Mode.DIRECT to ok(probe, Config.SUPABASE)) }
+        launch { results.trySend(Mode.PROXY to ok(probe, Config.PROXY)) }
+        launch { results.trySend(Mode.TUNNEL to (Fast.ensure() && ok(tunProbe, Config.SUPABASE))) }
+        var pending = true
+        var fallback: Mode? = null
+        val timer = launch { kotlinx.coroutines.delay(1800); results.trySend(null to false) }
+        var grace = true
+        var left = 3
+        while (left > 0) {
+            val (route, good) = results.receive()
+            if (route == null) grace = false else left--
+            if (route == Mode.TUNNEL) {
+                pending = false
+                if (good) {
+                    timer.cancel()
+                    selectRoute(token, Mode.TUNNEL)
+                    return@withContext
+                }
+            } else if (good && (fallback == null || route == Mode.PROXY)) fallback = route
+            if ((!pending || !grace) && fallback != null) {
+                selectRoute(token, fallback)
+                if (!pending) break
             }
         }
+        timer.cancel()
+        selectRoute(token, fallback)
     }
 
-    /** Запрос завис при «рабочем» прямом пути — переходим на локальный узел на 30 минут */
+    /** Переключаемся на проверенный узел при сбое основного пути. */
     suspend fun escalate(): Boolean = withContext(Dispatchers.IO) {
         if (mode == Mode.TUNNEL) return@withContext false
         if (!(Fast.ensure() && ok(tunProbe, Config.SUPABASE))) return@withContext false
-        prefs.edit().putLong("tun_until", System.currentTimeMillis() + 30 * 60_000L).apply()
-        set(Mode.TUNNEL, Config.SUPABASE)
+        synchronized(this@Net) { generation++; set(Mode.TUNNEL, Config.SUPABASE) }
         true
     }
 
