@@ -1,0 +1,26 @@
+const {chromium}=require('playwright'),fs=require('fs'),assert=require('node:assert/strict');
+(async()=>{
+let browser=await chromium.launch({args:['--no-sandbox']});
+try {
+let p=await browser.newPage();p.on('pageerror',e=>console.log(e.message.slice(0,200)))
+await p.route('**/*',r=>r.request().url()==='https://fixture.lumo.test/'?r.fulfill({contentType:'text/html',body:'<!doctype html><html><head></head><body></body></html>'}):r.abort())
+await p.goto('https://fixture.lumo.test/')
+await p.addScriptTag({content:fs.readFileSync('web/app13.js','utf8').replace("boot();\n})();","window.fixture={S,msgHtml,selStart,selEnd,selToggle,chatAv,headStatus};\n})();")})
+for(let width of [320,390,1440]){
+await p.setViewportSize({width,height:840})
+let a=await p.evaluate(async()=>{
+let {S,msgHtml,selStart,selEnd,selToggle,chatAv,headStatus}=fixture,$=q=>document.querySelector(q);
+$('#splash')?.classList.add('hidden');$('#auth')?.classList.add('hidden');$('#app').classList.remove('hidden');$('#app').classList.add('inchat');$('#chat').classList.remove('hidden');$('#empty').classList.add('hidden');
+S.me={id:'a',name:'A'};S.cur='c';let c={chat_id:'c',type:'private',peer_id:'b',peer_name:'B',peer_avatar:'fake.png'};
+S.chats=[c];S.chatMap.set('c',c);S.profiles.set('b',{id:'b',name:'B'});S.blocks.me.add('b');S.online.add('b')
+let blocked=!chatAv(c).includes('fake.png')&&headStatus(c).t==='был очень давно';S.blocks.me.clear()
+let msgs=['text','text','lumen_transfer','premium_gift','gift'].map((kind,i)=>({kind,id:i+1,sender_id:i===1?'b':'a',chat_id:'c',created_at:new Date().toISOString(),body:'Привет',meta:{amount:100,months:1,gift_id:1}}))
+S.msgs.set('c',msgs);for(let m of msgs)S.reacts.set(m.id,[{emoji:'❤️',user_id:'a'}])
+$('#mw').innerHTML=msgs.map(m=>msgHtml(m)).join('')
+let dims=()=>Array.from(document.querySelectorAll('#mw>.m')).map(e=>[e.offsetWidth,e.offsetHeight,e.querySelector('.b')?.offsetWidth,e.querySelectorAll('[data-react]').length]);
+let before=dims();selStart(1);selToggle(2);await new Promise(r=>requestAnimationFrame(r));let after=dims(),picked=document.querySelectorAll('.lm-picked').length;selEnd();return {before,after,picked,blocked}
+})
+console.log(width,JSON.stringify(a));assert(a.blocked&&a.picked===2&&a.after.length===5&&a.after.every((x,i)=>x[0]>180&&x[3]===1&&(i>1||x[2]===a.before[i][2])))
+}
+}finally{await browser.close()}
+})().catch(e=>{console.error(e.message.slice(-820));process.exit(1)})

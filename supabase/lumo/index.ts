@@ -255,7 +255,9 @@ function plainPrev(m: { kind: string; body: string | null; meta: Record<string, 
     case "video": return "🎬 Видео" + (b ? ": " + b : "");
     case "file": return "📎 " + String(m.meta?.name || "Файл");
     case "sticker": return (m.body || "") + " Стикер";
-    case "gift": return "Подарок";
+    case "gift": return "Вам отправили подарок";
+    case "lumen_transfer": return "Вам перевели люмены";
+    case "premium_gift": return "Вам подарили Lumo Premium";
     case "capsule": return "Капсула времени";
     case "capsule_open": return "Капсула времени открылась";
     case "dice": return "Игровое сообщение";
@@ -414,7 +416,7 @@ async function handleNotify(messageId: number) {
       let body = tb.body;
       if (m.kind === "call") body = (m.meta || {}).video ? "Пропущенный видеозвонок" : "Пропущенный звонок";
       const data: Record<string, string> = {
-        t: "msg", chat: String(m.chat_id), id: String(m.id),
+        t: "msg", chat: String(m.chat_id), id: String(m.id), kind: String(m.kind),
         title: tb.title, body: enc ? "" : body, enc: enc ? "1" : "0",
       };
       if (enc && String(m.body).length < 3500) data.e = String(m.body);
