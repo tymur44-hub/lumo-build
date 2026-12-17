@@ -306,7 +306,7 @@ object Calls {
         if (state != State.Idle) { AppModel.say("Вы уже в звонке"); return }
         val peer = chat.peerId ?: return
         val me = AppModel.me ?: return
-        if (peer == me.id) return
+        if (peer == me.id || !chat.isPrivate || chat.peerBot || AppModel.isBotUser(peer)) return
         if (!micOk) { AppModel.say("Нет доступа к микрофону"); return }
         ru.volshebnymir.lumo.ui.Music.pause(smooth = false)
         callId = randomId(); role = "caller"; peerId = peer; chatId = chat.id

@@ -326,7 +326,8 @@ fun MainScreen() {
                     val slop = viewConfiguration.touchSlop
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (down.position.x > 36.dp.toPx()) return@awaitEachGesture
+                        val chatBack = top is Screen.Chat
+                        if (down.position.x > (if (chatBack) 68.dp else 36.dp).toPx()) return@awaitEachGesture
                         var dx = 0f; var dy = 0f; var claimed = false
                         val vt = androidx.compose.ui.input.pointer.util.VelocityTracker()
                         vt.addPosition(down.uptimeMillis, down.position)
@@ -341,7 +342,7 @@ fun MainScreen() {
                                 dx += d.x; dy += d.y
                                 if (abs(dy) > slop && abs(dy) > abs(dx)) break
                                 if (dx < -slop) break
-                                if (dx > slop && dx > abs(dy) * 2f) { claimed = true; dragging = true }
+                                if (dx > slop && dx > abs(dy) * (if (chatBack) 1.25f else 2f)) { claimed = true; dragging = true; c.consume() }
                             } else {
                                 c.consume()
                                 val nv = (drag.value + d.x).coerceIn(0f, w)

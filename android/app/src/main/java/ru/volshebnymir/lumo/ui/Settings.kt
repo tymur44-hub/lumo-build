@@ -160,7 +160,7 @@ fun CallsHistoryScreen(tab: Boolean = false, bottomPadding: androidx.compose.ui.
         return when { out -> if (ok) "Исходящий" else "Отменённый"; ok -> "Входящий"; st == "rejected" -> "Отклонённый"; else -> "Пропущенный" }
     }
     fun isMissed(m: Message): Boolean { val st = m.metaStatus ?: ""; return m.senderId != AppModel.myId && st != "ended" && st != "rejected" }
-    val rows = AppModel.calls.mapNotNull { m -> AppModel.chat(m.chatId)?.takeIf { it.isPrivate }?.let { m to it } }
+    val rows = AppModel.calls.mapNotNull { m -> AppModel.chat(m.chatId)?.takeIf { it.isPrivate && !it.peerBot && !AppModel.isBotUser(it.peerId) && it.peerId != AppModel.myId }?.let { m to it } }
         .filter { !onlyMissed || isMissed(it.first) }
     // подряд идущие звонки одному человеку за день сливаем в одну строку
     val groups = ArrayList<MutableList<Pair<Message, ChatItem>>>()
@@ -237,7 +237,7 @@ fun CallsHistoryScreen(tab: Boolean = false, bottomPadding: androidx.compose.ui.
 private fun NewCallSheet(onClose: () -> Unit, onPick: (ChatItem, Boolean) -> Unit) {
     val p = P
     var q by remember { mutableStateOf("") }
-    val list = AppModel.chats.filter { it.isPrivate && it.peerId != null && (q.isBlank() || it.displayName.contains(q, ignoreCase = true)) }
+    val list = AppModel.chats.filter { it.isPrivate && it.peerId != null && it.peerId != AppModel.myId && !it.peerBot && !AppModel.isBotUser(it.peerId) && (q.isBlank() || it.displayName.contains(q, ignoreCase = true)) }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

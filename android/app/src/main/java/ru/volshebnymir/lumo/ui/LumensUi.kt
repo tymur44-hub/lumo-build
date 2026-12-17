@@ -2,6 +2,9 @@ package ru.volshebnymir.lumo.ui
 
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,33 +49,118 @@ import ru.volshebnymir.lumo.core.*
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Значок люмена: огранённый кристалл с четырёхлучевой искрой. Нарисован вручную, без эмодзи */
+private object LumenCut {
+    data class V(val x: Float,val y: Float,val z: Float) {
+        operator fun minus(b: V) = V(x-b.x,y-b.y,z-b.z)
+        fun dot(b: V) = x*b.x+y*b.y+z*b.z
+    }
+    class Face(val band: Int, val points: List<V>) {
+        val normal: V
+        init {
+            val a = points[1]-points[0]
+            val b = points[2]-points[0]
+            val n = V(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x)
+            val k = (if(n.dot(points[0]) < 0f) -1f else 1f) / kotlin.math.sqrt(n.dot(n))
+            normal = V(n.x*k,n.y*k,n.z*k)
+        }
+    }
+    private fun ring(radius: Float,z: Float) = List(6) { i ->
+        val angle = Math.toRadians(60.0*i-90.0)
+        V(cos(angle).toFloat()*radius,sin(angle).toFloat()*radius,z)
+    }
+    val facets = buildList<Face> {
+        val front = ring(.96f,.075f)
+        val back = ring(.96f,-.075f)
+        repeat(6) { i ->
+            val j = (i+1)%6
+            add(Face(0,listOf(front[i],front[j],back[j],back[i])))
+        }
+        for(sign in listOf(1f,-1f)) {
+            val a = if(sign > 0) front else back
+            val b = ring(.86f,.19f*sign)
+            val c = ring(.68f,.27f*sign)
+            repeat(6) { i ->
+                val j = (i+1)%6
+                add(Face(1,listOf(a[i],a[j],b[j],b[i])))
+                add(Face(2,listOf(b[i],b[j],c[i])))
+                add(Face(3,listOf(c[i],b[j],c[j])))
+            }
+            add(Face(4,c))
+            add(Face(5,List(8) { i ->
+                val r = if(i%2==0) .54f else .143f
+                val angle = Math.toRadians(45.0*i)
+                V(cos(angle).toFloat()*r,sin(angle).toFloat()*r,.27f*sign)
+            }))
+        }
+    }
+}
+
 @Composable
-fun LumenIcon(size: Dp = 20.dp, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(size)) {
-        val w = this.size.minDimension
-        val c = Offset(w / 2, w / 2)
-        val hex = Path().apply {
-            for (i in 0 until 6) {
-                val a = Math.toRadians(60.0 * i - 90.0)
-                val x = c.x + cos(a).toFloat() * w * 0.48f; val y = c.y + sin(a).toFloat() * w * 0.48f
-                if (i == 0) moveTo(x, y) else lineTo(x, y)
-            }
-            close()
+fun LumenIcon(size: Dp = 20.dp, modifier: Modifier = Modifier, interactive: Boolean = false) {
+    var yaw by remember { mutableFloatStateOf(-.22f) }
+    var tilt by remember { mutableFloatStateOf(.13f) }
+    val diameter = size
+    val drag = if (!interactive) Modifier else Modifier.pointerInput(size) {
+        val factor = 4.1f / diameter.toPx()
+        detectDragGestures { change, delta ->
+            change.consume()
+            yaw += delta.x*factor
+            tilt -= delta.y*factor
         }
-        drawPath(hex, Brush.linearGradient(listOf(Color(0xFFFFE08A), Color(0xFFFF9A3D), Color(0xFFFF5E8A)), start = Offset(0f, 0f), end = Offset(w, w)))
-        drawPath(hex, Color.White.copy(alpha = 0.4f), style = Stroke(w * 0.045f, join = StrokeJoin.Round))
-        val R = w * 0.29f; val r = w * 0.075f
-        val star = Path().apply {
-            for (i in 0 until 8) {
-                val a = Math.toRadians(45.0 * i - 90.0)
-                val rad = if (i % 2 == 0) R else r
-                val x = c.x + cos(a).toFloat() * rad; val y = c.y + sin(a).toFloat() * rad
-                if (i == 0) moveTo(x, y) else lineTo(x, y)
-            }
-            close()
+    }.pointerInput(Unit) {
+        detectTapGestures(onDoubleTap = { yaw = -.22f; tilt = .13f })
+    }
+    Canvas(modifier.size(size).then(drag)) {
+        val ca = cos(yaw); val sa = sin(yaw)
+        val cb = cos(tilt); val sb = sin(tilt)
+        val unit = this.size.minDimension * .49f
+        fun rotate(p: LumenCut.V): LumenCut.V {
+            val z = p.z*ca-p.x*sa
+            return LumenCut.V(p.x*ca+p.z*sa,p.y*cb-z*sb,p.y*sb+z*cb)
         }
-        drawPath(star, Color.White)
+        val path = Path()
+        for(face in LumenCut.facets) {
+            val n = rotate(face.normal)
+            if(n.z*4.5f <= n.dot(rotate(face.points.first()))) continue
+            path.reset()
+            face.points.forEachIndexed { index, point ->
+                val p = rotate(point)
+                val k = unit*4.5f/(4.5f-p.z)
+                val x = center.x+p.x*k
+                val y = center.y+p.y*k
+                if(index==0) path.moveTo(x,y) else path.lineTo(x,y)
+            }
+            path.close()
+            val light = (-.44f*n.x-.64f*n.y+.63f*n.z).coerceIn(0f,1f)
+            val flash = Math.pow((-.27f*n.x-.35f*n.y+.897f*n.z).coerceIn(0f,1f).toDouble(),32.0).toFloat()
+            val l = (light*.72f+flash*.70f+(if(face.band==3) .18f else 0f)).coerceIn(0f,1f)
+            val colors = when(face.band) {
+                5 -> listOf(Color.White,Color(0xFFFFF5C5),Color.White)
+                4 -> listOf(Color(0xFFFFEC94),Color(0xFFFFAC32),Color(0xFFFF7134),Color(0xFFEF3466))
+                else -> listOf(Color(1f,.44f+.55f*l,.08f+.69f*l),Color(.73f+.27f*l,.12f+.63f*l,.06f+.12f*l))
+            }
+            val start = Offset(unit*(.28f+.4f*n.x),0f)
+            drawPath(path,Brush.linearGradient(colors,start,Offset(unit*1.65f,unit*1.95f)))
+            if(flash>.025f) drawPath(path,Color.White.copy(alpha=flash*.52f))
+            drawPath(path,Color.White.copy(alpha=.16f+l*.38f),style=Stroke(maxOf(.35f,unit*.012f)))
+        }
+    }
+}
+
+@Composable
+fun WalletCrystal() {
+    var open by remember { mutableStateOf(false) }
+    LumenIcon(60.dp, Modifier.clickable(onClickLabel = "Рассмотреть люмен") { open = true })
+    if (open) androidx.compose.ui.window.Dialog(onDismissRequest = { open = false }) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(Brush.radialGradient(listOf(Color(0xFF613442),Color(0xFF201833),Color(0xFF100F1E))))
+            .padding(vertical = 24.dp, horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Люмен",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
+            LumenIcon(232.dp, interactive = true)
+            Text("Проведите пальцем, чтобы повернуть.\nДвойное касание вернёт исходный вид.",color=Color.White.copy(alpha=.82f),fontSize=13.sp,textAlign=TextAlign.Center)
+            androidx.compose.material3.Button(onClick = { open = false }) { Text("Готово") }
+        }
     }
 }
 
@@ -209,7 +297,7 @@ fun LumenLive(size: Dp = 96.dp, modifier: Modifier = Modifier) {
                 drawLine(col.copy(alpha = a), Offset(x, y - r), Offset(x, y + r), 2.2f * density, androidx.compose.ui.graphics.StrokeCap.Round)
             }
         }
-        LumenIcon(size, Modifier.graphicsLayer { rotationZ = sway; scaleX = pulse; scaleY = pulse })
+        LumenIcon(size, Modifier.graphicsLayer { rotationZ = sway; scaleX = pulse; scaleY = pulse }, interactive = true)
     }
 }
 

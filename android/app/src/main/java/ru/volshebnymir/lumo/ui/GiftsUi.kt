@@ -616,7 +616,7 @@ fun LumenInfoDialog(onClose: () -> Unit) {
     val p = P
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.padding(14.dp).clip(RoundedCornerShape(30.dp)).background(p.panel).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(contentAlignment = Alignment.Center) { StarSparkles(Modifier.size(260.dp, 130.dp)); LumenIcon(84.dp) }
+            Box(contentAlignment = Alignment.Center) { StarSparkles(Modifier.size(260.dp, 130.dp)); LumenIcon(84.dp, interactive = true) }
             Text("Для чего нужны люмены?", color = p.text, fontWeight = FontWeight.Black, fontSize = 22.sp, modifier = Modifier.padding(top = 8.dp))
             Text("Возможности люменов Lumo:", color = p.muted, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
             listOf(
@@ -753,7 +753,7 @@ private fun WalletDetailsSheet(chat: ChatItem?, m: Message, title: String, statu
             val lift by anim.animateFloat(initialValue = 3f, targetValue = -4f, animationSpec = androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween<Float>(1650), androidx.compose.animation.core.RepeatMode.Reverse), label = "lift")
             Box(Modifier.size(190.dp, 122.dp).background(Brush.radialGradient(listOf(accent.copy(alpha=.24f), Color.Transparent))).offset(y = lift.dp), contentAlignment = Alignment.Center) {
                 if (premium) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Star, null, tint = accent, modifier = Modifier.size(106.dp))
-                else LumenIcon(100.dp)
+                else LumenIcon(100.dp, interactive = true)
                 Text("✦", fontSize = 24.sp, color = accent, modifier = Modifier.offset((-72).dp, 10.dp))
                 Text("✦", fontSize = 18.sp, color = accent, modifier = Modifier.offset(70.dp, (-24).dp))
             }

@@ -79,7 +79,8 @@ fun rememberCallStarter(): (ChatItem, Boolean) -> Unit {
         if (res[Manifest.permission.RECORD_AUDIO] == false && !Calls.has(Manifest.permission.RECORD_AUDIO)) { AppModel.say("Нужен доступ к микрофону"); return@rememberLauncherForActivityResult }
         Calls.startCall(p.first, p.second)
     }
-    return { chat, video ->
+    return start@{ chat, video ->
+        if (!chat.isPrivate || chat.peerBot || AppModel.isBotUser(chat.peerId)) return@start
         val need = mutableListOf<String>()
         if (!Calls.has(Manifest.permission.RECORD_AUDIO)) need.add(Manifest.permission.RECORD_AUDIO)
         if (video && !Calls.has(Manifest.permission.CAMERA)) need.add(Manifest.permission.CAMERA)
