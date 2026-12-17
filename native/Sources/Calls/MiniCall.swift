@@ -26,6 +26,8 @@ struct MiniCallOverlay: View {
 
     private var visible: Bool { calls.state != .idle && calls.state != .incoming && !calls.showUI }
     private var line: String {
+        if calls.onHold { return "На удержании" }
+        if calls.peerHold { return "Собеседник на удержании" }
         if !calls.statusText.isEmpty { return calls.statusText }
         if let s = calls.startedAt { return Fmt.duration(now.timeIntervalSince(s)) }
         return "Соединение…"

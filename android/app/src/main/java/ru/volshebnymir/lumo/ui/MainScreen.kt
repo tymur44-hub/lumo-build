@@ -188,7 +188,13 @@ fun Root() {
         val prefs = remember { AppModel.ctx.getSharedPreferences("lumo_prefs", android.content.Context.MODE_PRIVATE) }
         var permsDone by remember { mutableStateOf(prefs.getBoolean("lm_perms_done", false)) }
         if (!permsDone) PermissionsScreen { prefs.edit().putBoolean("lm_perms_done", true).apply(); permsDone = true }
-        else if (AppModel.loggedIn) MainScreen() else {
+        else if (AppModel.loggedIn) {
+            val reserve by androidx.compose.animation.core.animateDpAsState(
+                if (CallsUi.minimized && !CallsUi.pip && !ru.volshebnymir.lumo.core.Calls.video &&
+                    ru.volshebnymir.lumo.core.Calls.state != ru.volshebnymir.lumo.core.Calls.State.Idle) 58.dp else 0.dp,
+                label = "callInset")
+            Box(Modifier.fillMaxSize().padding(top = reserve)) { MainScreen() }
+        } else {
             var stage by remember { mutableIntStateOf(0) } // 0 приветствие, 1 номер, 2 вход по паролю
             LaunchedEffect(PhoneStore.legacyRequest) { if (PhoneStore.legacyRequest) { PhoneStore.legacyRequest = false; stage = 2 } }
             androidx.compose.animation.AnimatedContent(stage, transitionSpec = {

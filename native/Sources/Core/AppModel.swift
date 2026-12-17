@@ -207,10 +207,11 @@ final class AppModel: ObservableObject {
     }
 
     /// В сети — если человек разрешил мне видеть время захода
-    func isOnline(_ uid: String?) -> Bool { uid.map { profiles[$0]?.isBot != true && online.contains($0) && ($0 == myId || profiles[$0]?.showSeen != false) } ?? false }
+    func isOnline(_ uid: String?) -> Bool { uid.map { !blockedMe.contains($0) && profiles[$0]?.isBot != true && online.contains($0) && ($0 == myId || profiles[$0]?.showSeen != false) } ?? false }
 
     func lastSeenText(_ uid: String?, fallback: Date? = nil) -> String {
         guard let uid = uid else { return "" }
+        if blockedMe.contains(uid) { return "был очень давно" }
         let p = profiles[uid]
         if p?.isBot == true { return "бот" }
         if p?.showSeen == false && uid != myId { return "был(а) недавно" }
@@ -312,7 +313,7 @@ final class AppModel: ObservableObject {
         Task { await Lumens.shared.load(); await Lumens.shared.loadCfg() }
         presenceTimer?.invalidate()
         presenceTimer = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in
-            Task { @MainActor in if let self = self, self.isActive { self.presence(true); await self.touchSession() } }
+            Task { @MainActor in if let self = self, self.isActive { self.presence(true); await self.touchSession(); await self.loadBlocks() } }
         }
         storiesTimer?.invalidate()
         storiesTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -614,7 +615,7 @@ final class AppModel: ObservableObject {
         if !rows.isEmpty { rememberProfiles(rows) }
         return rows.map { row in
             var prof = Profile(json: row)
-            if let ph = contactPhotos[prof.id] { prof.avatarURL = ph }   // личное фото контакта видите только вы
+            if blockedMe.contains(prof.id) { prof.avatarURL = nil } else if let ph = contactPhotos[prof.id] { prof.avatarURL = ph }   // личное фото контакта видите только вы
             return prof
         }
     }
@@ -972,7 +973,21 @@ final class AppModel: ObservableObject {
     func loadBlocks() async {
         guard let j = (try? await API.shared.rpc("lm_my_blocks")) as? JSON else { return }
         blockedByMe = Set((j["mine"] as? [Any] ?? []).compactMap { $0 as? String })
-        blockedMe = Set((j["me"] as? [Any] ?? []).compactMap { $0 as? String })
+        let hidden = Set((j["me"] as? [Any] ?? []).compactMap { $0 as? String })
+        let restored = blockedMe.subtracting(hidden)
+        guard hidden != blockedMe else { return }
+        blockedMe = hidden
+        for id in hidden {
+            profiles[id]?.avatarURL = nil
+            profiles[id]?.lastSeen = nil
+        }
+        for i in chats.indices {
+            if let id = chats[i].peerId, hidden.contains(id) {
+                chats[i].peerAvatar = nil
+            }
+        }
+        for id in restored { await refreshProfile(id) }
+        if !restored.isEmpty { await loadChats() }
     }
 
     func isBotUser(_ uid: String?) -> Bool {
@@ -1054,7 +1069,7 @@ final class AppModel: ObservableObject {
         if prefetch { await E2E.shared.prefetch(list.filter { $0.isPrivate }.compactMap { $0.peerId }) }
         for i in list.indices {
             if let p = list[i].peerId, let a = aliases[p], !a.isEmpty { list[i].peerName = a }
-            if let p = list[i].peerId, let ph = contactPhotos[p] { list[i].peerAvatar = ph }
+            if let p = list[i].peerId, blockedMe.contains(p) { list[i].peerAvatar = nil } else if let p = list[i].peerId, let ph = contactPhotos[p] { list[i].peerAvatar = ph }
             if list[i].isPrivate, E2E.isEnc(list[i].lastBody) {
                 await E2E.shared.prepare(list[i].id, peer: list[i].peerId)
                 list[i].lastBody = E2E.shared.decrypt(list[i].id, list[i].lastBody)
@@ -2173,12 +2188,13 @@ final class AppModel: ObservableObject {
         let urgent = m.meta.bool("urgent")
         let quiet = DNDStore.shared.active && !urgent
         if isActive && m.kind != "call" && chat(m.chatId)?.muted != true && !quiet { if urgent { playUrgentSound() } else { playIncomingSound() } }
+        let receipt = ["gift", "premium_gift", "lumen_transfer"].contains(m.kind)
         if visible {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 self?.markRead(m.chatId)
             }
-            return
+            if !receipt { return }
         }
         // звонок, который ещё идёт, показывает экран звонка — отдельное уведомление не нужно
         if m.kind == "call" && (m.metaStatus == nil || m.metaStatus == "ended" || m.metaStatus == "rejected") { return }
@@ -2193,6 +2209,9 @@ final class AppModel: ObservableObject {
             let senderName = displayName(m.senderId)
             let title: String
             var body = m.preview
+            if m.kind == "gift" { body = "Вам отправили подарок" }
+            if m.kind == "premium_gift" { body = "Вам подарили Lumo Premium" }
+            if m.kind == "lumen_transfer" { body = "Вам перевели люмены" }
             if m.kind == "call" { body = m.isVideoCall ? "Пропущенный видеозвонок" : "Пропущенный звонок" }
             if m.kind == "capsule" { body = "Капсула времени" }
             if m.kind == "capsule_open" { body = "Капсула времени открылась" }
@@ -2202,7 +2221,7 @@ final class AppModel: ObservableObject {
             // Баннер внутри приложения — показываем всегда, пока Lumo открыт, независимо
             // от того, разрешены ли системные уведомления (их могли и не разрешить)
             // пока грузились данные, этот чат могли открыть — тогда баннер не показываем
-            if self.isActive && self.peekRequest?.chatId != m.chatId && self.openChatId != m.chatId && self.path.last != m.chatId {
+            if self.isActive && (receipt || (self.peekRequest?.chatId != m.chatId && self.openChatId != m.chatId && self.path.last != m.chatId)) {
                 let av = (c?.isPrivate ?? true) ? c?.peerAvatar : c?.avatarURL
                 let col = (c?.isPrivate ?? true) ? (c?.peerColor ?? 0) : (c?.color ?? 0)
                 self.showBanner(IncomingBanner(id: "m\(m.id)", chatId: m.chatId, title: title, body: body, avatarURL: av, color: col))

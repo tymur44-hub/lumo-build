@@ -20,7 +20,14 @@ final class CallRelay: NSObject, RTCVideoRenderer, @unchecked Sendable {
     private let videoQ = DispatchQueue(label: "lumo.relay.video")
     private var jpegBusy = false
     private(set) var running = false
-    var muted = false
+    var muted = false {
+        didSet {
+            guard muted != oldValue, running else { return }
+            stopAudio()
+            _ = startAudio()
+        }
+    }
+    private var hasInput = false
 
     // MARK: звук
 
@@ -29,20 +36,23 @@ final class CallRelay: NSObject, RTCVideoRenderer, @unchecked Sendable {
     func startAudio() -> Bool {
         if running { return true }
         let e = AVAudioEngine()
+        if !muted {
         let input = e.inputNode
         try? input.setVoiceProcessingEnabled(true)
         let inFmt = input.outputFormat(forBus: 0)
         guard inFmt.sampleRate > 0, inFmt.channelCount > 0 else { return false }
         converter = AVAudioConverter(from: inFmt, to: fmt16)
+        }
         let p = AVAudioPlayerNode()
         e.attach(p)
         e.connect(p, to: e.mainMixerNode, format: fmt16)
-        input.installTap(onBus: 0, bufferSize: 1024, format: inFmt) { [weak self] buf, _ in
+        hasInput = !muted
+        if hasInput { e.inputNode.installTap(onBus: 0, bufferSize: 1024, format: inFmt) { [weak self] buf, _ in
             self?.capture(buf)
-        }
+        } }
         e.prepare()
         do { try e.start() } catch {
-            input.removeTap(onBus: 0)
+            if hasInput { e.inputNode.removeTap(onBus: 0) }
             return false
         }
         p.play()
@@ -56,7 +66,7 @@ final class CallRelay: NSObject, RTCVideoRenderer, @unchecked Sendable {
     func stopAudio() {
         guard running else { return }
         running = false
-        engine?.inputNode.removeTap(onBus: 0)
+        if hasInput { engine?.inputNode.removeTap(onBus: 0) }
         player?.stop()
         engine?.stop()
         engine = nil

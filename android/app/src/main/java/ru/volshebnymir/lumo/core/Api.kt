@@ -68,7 +68,7 @@ object Net {
     private fun ok(client: OkHttpClient, b: String): Boolean = runCatching {
         // большой ответ (48 КБ): провайдеры режут соединение после 16 КБ, мелкий запрос этого не покажет
         client.newCall(Request.Builder().url("$b/functions/v1/lumo/ping?kb=48").header("apikey", Config.ANON)
-            .header("Authorization", "Bearer " + Config.ANON).build()).execute().use { it.isSuccessful && (it.body?.bytes()?.size ?: 0) > 40000 }
+            .header("Authorization", "Bearer " + Config.ANON).build()).execute().use { it.code == 200 && it.body?.bytes()?.let { bytes -> bytes.size == 48 * 1024 && bytes.all { b -> b == 120.toByte() } } == true }
     }.getOrDefault(false)
 
     private fun set(m: Mode, b: String) {
@@ -96,14 +96,16 @@ object Net {
             val a = async { ok(probe, Config.SUPABASE) }
             val b = async { ok(probe, Config.PROXY) }
             val t = async { Fast.ensure() && ok(tunProbe, Config.SUPABASE) }
-            val rd = a.await(); val rp = b.await(); val rt = t.await()
-            val sticky = System.currentTimeMillis() < tunUntil()
+            // Prefer a verified tunnel. Use a provisional route during a slow cold start.
+            if (kotlinx.coroutines.withTimeoutOrNull(1800L) { t.await() } != true) {
+                if (b.isCompleted && b.await()) set(Mode.PROXY, Config.PROXY)
+                else if (a.isCompleted && a.await()) set(Mode.DIRECT, Config.SUPABASE)
+            }
             when {
-                rp -> set(Mode.PROXY, Config.PROXY)
-                sticky && rt -> set(Mode.TUNNEL, Config.SUPABASE)
-                rd -> set(Mode.DIRECT, Config.SUPABASE)
-                rt -> set(Mode.TUNNEL, Config.SUPABASE)
-                else -> {}
+                t.await() -> set(Mode.TUNNEL, Config.SUPABASE)
+                b.await() -> set(Mode.PROXY, Config.PROXY)
+                a.await() -> set(Mode.DIRECT, Config.SUPABASE)
+                else -> lastPick = 0L
             }
         }
     }

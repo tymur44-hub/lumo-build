@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -169,7 +170,7 @@ object AppModel {
         unseenJob?.cancel()
         unseenJob = scope.launch { delay(600); loadUnseenReactions() }
     }
-    var isActive = true
+    var isActive = false
     var unreadTotal by mutableIntStateOf(0)
 
     private var started = false
@@ -258,7 +259,7 @@ object AppModel {
 
     fun chat(id: String) = chats.firstOrNull { it.id == id }
     /** В сети — если человек разрешил мне видеть время захода */
-    fun isOnline(uid: String?) = uid != null && profiles[uid]?.isBot != true && online[uid] == true && (uid == myId || profiles[uid]?.showSeen != false)
+    fun isOnline(uid: String?) = uid != null && uid !in blockedMe && profiles[uid]?.isBot != true && online[uid] == true && (uid == myId || profiles[uid]?.showSeen != false)
     fun displayName(uid: String?): String {
         if (uid == null) return "Lumo"
         if (uid == myId) return me?.name ?: "Вы"
@@ -267,6 +268,7 @@ object AppModel {
     }
 
     fun lastSeenText(uid: String?, fallback: Date? = null): String {
+        if (uid != null && uid in blockedMe) return "был очень давно"
         if (uid != null && profiles[uid]?.isBot == true) return "бот"
         if (isOnline(uid)) return "в сети"
         val p = uid?.let { profiles[it] }
@@ -335,17 +337,16 @@ object AppModel {
                         }
                     }
                 }
-                Realtime.track(oc, jsonOf("at" to System.currentTimeMillis()))
+                if (isActive) Realtime.track(oc, jsonOf("at" to System.currentTimeMillis()))
                 onlineChannel = oc
                 CallsBridge.attach(id)
                 ru.volshebnymir.lumo.ui.GroupCalls.attach(id)
                 banJob?.cancel()
                 banJob = scope.launch { while (true) { checkBan(); kotlinx.coroutines.delay(45_000) } }
             }
-            presence(true)
-            scope.launch { touchSession() }
+            if (isActive) { presence(true); scope.launch { touchSession() } }
             presenceJob?.cancel()
-            presenceJob = scope.launch { while (true) { delay(45_000); if (isActive) { presence(true); touchSession() } } }
+            presenceJob = scope.launch { while (true) { delay(45_000); if (isActive) { presence(true); touchSession(); loadBlocks() } } }
             botName = (runCatching { Api.function("/config", auth = false) }.getOrNull() as? JSONObject)?.str("bot")
             if (keepAlive) LumoService.start(ctx)
             loadExtras(); loadBlocks(); loadStories()
@@ -506,6 +507,7 @@ object AppModel {
         if (!loggedIn || demoId != null) return
         if (active) {
             scope.launch { Net.pick() }
+            scope.launch { loadBlocks() }
             Realtime.ensure()
             onlineChannel?.let { Realtime.track(it, jsonOf("at" to System.currentTimeMillis())) }
             presence(true)
@@ -523,7 +525,16 @@ object AppModel {
         }
     }
 
-    private fun presence(on: Boolean) { scope.launch { runCatching { Api.rpc("lm_presence", jsonOf("p_active" to on)) } } }
+    private val presenceLock = kotlinx.coroutines.sync.Mutex()
+    private fun presence(on: Boolean) {
+        val owner = myId ?: return
+        scope.launch {
+            presenceLock.withLock {
+                if (owner == myId && (!on || isActive))
+                    runCatching { Api.rpc("lm_presence", jsonOf("p_active" to on)) }
+            }
+        }
+    }
 
     // ---------- профиль ----------
 
@@ -736,7 +747,7 @@ object AppModel {
     }
 
     private suspend fun applyChats(rows: List<JSONObject>) {
-        val raw = rows.map { ChatItem.from(it) }
+        val raw = rows.map { ChatItem.from(it) }.map { if (it.isPrivate && it.peerId in blockedMe) it.copy(peerAvatar = null, peerLastSeen = null) else it }
         E2E.prefetch(raw.filter { it.isPrivate }.mapNotNull { it.peerId })
         val list = raw.map { c ->
             val a = c.peerId?.let { aliases[it] }
@@ -1295,7 +1306,10 @@ object AppModel {
         val visible = isActive && openChatId == m.chatId && peekChatId != m.chatId
         val c = chat(m.chatId)
         if (isActive && m.kind != "call" && c?.muted != true && !quiet) { Notifier.beep(); if (urgent) Notifier.urgentBuzz(ctx) }
-        if (visible) { scope.launch { delay(300); markRead(m.chatId) }; return }
+        if (visible) {
+            scope.launch { delay(300); markRead(m.chatId) }
+            if (m.kind !in listOf("gift","premium_gift","lumen_transfer") || quiet) return
+        }
         if (m.kind == "call" && (m.metaStatus == null || m.metaStatus == "ended" || m.metaStatus == "rejected")) return
         if (!notified.add(m.id)) return
         scope.launch {
@@ -1304,7 +1318,12 @@ object AppModel {
             if (ch?.muted == true) return@launch
             m.senderId?.let { loadProfiles(listOf(it)) }
             val sender = displayName(m.senderId)
-            var body = m.preview
+            var body = when (m.kind) {
+                "gift" -> "Вам отправили подарок"
+                "premium_gift" -> "Вам подарили Lumo Premium"
+                "lumen_transfer" -> "Вам перевели люмены"
+                else -> m.preview
+            }
             if (m.kind == "call") body = if (m.isVideoCall) "Пропущенный видеозвонок" else "Пропущенный звонок"
             val title = when {
                 ch == null || ch.isPrivate -> sender
@@ -1390,7 +1409,18 @@ object AppModel {
         val j = runCatching { Api.rpc("lm_my_blocks") as? JSONObject }.getOrNull() ?: return
         fun arr(k: String) = j.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
         blockedByMe.clear(); blockedByMe.addAll(arr("mine"))
-        blockedMe.clear(); blockedMe.addAll(arr("me"))
+        val hidden = arr("me").toSet()
+        val previous = blockedMe.toSet()
+        if (previous != hidden) {
+            blockedMe.clear(); blockedMe.addAll(hidden)
+            hidden.forEach { id -> profiles[id]?.let { profiles[id] = it.copy(avatarUrl = null, lastSeen = null) } }
+            chats.indices.forEach { i ->
+                val row = chats[i]
+                if (row.isPrivate && row.peerId in hidden) chats[i] = row.copy(peerAvatar = null, peerLastSeen = null)
+            }
+            (previous - hidden).forEach { refreshProfile(it) }
+            if ((previous - hidden).isNotEmpty()) loadChats()
+        }
     }
 
     suspend fun checkBan() {

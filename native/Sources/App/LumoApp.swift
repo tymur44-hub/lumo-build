@@ -154,6 +154,11 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: model.toast)
         .fullScreenCover(isPresented: $calls.showUI) { CallView().environmentObject(calls) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if !calls.showUI && !calls.video && calls.state != .idle && calls.state != .incoming {
+                Color.clear.frame(height: 56).allowsHitTesting(false)
+            }
+        }
         .overlay { MiniCallOverlay().environmentObject(calls) }
         .modifier(E2ESheets())
         .modifier(DNDSummaryModifier())

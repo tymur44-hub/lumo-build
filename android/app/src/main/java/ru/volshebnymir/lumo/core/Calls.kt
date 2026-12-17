@@ -71,6 +71,47 @@ object Calls {
     var state by mutableStateOf(State.Idle)
     var video by mutableStateOf(false)
     var muted by mutableStateOf(false)
+    var onHold by mutableStateOf(false)
+    var peerHold by mutableStateOf(false)
+    private var micSender: org.webrtc.RtpSender? = null
+    private var focus: android.media.AudioFocusRequest? = null
+    private var listening = false
+    private fun syncMic() {
+        val off = muted || onHold
+        audioTrack?.setEnabled(!off)
+        micSender?.setTrack(if (off) null else audioTrack, false)
+        Relay.muted = off
+    }
+    private fun hold(value: Boolean) {
+        if (state == State.Idle || onHold == value) return
+        onHold = value
+        syncMic()
+        localVideo?.setEnabled(!value && !camOff)
+        pc?.receivers?.forEach { if (it.track()?.kind() == "audio") it.track()?.setEnabled(!value) }
+        if (!value) applySpeaker()
+        peerId?.let { sig(it, jsonOf("t" to "hold", "on" to value)) }
+        updateProximity()
+    }
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        scope.launch { if (listening) hold(change < 0) }
+    }
+    private fun headsetType(type: Int) = type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+        type == AudioDeviceInfo.TYPE_WIRED_HEADSET || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+        type == AudioDeviceInfo.TYPE_USB_HEADSET || (Build.VERSION.SDK_INT >= 31 && type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+    private fun headset() = runCatching {
+        if (Build.VERSION.SDK_INT >= 31) am().availableCommunicationDevices.any { headsetType(it.type) }
+        else am().getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { headsetType(it.type) }
+    }.getOrDefault(false)
+    private val devices = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) = refresh(added)
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = refresh(removed)
+        private fun refresh(changed: Array<out AudioDeviceInfo>) {
+            if (listening && changed.any { headsetType(it.type) }) {
+                speaker = video && !headset()
+                applySpeaker()
+            }
+        }
+    }
     var speaker by mutableStateOf(false)
     var camOff by mutableStateOf(false)
     var peerCamOff by mutableStateOf(false)
@@ -366,9 +407,10 @@ object Calls {
             "nocall" -> { end("missed", why = "peer_nocall"); AppModel.say("Пользователь ограничил входящие звонки") }
             "cancel" -> end("missed", remote = true, why = "peer_cancel")
             "hangup" -> end(if (startedAt != null) "ended" else "missed", remote = true, why = "peer_hangup")
+            "hold" -> peerHold = p.bool("on")
             "media" -> {
                 peerCamOff = p.bool("camOff")
-                if (p.bool("video") && !video) { video = true; speaker = true; applySpeaker() }
+                if (p.bool("video") && !video) { video = true; speaker = !headset(); applySpeaker() }
             }
             "restart" -> if (role == "caller") createOffer(true)
         }
@@ -453,14 +495,14 @@ object Calls {
         end(if (startedAt != null) "ended" else "missed", why = "self_hangup")
     }
 
-    fun toggleMute() { muted = !muted; audioTrack?.setEnabled(!muted); Relay.muted = muted }
+    fun toggleMute() { muted = !muted; syncMic() }
 
     fun toggleSpeaker() { speaker = !speaker; applySpeaker() }
 
     fun toggleCamera() {
         if (localVideo == null) { enableVideo(); return }
         camOff = !camOff
-        if (!camOff && !speaker) { speaker = true; applySpeaker() }
+        if (!camOff && !speaker) { speaker = !headset(); applySpeaker() }
         localVideo?.setEnabled(!camOff)
         if (camOff) runCatching { capturer?.stopCapture() } else runCatching { capturer?.startCapture(1280, 720, 30) }
         peerId?.let { sig(it, jsonOf("t" to "media", "camOff" to camOff)) }
@@ -476,7 +518,7 @@ object Calls {
         prepareLocalMedia()
         val p = pc; val v = localVideo
         if (p != null && v != null) { p.addTrack(v, listOf("lm")); createOffer() }
-        speaker = true; applySpeaker()
+        speaker = !headset(); applySpeaker()
         LumoService.callMode(ctx, true, true)
         peerId?.let { sig(it, jsonOf("t" to "media", "camOff" to false, "video" to true)) }
         log("video_on")
@@ -504,6 +546,7 @@ object Calls {
         runCatching { capturer?.stopCapture() }; runCatching { capturer?.dispose() }; capturer = null
         runCatching { texHelper?.dispose() }; texHelper = null
         localVideo?.removeSink(Relay.sink)
+        micSender = null
         runCatching { pc?.close() }; runCatching { pc?.dispose() }; pc = null
         runCatching { localVideo?.dispose() }; localVideo = null
         runCatching { videoSource?.dispose() }; videoSource = null
@@ -531,15 +574,36 @@ object Calls {
 
     private fun audioOn() {
         val a = am()
+        if (listening) return
         savedMode = a.mode
+        listening = true
+        a.registerAudioDeviceCallback(devices, android.os.Handler(android.os.Looper.getMainLooper()))
+        if (headset()) speaker = false
+        @Suppress("DEPRECATION")
+        val granted = if (Build.VERSION.SDK_INT >= 26) {
+            val req = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAcceptsDelayedFocusGain(true).setOnAudioFocusChangeListener(focusListener).build()
+            focus = req
+            a.requestAudioFocus(req)
+        } else a.requestAudioFocus(focusListener, AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+        if (granted == AudioManager.AUDIOFOCUS_REQUEST_DELAYED) hold(true)
         a.mode = AudioManager.MODE_IN_COMMUNICATION
         applySpeaker()
     }
 
     private fun audioOff() {
+        onHold = false; peerHold = false
+        if (!listening) return
+        listening = false
         val a = am()
+        a.unregisterAudioDeviceCallback(devices)
+        if (Build.VERSION.SDK_INT >= 26) focus?.let { a.abandonAudioFocusRequest(it) }
+        else @Suppress("DEPRECATION") { a.abandonAudioFocus(focusListener) }
+        focus = null
         if (Build.VERSION.SDK_INT >= 31) runCatching { a.clearCommunicationDevice() } else @Suppress("DEPRECATION") { a.isSpeakerphoneOn = false }
-        a.mode = AudioManager.MODE_NORMAL
+        if (a.mode == AudioManager.MODE_IN_COMMUNICATION) a.mode = savedMode
     }
 
     private fun applySpeaker() {
@@ -547,7 +611,7 @@ object Calls {
         if (Build.VERSION.SDK_INT >= 31) {
             val devs = a.availableCommunicationDevices
             val want = if (speaker) devs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            else devs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
+            else devs.firstOrNull { headsetType(it.type) }
                 ?: devs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
             if (want != null) runCatching { a.setCommunicationDevice(want) }
         } else @Suppress("DEPRECATION") { a.isSpeakerphoneOn = speaker }
@@ -556,7 +620,7 @@ object Calls {
 
     /** Аудиозвонок у уха — экран гаснет */
     private fun updateProximity() {
-        val on = (state == State.Calling || state == State.Connecting || state == State.Active) && !(video && !camOff) && !speaker
+        val on = (state == State.Calling || state == State.Connecting || state == State.Active) && !(video && !camOff) && !speaker && !onHold && !headset()
         val pm = ctx.getSystemService(PowerManager::class.java)
         if (on && proximity == null && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
             proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "lumo:call").also { it.acquire(3 * 3600_000L) }
@@ -571,7 +635,7 @@ object Calls {
         val f = factory()
         if (audioTrack == null) {
             val src = f.createAudioSource(MediaConstraints())
-            audioTrack = f.createAudioTrack("a0", src).also { it.setEnabled(!muted) }
+            audioTrack = f.createAudioTrack("a0", src).also { it.setEnabled(!muted && !onHold) }
         }
         if (video && localVideo == null && camOk) {
             val en = Camera2Enumerator(ctx)
@@ -615,7 +679,7 @@ object Calls {
         }
         val p = factory().createPeerConnection(cfg, Observer) ?: return
         pc = p; restarts = 0
-        audioTrack?.let { p.addTrack(it, listOf("lm")) }
+        audioTrack?.let { micSender = p.addTrack(it, listOf("lm")); syncMic() }
         localVideo?.let { p.addTrack(it, listOf("lm")) }
     }
 
@@ -777,7 +841,7 @@ object Calls {
     private fun startRelay() {
         if (!useRelay) return
         relaySeq = 0; relayRSeq = -1; pendingJPEG = null
-        Relay.muted = muted
+        Relay.muted = muted || onHold
         relayJob?.cancel()
         relayJob = scope.launch { while (true) { delay(200); relayTick() } }
     }
@@ -876,7 +940,7 @@ object Calls {
             val track = t.receiver.track() as? VideoTrack ?: return
             scope.launch {
                 remoteVideo = track
-                if (!video && state == State.Active) { video = true; speaker = true; applySpeaker() }
+                if (!video && state == State.Active) { video = true; speaker = !headset(); applySpeaker() }
             }
         }
         override fun onConnectionChange(s: PeerConnection.PeerConnectionState) {
@@ -1013,7 +1077,7 @@ object Relay {
             val buf = ShortArray(800)
             while (running) {
                 val admLive = System.currentTimeMillis() - admAt < 600
-                if (admLive) { stopRec(); Thread.sleep(100); continue }
+                if (muted || admLive) { stopRec(); Thread.sleep(100); continue }
                 if (rec == null) {
                     rec = runCatching {
                         AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, ib).also { it.startRecording() }

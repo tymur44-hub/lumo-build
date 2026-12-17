@@ -74,6 +74,20 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     private var pendingOffer: JSON?
     private var iceQueue: [RTCIceCandidate] = []
     private var audioTrack: RTCAudioTrack?
+    private var micSender: RTCRtpSender?
+    private var interrupted = false
+    private var systemHeld = false
+    private var headset: Bool {
+        AVAudioSession.sharedInstance().currentRoute.outputs.contains {
+            [.bluetoothHFP, .bluetoothA2DP, .bluetoothLE, .headphones, .usbAudio, .carAudio].contains($0.portType)
+        }
+    }
+    private func syncMic() {
+        let off = muted || onHold
+        audioTrack?.isEnabled = !off
+        micSender?.track = off ? nil : audioTrack
+        relay.muted = off
+    }
     private var capturer: RTCCameraVideoCapturer?
     private var videoSource: RTCVideoSource?
     @Published private(set) var front = true
@@ -159,13 +173,15 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     private func audioInterrupted(began: Bool, resume: Bool) {
         guard state == .active || state == .connecting else { return }
         if began {
+            interrupted = true
             setHold(true, tellPeer: true)
         } else {
             // системный звонок закончился — снимаем удержание и заново включаем звук
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 let cm = CallManager.shared
                 guard cm.state == .active || cm.state == .connecting else { return }
-                cm.setHold(false, tellPeer: true)
+                cm.interrupted = false
+                cm.setHold(cm.systemHeld, tellPeer: true)
                 if cm.uuid == nil || cm.manualUsed { cm.manualAudio() }
             }
         }
@@ -174,7 +190,8 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     private func setHold(_ on: Bool, tellPeer: Bool) {
         guard onHold != on else { return }
         onHold = on
-        audioTrack?.isEnabled = !on && !muted
+        syncMic()
+        updateAudio()
         localVideo?.isEnabled = !on && !camOff
         log(on ? "hold_on" : "hold_off")
         if tellPeer, let p = peerId { sig(p, ["t": "hold", "on": on]) }
@@ -186,6 +203,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         let outs = AVAudioSession.sharedInstance().currentRoute.outputs
         let onSpeaker = outs.contains { $0.portType == .builtInSpeaker }
         if speaker != onSpeaker && !outs.isEmpty { speaker = onSpeaker }
+        updateProximity()
     }
 
     // MARK: - каналы сигналов
@@ -295,7 +313,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
             chatId = chat.id
             secInit(peer)
             video = v && AVCaptureDevice.authorizationStatus(for: .video) == .authorized
-            speaker = video
+            speaker = video && !headset
             muted = false
             camOff = false
             peerCamOff = false
@@ -413,7 +431,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
             chatId = p.str("chatId")
             secInit(from)
             video = p.bool("video")
-            speaker = video
+            speaker = video && !headset
             muted = false
             camOff = false
             peerCamOff = false
@@ -495,7 +513,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
             if p.bool("video") && !video {
                 // собеседник включил камеру — показываем его видео и включаем громкую связь
                 video = true
-                speaker = true
+                speaker = !headset
                 applySpeaker()
             }
         case "hold":
@@ -534,7 +552,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
 
     /// Аудиозвонок у уха — экран гаснет (датчик приближения)
     private func updateProximity() {
-        let on = (state == .calling || state == .connecting || state == .active) && !video && !speaker
+        let on = (state == .calling || state == .connecting || state == .active) && !video && !speaker && !headset
         if UIDevice.current.isProximityMonitoringEnabled != on { UIDevice.current.isProximityMonitoringEnabled = on }
     }
 
@@ -670,8 +688,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
 
     func toggleMute() {
         muted.toggle()
-        audioTrack?.isEnabled = !muted && !onHold
-        relay.muted = muted
+        syncMic()
     }
 
     func toggleSpeaker() {
@@ -683,7 +700,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         // аудиозвонок — включаем камеру прямо во время разговора
         if localVideo == nil { enableVideo(); return }
         camOff.toggle()
-        if !camOff && !speaker { speaker = true; applySpeaker() }
+        if !camOff && !speaker { speaker = !headset; applySpeaker() }
         localVideo?.isEnabled = !camOff
         if let p = peerId { sig(p, ["t": "media", "camOff": camOff]) }
     }
@@ -706,7 +723,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
                 _ = p.add(v, streamIds: ["lm"])
                 createOffer()
             }
-            speaker = true
+            speaker = !headset
             configureAudio()
             applySpeaker()
             if let peer = peerId { sig(peer, ["t": "media", "camOff": false, "video": true]) }
@@ -782,6 +799,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         capturer = nil
         pc?.close()
         pc = nil
+        micSender = nil; interrupted = false; systemHeld = false
         audioTrack = nil
         localVideo?.remove(relay)
         localVideo = nil
@@ -844,7 +862,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     private func configureAudio() {
         let s = RTCAudioSession.sharedInstance()
         s.lockForConfiguration()
-        try? s.setCategory(.playAndRecord, mode: video ? .videoChat : .voiceChat, options: [.allowBluetooth, .allowBluetoothA2DP])
+        try? s.setCategory(.playAndRecord, mode: video ? .videoChat : .voiceChat, options: [.allowBluetooth])
         s.unlockForConfiguration()
     }
 
@@ -876,7 +894,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         if audioTrack == nil {
             let src = f.audioSource(with: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil))
             let a = f.audioTrack(with: src, trackId: "a0")
-            a.isEnabled = !muted
+            a.isEnabled = !muted && !onHold
             audioTrack = a
         }
         if video && localVideo == nil {
@@ -951,7 +969,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         guard let p = Self.factory.peerConnection(with: cfg, constraints: cons, delegate: self) else { return }
         pc = p
         restarts = 0
-        if let a = audioTrack { _ = p.add(a, streamIds: ["lm"]) }
+        if let a = audioTrack { micSender = p.add(a, streamIds: ["lm"]); syncMic() }
         if let v = localVideo { _ = p.add(v, streamIds: ["lm"]) }
     }
 
@@ -1196,7 +1214,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         relaySeq = 0
         relayRSeq = -1
         pendingJPEG = nil
-        relay.muted = muted
+        relay.muted = muted || onHold
         relayTimer?.invalidate()
         relayTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
             Task { @MainActor in CallManager.shared.relayTick() }
@@ -1206,6 +1224,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
 
     /// Звук: при прямом соединении — WebRTC, без него — свой (резервный канал)
     private func updateAudio() {
+        if onHold { RTCAudioSession.sharedInstance().isAudioEnabled = false; relay.stopAudio(); return }
         let inCall = state == .connecting || state == .active
         let direct = pc?.connectionState == .connected
         guard useRelay else {
@@ -1318,7 +1337,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         guard let v = rtpReceiver.track as? RTCVideoTrack else { return }
         Task { @MainActor in
             self.remoteVideo = v
-            if !self.video && self.state == .active { self.video = true; self.speaker = true; self.applySpeaker() }
+            if !self.video && self.state == .active { self.video = true; self.speaker = !self.headset; self.applySpeaker() }
         }
     }
 
@@ -1380,7 +1399,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     nonisolated func provider(_ provider: CXProvider, perform action: CXSetHeldCallAction) {
         Task { @MainActor in
             self.log("cx_hold", ["on": action.isOnHold])
-            if self.uuid == action.callUUID { self.setHold(action.isOnHold, tellPeer: true) }
+            if self.uuid == action.callUUID { self.systemHeld = action.isOnHold; self.setHold(self.systemHeld || self.interrupted, tellPeer: true) }
             action.fulfill()
         }
     }
@@ -1388,7 +1407,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         Task { @MainActor in
             self.muted = action.isMuted
-            self.audioTrack?.isEnabled = !action.isMuted
+            self.syncMic()
             action.fulfill()
         }
     }

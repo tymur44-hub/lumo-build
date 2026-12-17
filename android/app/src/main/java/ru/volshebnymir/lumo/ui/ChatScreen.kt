@@ -936,8 +936,37 @@ private fun MessageRow(
     } else null
     var lumenDlg by remember { mutableStateOf(false) }
     if (lumenDlg && chat != null) LumenReactDialog(m, chat.displayName) { lumenDlg = false }
-    if (!m.deleted && (m.kind == "lumen_transfer" || m.kind == "premium_gift")) { WalletReceiptCard(m, chat); return }
-    if (m.kind == "gift") { GiftMessageCard(m, chat); return }
+    val mine = m.senderId == AppModel.myId
+    val group = chat?.type == "group"
+    val dx = remember { Animatable(0f) }
+    val limit = with(density) { 70.dp.toPx() }
+    val bgTarget = when { isSelected -> p.a1.copy(alpha = 0.18f); flash -> p.a2.copy(alpha = 0.18f); else -> Color.Transparent }
+    val bg by androidx.compose.animation.animateColorAsState(bgTarget, tween(300), label = "bg")
+    // One insertion animation is owned by the lazy-list item, not by the bubble itself.
+    val rowGestures = modifier.fillMaxWidth().background(bg)
+            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                onClick = { onTap(m) }, onDoubleClick = quickHeart, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) })
+            .pointerInput(m.id, selecting) {
+                if (selecting) return@pointerInput
+                var fired = false
+                detectHorizontalDragGestures(
+                    onDragStart = { fired = false },
+                    onDragEnd = { if (dx.value <= -limit * 0.85f) onReply(m); scope.launch { dx.animateTo(0f, tween(180)) } },
+                    onDragCancel = { scope.launch { dx.animateTo(0f) } },
+                ) { _, d ->
+                    val v = (dx.value + d).coerceIn(-limit * 1.2f, 0f)
+                    scope.launch { dx.snapTo(v) }
+                    if (!fired && v <= -limit * 0.85f) { fired = true; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                }
+            }
+    if (!m.deleted && (m.kind == "gift" || m.kind == "lumen_transfer" || m.kind == "premium_gift")) {
+        Column(rowGestures.offset { androidx.compose.ui.unit.IntOffset(dx.value.toInt(), 0) },
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (m.kind == "gift") GiftMessageCard(m, chat) else WalletReceiptCard(m, chat)
+            Reactions(m, false)
+        }
+        return
+    }
     if (m.kind == "system" && (m.meta.has("streak") || m.meta.has("streak_lost"))) { StreakSystemPill(m); return }
     if (m.kind == "capsule_open") { CapsuleOpenPill(m) { onReplyTap(it) }; return }
     if (m.kind == "dice" || m.kind == "game") {
@@ -980,30 +1009,8 @@ private fun MessageRow(
         }
         return
     }
-    val mine = m.senderId == AppModel.myId
-    val group = chat?.type == "group"
-    val dx = remember { Animatable(0f) }
-    val limit = with(density) { 70.dp.toPx() }
-    val bgTarget = when { isSelected -> p.a1.copy(alpha = 0.18f); flash -> p.a2.copy(alpha = 0.18f); else -> Color.Transparent }
-    val bg by androidx.compose.animation.animateColorAsState(bgTarget, tween(300), label = "bg")
-    // One insertion animation is owned by the lazy-list item, not by the bubble itself.
     Row(
-        modifier.fillMaxWidth().background(bg)
-            .combinedClickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                onClick = { onTap(m) }, onDoubleClick = quickHeart, onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLong(m) })
-            .pointerInput(m.id, selecting) {
-                if (selecting) return@pointerInput
-                var fired = false
-                detectHorizontalDragGestures(
-                    onDragStart = { fired = false },
-                    onDragEnd = { if (dx.value <= -limit * 0.85f) onReply(m); scope.launch { dx.animateTo(0f, tween(180)) } },
-                    onDragCancel = { scope.launch { dx.animateTo(0f) } },
-                ) { _, d ->
-                    val v = (dx.value + d).coerceIn(-limit * 1.2f, 0f)
-                    scope.launch { dx.snapTo(v) }
-                    if (!fired && v <= -limit * 0.85f) { fired = true; haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
-                }
-            }
+        rowGestures
             .padding(top = if (first) 6.dp else 1.5.dp, bottom = 1.5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -1355,7 +1362,7 @@ private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:
     val scope = rememberCoroutineScope()
     val rs = AppModel.reactions[m.id].orEmpty()
     if (rs.isEmpty() && !channel) return
-    FlowRow(modifier.padding(top = if (channel) 0.dp else 4.dp, bottom = if (insideBubble && !channel) 2.dp else 0.dp),
+    FlowRow(modifier.padding(end = 5.dp, top = if (channel) 0.dp else 4.dp, bottom = if (insideBubble && !channel) 2.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if(channel) LumenReactChip(m,onLumen)
         rs.groupBy { it.emoji }.toList().sortedByDescending { it.second.size }.forEach { (e, l) ->

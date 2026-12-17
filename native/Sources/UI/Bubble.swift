@@ -402,10 +402,27 @@ struct MessageRow: View {
     }
 
     @ViewBuilder private var rowBody: some View {
-        if !m.deleted && (m.kind == "lumen_transfer" || m.kind == "premium_gift") {
-            WalletReceiptCard(m: m, chat: chat)
-        } else if m.kind == "gift" {
-            GiftMessageCard(m: m, chat: chat)
+        if !m.deleted && ["lumen_transfer", "premium_gift", "gift"].contains(m.kind) {
+            VStack(spacing: 5) {
+                if m.kind == "gift" { GiftMessageCard(m: m, chat: chat) }
+                else { WalletReceiptCard(m: m, chat: chat) }
+                reactionsRow
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                guard !selecting, m.id > 0 else { return }
+                Task { await model.react(m, "❤️") }
+            }
+            .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 8) {
+                if !selecting && m.id > 0 { onMenu(m) }
+            }
+            .simultaneousGesture(swipeGesture)
+            .offset(x: swipe)
+            .overlay {
+                if selecting { Color.clear.contentShape(Rectangle()).onTapGesture { onToggle(m) } }
+            }
+            .background(isSelected ? Theme.a1.opacity(0.12) : Color.clear)
         } else if m.kind == "capsule" {
             HStack(alignment: .bottom, spacing: 6) {
                 if mine { Spacer(minLength: 44) }
@@ -542,6 +559,13 @@ struct MessageRow: View {
                         .padding(.trailing, 4)
                 }
             }
+            .contentShape(Rectangle())
+            .background {
+                Color.clear.contentShape(Rectangle()).onTapGesture(count: 2) {
+                    guard !selecting, !m.deleted, m.id > 0 else { return }
+                    Task { await model.react(m, "❤️") }
+                }
+            }
             .simultaneousGesture(swipeGesture)
             .sheet(isPresented: $lumenSheet) { LumenReactSheet(message: m, channelName: chat?.displayName ?? "канала").environmentObject(model) }
             .overlay {
@@ -576,7 +600,7 @@ struct MessageRow: View {
                 guard !selecting, !m.deleted, m.id > 0 else { return }
                 Task { await model.react(m, "❤️") }
             }
-            .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 14, pressing: { p in
+            .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 8, pressing: { p in
                 guard !selecting, !m.deleted, m.id > 0 else { return }
                 withAnimation(.easeOut(duration: 0.12)) { pressing = p }
             }, perform: {
@@ -689,7 +713,7 @@ struct MessageRow: View {
         if !list.isEmpty || channelLumen {
             // Stable positions: the counter must not move chips around when somebody reacts.
             let groups = Dictionary(grouping: list, by: { $0.emoji }).sorted { $0.key < $1.key }
-            let layout = chat?.isChannel == true ? AnyLayout(ChannelReactionLayout()) : AnyLayout(HStackLayout(spacing: 4))
+            let layout = AnyLayout(ChannelReactionLayout())
             layout {
                 if channelLumen {
                     LumenReactChip(count: lumens.tips[m.id] ?? 0) { lumenSheet = true }
@@ -705,6 +729,7 @@ struct MessageRow: View {
                     .transition(.opacity)
                 }
             }
+            .padding(.trailing, 5)
             // No implicit layout animation on the whole row; only the tapped chip animates.
         }
     }

@@ -25,6 +25,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -162,7 +163,7 @@ object CallsUi {
     private fun Mini() {
         var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
         LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
-        val status = Calls.statusText.ifEmpty { Calls.startedAt?.let { Fmt.duration((now - it) / 1000.0) } ?: "Соединение…" }
+        val status = if (Calls.onHold) "На удержании" else if (Calls.peerHold) "Собеседник на удержании" else Calls.statusText.ifEmpty { Calls.startedAt?.let { Fmt.duration((now - it) / 1000.0) } ?: "Соединение…" }
         if (!Calls.video) {
             Box(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 4.dp)) {
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(Brush.horizontalGradient(listOf(Color(0xFF22C55E), Color(0xFF16A34A))))
@@ -229,7 +230,7 @@ object CallsUi {
         val showRemote = Calls.video && active && (Calls.p2p || Calls.reconnecting) && Calls.remoteVideo != null && !Calls.peerCamOff
         val relay = Calls.relayImage
         val showRelay = Calls.video && active && !Calls.p2p && relay != null && !Calls.peerCamOff
-        val status = Calls.statusText.ifEmpty { Calls.startedAt?.let { Fmt.duration((now - it) / 1000.0) } ?: "" }
+        val status = if (Calls.onHold) "На удержании" else if (Calls.peerHold) "Собеседник на удержании" else Calls.statusText.ifEmpty { Calls.startedAt?.let { Fmt.duration((now - it) / 1000.0) } ?: "" }
         // в видеозвонке кнопки сами плавно прячутся через 5 секунд, касание экрана возвращает их
         var lastTouch by remember { mutableLongStateOf(System.currentTimeMillis()) }
         val videoOn = showRemote || showRelay
@@ -238,7 +239,27 @@ object CallsUi {
         LaunchedEffect(Calls.state) { if (Calls.state == Calls.State.Idle) selfLarge = false }
         val hide = (videoOn && now - lastTouch > 5000) || pip
         val uiAlpha by animateFloatAsState(if (hide) 0f else 1f, tween(450), label = "ui")
-        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        var pull by remember { mutableFloatStateOf(0f) }
+        var pulling by remember { mutableStateOf(false) }
+        val visiblePull by androidx.compose.animation.core.animateFloatAsState(pull,
+            animationSpec = if (pulling) androidx.compose.animation.core.snap() else spring(0.76f, Spring.StiffnessMediumLow), label = "callPull")
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            translationY = visiblePull
+            scaleX = 1f - (visiblePull / size.height.coerceAtLeast(1f)).coerceAtMost(0.28f)
+            scaleY = scaleX
+            shape = RoundedCornerShape((visiblePull / density / 2f).coerceAtMost(44f).dp)
+            clip = visiblePull > 0
+        }.pointerInput(Calls.state == Calls.State.Incoming, pip) {
+            if (pip || Calls.state == Calls.State.Incoming) return@pointerInput
+            detectVerticalDragGestures(
+                onDragStart = { pulling = it.y < 190.dp.toPx() },
+                onDragEnd = {
+                    if (pulling && pull > 90.dp.toPx()) minimized = true
+                    pulling = false; pull = 0f
+                },
+                onDragCancel = { pulling = false; pull = 0f }
+            ) { _, delta -> if (pulling) pull = (pull + delta).coerceIn(0f, 300.dp.toPx()) }
+        }.pointerInput(Unit) {
             awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); lastTouch = System.currentTimeMillis(); now = lastTouch } }
         }.clickable(remember { MutableInteractionSource() }, null) {}) {
             // временная тема: входящий — закат над океаном, разговор — ночная неоновая сетка

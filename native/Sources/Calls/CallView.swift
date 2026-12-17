@@ -92,6 +92,21 @@ struct CallView: View {
     private var showRemote: Bool { calls.video && calls.state == .active && (calls.p2p || calls.reconnecting) && calls.remoteVideo != nil && !calls.peerCamOff }
     private var showRelay: Bool { calls.video && calls.state == .active && !calls.p2p && calls.relayImage != nil && !calls.peerCamOff }
 
+    @GestureState private var pull: CGFloat = 0
+    private var collapse: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($pull) { v, value, _ in
+                guard calls.state != .incoming, v.startLocation.y < 190,
+                      v.translation.height > abs(v.translation.width) else { return }
+                value = min(320, v.translation.height)
+            }
+            .onEnded { v in
+                guard calls.state != .incoming, v.startLocation.y < 190,
+                      v.translation.height > max(45, abs(v.translation.width)),
+                      v.predictedEndTranslation.height > 125 || v.translation.height > 110 else { return }
+                calls.minimize()
+            }
+    }
     var body: some View {
         ZStack {
             if vice.on {
@@ -226,6 +241,11 @@ struct CallView: View {
         .onChange(of: calls.state) { if $0 == .idle { selfLarge = false } }
         .onChange(of: calls.remoteVideo) { CallPiP.shared.setTrack(calls.video ? $0 : nil) }
         .onChange(of: calls.relayImage) { if let im = $0 { CallPiP.shared.push(im) } }
+        .clipShape(RoundedRectangle(cornerRadius: min(44, pull / 2), style: .continuous))
+        .scaleEffect(1 - pull / 1100, anchor: .top)
+        .offset(y: pull)
+        .animation(pull == 0 ? .spring(response: 0.36, dampingFraction: 0.76) : nil, value: pull)
+        .simultaneousGesture(collapse)
         .onAppear { CallPiP.shared.setTrack(calls.video ? calls.remoteVideo : nil) }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: banner?.text)
         .animation(.spring(response: 0.45, dampingFraction: 0.7), value: calls.callCode)

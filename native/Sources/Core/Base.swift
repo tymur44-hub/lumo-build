@@ -314,7 +314,7 @@ enum Net {
         do {
             let (data, resp) = try await s.data(for: r)
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-            let good = code == 200 && data.count > 40000
+            let good = code == 200 && data.count == 48 * 1024 && data.allSatisfy { $0 == 120 }
             setWhy(key, good ? "ок" : "код \(code), \(data.count) байт")
             return good
         } catch {
@@ -329,26 +329,34 @@ enum Net {
         set { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: "lm_tun_until") }
     }
 
-    /// Проверить пути и выбрать работающий (не чаще раза в 20 секунд). Все пути проверяются параллельно,
-    /// берётся первый ответивший — не ждём медленные (раньше старт ждал все три проверки по 10 с).
-    /// Если недавно запросы зависали напрямую — держимся за узел (проверка «прямой: ок» обманчива: режутся только большие ответы).
+    /// Даём узлу фору. При медленном запуске используем проверенный резерв.
     static func pick(force: Bool = false) async {
         lock.lock()
         if !force && Date().timeIntervalSince(lastPick) < 20 { lock.unlock(); return }
         lastPick = Date()
         lock.unlock()
-        let sticky = Date() < tunUntil
+        let started = Date()
         let chosen: Mode? = await withTaskGroup(of: (Mode, Bool).self) { g -> Mode? in
             g.addTask { (.proxy, await ok(Config.proxyURL)) }
             g.addTask { (.direct, await ok(Config.supabaseURL)) }
             g.addTask { (.tunnel, Fast.ensure() ? await ok(Config.supabaseURL, tunnelSession) : false) }
-            var directOk = false
-            for await (m, good) in g where good {
-                if sticky && m == .direct { directOk = true; continue }
-                g.cancelAll()
-                return m
+            var fallback: Mode?
+            var pending = true
+            g.addTask { try? await Task.sleep(nanoseconds: 1_800_000_000); return (.direct, false) }
+            for await (m, good) in g {
+                if Task.isCancelled { g.cancelAll(); return nil }
+                if m == .tunnel {
+                    if good { g.cancelAll(); return .tunnel }
+                    pending = false
+                } else if good && (fallback == nil || m == .proxy) { fallback = m }
+                if let route = fallback {
+                    if !pending { g.cancelAll(); return route }
+                    if Date().timeIntervalSince(started) >= 1.79 {
+                        set(route, route == .proxy ? Config.proxyURL : Config.supabaseURL)
+                    }
+                }
             }
-            return directOk ? .direct : nil
+            return fallback
         }
         switch chosen {
         case .proxy: set(.proxy, Config.proxyURL)
