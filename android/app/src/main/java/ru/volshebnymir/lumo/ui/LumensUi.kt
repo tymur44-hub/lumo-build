@@ -147,23 +147,6 @@ fun LumenIcon(size: Dp = 20.dp, modifier: Modifier = Modifier, interactive: Bool
     }
 }
 
-@Composable
-fun WalletCrystal() {
-    var open by remember { mutableStateOf(false) }
-    LumenIcon(60.dp, Modifier.clickable(onClickLabel = "Рассмотреть люмен") { open = true })
-    if (open) androidx.compose.ui.window.Dialog(onDismissRequest = { open = false }) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-            .background(Brush.radialGradient(listOf(Color(0xFF613442),Color(0xFF201833),Color(0xFF100F1E))))
-            .padding(vertical = 24.dp, horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text("Люмен",color=Color.White,fontSize=22.sp,fontWeight=FontWeight.Bold)
-            LumenIcon(232.dp, interactive = true)
-            Text("Проведите пальцем, чтобы повернуть.\nДвойное касание вернёт исходный вид.",color=Color.White.copy(alpha=.82f),fontSize=13.sp,textAlign=TextAlign.Center)
-            androidx.compose.material3.Button(onClick = { open = false }) { Text("Готово") }
-        }
-    }
-}
-
 private fun plr(n: Long, a: String, b: String, c: String): String {
     val m = n % 100
     return if (m in 11..14) c else when (n % 10) { 1L -> a; 2L, 3L, 4L -> b; else -> c }
@@ -353,7 +336,7 @@ fun LumenSendDialog(userId: String, msgId: Int? = null, onClose: () -> Unit) {
                         GiftRecipientCard(userId)
                         if(step==1) {
                             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(19.dp)) {
-                                LumenIcon(48.dp); Icon(Icons.AutoMirrored.Filled.Send,null,tint=p.a1)
+                                LumenIcon(48.dp, interactive = true); Icon(Icons.AutoMirrored.Filled.Send,null,tint=p.a1)
                                 val pr=AppModel.profiles[userId]
                                 Avatar(AppModel.displayName(userId),pr?.avatarUrl,pr?.color ?: 0,56.dp)
                             }

@@ -247,7 +247,7 @@ fun FlowWalletCard(){
             Column(Modifier.fillMaxSize()){
                 Row(verticalAlignment=Alignment.CenterVertically){Text("Lumo Wallet",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=16.sp);Spacer(Modifier.weight(1f));Icon(Icons.Filled.AutoAwesome,null,tint=Color.White)}
                 Spacer(Modifier.weight(1f));Text("Доступно сейчас",color=Color.White.copy(alpha=.75f),fontSize=12.sp)
-                Row(verticalAlignment=Alignment.CenterVertically){Text(Lumens.balance.toString(),color=Color.White,fontWeight=FontWeight.Black,fontSize=39.sp);Text(" люменов",color=Color.White,fontSize=13.sp);Spacer(Modifier.weight(1f));WalletCrystal()}
+                Row(verticalAlignment=Alignment.CenterVertically){Text(Lumens.balance.toString(),color=Color.White,fontWeight=FontWeight.Black,fontSize=39.sp);Text(" люменов",color=Color.White,fontSize=13.sp);Spacer(Modifier.weight(1f));LumenIcon(60.dp, interactive = true)}
                 Text("Внутренний баланс Lumo",color=Color.White.copy(alpha=.75f),fontSize=12.sp)
             }
         }else Column(Modifier.fillMaxSize().graphicsLayer{rotationY=180f}){

@@ -707,7 +707,7 @@ struct WalletReceiptCard: View {
                 Circle().fill(accent.opacity(0.16)).frame(width: 76, height: 76)
                 if premium {
                     Image(systemName: "star.fill").font(.system(size: 49, weight: .semibold)).foregroundColor(accent)
-                } else { LumenGem(size: 58) }
+                } else { LumenGem(size: 58, interactive: true) }
             }
             Text(who).font(.system(size: 13)).foregroundColor(Theme.muted)
             Text(title).font(.system(size: 23, weight: .black, design: .rounded)).foregroundColor(Theme.text)

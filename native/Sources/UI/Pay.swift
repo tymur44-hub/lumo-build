@@ -327,7 +327,6 @@ struct WalletView: View {
                 .frame(width: 210, height: 110).rotationEffect(.degrees(-34)).offset(x: 70, y: 30)
             Ellipse().strokeBorder(Color(hex: 0x8AD7FF).opacity(0.36), lineWidth: 2)
                 .frame(width: 220, height: 100).rotationEffect(.degrees(-34)).offset(x: 66, y: 15)
-            WalletCrystal().padding(24)
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
                     Label("Lumo Wallet", systemImage: "wallet.bifold.fill").font(.system(size: 16, weight: .semibold))
@@ -574,7 +573,6 @@ private struct LiveWalletCard<Front: View>: View {
                 .opacity(backVisible ? 1 : 0).accessibilityHidden(!backVisible)
         }
         .frame(height: 195)
-        .rotation3DEffect(.radians(q.angle), axis: (x: axis.x, y: axis.y, z: axis.z), perspective: 0.36)
         .contentShape(RoundedRectangle(cornerRadius: 28))
         .onTapGesture { revealBack() }
         .highPriorityGesture(DragGesture(minimumDistance: 8)
@@ -593,6 +591,16 @@ private struct LiveWalletCard<Front: View>: View {
                 settle(dx: Double(value.predictedEndTranslation.width - value.translation.width),
                        dy: Double(value.predictedEndTranslation.height - value.translation.height))
             })
+        .overlay(alignment: .bottomTrailing) {
+            // Keep the crystal outside the card's high-priority flip gesture.
+            LumenGem(size: 76, interactive: true)
+                .shadow(color: .orange.opacity(0.34), radius: 11, y: 6)
+                .padding(24)
+                .opacity(backVisible ? 0 : 1)
+                .allowsHitTesting(!backVisible && !dragging)
+                .accessibilityHidden(backVisible)
+        }
+        .rotation3DEffect(.radians(q.angle), axis: (x: axis.x, y: axis.y, z: axis.z), perspective: 0.36)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: Text("Показать обратную сторону")) { revealBack() }
         .task(id: running) { await trackMotion() }

@@ -712,7 +712,7 @@ fun WalletReceiptCard(m: Message, chat: ChatItem?) {
             horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(76.dp).clip(CircleShape).background(accent.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
                 if (premium) androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Star, null, tint = accent, modifier = Modifier.size(52.dp))
-                else LumenIcon(58.dp)
+                else LumenIcon(58.dp, interactive = true)
             }
             Spacer(Modifier.height(9.dp))
             Text(who, color = p.muted, fontSize = 13.sp, textAlign = TextAlign.Center)

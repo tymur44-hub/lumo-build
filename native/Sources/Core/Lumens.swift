@@ -260,26 +260,6 @@ struct LumenGem: View {
     }
 }
 
-struct WalletCrystal: View {
-    @State private var open = false
-    var body: some View {
-        Button { open = true } label: {
-            LumenGem(size: 76).rotationEffect(.degrees(12)).shadow(color: .orange.opacity(0.34), radius: 11, y: 6)
-        }.buttonStyle(.plain).accessibilityLabel("Рассмотреть люмен")
-        .sheet(isPresented: $open) {
-            ZStack {
-                RadialGradient(colors: [Color(hex: 0x613442),Color(hex: 0x201833),Color(hex: 0x100f1e)], center: .center, startRadius: 5, endRadius: 300).ignoresSafeArea()
-                VStack(spacing: 20) {
-                    Text("Люмен").font(.title2.bold())
-                    LumenGem(size: 232, interactive: true).shadow(color: .orange.opacity(0.35), radius: 20, y: 12)
-                    Text("Проведите пальцем, чтобы повернуть.\nДвойное касание вернёт исходный вид.").font(.footnote).multilineTextAlignment(.center).opacity(0.8)
-                    Button("Готово") { open = false }.buttonStyle(.borderedProminent).tint(.indigo)
-                }.foregroundColor(.white)
-            }.presentationDetents([.height(475)]).preferredColorScheme(.dark)
-        }
-    }
-}
-
 struct LumenTarget: Identifiable { let id: String; var msg: Int? = nil }
 
 /// Живая иконка люмена: свечение, покачивание и разлетающиеся искры
@@ -379,7 +359,7 @@ struct SendLumensSheet: View {
                     }.padding(15).background(Theme.panel, in: RoundedRectangle(cornerRadius: 20))
                     if reviewing {
                         HStack(spacing: 19) {
-                            LumenGem(size: 48)
+                            LumenGem(size: 48, interactive: true)
                             Image(systemName: "arrow.right").font(.title2).foregroundColor(Theme.a1)
                             AvatarView(name: model.displayName(userId), url: model.profiles[userId]?.avatarURL, color: model.profiles[userId]?.color ?? 0, size: 56)
                         }.padding(.vertical, 8)

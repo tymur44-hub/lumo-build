@@ -417,7 +417,7 @@ struct MessageRow: View {
             .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 8) {
                 if !selecting && m.id > 0 { onMenu(m) }
             }
-            .simultaneousGesture(swipeGesture)
+            .gesture(swipeGesture)
             .offset(x: swipe)
             .overlay {
                 if selecting { Color.clear.contentShape(Rectangle()).onTapGesture { onToggle(m) } }
