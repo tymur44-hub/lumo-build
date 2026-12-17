@@ -20,7 +20,7 @@ $('#mw').innerHTML=msgs.map(m=>msgHtml(m)).join('')
 let dims=()=>Array.from(document.querySelectorAll('#mw>.m')).map(e=>[e.offsetWidth,e.offsetHeight,e.querySelector('.b')?.offsetWidth,e.querySelectorAll('[data-react]').length]);
 let before=dims();selStart(1);selToggle(2);await new Promise(r=>requestAnimationFrame(r));let after=dims(),picked=document.querySelectorAll('.lm-picked').length;selEnd();return {before,after,picked,blocked}
 })
-console.log(width,JSON.stringify(a));assert(a.blocked&&a.picked===2&&a.after.length===5&&a.after.every((x,i)=>x[0]>180&&x[3]===1&&(i>1||x[2]===a.before[i][2])))
+console.log(width,JSON.stringify(a));assert(a.blocked&&a.picked===2&&a.after.length===5&&a.after.every((x,i)=>x[0]>180&&x[3]===1&&x[1]===a.before[i][1]&&x[2]===a.before[i][2]))
 }
 }finally{await browser.close()}
 })().catch(e=>{console.error(e.message.slice(-820));process.exit(1)})
