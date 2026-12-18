@@ -144,10 +144,26 @@ struct ChatListView: View {
                 }
                 if model.chatSearchActive { VoicePlaybackBar() }
                 HStack {
-                    SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused)
-                        .contentShape(Rectangle()).onTapGesture { searchFocused = true }
                     if model.chatSearchActive {
+                        SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused)
+                            .onAppear { searchFocused = true }
                         HeroGlassButton(icon: "xmark") { endSearch() }.accessibilityLabel("Закрыть поиск")
+                    } else {
+                        // Only an explicit tap may enter search. A late focus change from
+                        // the dismissing keyboard must never hide the dock again.
+                        Button { model.chatSearchActive = true } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "magnifyingglass").foregroundColor(Theme.muted)
+                                Text(Lang.tr("Поиск сообщений и людей")).foregroundColor(.secondary).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16)
+                            .frame(height: 48)
+                            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 22))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Поиск сообщений и людей")
                     }
                 }.padding(.horizontal, 14).padding(.vertical, 10)
                 .fixedSize(horizontal: false, vertical: true)
@@ -164,14 +180,19 @@ struct ChatListView: View {
                     folders
                     // Cancel the changing header height outside the scroll view.
                     // The matching spacer inside it scrolls away with the first row.
-                    chatList
-                        .padding(.top, -searchRemaining)
-                        .clipped()
-                        .contentShape(Rectangle())
+                    GeometryReader { viewport in
+                        chatList(bottomInset: viewport.safeAreaInsets.bottom)
+                            .padding(.top, -searchRemaining)
+                            .frame(width: viewport.size.width,
+                                   height: viewport.size.height + viewport.safeAreaInsets.bottom,
+                                   alignment: .top)
+                            .clipped()
+                            .contentShape(Rectangle())
+                    }
                 }
             }
-            .onChange(of: searchFocused) { focused in
-                if focused { model.chatSearchActive = true }
+            .onChange(of: model.path) { path in
+                if !path.isEmpty && model.chatSearchActive { endSearch() }
             }
             .onChange(of: model.myId) { _ in endSearch(); counts = [:]; recents = [] }
             .task(id: model.chatSearchActive) {
@@ -441,7 +462,7 @@ struct ChatListView: View {
         .sheet(isPresented: $showArchive) { ArchiveView().environmentObject(model) }
     }
 
-    private var chatList: some View {
+    private func chatList(bottomInset: CGFloat) -> some View {
         ScrollViewReader { proxy in
         ScrollView {
             Color.clear.frame(height: searchTravel).id("chatsTop")
@@ -477,7 +498,8 @@ struct ChatListView: View {
                             })
                     }
                 }
-                Color.clear.frame(height: 100)
+                // 62 pt dock, 8 pt internal padding, 4 pt outer margin and 12 pt clearance.
+                Color.clear.frame(height: bottomInset + 86)
             }
             .padding(.horizontal, 8)
         }
@@ -544,6 +566,7 @@ struct ChatListView: View {
     }
 
     private func endSearch() {
+        guard model.chatSearchActive else { return }
         searchFocused = false
         model.chatSearchActive = false
         query = ""

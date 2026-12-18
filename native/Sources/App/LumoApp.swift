@@ -257,15 +257,19 @@ struct MainView: View {
             .id(model.tab)
             .transition(.opacity)
             .animation(.easeInOut(duration: 0.16), value: model.tab)
-            FloatingTabBar(tab: $model.tab,
-                           chatsBadge: model.chats.filter { !$0.muted }.reduce(0) { $0 + $1.unread },
-                           settingsBadge: 0)
-                .padding(.bottom, 4)
-                .opacity(tabBarVisible ? 1 : 0)
-                .offset(y: tabBarVisible ? 0 : 100)
-                .allowsHitTesting(tabBarVisible)
-                .accessibilityHidden(!tabBarVisible)
-                .animation(.easeInOut(duration: 0.2), value: tabBarVisible)
+            // Recreate the dock when search or navigation ends instead of keeping
+            // an invisible glass layer translated offscreen during keyboard changes.
+            ZStack {
+                if tabBarVisible {
+                    FloatingTabBar(tab: $model.tab,
+                                   chatsBadge: model.chats.filter { !$0.muted }.reduce(0) { $0 + $1.unread },
+                                   settingsBadge: 0)
+                        .padding(.bottom, 4)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .zIndex(1)
+            .animation(.easeInOut(duration: 0.2), value: tabBarVisible)
         }
         .animation(.easeInOut(duration: 0.16), value: model.tab)
     }
