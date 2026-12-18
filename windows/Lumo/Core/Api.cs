@@ -45,7 +45,7 @@ public static class Api
     static void SetSession(Session? s)
     {
         Session = s;
-        if (s == null) Prefs.Remove("auth_a", "auth_r", "auth_e", "auth_u");
+        if (s == null) Prefs.Remove("auth_a", "auth_r", "auth_e", "auth_u", "slot_name");
         else { Prefs.SetSecret("auth_a", s.Access); Prefs.SetSecret("auth_r", s.Refresh); Prefs.Set("auth_e", s.ExpiresAt); Prefs.Set("auth_u", s.UserId); }
         SessionChanged?.Invoke(s);
     }

@@ -109,6 +109,7 @@ public sealed class ShellView : Grid
         var newBtn = T.IconButton("\uE710", "Новый чат, группа или канал", () => { });
         newBtn.Click += (_, _) => NewMenu().ShowAt(newBtn);
         tools.Children.Add(newBtn);
+        tools.Children.Add(T.IconButton("\uE716","Контакты",()=>ShowSettings("contacts")));
         tools.Children.Add(T.IconButton("\uE717", "Звонки", async () => await CallsSheet.Show(Open)));
         tools.Children.Add(T.IconButton("\uE713", "Настройки", () => ShowSettings()));
         Grid.SetColumn(tools, 2); head.Children.Add(tools);
@@ -268,10 +269,12 @@ public sealed class ShellView : Grid
         return fl;
     }
 
-    public async void Open(string chatId)
+    public void Open(string chatId) => OpenMessage(chatId,null);
+    public async void OpenMessage(string chatId,int? target)
     {
+        CloseSettings();
         CloseSearch();
-        if (openId == chatId && chat != null) return;
+        if (openId == chatId && chat != null) { if(target!=null)await chat.JumpToLoading(target.Value); return; }
         openId = chatId;
         if (rows.TryGetValue(chatId, out var r)) list.SelectedItem = r;
         try
@@ -285,6 +288,7 @@ public sealed class ShellView : Grid
                 Prefs.Set(FrequencyKey, string.Join("|", Visits.Prepend(chatId).Take(100)));
             Notifications.ClearChat(chatId);
             await chat.Load();
+            if(target!=null && chat?.ChatId==chatId) await chat.JumpToLoading(target.Value);
         }
         catch (Exception e)
         {
@@ -523,31 +527,7 @@ public sealed class ChatRow : ListViewItem
 
     async Task Peek(ChatItem chat)
     {
-        var account = Store.MyId;
-        var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(T.Txt("Загрузка…", 13, T.Muted));
-        var sheet = new Sheet { Title = chat.DisplayName, Content = panel,
-            PrimaryButtonText = "Открыть чат", CloseButtonText = "Закрыть" };
-        var closed = sheet.ShowAsync();
-        try
-        {
-            if (Store.OpenChatId != Id) await Store.LoadMessages(Id);
-            if (account != Store.MyId) { sheet.Hide(); return; }
-            panel.Children.Clear();
-            foreach (var m in Store.Msgs(Id).TakeLast(6))
-            {
-                var mine = m.SenderId == account;
-                var body = new StackPanel { Spacing = 3 };
-                body.Children.Add(T.Txt(m.Preview, 14, T.Text, lines: 3));
-                body.Children.Add(T.Txt(Fmt.ListTime(m.CreatedAt), 11, T.Muted));
-                panel.Children.Add(new Border { Background = mine ? T.Selected : T.Bubble, MaxWidth = 330,
-                    CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 7, 12, 7),
-                    HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left, Child = body });
-            }
-            if (panel.Children.Count == 0) panel.Children.Add(T.Txt("Нет сообщений", 13, T.Muted));
-        }
-        catch { panel.Children.Clear(); panel.Children.Add(T.Txt("Не удалось загрузить сообщения", 13, T.Muted)); }
-        if (await closed == ContentDialogResult.Primary && Store.MyId == account) openChat(Id);
+        await Preview.Open(chat.Id,openChat);
     }
 
     MenuFlyout Menu()

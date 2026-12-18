@@ -130,9 +130,11 @@ public sealed class MainWindow : Window
         Store.Toast += ShowToast;
         Store.Notify += (c, t, b) =>
         {
-            if (!Store.WindowActive || Store.OpenChatId != c) Notifications.Show(c, t, b);
+            if (People.Quiet || !Prefs.GetBool("notify_on",true)) return;
+            if (!Store.WindowActive || pinLayer!=null) Notifications.Show(c, t, b);
+            else if(Store.OpenChatId!=c) ShowBanner(c,t,Prefs.GetBool("notify_preview",true)?b:"Новое сообщение");
             // идёт игра — баннер сверху: нажать, и игра свернётся, откроется чат
-            if (Store.WindowActive && WebOverlay.I is { Mode: "game", Minimized: false }) ShowBanner(c, t, b);
+
         };
         Store.ChatsChanged += UpdateTitle;
         Store.NetState += _ => UpdateTitle();
@@ -159,6 +161,7 @@ public sealed class MainWindow : Window
         if (pinLayer != null) { if (!unlock || pinUnlock) return; root.Children.Remove(pinLayer); pinLayer = null; }
         pinUnlock = unlock;
         var overlay = new Grid { Background = T.Bg };
+        if(banner!=null)root.Children.Remove(banner);
         pinLayer = overlay;
         Grid.SetRowSpan(overlay, 2);
         root.Children.Add(overlay);
@@ -342,6 +345,7 @@ public sealed class MainWindow : Window
 
     public void CloseChatView() => shell?.CloseChat();
 
+    public void OpenMessage(string chatId, int? id) => shell?.OpenMessage(chatId,id);
     public void OpenChat(string chatId) { if (chatId != "call") shell?.Open(chatId); }
 
     public void BringToFront()
@@ -362,7 +366,15 @@ public sealed class MainWindow : Window
             Background = T.Panel2, CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 10, 16, 10), BorderBrush = T.Line, BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0), Width = 420, Child = sp,
         };
-        b.Tapped += (_, _) => { root.Children.Remove(b); WebOverlay.I?.Minimize(); OpenChat(chatId); };
+        var expand=T.IconButton("\uE70D","Ответить в мини-чате",async()=>{
+            root.Children.Remove(b); if(pinLayer==null)await Preview.Open(chatId,OpenChat);
+        },32,14,T.A2);
+        var content=new Grid();
+        b.Child=null; sp.Margin=new Thickness(0,0,38,0);
+        content.Children.Add(sp);expand.HorizontalAlignment=HorizontalAlignment.Right;content.Children.Add(expand);b.Child=content;
+        sp.Tapped += (_, _) => { root.Children.Remove(b); if(pinLayer!=null)return; WebOverlay.I?.Minimize(); OpenChat(chatId); };
+        b.Opacity=0; b.OpacityTransition=new ScalarTransition{Duration=TimeSpan.FromMilliseconds(240)};
+        b.Loaded+=(_,_)=>b.Opacity=1;
         Grid.SetRow(b, 1);
         root.Children.Add(b);
         banner = b;

@@ -56,6 +56,7 @@ public sealed class ChatView : Grid
     public ChatView(MainWindow w, string chatId)
     {
         win = w; ChatId = chatId;
+        _ = Tools.LoadProtection(chatId);
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });            // шапка
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });            // закреп
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) }); // переписка
@@ -175,6 +176,18 @@ public sealed class ChatView : Grid
         Grid.SetColumn(input, 1); composer.Children.Add(input);
         send = new Button { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Padding = new Thickness(0), BorderThickness = new Thickness(0), Content = sendIcon, VerticalAlignment = VerticalAlignment.Bottom };
         T.Fill(send, T.Accent, T.Grad(0xFF8C70FF, 0xFF45CCFF));
+        send.RightTapped += (_,e)=>{
+            e.Handled=true;
+            var options=new MenuFlyout();
+            async Task Plan(bool capsule){
+                if(editing!=null)return;
+                var text=input.Text;
+                if(await Tools.Plan(ChatId,text,replyTo?.Id,capsule)&&input.Text==text){input.Text="";CancelReply();}
+            }
+            options.Items.Add(Item("Отправить позже","\uE823",async()=>await Actions.Run(()=>Plan(false))));
+            options.Items.Add(Item("Капсула времени","\uE916",async()=>await Actions.Run(()=>Plan(true))));
+            options.ShowAt(send);
+        };
         send.Click += (_, _) => OnSendButton();
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Bottom };
         roundBtn = T.IconButton("\uE714", "Видеосообщение (кружок)", () => _ = RecordRound(), 40, 18);
@@ -483,12 +496,14 @@ public sealed class ChatView : Grid
             return;
         }
         var r = replyTo?.Id;
+        if(!await Preview.AllowSend(ChatId,text))return;
+        if(input.Text.Trim()!=text)return;
         input.Text = "";
         CancelReply();
         Store.UserTyping(ChatId, "stop");
         // длинный текст — частями по 4000 символов
         for (int i = 0; i < text.Length; i += 4000)
-            await Store.Send(ChatId, "text", text.Substring(i, Math.Min(4000, text.Length - i)), replyTo: i == 0 ? r : null);
+            if(!await Store.Send(ChatId, "text", text.Substring(i, Math.Min(4000, text.Length - i)), replyTo: i == 0 ? r : null)){input.Text=text[i..]+input.Text;break;}
     }
 
     // ----- голосовые и кружки -----
@@ -679,13 +694,24 @@ public sealed class ChatView : Grid
             fl.Items.Add(rx);
             if (c?.CanPost == true) fl.Items.Add(Item("Ответить", "\uE97A", () => Reply(m)));
         }
-        if (!string.IsNullOrEmpty(m.Body) && m.Body != E2E.LOCKED)
+        if(m.Id>0 && !m.Deleted)
+        {
+            void Add(string title,string icon,Func<Task> run)=>fl.Items.Add(Item(title,icon,async()=>await Actions.Run(run)));
+            Add("Напомнить","\uEA8F",()=>Tools.Remind(m));
+            if(mine||c?.IsChannel==true) Add(c?.IsChannel==true?"Просмотры":"Кто прочитал","\uE890",()=>Tools.Readers(m));
+            if(!mine)Add("Пожаловаться","\uE7BA",()=>Tools.Report(m));
+            if(c?.IsChannel==true){
+                Add("Комментарии","\uE8BD",()=>Tools.Comments(m));
+                if(!mine)Add("Чаевые автору","\uE8C7",()=>Tools.Tip(m));
+            }
+        }
+        if (!Tools.Locked(ChatId) && !string.IsNullOrEmpty(m.Body) && m.Body != E2E.LOCKED)
             fl.Items.Add(Item("Копировать текст", "\uE8C8", () => { var d = new DataPackage(); d.SetText(m.Body); Clipboard.SetContent(d); Store.Say("Скопировано"); }));
-        if (m.Kind is "image" or "video" or "file" or "voice" or "video_note" && m.MediaUrl != null)
+        if (!Tools.Locked(ChatId) && m.Kind is ("image" or "video" or "file" or "voice" or "video_note") && m.MediaUrl != null)
             fl.Items.Add(Item("Сохранить в «Загрузки»", "\uE896", async () => await SaveMedia(m)));
         if (m.Id > 0)
         {
-            fl.Items.Add(Item("Переслать", "\uE72A", async () => await Dialogs.Forward(win, new List<Message> { m })));
+            if(!Tools.Locked(ChatId)) fl.Items.Add(Item("Переслать", "\uE72A", async () => await Dialogs.Forward(win, new List<Message> { m })));
             if (c != null && (c.IsPrivate || c.IsAdmin))
                 fl.Items.Add(Item(c.PinnedMessageId == m.Id ? "Открепить" : "Закрепить", "\uE718", async () => await Store.Pin(c.PinnedMessageId == m.Id ? null : m, ChatId)));
             if (mine && m.Kind == "text" && m.Body != E2E.LOCKED) fl.Items.Add(Item("Изменить", "\uE70F", () => Edit(m)));
@@ -714,6 +740,9 @@ public sealed class ChatView : Grid
         var c = Store.Chat(ChatId);
         var fl = new MenuFlyout();
         if (c == null) return fl;
+        fl.Items.Add(Item("Управление чатом","\uE713",async()=>await Actions.Run(()=>Tools.Manage(c))));
+        fl.Items.Add(Item("Запланированные","\uE823",async()=>await Actions.Run(async()=>await Actions.Show("Запланированные",await Tools.History("schedule",ChatId)))));
+        if(c.PeerId is string peer)fl.Items.Add(Item("Профиль","\uE77B",async()=>await Actions.Run(async()=>await Actions.Show(c.DisplayName,await People.Profile(peer,false)))));
         fl.Items.Add(Item(c.Muted ? "Включить уведомления" : "Выключить уведомления", c.Muted ? "\uE767" : "\uE74F", async () => { await Store.SetMuted(ChatId, !c.Muted); Header(); }));
         fl.Items.Add(Item(c.Pinned ? "Открепить чат" : "Закрепить чат", "\uE718", async () => await Store.SetPinned(ChatId, !c.Pinned)));
         if (c.IsPrivate && c.PeerId != null && c.PeerId != Store.MyId)
@@ -726,6 +755,7 @@ public sealed class ChatView : Grid
 
     async Task SaveMedia(Message m)
     {
+        if(Tools.Locked(ChatId))return;
         if (m.MediaUrl == null) return;
         var ext = Path.GetExtension(new Uri(m.MediaUrl).AbsolutePath);
         var name = m.Kind == "file" ? m.FileName : "lumo-" + m.CreatedAt.LocalDateTime.ToString("yyyyMMdd-HHmmss") + ext;

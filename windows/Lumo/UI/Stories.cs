@@ -126,6 +126,7 @@ public sealed class StoryViewer : Grid
     int gi, ii;
     readonly Grid stage = new() { Width = 420, Height = 746, CornerRadius = new CornerRadius(18), Background = T.B(0xFF000000), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel bars = new() { Orientation = Orientation.Horizontal, Spacing = 3, Margin = new Thickness(10, 10, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+    readonly StackPanel actions=new(){ Orientation=Orientation.Horizontal, Spacing=6, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Bottom, Margin=new Thickness(0,0,0,10) };
     readonly Grid media = new();
     readonly AvatarView av = new(34);
     readonly TextBlock name = T.Txt("", 14, T.White, bold: true, lines: 1), when = T.Txt("", 12, T.OutMuted, lines: 1), caption = T.Txt("", 14, T.White);
@@ -150,7 +151,7 @@ public sealed class StoryViewer : Grid
         var hs = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; hs.Children.Add(name); hs.Children.Add(when);
         head.Children.Add(hs);
         stage.Children.Add(head);
-        caption.Margin = new Thickness(16, 0, 16, 20); caption.VerticalAlignment = VerticalAlignment.Bottom; caption.TextAlignment = TextAlignment.Center;
+        caption.Margin = new Thickness(16, 0, 16, 68); caption.VerticalAlignment = VerticalAlignment.Bottom; caption.TextAlignment = TextAlignment.Center;
         stage.Children.Add(caption);
         // края — назад / вперёд
         var nav = new Grid();
@@ -160,7 +161,7 @@ public sealed class StoryViewer : Grid
         var r = new Border { Background = T.Transparent }; r.Tapped += (_, e) => { e.Handled = true; Next(); };
         Grid.SetColumn(r, 1); nav.Children.Add(l); nav.Children.Add(r);
         nav.Margin = new Thickness(0, 70, 0, 0);
-        stage.Children.Add(nav);
+        stage.Children.Add(nav); stage.Children.Add(actions);
         Children.Add(stage);
         var close = T.IconButton("\uE711", "Закрыть (Esc)", Close, 44, 16, T.White);
         close.HorizontalAlignment = HorizontalAlignment.Right; close.VerticalAlignment = VerticalAlignment.Top; close.Margin = new Thickness(16);
@@ -178,6 +179,20 @@ public sealed class StoryViewer : Grid
     void Show()
     {
         var g = groups[gi]; var s = g.Items[ii];
+        actions.Children.Clear();
+        void Add(string title,Func<Task> work)=>actions.Children.Add(Actions.Btn(title,async()=>{
+            timer.Stop();var paused=DateTime.UtcNow;var current=player?.MediaPlayer;
+            current?.Pause();
+            try{await work();}
+            finally{if(IsLoaded && groups[gi].Items[ii].Id==s.Id){started+=DateTime.UtcNow-paused;current?.Play();timer.Start();}}
+        }));
+        if(s.UserId==Store.MyId)Add("Зрители",()=>StoryActions.Viewers(s.Id));
+        else
+        {
+            Add("Ответить",()=>StoryActions.Send(s,false));
+            Add("❤️",()=>Actions.Rpc("lm_story_react",("p_id",s.Id),("p_emoji","❤️")));
+        }
+        if(!s.Protected)Add("Поделиться",()=>StoryActions.Send(s,true));
         av.Set(g.Name, g.AvatarUrl, g.Color);
         name.Text = g.UserId == Store.MyId ? "Моя история" : g.Name;
         when.Text = Fmt.ListTime(s.CreatedAt) + (g.UserId == Store.MyId ? " · просмотров: " + s.Views : "");

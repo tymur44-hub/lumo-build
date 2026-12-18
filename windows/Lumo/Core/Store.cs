@@ -58,6 +58,8 @@ public static class Store
         await E2E.Setup(id);
         await LoadChats();
         _ = LoadStories();
+        _ = Lumo.UI.Outbox.Flush();
+        _ = Lumo.UI.People.SyncDnd();
         Realtime.Connect();
         var db = Realtime.Get("lm-db", new JsonArray(
             J.O(("event", "INSERT"), ("schema", "public"), ("table", "lm_messages")),
@@ -70,6 +72,7 @@ public static class Store
         {
             if (E2E.Status == E2E.State.NeedRestore) await E2E.RetryRestore();
             await LoadChats();
+            _ = Lumo.UI.Outbox.Flush();
             if (OpenChatId != null) await LoadMessages(OpenChatId);
         };
         Realtime.OnState = on => NetState?.Invoke(on);
@@ -103,6 +106,7 @@ public static class Store
         while (!t.IsCancellationRequested)
         {
             try { await Task.Delay(45000, t); } catch { return; }
+            _ = Lumo.UI.Outbox.Flush();
             if (WindowActive) { Presence(true); _ = TouchSession(); await Lumo.UI.Vice.Refresh(); }
         }
     }
@@ -138,7 +142,7 @@ public static class Store
     {
         var id = MyId; if (id == null) return;
         var p = (await FetchProfiles(new[] { id })).FirstOrDefault();
-        if (p != null) { Me = p; Profiles[id] = p; MeChanged?.Invoke(); }
+        if (p != null) { Me = p; Profiles[id] = p; Prefs.Set("slot_name", p.Name + " · @" + p.Username); MeChanged?.Invoke(); }
     }
 
     static async Task<List<Profile>> FetchProfiles(IEnumerable<string> ids)
@@ -473,10 +477,13 @@ public static class Store
     static void SetList(string chatId, List<Message> l) { Messages[chatId] = l; MessagesChanged?.Invoke(chatId); }
 
     public static async Task<bool> Send(string chatId, string kind, string? body = null, string? media = null, JsonObject? meta = null,
-        int? replyTo = null, string? forwardedFrom = null, int? pendingId = null)
+        int? replyTo = null, string? forwardedFrom = null, int? pendingId = null, bool replay = false)
     {
         var me = MyId; if (me == null) return false;
         meta ??= new JsonObject();
+        var queueable = !replay && kind=="text" && media==null && body!=null && meta.Count==0 && forwardedFrom==null && pendingId==null && !body.Contains("lumo://live-location/");
+        var nonce=Guid.NewGuid().ToString("N");
+        if(queueable)meta["client_nonce"]=nonce;
         int pid;
         if (pendingId != null) pid = pendingId.Value;
         else { var p = Message.NewPending(chatId, me, kind, body, meta.Clone(), replyTo); pid = p.Id; SetList(chatId, Msgs(chatId).Append(p).ToList()); }
@@ -507,7 +514,13 @@ public static class Store
         catch (Exception e)
         {
             SetList(chatId, Msgs(chatId).Where(x => x.Id != pid).ToList());
-            Say("Не отправлено: " + e.Message);
+            if (queueable && (e is HttpRequestException or TaskCanceledException or ApiError {Status:>=500}) &&
+                Lumo.UI.Outbox.Keep(me,chatId,body!,replyTo,nonce))
+            {
+                Say("Сообщение в очереди · Настройки → Исходящие");
+                return true;
+            }
+            if (!replay) Say("Не отправлено: " + e.Message);
             return false;
         }
     }

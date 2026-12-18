@@ -67,6 +67,7 @@ struct LumoApp: App {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        Notifier.registerActions()
         CrashReporter.shared.start()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
         _ = CallManager.shared
@@ -87,7 +88,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Task { @MainActor in
             // приложение открыто: системное уведомление не показываем совсем —
             // о новом сообщении сообщает собственный баннер Lumo, о звонке — экран звонка
-            if UIApplication.shared.applicationState == .active { completionHandler([]); return }
+            if UIApplication.shared.applicationState == .active {
+                let owner = notification.request.content.userInfo["account"] as? String ?? ""
+                completionHandler(!owner.isEmpty && owner != AppModel.shared.myId ? [.banner, .list, .sound] : [])
+                return
+            }
             let isCall = notification.request.identifier.hasPrefix("call-")
             completionHandler(isCall ? [.banner, .sound, .list] : [.banner, .list])
         }
@@ -98,10 +103,33 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let chat = response.notification.request.content.userInfo["chat"] as? String
         let msg = response.notification.request.content.userInfo["msg"] as? Int
         Task { @MainActor in
+            defer { completionHandler() }
+            let model = AppModel.shared
+            let owner = response.notification.request.content.userInfo["account"] as? String ?? ""
+            if !owner.isEmpty && owner != model.myId {
+                guard CallManager.shared.state == .idle, model.loggedIn else { return }
+                await model.switchAccount(owner)
+                guard owner == model.myId else { return }
+            }
+            if let input = response as? UNTextInputNotificationResponse, response.actionIdentifier == "LUMO_REPLY" {
+                let text = input.userText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let chat, !owner.isEmpty, !text.isEmpty, text.count <= 4000,
+                      !(ExtraStore.shared.hasLock && ExtraStore.shared.locked) else { return }
+                await model.prep(chat)
+                guard owner == model.myId, let c = model.chat(chat), c.canPost else { return }
+                if c.isPrivate, !c.peerBot, let peer = c.peerId {
+                    guard let price = try? await API.shared.rpc("lm_paid_info", ["p_peer": peer]) as? NSNumber,
+                          price.intValue == 0 else { model.say("Подтвердите отправку в чате"); return }
+                }
+                guard owner == model.myId else { return }
+                if await model.send(chatId: chat, kind: "text", body: text), owner == model.myId {
+                    model.markRead(chat)
+                }
+                return
+            }
             // напоминание «Ответить позже» — открыть чат на этом сообщении и сразу ответить
             if let c = chat, let m = msg { AppModel.shared.pendingReply = PendingReply(chat: c, msg: m) }
             if let c = chat { AppModel.shared.open(c) }
-            completionHandler()
         }
     }
 }

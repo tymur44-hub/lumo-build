@@ -1202,10 +1202,7 @@ struct AboutView: View {
                 Image("LaunchLogo").resizable().scaledToFit().frame(width: 96, height: 96).padding(19)
                     .background(Theme.a1.opacity(0.10), in: RoundedRectangle(cornerRadius: 27)).padding(.top, 20)
                 Text("Lumo").font(.system(size: 30, weight: .heavy))
-                BetaBadge()
                 Text(Config.versionLabel).foregroundColor(Theme.muted)
-                Text("Приложение в бета-версии: мы ещё исправляем ошибки. Если что-то работает не так — напишите нам.")
-                    .font(.footnote).multilineTextAlignment(.center).foregroundColor(Theme.muted).padding(.horizontal, 30)
                 Text("Быстрый и красивый мессенджер: переписка, голосовые и видеосообщения, звонки, истории, группы и каналы. Тот же аккаунт работает на сайте и в приложении.")
                     .multilineTextAlignment(.center).foregroundColor(Theme.text).padding(.horizontal, 30)
             }

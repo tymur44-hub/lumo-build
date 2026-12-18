@@ -16,9 +16,10 @@ public sealed class WalletWeb : Grid, IFillPage
     readonly Action? openGifts;
     bool ready;
 
-    public WalletWeb(Action? openGifts = null)
+    bool showPremium;
+    public WalletWeb(Action? openGifts = null, bool premium = false)
     {
-        this.openGifts = openGifts;
+        this.openGifts = openGifts; showPremium = premium;
         Background = T.ChatBg;
         Children.Add(web);
         Loaded += async (_, _) => { if (!ready) await Init(); };
@@ -99,6 +100,7 @@ public sealed class WalletWeb : Grid, IFillPage
                 ["ops"] = ops,
             };
             await web.CoreWebView2.ExecuteScriptAsync("window.lumo && lumo.render(" + data.ToJsonString() + ")");
+            if (showPremium) { showPremium = false; await web.CoreWebView2.ExecuteScriptAsync("premSheet()"); }
         }
         catch (Exception e) { App.Log("wallet push: " + e.Message); try { await web.CoreWebView2.ExecuteScriptAsync("window.lumo && lumo.error(" + JsonValue.Create(e.Message)!.ToJsonString() + ")"); } catch { } }
     }

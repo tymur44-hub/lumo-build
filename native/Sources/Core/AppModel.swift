@@ -118,6 +118,7 @@ final class AppModel: ObservableObject {
     var hidden = Set<Int>()
     @Published var typing: [String: [String: String]] = [:]
     @Published var online: Set<String> = []
+    private var departures: [String: Date] = [:]
     @Published var stories: [StoryGroup] = []
     @Published var storyOpen: String?
     private var storyTask: Task<Void, Never>?
@@ -137,6 +138,64 @@ final class AppModel: ObservableObject {
     private var presenceTimer: Timer?
     private var storiesTimer: Timer?
     private var notified = Set<Int>()
+    private var otherAccountsTask: Task<Void, Never>?
+
+    private func watchOtherAccounts() {
+        otherAccountsTask?.cancel()
+        otherAccountsTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled, let model = self, model.loggedIn, let active = model.myId {
+                for account in Accounts.shared.list where account.id != active {
+                    guard !Task.isCancelled, active == model.myId else { return }
+                    await model.pollInbox(account)
+                }
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+            }
+        }
+    }
+
+    private func pollInbox(_ account: SavedAccount) async {
+        let owner = account.id
+        func valid() -> Bool {
+            !Task.isCancelled && myId != owner && Accounts.shared.list.contains { $0.id == owner }
+        }
+        guard valid(), account.session.userId == owner else { return }
+        var session = account.session
+        let key = "lm_inbox_" + owner
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: key) == nil { defaults.set(Date().timeIntervalSince1970, forKey: key) }
+        let since = defaults.double(forKey: key)
+        if session.expiresAt < Date().timeIntervalSince1970 + 60 {
+            guard let json = try? await API.shared.raw("POST", "/auth/v1/token",
+                query: [URLQueryItem(name: "grant_type", value: "refresh_token")],
+                body: ["refresh_token": session.refreshToken], auth: false) as? JSON,
+                valid(), json.dict("user").str("id") == owner,
+                Accounts.shared.list.first(where: { $0.id == owner })?.session.refreshToken == session.refreshToken,
+                let token = json.str("access_token"), let refresh = json.str("refresh_token") else { return }
+            session = AuthSession(accessToken: token, refreshToken: refresh,
+                                  expiresAt: Date().timeIntervalSince1970 + (json.double("expires_in") ?? 3600), userId: owner)
+            Accounts.shared.saveTokens(session)
+        }
+        let headers = ["Authorization": "Bearer " + session.accessToken]
+        guard let rows = try? await API.shared.raw("POST", "/rest/v1/rpc/lm_chats_v2", body: JSON(), headers: headers, auth: false) as? [JSON],
+              valid() else { return }
+        var newest = since
+        for row in rows {
+            let c = ChatItem(json: row)
+            guard let date = c.lastAt?.timeIntervalSince1970, date > since else { continue }
+            newest = max(newest, date)
+            guard !c.muted, !c.lastDeleted, c.unread > 0, c.lastSender != owner, let mid = c.lastId,
+                  !DNDStore.shared.active, c.lastKind != "call" else { continue }
+            var image: String?
+            if c.lastKind == "image", let media = try? await API.shared.raw("GET", "/rest/v1/lm_messages",
+                query: [URLQueryItem(name: "id", value: "eq." + String(mid)), URLQueryItem(name: "select", value: "media_url")],
+                headers: headers, auth: false) as? [JSON] { image = media.first?.str("media_url") }
+            guard valid() else { return }
+            let title = Notifier.addressed(c.isChannel ? c.displayName : c.lastSenderName ?? c.displayName, account.username, account.name)
+            Notifier.show(id: "m" + String(mid), title: title, body: image == nil ? "Новое сообщение" : "Фото",
+                          chatId: c.id, account: owner, canReply: c.canPost, image: image)
+        }
+        defaults.set(newest, forKey: key)
+    }
     private var cleared: [String: Date] = [:]
     private var replyCache: [Int: Message] = [:]
     private var onlineChannel: Realtime.Channel?
@@ -217,7 +276,7 @@ final class AppModel: ObservableObject {
         if p?.showSeen == false && uid != myId { return "был(а) недавно" }
         if online.contains(uid) { return "в сети" }
         // берём самое свежее время из профиля и из списка чатов
-        let d = [p?.lastSeen, fallback].compactMap { $0 }.max()
+        let d = [p?.lastSeen, fallback, departures[uid]].compactMap { $0 }.max()
         return Fmt.lastSeen(d, show: true)
     }
 
@@ -299,6 +358,7 @@ final class AppModel: ObservableObject {
                 for k in joins.keys { s.insert(k) }
                 for k in leaves.keys where joins[k] == nil {
                     s.remove(k)
+                    self.departures[k] = Date()
                     if var p = self.profiles[k] { p.lastSeen = Date(); self.profiles[k] = p }
                 }
                 self.online = s
@@ -307,6 +367,7 @@ final class AppModel: ObservableObject {
             onlineChannel = oc
         }
         Notifier.askPermission()
+        watchOtherAccounts()
         presence(true)
         Task { await touchSession() }
         Task { await PhoneStore.shared.load(); await PhoneStore.shared.syncIfAllowed() }
@@ -404,7 +465,10 @@ final class AppModel: ObservableObject {
         // снимок старого аккаунта — потом он «перелистнётся», как страница книги
         guard id != myId, !AccountFlip.shared.switching else { return }
         AccountFlip.shared.begin(name: acc.name, avatar: acc.avatar)
-        if loggedIn { await LumoLiveLocation.shared.stopAll(); presence(false); resetAfterLogout() }
+        if loggedIn {
+            if let current = myId { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "lm_inbox_" + current) }
+            await LumoLiveLocation.shared.stopAll(); presence(false); resetAfterLogout()
+        }
         API.shared.restore(acc.session)
         loggedIn = true
         let started = Task { @MainActor in await self.start() }
@@ -473,6 +537,9 @@ final class AppModel: ObservableObject {
     }
 
     func resetAfterLogout() {
+        departures.removeAll()
+        otherAccountsTask?.cancel(); otherAccountsTask = nil
+        notified.removeAll()
         backgroundSince = nil
         AudioPlayer.shared.stop()
         MiniNotePlayer.shared.stop()
@@ -1080,6 +1147,10 @@ final class AppModel: ObservableObject {
         list.sort { a, b in
             if a.pinned != b.pinned { return a.pinned }
             return (a.lastAt ?? .distantPast) > (b.lastAt ?? .distantPast)
+        }
+        let reads = Dictionary(chats.compactMap { c in c.othersReadAt.map { (c.id, $0) } }, uniquingKeysWith: max)
+        for i in list.indices where list[i].isPrivate {
+            if let date = reads[list[i].id], date > (list[i].othersReadAt ?? .distantPast) { list[i].othersReadAt = date }
         }
         chats = list
         if prefetch { publishShareDirectory() }
@@ -2137,6 +2208,12 @@ final class AppModel: ObservableObject {
                 }
             }
         case "lm_members":
+            if type == "UPDATE", let id = rec.str("chat_id"), let peer = rec.str("user_id"), peer != myId,
+               let date = rec.date("last_read_at"),
+               let i = chats.firstIndex(where: { $0.id == id && $0.isPrivate && $0.peerId == peer }),
+               date > (chats[i].othersReadAt ?? .distantPast) {
+                chats[i].othersReadAt = date
+            }
             scheduleReload()
         case "lm_reactions", "lm_reactions_extra":
             let isExtra = table == "lm_reactions_extra"
@@ -2191,24 +2268,22 @@ final class AppModel: ObservableObject {
         if isActive && m.kind != "call" && chat(m.chatId)?.muted != true && !quiet { if urgent { playUrgentSound() } else { playIncomingSound() } }
         let receipt = ["gift", "premium_gift", "lumen_transfer"].contains(m.kind)
         if visible {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                self?.markRead(m.chatId)
-            }
+            markRead(m.chatId)
             if !receipt { return }
         }
         // звонок, который ещё идёт, показывает экран звонка — отдельное уведомление не нужно
         if m.kind == "call" && (m.metaStatus == nil || m.metaStatus == "ended" || m.metaStatus == "rejected") { return }
         guard !notified.contains(m.id) else { return }
         notified.insert(m.id)
-        if quiet { return }
+        guard !quiet, let account = myId else { return }
         Task {
             if chat(m.chatId) == nil { await loadChats() }
             let c = chat(m.chatId)
             if c?.muted == true { return }
             if let sid = m.senderId { _ = await profile(sid) }
+            guard account == myId else { return }
             let senderName = displayName(m.senderId)
-            let title: String
+            var title: String
             var body = m.preview
             if m.kind == "gift" { body = "Вам отправили подарок" }
             if m.kind == "premium_gift" { body = "Вам подарили Lumo Premium" }
@@ -2219,6 +2294,7 @@ final class AppModel: ObservableObject {
             if c?.isPrivate ?? true { title = (urgent ? "Срочно · " : "") + senderName }
             else if c?.isChannel == true { title = c?.displayName ?? "Канал" }
             else { title = c?.displayName ?? "Группа"; body = senderName + ": " + body }
+            title = Notifier.addressed(c?.isChannel == false && c?.isPrivate == false ? senderName : title, me?.username ?? "", me?.name ?? "")
             // Баннер внутри приложения — показываем всегда, пока Lumo открыт, независимо
             // от того, разрешены ли системные уведомления (их могли и не разрешить)
             // пока грузились данные, этот чат могли открыть — тогда баннер не показываем
@@ -2235,6 +2311,8 @@ final class AppModel: ObservableObject {
                 let grp = isGroup ? (name: c?.displayName ?? "Группа", avatar: c?.avatarURL, color: c?.color ?? 0) : nil
                 let chSender = c?.isChannel == true ? (id: m.chatId, name: c?.displayName ?? "Канал", avatar: c?.avatarURL, color: c?.color ?? 0) : nil
                 Notifier.show(id: "m\(m.id)", title: title, body: body, chatId: m.chatId, urgent: urgent,
+                              account: account, canReply: c?.canPost == true && m.kind != "call",
+                              image: m.kind == "image" ? m.mediaURL : nil,
                               sender: chSender ?? snd, group: grp)
             }
         }

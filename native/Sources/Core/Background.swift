@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 import AVFoundation
 import UserNotifications
@@ -12,9 +13,22 @@ enum Notifier {
         }
     }
 
-    /// Уведомление с фото профиля: как в Telegram — фото отправителя вместо значка приложения
-    /// (уведомление о сообщении iOS), а запасной вариант — фото справа в уведомлении.
-    static func show(id: String, title: String, body: String, chatId: String, urgent: Bool = false,
+    static func registerActions() {
+        let reply = UNTextInputNotificationAction(identifier: "LUMO_REPLY", title: "Ответить", options: [.authenticationRequired],
+                                                  textInputButtonTitle: "Отправить", textInputPlaceholder: "Сообщение")
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "LUMO_MESSAGE", actions: [reply], intentIdentifiers: [], options: [])
+        ])
+    }
+
+    static func addressed(_ sender: String, _ username: String, _ name: String) -> String {
+        let handle = username.trimmingCharacters(in: CharacterSet(charactersIn: "@ "))
+        let recipient = handle.isEmpty ? name : "@" + handle
+        return recipient.isEmpty ? sender : sender + " → " + recipient
+    }
+
+    static func show(id rawID: String, title: String, body: String, chatId: String, urgent: Bool = false,
+                     account: String = "", canReply: Bool = false, image: String? = nil,
                      sender: (id: String, name: String, avatar: String?, color: Int)? = nil,
                      group: (name: String, avatar: String?, color: Int)? = nil) {
         let c = UNMutableNotificationContent()
@@ -23,29 +37,28 @@ enum Notifier {
         c.sound = .default
         // срочное — «важное» уведомление: iOS показывает его заметнее и, если разрешено, даже в режиме фокусирования
         if urgent { c.interruptionLevel = .timeSensitive; c.relevanceScore = 1 }
-        c.threadIdentifier = chatId
-        c.userInfo = ["chat": chatId]
-        guard let sender else {
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil)); return
-        }
+        let id = account.isEmpty ? rawID : account + "-" + rawID
+        c.threadIdentifier = account + ":" + chatId
+        if canReply { c.categoryIdentifier = "LUMO_MESSAGE" }
+        c.userInfo = ["chat": chatId, "account": account]
         Task.detached {
+            if let image, let attachment = await photo(image) { c.attachments = [attachment] }
+            guard let sender else {
+                try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: c, trigger: nil))
+                return
+            }
             var content: UNNotificationContent = c
             let face = await avatarPNG(url: sender.avatar, name: sender.name, color: sender.color, key: sender.id)
             let gface = group != nil ? await avatarPNG(url: group!.avatar, name: group!.name, color: group!.color, key: chatId) : nil
-            // запасной вариант: фото справа в уведомлении
-            if let f = gface ?? face, let tmp = copyTemp(f, id: id),
-               let att = try? UNNotificationAttachment(identifier: "avatar", url: tmp, options: [UNNotificationAttachmentOptionsThumbnailHiddenKey: false]) {
-                c.attachments = [att]
-            }
             // уведомление о сообщении: фото отправителя (или группы) вместо значка Lumo
             let person = INPerson(personHandle: INPersonHandle(value: sender.id, type: .unknown), nameComponents: nil,
-                                  displayName: sender.name, image: face.flatMap { try? Data(contentsOf: $0) }.map { INImage(imageData: $0) },
+                                  displayName: title, image: face.flatMap { try? Data(contentsOf: $0) }.map { INImage(imageData: $0) },
                                   contactIdentifier: nil, customIdentifier: sender.id)
             let me = INPerson(personHandle: INPersonHandle(value: "me", type: .unknown), nameComponents: nil, displayName: nil,
                               image: nil, contactIdentifier: nil, customIdentifier: nil, isMe: true)
             let intent = INSendMessageIntent(recipients: group != nil ? [me, person] : [me], outgoingMessageType: .outgoingMessageText,
                                              content: body, speakableGroupName: group.map { INSpeakableString(spokenPhrase: $0.name) },
-                                             conversationIdentifier: chatId, serviceName: nil, sender: person, attachments: nil)
+                                             conversationIdentifier: c.threadIdentifier, serviceName: nil, sender: person, attachments: nil)
             if let g = gface, let d = try? Data(contentsOf: g) { intent.setImage(INImage(imageData: d), forParameterNamed: \.speakableGroupName) }
             let ix = INInteraction(intent: intent, response: nil)
             ix.direction = .incoming
@@ -58,10 +71,24 @@ enum Notifier {
         }
     }
 
-    private static func copyTemp(_ src: URL, id: String) -> URL? {
-        let dst = FileManager.default.temporaryDirectory.appendingPathComponent("ntf-\(id).png")
-        try? FileManager.default.removeItem(at: dst)
-        return (try? FileManager.default.copyItem(at: src, to: dst)) != nil ? dst : nil
+    private static func photo(_ source: String) async -> UNNotificationAttachment? {
+        guard source.hasPrefix(Config.supabaseURL + "/storage/v1/object/"),
+              let url = URL(string: Net.px(source)),
+              let (tmp, response) = try? await Net.session.download(for: URLRequest(url: url, timeoutInterval: 6)),
+              response.mimeType?.hasPrefix("image/") == true,
+              let fileSize = try? tmp.resourceValues(forKeys: [.fileSizeKey]).fileSize, fileSize < 16_000_000,
+              let src = CGImageSourceCreateWithURL(tmp as CFURL, nil),
+              let thumb = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1280
+              ] as CFDictionary),
+              let data = UIImage(cgImage: thumb).jpegData(compressionQuality: 0.86) else { return nil }
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        do {
+            try data.write(to: dest, options: .atomic)
+            return try UNNotificationAttachment(identifier: "photo", url: dest)
+        } catch { try? FileManager.default.removeItem(at: dest); return nil }
     }
 
     /// Круглое фото 256×256 (из кэша, или скачанное, или буква на цветном круге)
@@ -100,11 +127,12 @@ enum Notifier {
         return file
     }
 
-    static func clear(chat: String? = nil) {
+    @MainActor static func clear(chat: String? = nil) {
+        let owner = AppModel.shared.myId ?? ""
         let center = UNUserNotificationCenter.current()
         guard let chat = chat else { center.removeAllDeliveredNotifications(); return }
         center.getDeliveredNotifications { list in
-            let ids = list.filter { ($0.request.content.userInfo["chat"] as? String) == chat }.map { $0.request.identifier }
+            let ids = list.filter { ($0.request.content.userInfo["chat"] as? String) == chat && ($0.request.content.userInfo["account"] as? String ?? owner) == owner }.map { $0.request.identifier }
             center.removeDeliveredNotifications(withIdentifiers: ids)
         }
     }

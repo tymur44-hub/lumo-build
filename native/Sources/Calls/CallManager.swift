@@ -134,7 +134,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         cfg.maximumCallsPerCallGroup = 1
         cfg.maximumCallGroups = 2   // обычный звонок поверх Lumo: можно поставить Lumo на удержание
         cfg.supportedHandleTypes = [.generic]
-        cfg.includesCallsInRecents = false
+        cfg.includesCallsInRecents = true
         provider = CXProvider(configuration: cfg)
         super.init()
         provider.setDelegate(self, queue: nil)
@@ -201,9 +201,24 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     }
 
     /// Подключили/отключили наушники или Bluetooth — переключатель «Динамик» показывает реальное состояние
+    @Published private(set) var routeIcon = "speaker.wave.2.fill"
+    @Published private(set) var routeLabel = "Динамик"
+
     private func routeChanged() {
-        guard state == .active || state == .connecting else { return }
+        guard state == .active || state == .connecting || state == .calling else { return }
         let outs = AVAudioSession.sharedInstance().currentRoute.outputs
+        switch outs.first?.portType {
+        case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE:
+            let pods = outs.first?.portName.localizedCaseInsensitiveContains("AirPods") == true
+            routeIcon = pods ? "airpods" : "wave.3.right.circle.fill"
+            routeLabel = pods ? "AirPods" : "Bluetooth"
+        case .headphones, .usbAudio:
+            routeIcon = "headphones"
+            routeLabel = "Наушники"
+        default:
+            routeIcon = "speaker.wave.2.fill"
+            routeLabel = "Динамик"
+        }
         let onSpeaker = outs.contains { $0.portType == .builtInSpeaker }
         if speaker != onSpeaker && !outs.isEmpty { speaker = onSpeaker }
         updateProximity()
@@ -558,7 +573,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
 
     /// Аудиозвонок у уха — экран гаснет (датчик приближения)
     private func updateProximity() {
-        let on = (state == .calling || state == .connecting || state == .active) && !video && !speaker && !headset
+        let on = (state == .calling || state == .connecting || state == .active) && !video && !speaker && AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType == .builtInReceiver
         if UIDevice.current.isProximityMonitoringEnabled != on { UIDevice.current.isProximityMonitoringEnabled = on }
     }
 
@@ -889,8 +904,14 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     private func applySpeaker() {
         let s = RTCAudioSession.sharedInstance()
         s.lockForConfiguration()
-        try? s.overrideOutputAudioPort(speaker ? .speaker : .none)
+        do { try s.overrideOutputAudioPort(speaker ? .speaker : .none) }
+        catch { AppModel.shared.say("Не удалось переключить аудиовыход") }
         s.unlockForConfiguration()
+        updateProximity()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            self?.routeChanged()
+        }
     }
 
     // MARK: - WebRTC

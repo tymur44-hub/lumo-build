@@ -70,6 +70,8 @@ public sealed class LoginView : Grid
         var phoneLogin = new Button { Content = "Войти по номеру телефона", HorizontalAlignment = HorizontalAlignment.Center };
         phoneLogin.Click += async (_, _) => await PhoneLogin();
         card.Children.Add(phoneLogin);
+        if (Accounts.Others().Any()) card.Children.Add(Actions.Btn("Выбрать аккаунт", async () =>
+            await Actions.Show("Аккаунты", await Accounts.Panel())));
         var pl = new HyperlinkButton { Content = "Политика конфиденциальности", HorizontalAlignment = HorizontalAlignment.Center, FontSize = 12 };
         pl.Click += async (_, _) => await Dialogs.Policy(App.Win);
         card.Children.Add(pl);

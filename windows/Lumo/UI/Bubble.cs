@@ -118,6 +118,7 @@ public sealed class BubbleView : Grid
         }
         if (!string.IsNullOrEmpty(m.ForwardedFrom))
             inner.Children.Add(T.Txt("Переслано от " + m.ForwardedFrom, 12.5, mine ? T.OutMuted : T.A2, lines: 1));
+        if(m.Meta.Get("story") is System.Text.Json.Nodes.JsonObject story) inner.Children.Add(T.Txt(story.Str("mode")=="reply"?"Ответ на историю":"Поделились историей",12,T.A2));
         if (m.ReplyTo is int rid) inner.Children.Add(ReplyQuote(rid));
 
         inner.Children.Add(Content(m, big));
@@ -209,10 +210,14 @@ public sealed class BubbleView : Grid
         var fg = mine ? T.White : T.Text;
         switch (m.Kind)
         {
+            case "capsule": case "capsule_open":
+                return Actions.Btn("Капсула времени",()=>Tools.OpenCapsule(m));
             case "text":
                 if (LocationCard.Make(m) is { } location) return location;
                 if (big) return T.Txt(m.Body ?? "", 44);
-                return RichText(m.Body ?? "", fg);
+                var rich=RichText(m.Body ?? "",fg);
+                if(Tools.Locked(m.ChatId))rich.IsTextSelectionEnabled=false;
+                return rich;
             case "image":
             case "video":
             {

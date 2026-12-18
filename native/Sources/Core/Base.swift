@@ -122,8 +122,9 @@ enum Fmt {
     static func lastSeen(_ d: Date?, show: Bool = true) -> String {
         guard show, let d = d else { return "был(а) недавно" }
         let m = Date().timeIntervalSince(d) / 60
-        if m < 1.5 { return "был(а) только что" }
-        if m < 60 { return "был(а) \(Int(m.rounded())) мин. назад" }
+        if m < 1 { return "был(а) только что" }
+        if m < 2 { return "был(а) минуту назад" }
+        if m < 60 { return "был(а) \(Int(m)) мин. назад" }
         if Calendar.current.isDateInToday(d) { return "был(а) сегодня в " + clock(d) }
         return "был(а) " + day(d).lowercased() + " в " + clock(d)
     }

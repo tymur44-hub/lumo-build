@@ -690,14 +690,16 @@ struct ChatView: View {
                     }
                     // No hard crop: short messages keep their natural size; long messages scroll
                     // independently of the reaction strip and the action menu.
-                    ViewThatFits(in: .vertical) {
-                        menuMessagePreview(m, album: album).fixedSize(horizontal: false, vertical: true)
-                        ScrollView(showsIndicators: true) {
-                            menuMessagePreview(m, album: album).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxHeight: previewHeight)
+                    ScrollView(.vertical, showsIndicators: true) {
+                        menuMessagePreview(m, album: album)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
                     }
-                    .frame(maxHeight: previewHeight)
+                    .id(m.id)
+                    .frame(height: previewHeight)
                     ViewThatFits(in: .vertical) {
                         menuActionCard(m, acts: acts).fixedSize(horizontal: false, vertical: true)
                         ScrollView(showsIndicators: true) {
@@ -1384,7 +1386,13 @@ struct ComposerView: View {
                 }
                 .padding(10)
             } else {
-                if let r = reply ?? editing { context(r) }
+                VStack(spacing: 0) {
+                    if let r = reply ?? editing {
+                        context(r).id(r.id).transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .clipped()
+                .animation(.spring(response: 0.30, dampingFraction: 0.87), value: (reply ?? editing)?.id)
                 HStack(alignment: .bottom, spacing: 6) {
                     if rec.recording {
                         if voiceLocked {

@@ -323,6 +323,8 @@ private struct QRPattern: View, Animatable {
 struct ShareImageItem: Identifiable { let id = UUID(); let item: Any }
 
 struct QRScanScreen: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var scanning = false
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var loginKey: String?
@@ -336,16 +338,26 @@ struct QRScanScreen: View {
                     Spacer()
                     Button { dismiss() } label: {
                         Image(systemName: "xmark").font(.headline).foregroundColor(.white)
-                            .frame(width: 44, height: 44).background(Circle().fill(Color.black.opacity(0.4)))
+                            .frame(width: 44, height: 44).lumoGlass(Circle(), interactive: true)
                     }
                 }
                 .padding(16)
                 Text("Сканирование QR-кода").font(.title3.weight(.heavy)).foregroundColor(.white)
                 Spacer()
-                RoundedRectangle(cornerRadius: 30).stroke(Color.white.opacity(0.92), lineWidth: 3).frame(width: 250, height: 250)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 34).strokeBorder(.white.opacity(0.8), lineWidth: 2)
+                    if !reduceMotion {
+                        Capsule().fill(LinearGradient(colors: [.clear, .cyan, .white, .cyan, .clear], startPoint: .leading, endPoint: .trailing))
+                            .frame(height: 3).shadow(color: .cyan, radius: 7)
+                            .offset(y: scanning ? 102 : -102)
+                            .onAppear { withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) { scanning = true } }
+                    }
+                }.frame(width: 248, height: 248)
+                .background(RoundedRectangle(cornerRadius: 34).strokeBorder(Color.black.opacity(0.35), lineWidth: 6))
                 Spacer()
-                Text("Наведите камеру на QR-код профиля Lumo — или на QR-код входа на экране компьютера")
-                    .font(.subheadline).foregroundColor(.white).multilineTextAlignment(.center).padding(.horizontal, 30).padding(.bottom, 50)
+                Label("Поместите в рамку QR-код профиля или код входа на компьютере", systemImage: "qrcode.viewfinder")
+                    .font(.subheadline.weight(.medium)).foregroundColor(.white).padding(18)
+                    .lumoGlass(RoundedRectangle(cornerRadius: 24)).padding(.horizontal, 24).padding(.bottom, 32)
             }
         }
         .background(Color.black)

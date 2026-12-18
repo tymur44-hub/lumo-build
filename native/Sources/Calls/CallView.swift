@@ -302,8 +302,8 @@ struct CallView: View {
                         }
                         .transition(.scale.combined(with: .opacity))
                     }
-                    roundButton("speaker.wave.2.fill", color: calls.speaker ? .white : Color.white.opacity(0.18),
-                                fg: calls.speaker ? .black : .white, label: "Динамик") { calls.toggleSpeaker() }
+                    roundButton(calls.routeIcon, color: calls.speaker ? .white : Color.white.opacity(0.18),
+                                fg: calls.speaker ? .black : .white, label: calls.routeLabel) { calls.toggleSpeaker() }
                 }
                 Button { calls.endTapped() } label: {
                     Label("Завершить", systemImage: "phone.down.fill")

@@ -7,7 +7,16 @@ namespace Lumo.Core;
 /// <summary>Настройки на компьютере: %LOCALAPPDATA%\Lumo\prefs.json. Секреты шифруются средствами Windows (DPAPI).</summary>
 public static class Prefs
 {
-    public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lumo");
+    public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Lumo");
+    static string ChooseSlot()
+    {
+        try {
+            var id = File.ReadAllText(Path.Combine(Root, "active-slot"));
+            if (Guid.TryParseExact(id, "N", out _)) return Path.Combine(Root, "accounts", id);
+        } catch { }
+        return Root;
+    }
+    public static readonly string Dir = ChooseSlot();
     static readonly string FilePath = Path.Combine(Dir, "prefs.json");
     static JsonObject? data;
     static readonly object gate = new();

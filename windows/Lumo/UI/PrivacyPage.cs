@@ -58,8 +58,7 @@ public static class PrivacyPage
             else if (App.Win != null) await Dialogs.RestoreKeys(App.Win);
         }));
         sec.Children.Add(Sep());
-        sec.Children.Add(Row("", 0xFFFF8A3D, "Двухэтапная защита", "На телефоне", (_, _) =>
-            Plaque.Show("", "Двухэтапная защита", "Пароль для входа включается в приложении Lumo на телефоне: Настройки → Конфиденциальность.")));
+        sec.Children.Add(Row("", 0xFFFF8A3D, "Двухэтапная защита", "Управление паролем", async (_, _) => await Actions.Run(People.Security)));
         sec.Children.Add(Sep());
         sec.Children.Add(Row("", 0xFF5B6CFF, "Блокировка приложения", MainWindow.HasAppLock ? "Включена" : "Код при входе", (_, _) => App.Win?.ShowPinScreen()));
         sp.Children.Add(sec);
