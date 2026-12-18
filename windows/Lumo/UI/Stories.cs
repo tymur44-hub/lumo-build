@@ -12,6 +12,70 @@ public sealed class StoriesStrip : Grid
     readonly StackPanel row = new() { Orientation = Orientation.Horizontal, Spacing = 10, Padding = new Thickness(12, 2, 12, 8) };
     public event Action<int>? Open;
 
+    static bool publishing;
+    public static async Task Publish(MainWindow window)
+    {
+        if (publishing || Store.Demo || Store.MyId is not string me) return;
+        publishing = true;
+        MediaPlayerElement? video = null;
+        try
+        {
+            var picker = new Windows.Storage.Pickers.FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, window.Hwnd);
+            foreach (var type in new[] { ".jpg", ".jpeg", ".png", ".mp4", ".mov" }) picker.FileTypeFilter.Add(type);
+            var file = await picker.PickSingleFileAsync();
+            if (file == null || Store.MyId != me) return;
+            var ext = file.FileType.TrimStart('.').ToLowerInvariant();
+            var isVideo = ext is "mp4" or "mov";
+            var preview = new StackPanel { Spacing = 10 };
+            if (isVideo)
+            {
+                video = new MediaPlayerElement { Height = 290, AreTransportControlsEnabled = true, Stretch = Stretch.Uniform };
+                video.Source = Windows.Media.Core.MediaSource.CreateFromStorageFile(file);
+                preview.Children.Add(video);
+            }
+            else
+            {
+                var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelHeight = 620 };
+                using var input = await file.OpenReadAsync();
+                await image.SetSourceAsync(input);
+                preview.Children.Add(new Image { Source = image, Height = 290, Stretch = Stretch.Uniform });
+            }
+            var caption = new TextBox { PlaceholderText = "Добавить подпись", MaxLength = 500, TextWrapping = TextWrapping.Wrap };
+            preview.Children.Add(caption);
+            var audience = new ComboBox { Header = "Кто увидит историю", HorizontalAlignment = HorizontalAlignment.Stretch };
+            audience.Items.Add("Мои контакты");
+            audience.Items.Add("Близкие друзья");
+            audience.Items.Add("Все");
+            audience.SelectedIndex = 0;
+            preview.Children.Add(audience);
+            var pin = new CheckBox { Content = "Оставить в профиле через 24 часа" };
+            preview.Children.Add(pin);
+            var confirm = new Sheet { Title = "Новая история · 24 часа", Content = preview,
+                PrimaryButtonText = "Опубликовать", CloseButtonText = "Отмена" };
+            if (await confirm.ShowAsync() != ContentDialogResult.Primary || Store.MyId != me) return;
+            if (video != null) video.Source = null;
+            var visibility = audience.SelectedIndex switch { 1 => "close", 2 => "all", _ => "contacts" };
+            var mime = ext switch { "mov" => "video/quicktime", "mp4" => "video/mp4", "png" => "image/png", _ => "image/jpeg" };
+            Store.Say("Загрузка истории…");
+            var bytes = await File.ReadAllBytesAsync(file.Path);
+            if (Store.MyId != me) return;
+            var url = await Api.Upload(bytes, ext, mime);
+            if (Store.MyId != me) return;
+            await Api.Rpc("lm_story_add3", J.O(("p_kind", isVideo ? "video" : "image"), ("p_url", url),
+                ("p_caption", caption.Text.Trim()), ("p_meta", new System.Text.Json.Nodes.JsonObject()), ("p_hours", 24),
+                ("p_aud", visibility), ("p_allow", Array.Empty<string>()), ("p_pinned", pin.IsChecked == true)));
+            Store.Say("История опубликована");
+            await Store.LoadStories();
+        }
+        catch { Store.Say("Не удалось опубликовать историю. Проверьте формат и размер файла"); }
+        finally
+        {
+            if (video != null) video.Source = null;
+            publishing = false;
+        }
+    }
+
     public StoriesStrip()
     {
         Children.Add(new ScrollViewer
@@ -30,6 +94,10 @@ public sealed class StoriesStrip : Grid
         row.Children.Clear();
         var list = Store.Stories;
         Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        row.Children.Add(T.IconButton("\uE710", "Добавить историю", async () =>
+        {
+            if (App.Win is { } window) await Publish(window);
+        }, 42, 18, T.A2));
         for (int i = 0; i < list.Count; i++)
         {
             var g = list[i];

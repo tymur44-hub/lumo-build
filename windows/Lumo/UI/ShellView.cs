@@ -261,6 +261,7 @@ public sealed class ShellView : Grid
         var fl = new MenuFlyout();
         MenuFlyoutItem It(string t, string g, Action a) { var i = new MenuFlyoutItem { Text = t, Icon = new FontIcon { Glyph = g, FontFamily = T.IconFont } }; i.Click += (_, _) => a(); return i; }
         fl.Items.Add(It("Найти человека по юзернейму", "\uE721", () => { search.Focus(FocusState.Programmatic); win.ShowToast("Введите @юзернейм в поиске"); }));
+        fl.Items.Add(It("Новая история", "\uE722", async () => await StoriesStrip.Publish(win)));
         fl.Items.Add(It("Новая группа", "\uE716", async () => { var id = await Dialogs.CreateChat(win, "group"); if (id != null) Open(id); }));
         fl.Items.Add(It("Новый канал", "\uE789", async () => { var id = await Dialogs.CreateChat(win, "channel"); if (id != null) Open(id); }));
         fl.Items.Add(It("Новая папка", "\uE8B7", async () => await Dialogs.EditFolder(win, null)));

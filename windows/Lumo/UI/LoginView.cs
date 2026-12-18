@@ -10,7 +10,7 @@ using QRCoder;
 namespace Lumo.UI;
 
 /// <summary>
-/// Вход только по QR-коду: телефон с Lumo сканирует код (Настройки → Подключить компьютер) и подтверждает вход.
+/// Вход по номеру телефона или QR-коду: телефон с Lumo сканирует код (Настройки → Подключить компьютер) и подтверждает вход.
 /// Протокол тот же, что в веб-версии: канал lm-qr-{ключ}, события scan / cancel / login (token_hash) / ok / fail.
 /// </summary>
 public sealed class LoginView : Grid
@@ -67,13 +67,108 @@ public sealed class LoginView : Grid
         card.Children.Add(status);
         var hint = T.Txt("Нет аккаунта? Зарегистрируйтесь в приложении Lumo на телефоне.", 12.5, T.Muted); hint.HorizontalAlignment = HorizontalAlignment.Center; hint.TextAlignment = TextAlignment.Center;
         card.Children.Add(hint);
+        var phoneLogin = new Button { Content = "Войти по номеру телефона", HorizontalAlignment = HorizontalAlignment.Center };
+        phoneLogin.Click += async (_, _) => await PhoneLogin();
+        card.Children.Add(phoneLogin);
         var pl = new HyperlinkButton { Content = "Политика конфиденциальности", HorizontalAlignment = HorizontalAlignment.Center, FontSize = 12 };
         pl.Click += async (_, _) => await Dialogs.Policy(App.Win);
         card.Children.Add(pl);
-        Children.Add(card);
+        Children.Add(new ScrollViewer { Content = card, VerticalContentAlignment = VerticalAlignment.Center });
 
         Loaded += async (_, _) => { await Task.WhenAny(Net.Pick(), Task.Delay(1900)); Rotate(); };
         Unloaded += (_, _) => Stop();
+    }
+
+    bool enteringPhone, acceptingQr;
+
+    async Task PhoneLogin()
+    {
+        if (enteringPhone || acceptingQr || done) return;
+        enteringPhone = true;
+        Stop();
+        status.Text = "";
+        try
+        {
+            var number = new TextBox { Header = "Номер телефона", PlaceholderText = "+7 900 000-00-00", MaxLength = 20 };
+            var code = new TextBox { Header = "Код из сообщения", MaxLength = 5 };
+            var password = new PasswordBox { Header = "Пароль двухэтапной проверки" };
+            var info = T.Txt("Введите российский номер, привязанный к аккаунту Люмо.", 13, T.Muted);
+            var panel = new StackPanel { Spacing = 12 };
+            panel.Children.Add(info);
+            panel.Children.Add(number);
+            string? phone = null;
+            while (IsLoaded && Api.Session == null)
+            {
+                var sheet = new Sheet { Title = "Вход по номеру", Content = panel,
+                    PrimaryButtonText = phone == null ? "Получить код" : "Войти", CloseButtonText = "Отмена" };
+                if (await sheet.ShowAsync() != ContentDialogResult.Primary) return;
+                // Each sheet owns its panel until its dismissal animation completes.
+                panel.Children.Clear();
+                panel = new StackPanel { Spacing = 12 };
+                panel.Children.Add(info);
+                var digits = new string(number.Text.Where(char.IsAsciiDigit).ToArray());
+                if (digits.Length == 11 && digits[0] is '7' or '8') digits = digits[1..];
+                var sending = phone == null;
+                if (sending && digits.Length != 10)
+                {
+                    info.Text = "Введите 10 цифр после +7";
+                    panel.Children.Add(number);
+                    continue;
+                }
+                var body = J.O(("phone", phone ?? "7" + digits), ("purpose", "auth"));
+                if (!sending)
+                {
+                    panel.Children.Add(code);
+                    if (code.Text.Length != 5 || !code.Text.All(char.IsAsciiDigit))
+                    {
+                        info.Text = "Введите пять цифр кода";
+                        continue;
+                    }
+                    body["code"] = code.Text;
+                    if (password.Password.Length > 0) body["tfa"] = password.Password;
+                }
+                status.Text = sending ? "Запрашиваем код…" : "Проверяем код…";
+                var result = await Api.Raw("POST", "/functions/v1/lumo-phone/" + (sending ? "send" : "verify"), body: body, auth: false);
+                status.Text = "";
+                if (!IsLoaded || Api.Session != null) return;
+                if (result == null) throw new InvalidOperationException();
+                if (result.Str("error") is string error)
+                {
+                    if (error == "bad_code") { info.Text = "Неверный код"; code.Text = ""; continue; }
+                    if (error == "bad_tfa") { info.Text = "Неверный пароль"; password.Password = ""; panel.Children.Add(password); continue; }
+                    status.Text = error switch {
+                        "wait" => "Запросите код через минуту", "too_many" => "Превышен лимит кодов. Попробуйте позже",
+                        "bad_phone" => "Проверьте номер телефона", "expired" or "locked" => "Запросите новый код",
+                        _ => "Вход недоступен. Попробуйте позже или используйте QR-код"
+                    };
+                    return;
+                }
+                if (sending)
+                {
+                    phone = "7" + digits;
+                    info.Text = "Введите код для +" + phone + " из Люмо или сообщения на телефоне.";
+                    panel.Children.Add(code);
+                    continue;
+                }
+                if (result.Bool("need_tfa"))
+                {
+                    info.Text = "Подтвердите вход паролем";
+                    panel.Children.Add(password);
+                    continue;
+                }
+                if (result.Bool("need_name")) { status.Text = "Создайте аккаунт в мобильном приложении"; return; }
+                if (result.Str("token_hash") is not string hash) throw new InvalidOperationException();
+                await Api.SignInWithHash(hash);
+                done = true;
+                return;
+            }
+        }
+        catch { status.Text = "Не удалось войти. Проверьте подключение и повторите попытку"; }
+        finally
+        {
+            enteringPhone = false;
+            if (IsLoaded && !done) Rotate();
+        }
     }
 
     static string NewKey()
@@ -92,7 +187,7 @@ public sealed class LoginView : Grid
     /// <summary>Новый код каждую минуту (как в веб-версии)</summary>
     async void Rotate()
     {
-        if (done || Api.Session != null) return;
+        if (enteringPhone || done || Api.Session != null || !IsLoaded) return;
         Stop();
         var k = NewKey(); key = k;
         scanned.Visibility = Visibility.Collapsed;
@@ -107,6 +202,7 @@ public sealed class LoginView : Grid
             ring.IsActive = false; ring.Visibility = Visibility.Collapsed;
         }
         catch (Exception e) { App.Log("qr: " + e.Message); status.Text = "Не удалось показать QR-код"; }
+        if (key != k || enteringPhone || !IsLoaded) return;
         Realtime.Connect();
         ch = Realtime.Get("lm-qr-" + k);
         ch.OnBroadcast = (ev, p) => { if (ev == "qr") OnMsg(p, k); };
@@ -117,7 +213,7 @@ public sealed class LoginView : Grid
 
     async void OnMsg(JsonObject p, string k)
     {
-        if (k != key || done) return;
+        if (k != key || done || enteringPhone || acceptingQr) return;
         switch (p.Str("t"))
         {
             case "scan":
@@ -138,9 +234,11 @@ public sealed class LoginView : Grid
                 var th = p.Str("th"); if (th == null) return;
                 status.Text = "Входим…";
                 var chan = ch;
+                acceptingQr = true;
                 bool okLogin;
                 try { await Api.SignInWithHash(th); okLogin = true; }
                 catch (Exception e) { App.Log("qr login: " + e.Message); okLogin = false; }
+                acceptingQr = false;
                 if (chan != null) Realtime.Broadcast(chan, "qr", J.O(("t", okLogin ? "ok" : "fail")));
                 if (!okLogin) { status.Text = "Не удалось войти — попробуйте ещё раз"; await Task.Delay(1500); Rotate(); return; }
                 done = true;
