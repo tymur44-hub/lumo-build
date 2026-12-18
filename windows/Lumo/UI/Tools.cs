@@ -86,7 +86,7 @@ static class Tools
                 }));
             panel.Children.Add(item);
         }
-        if(panel.Children.Count==0)panel.Children.Add(T.Txt("Здесь пока пусто",14,T.Muted));
+        if(panel.Children.Count==0)panel.Children.Add(T.Txt(UiLanguage.Tr("Здесь пока пусто"),14,T.Muted));
         return panel;
     }
 
@@ -149,7 +149,7 @@ static class Tools
         }
         await Load();
         var input=new TextBox{PlaceholderText="Комментарий",MaxLength=4000,AcceptsReturn=true};
-        await Show("Комментарии",Stack(list,input,Btn("Опубликовать",async()=>{
+        await Show("Комментарии",Stack(list,input,Btn(UiLanguage.Tr("Опубликовать"),async()=>{
             if(input.Text.Trim().Length==0)return;
             await Rpc("lm_comment_add",("p_post",m.Id),("p_body",input.Text.Trim()));
             input.Text="";await Load();
@@ -180,7 +180,7 @@ static class Tools
     public static async Task Manage(ChatItem c)
     {
         var p=Stack();
-        p.Children.Add(Btn("Обои чата",()=>WallLayer.Configure(c.Id)));
+        p.Children.Add(Btn(UiLanguage.Tr("Обои чата"),()=>WallLayer.Configure(c.Id)));
         if(c.IsPrivate&&!c.PeerBot&&!c.IsSaved)p.Children.Add(Btn("Включить огонёк",async()=>await Save("lm_streak_enable",("p_chat",c.Id))));
         if(c.IsPrivate||c.IsAdmin){
             var ttl=Choice("Автоудаление новых сообщений","Выключено","Через час","Через сутки","Через неделю","Через месяц");
@@ -190,7 +190,7 @@ static class Tools
                     await Save("lm_set_chat_ttl",("p_chat",c.Id),("p_seconds",new[]{0,3600,86400,604800,2592000}[ttl.SelectedIndex]));
             }));
         }
-        if(c.IsChannel&&c.IsAdmin)p.Children.Add(Btn("Статистика канала",()=>Stats(c)));
+        if(c.IsChannel&&c.IsAdmin)p.Children.Add(Btn(UiLanguage.Tr("Статистика канала"),()=>Stats(c)));
         if(c.IsAdmin&&!c.IsPrivate){
             var allowed=new TextBox{Header="Разрешённые реакции через пробел",PlaceholderText="Пусто · все реакции"};
             p.Children.Add(allowed);

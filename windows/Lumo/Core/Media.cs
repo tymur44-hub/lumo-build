@@ -55,7 +55,9 @@ public static class Media
                     using var r = await Api.Http.GetAsync(Net.Px(list[i]) ?? list[i], HttpCompletionOption.ResponseHeadersRead);
                     r.EnsureSuccessStatusCode();
                     await using var ins = await r.Content.ReadAsStreamAsync();
+                    var before=os.Position;
                     await ins.CopyToAsync(os);
+                    Prefs.Set("download_bytes",Prefs.GetLong("download_bytes")+os.Position-before);
                     progress?.Report((i + 1.0) / list.Count);
                 }
             }

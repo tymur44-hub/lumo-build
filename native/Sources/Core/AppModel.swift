@@ -191,8 +191,15 @@ final class AppModel: ObservableObject {
                 headers: headers, auth: false) as? [JSON] { image = media.first?.str("media_url") }
             guard valid() else { return }
             let title = Notifier.addressed(c.isChannel ? c.displayName : c.lastSenderName ?? c.displayName, account.username, account.name)
-            Notifier.show(id: "m" + String(mid), title: title, body: image == nil ? "Новое сообщение" : "Фото",
-                          chatId: c.id, account: owner, canReply: c.canPost, image: image)
+            let summary = c.lastKind == "image" ? "Фото" : "Новое сообщение"
+            if isActive {
+                playIncomingSound()
+                showBanner(IncomingBanner(id: owner + "-" + String(mid), chatId: c.id, title: title,
+                                           body: summary, avatarURL: c.displayAvatar, color: c.displayColor, account: owner))
+            } else {
+                Notifier.show(id: "m" + String(mid), title: title, body: summary,
+                              chatId: c.id, account: owner, canReply: c.canPost, image: image)
+            }
         }
         defaults.set(newest, forKey: key)
     }
@@ -537,6 +544,7 @@ final class AppModel: ObservableObject {
     }
 
     func resetAfterLogout() {
+        bannerTask?.cancel(); banner = nil
         departures.removeAll()
         otherAccountsTask?.cancel(); otherAccountsTask = nil
         notified.removeAll()
@@ -2301,7 +2309,7 @@ final class AppModel: ObservableObject {
             if self.isActive && (receipt || (self.peekRequest?.chatId != m.chatId && self.openChatId != m.chatId && self.path.last != m.chatId)) {
                 let av = (c?.isPrivate ?? true) ? c?.peerAvatar : c?.avatarURL
                 let col = (c?.isPrivate ?? true) ? (c?.peerColor ?? 0) : (c?.color ?? 0)
-                self.showBanner(IncomingBanner(id: "m\(m.id)", chatId: m.chatId, title: title, body: body, avatarURL: av, color: col))
+                self.showBanner(IncomingBanner(id: "m\(m.id)", chatId: m.chatId, title: title, body: body, avatarURL: av, color: col, account: account))
             }
             // системное уведомление — только когда приложение свёрнуто
             if !self.isActive {
@@ -2327,6 +2335,7 @@ struct IncomingBanner: Identifiable, Equatable {
     let body: String
     let avatarURL: String?
     let color: Int
+    var account: String? = nil
 }
 
 extension AppModel {

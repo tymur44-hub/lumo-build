@@ -9,7 +9,7 @@ internal static class StoryEditor
     internal static async Task Open(string owner)
     {
         var web=new WebView2{Height=510};
-        var sheet=new Sheet{Title="Редактор истории",Content=web,Width=740,CloseButtonText="Отмена"};
+        var sheet=new Sheet{Title="Редактор истории",Content=web,Width=740,CloseButtonText=UiLanguage.Tr("Отмена")};
         var name=Path.Combine(AppContext.BaseDirectory,"Assets","story-editor.html");
         var html=await File.ReadAllTextAsync(name);
         using var buffer=new MemoryStream();

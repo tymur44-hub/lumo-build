@@ -87,7 +87,7 @@ enum Notifier {
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
         do {
             try data.write(to: dest, options: .atomic)
-            return try UNNotificationAttachment(identifier: "photo", url: dest)
+            return try UNNotificationAttachment(identifier: "photo", url: dest, options: nil)
         } catch { try? FileManager.default.removeItem(at: dest); return nil }
     }
 

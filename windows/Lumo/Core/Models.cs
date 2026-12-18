@@ -79,15 +79,16 @@ public record ChatItem(
     string? PeerId, string? PeerName, string? PeerUsername, string? PeerAvatar, int PeerColor, DateTimeOffset? PeerLastSeen,
     string? Role, bool Muted, bool Pinned, DateTimeOffset? LastReadAt, int MembersCount, int? LastId, string? LastKind, string? LastBody,
     string? LastSender, string? LastSenderName, DateTimeOffset? LastAt, bool LastDeleted, int Unread, DateTimeOffset? OthersReadAt,
-    int? PinnedMessageId, string? Description, string? Username, bool PeerBot, bool PeerPremium, bool PeerVerified)
+    int? PinnedMessageId, string? Description, string? Username, bool PeerBot, bool PeerPremium, bool PeerVerified, bool IsPublic=false)
 {
     public bool IsPrivate => Type == "private";
-    public bool IsChannel => Type == "channel";
+    public bool IsSystem => Type=="channel" && Title=="Lumo" && Description=="Системное уведомление Lumo" && PeerVerified && !IsPublic;
+    public bool IsChannel => Type == "channel" && !IsSystem;
     public bool IsSaved => IsPrivate && PeerId == null;
     public string DisplayName => IsPrivate ? (PeerId == null ? "Избранное" : PeerName ?? PeerUsername ?? "Пользователь") : Title ?? (IsChannel ? "Канал" : "Группа");
     public string? DisplayAvatar => IsPrivate ? PeerAvatar : AvatarUrl;
     public int DisplayColor => IsPrivate ? PeerColor : Color;
-    public bool CanPost => !IsChannel || Role is "owner" or "admin";
+    public bool CanPost => !IsSystem && (!IsChannel || Role is "owner" or "admin");
     public bool IsAdmin => Role is "owner" or "admin";
 
     public string Preview(string? myId, string? decrypted = null)
@@ -106,7 +107,7 @@ public record ChatItem(
         j.Str("role"), j.Bool("muted"), j.Bool("pinned"), j.Date("last_read_at"), j.Int("members_count") ?? 0, j.Int("last_id"), j.Str("last_kind"),
         j.Str("last_body"), j.Str("last_sender"), j.Str("last_sender_name"), j.Date("last_at"), j.Bool("last_deleted"), j.Int("unread") ?? 0,
         j.Date("others_read_at"), j.Int("pinned_message_id"), j.Str("description"), j.Str("username"),
-        j.Bool("peer_bot"), j.Bool("peer_premium"), j.Bool("peer_verified"));
+        j.Bool("peer_bot"), j.Bool("peer_premium"), j.Bool("peer_verified"), j.Bool("is_public"));
 }
 
 public record Message(

@@ -6,13 +6,18 @@ namespace Lumo.UI;
 
 internal static class Preview
 {
-    internal static async Task<bool> AllowSend(string chat,string text)
+    internal static async Task<bool> AllowSend(string chat,string text,Func<bool>? queue=null)
     {
         if(Store.Demo || Store.Chat(chat) is not { IsPrivate:true, PeerBot:false, PeerId:string peer })return true;
         try
         {
             var price=(await Rpc("lm_paid_info",("p_peer",peer)))?.GetValue<int>()??0;
             return price<=0 || await Ask("Платное сообщение",T.Txt($"Стоимость отправки — {price*((text.Length+3999)/4000)} люм."),"Отправить");
+        }
+        catch (Exception e) when(e is HttpRequestException or TaskCanceledException or ApiError {Status:>=500})
+        {
+            Store.Say(queue?.Invoke()==true?"Сообщение в очереди. Платные сообщения автоматически не отправляются":"Нет связи. Повторите отправку позже");
+            return false;
         }
         catch { Store.Say("Не удалось проверить стоимость отправки"); return false; }
     }
@@ -36,7 +41,7 @@ internal static class Preview
         {
             var input=new TextBox{PlaceholderText="Быстрый ответ",MaxLength=4000};
             page.Children.Add(input);
-            page.Children.Add(Btn("Ответить",async()=>{
+            page.Children.Add(Btn(UiLanguage.Tr("Ответить"),async()=>{
                 var text=input.Text.Trim();
                 if(text.Length>0 && await AllowSend(id,text) && await Store.Send(id,"text",text) && input.Text.Trim()==text)input.Text="";
             }));

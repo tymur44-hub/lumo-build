@@ -46,7 +46,7 @@ static class Outbox
                 if(Store.MyId!=user||!File.Exists(path))return;
                 if(sent.Count==0){
                     if(chat.IsPrivate&&chat.PeerId is string peer && !chat.PeerBot && peer!=user &&
-                        (await Rpc("lm_paid_info",("p_peer",peer)))?.GetValue<int>()>0)continue;
+                        (await Rpc("lm_paid_info",("p_peer",peer)))?.GetValue<int>()!=0)continue;
                     if(Store.MyId!=user||!File.Exists(path))return;
                     if(!await Store.Send(id,"text",text,meta:J.O(("client_nonce",nonce)),replyTo:entry.Int("reply"),replay:true))return;
                 }

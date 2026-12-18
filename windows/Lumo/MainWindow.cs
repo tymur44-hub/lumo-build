@@ -16,7 +16,7 @@ public sealed class MainWindow : Window
     readonly Grid host = new();
     readonly Grid layer = new() { Visibility = Visibility.Collapsed };
     readonly Grid callLayer = new();
-    bool callCompact;
+    bool callCompact,windowFocused;
     Button? restoreCall;
     void Compact(bool on)
     {
@@ -25,7 +25,9 @@ public sealed class MainWindow : Window
             if(on){
                 if(pinLayer!=null||CallHost.I?.State!="active")return;
                 callCompact=true;
+                if(AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p && p.State==Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)p.Restore(false);
                 AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.CompactOverlay);
+                Store.WindowActive=false;
                 host.Visibility=Visibility.Collapsed;
                 CallHost.I.Expand();
                 restoreCall=T.IconButton("\uE740","Вернуться в Люмо",()=>Compact(false),38,17,T.White);
@@ -40,6 +42,7 @@ public sealed class MainWindow : Window
                 restoreCall=null;
                 host.Visibility=pinLayer==null?Visibility.Visible:Visibility.Collapsed;
                 AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.Default);
+                Store.WindowActive=windowFocused;
             }
         }catch(Exception e){App.Log("Compact overlay: "+e.Message);if(callCompact)Compact(false);}
     }
@@ -145,7 +148,8 @@ public sealed class MainWindow : Window
         };
         Activated += (_, e) =>
         {
-            Store.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            windowFocused=e.WindowActivationState!=WindowActivationState.Deactivated;
+            Store.WindowActive=windowFocused && !callCompact;
             if (!Store.WindowActive) {
                 inactiveAt ??= DateTimeOffset.UtcNow;
                 if(calls.State=="active" && !callCompact) DispatcherQueue.TryEnqueue(()=>{if(!Store.WindowActive)Compact(true);});
@@ -415,11 +419,13 @@ public sealed class MainWindow : Window
 
     public void CloseChatView() => shell?.CloseChat();
 
+    public Task OpenStory(int id)=>shell?.OpenStory(id)??Task.CompletedTask;
     public void OpenMessage(string chatId, int? id) => shell?.OpenMessage(chatId,id);
     public void OpenChat(string chatId) { if (chatId != "call") shell?.Open(chatId); }
 
     public void BringToFront()
     {
+        Compact(false);
         try { if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p && p.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized) p.Restore(); } catch { }
         Activate();
     }

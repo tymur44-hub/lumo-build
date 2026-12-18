@@ -54,6 +54,7 @@ public sealed partial class SettingsPage : Grid
                 new("privacy", "\uE72E", 0xFF649DE6, "Конфиденциальность", "Время захода, звонки, блокировки", PrivacyPage.Make),
                 new("data", "\uE8B7", 0xFF61BEA2, "Данные и память", "Кэш файлов на этом компьютере", DataPanel),
                 new("devices", "\uE7F8", 0xFFE9AD68, "Устройства", "Активные сеансы", Dialogs.DevicesPanel),
+                new("language","\uE774",0xFFA08BDE,"Язык","",()=>UiLanguage.Panel(shell)),
             },
             new Item[] {
                 new("saved", "\uE734", 0xFF729BE5, "Избранное", "Заметки и сохранённые сообщения", null, OpenSaved),
@@ -208,7 +209,7 @@ public sealed partial class SettingsPage : Grid
             var ic = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(10), Background = T.B(it.Color), Child = T.Icon(it.Glyph, 15, T.White) };
             g.Children.Add(ic);
             var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            tx.Children.Add(T.Txt(it.Title, 14, it.Key == "logout" ? T.Danger : T.Text, bold: true, lines: 1));
+            tx.Children.Add(T.Txt(UiLanguage.Tr(it.Title), 14, it.Key == "logout" ? T.Danger : T.Text, bold: true, lines: 1));
             if (it.Sub.Length > 0) ToolTipService.SetToolTip(g, it.Sub);
             Grid.SetColumn(tx, 1); g.Children.Add(tx);
             if (it.Page != null) { var ch = T.Icon("", 11, T.Muted); ch.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ch, 2); g.Children.Add(ch); }
@@ -230,7 +231,7 @@ public sealed partial class SettingsPage : Grid
         if (current == key && detailOpen) return;
         current = key;
         foreach (var (k, r) in rows) r.Background = k == key ? T.Selected : T.Transparent;
-        pageTitle.Text = p.Title;
+        pageTitle.Text = UiLanguage.Tr(p.Title);
         var wasOpen = detailOpen;
         body.Children.Clear();
         body.Children.Add(new ProgressRing { IsActive = true, Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(32, 20, 0, 0) });
@@ -267,10 +268,10 @@ public sealed partial class SettingsPage : Grid
     {
         var me = Store.Me!;
         var sp = new StackPanel { Spacing = 12 };
-        var first = new TextBox { Header = "Имя", Text = me.FirstName };
-        var last = new TextBox { Header = "Фамилия", Text = me.LastName };
-        var user = new TextBox { Header = "Юзернейм", Text = me.Username };
-        var bio = new TextBox { Header = "О себе", Text = me.Bio, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, MaxLength = 140 };
+        var first = new TextBox { Header = UiLanguage.Tr("Имя"), Text = me.FirstName };
+        var last = new TextBox { Header = UiLanguage.Tr("Фамилия"), Text = me.LastName };
+        var user = new TextBox { Header = UiLanguage.Tr("Юзернейм"), Text = me.Username };
+        var bio = new TextBox { Header = UiLanguage.Tr("О себе"), Text = me.Bio, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, MaxLength = 140 };
         sp.Children.Add(Pill("\uE722", "Изменить фото", ChangePhoto));
         sp.Children.Add(first); sp.Children.Add(last); sp.Children.Add(user); sp.Children.Add(bio);
         sp.Children.Add(T.Txt("Юзернейм — 5–32 символа: латиница, цифры и «_». По нему вас найдут в поиске.", 12, T.Muted));
@@ -296,6 +297,12 @@ public sealed partial class SettingsPage : Grid
         var sp = new StackPanel { Spacing = 12 };
         long size = 0; int files = 0;
         try { foreach (var f in new DirectoryInfo(Media.CacheDir).EnumerateFiles("*", SearchOption.AllDirectories)) { size += f.Length; files++; } } catch { }
+        foreach(var (key,label) in new[]{("auto_images","Загружать фото в переписке"),("auto_video","Загружать превью видео")}){
+            var toggle=new ToggleSwitch{Header=label,IsOn=Prefs.GetBool(key,true)};
+            toggle.Toggled+=(_,_)=>Prefs.Set(key,toggle.IsOn);
+            sp.Children.Add(toggle);
+        }
+        sp.Children.Add(T.Txt("Загружено файлов · "+Fmt.Size(Prefs.GetLong("download_bytes"))+"    Отправлено · "+Fmt.Size(Prefs.GetLong("upload_bytes")),13,T.Muted));
         var card = new Border { Background = T.Panel2, CornerRadius = new CornerRadius(14), Padding = new Thickness(16) };
         var cs = new StackPanel { Spacing = 4 };
         cs.Children.Add(T.Txt("Кэш на этом компьютере", 13, T.Muted));

@@ -98,9 +98,9 @@ public sealed class LoginView : Grid
             var panel = new StackPanel { Spacing = 12 };
             panel.Children.Add(info);
             panel.Children.Add(number);
-            var first=new TextBox{Header="Имя",MaxLength=50};
-            var last=new TextBox{Header="Фамилия",MaxLength=50};
-            var handle=new TextBox{Header="Имя пользователя",MaxLength=32};
+            var first=new TextBox{Header=UiLanguage.Tr("Имя"),MaxLength=50};
+            var last=new TextBox{Header=UiLanguage.Tr("Фамилия"),MaxLength=50};
+            var handle=new TextBox{Header=UiLanguage.Tr("Имя пользователя"),MaxLength=32};
             bool registering=false,second=false;
             void Registration(StackPanel target){
                 registering=true;
@@ -111,7 +111,7 @@ public sealed class LoginView : Grid
             {
                 var sheet = new Sheet { Title = "Вход по номеру", Content = panel,
                     PrimaryButtonText = phone == null ? "Получить код" : registering ? "Создать аккаунт" : "Войти",
-                    SecondaryButtonText=second?"Забыли пароль?":"", CloseButtonText = "Отмена",Width=540 };
+                    SecondaryButtonText=second?"Забыли пароль?":"", CloseButtonText = UiLanguage.Tr("Отмена"),Width=540 };
                 var answer=await sheet.ShowAsync();
                 if(answer==ContentDialogResult.None)return;
                 var reset=answer==ContentDialogResult.Secondary;

@@ -29,7 +29,7 @@ public sealed class ChatView : Grid
     readonly Dictionary<int, BubbleView> bubbles = new();
     readonly TextBox input = new()
     {
-        PlaceholderText = "Сообщение", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 200, MinHeight = 40,
+        PlaceholderText = UiLanguage.Tr("Сообщение"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 200, MinHeight = 40,
         CornerRadius = new CornerRadius(20), Padding = new Thickness(14, 9, 14, 9), VerticalAlignment = VerticalAlignment.Center,
     };
     readonly Border replyBar = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(16, 8, 10, 8), Background = T.Panel, BorderBrush = T.Line, BorderThickness = new Thickness(0, 1, 0, 0) };
@@ -103,7 +103,7 @@ public sealed class ChatView : Grid
         pg.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         pg.Children.Add(new Border { Background = T.Accent, CornerRadius = new CornerRadius(2) });
         var ps = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Background = T.Transparent };
-        ps.Children.Add(T.Txt("Закреплённое сообщение", 12, T.A2, bold: true));
+        ps.Children.Add(T.Txt(UiLanguage.Tr("Закреплённое сообщение"), 12, T.A2, bold: true));
         ps.Children.Add(pinText);
         ps.Tapped += (_, _) => { if (Store.Chat(ChatId)?.PinnedMessageId is int id) JumpTo(id); };
         Grid.SetColumn(ps, 1); pg.Children.Add(ps);
@@ -186,6 +186,16 @@ public sealed class ChatView : Grid
             }
             options.Items.Add(Item("Отправить позже","\uE823",async()=>await Actions.Run(()=>Plan(false))));
             options.Items.Add(Item("Капсула времени","\uE916",async()=>await Actions.Run(()=>Plan(true))));
+            var effects=new MenuFlyoutSubItem{Text="Отправить с эффектом",Icon=Fi("\uE734")};
+            foreach(var emoji in MessageEffects.All){
+                var effect=new MenuFlyoutItem{Text=emoji+(Store.Me?.Premium==true?"":"  · Premium")};
+                effect.Click+=(_,_)=>{
+                    if(Store.Me?.Premium==true && editing==null)SendText(emoji);
+                    else if(Store.Me?.Premium!=true)Store.Say("Эффекты доступны с Premium");
+                };
+                effects.Items.Add(effect);
+            }
+            options.Items.Add(effects);
             options.ShowAt(send);
         };
         send.Click += (_, _) => OnSendButton();
@@ -341,6 +351,7 @@ public sealed class ChatView : Grid
     void OnTyping(string id) { if (id == ChatId) Header(); }
     void OnReaction(int id) { if (bubbles.TryGetValue(id, out var b)) b.UpdateReactions(); }
 
+    int lastEffect;
     void OnMessages(string id)
     {
         if (id != ChatId) return;
@@ -349,6 +360,12 @@ public sealed class ChatView : Grid
         var lastMine = list.LastOrDefault()?.SenderId == Store.MyId;
         Render();
         if (atBottom || lastMine) ScrollBottom(true);
+        if(Store.WindowActive && (atBottom||lastMine) && list.LastOrDefault() is { Id: >0 } item &&
+           item.Id!=lastEffect && item.Meta.Str("fx") is string emoji && MessageEffects.All.Contains(emoji) &&
+           Math.Abs((DateTimeOffset.UtcNow-item.CreatedAt).TotalSeconds)<15){
+            lastEffect=item.Id;
+            MessageEffects.Display(this,emoji);
+        }
         if (Store.WindowActive) Store.MarkRead(ChatId);
     }
 
@@ -485,8 +502,10 @@ public sealed class ChatView : Grid
         }
     }
 
-    async void SendText()
+    bool checking;
+    async void SendText(string? effect=null)
     {
+        if(checking || Store.Chat(ChatId)?.CanPost!=true)return;
         var text = input.Text.Trim();
         if (text.Length == 0) return;
         if (editing != null)
@@ -496,14 +515,22 @@ public sealed class ChatView : Grid
             return;
         }
         var r = replyTo?.Id;
-        if(!await Preview.AllowSend(ChatId,text))return;
-        if(input.Text.Trim()!=text)return;
+        checking=true;
+        try{
+            if(!await Preview.AllowSend(ChatId,text,()=>{
+                if(input.Text.Trim()!=text || r!=replyTo?.Id || editing!=null || Store.MyId is not string user || text.Length>4000 || effect!=null)return false;
+                if(!Outbox.Keep(user,ChatId,text,r,Guid.NewGuid().ToString("N")))return false;
+                input.Text="";CancelReply();
+                return true;
+            }))return;
+        }finally{checking=false;}
+        if(input.Text.Trim()!=text || r!=replyTo?.Id || editing!=null || !IsLoaded)return;
         input.Text = "";
         CancelReply();
         Store.UserTyping(ChatId, "stop");
         // длинный текст — частями по 4000 символов
         for (int i = 0; i < text.Length; i += 4000)
-            if(!await Store.Send(ChatId, "text", text.Substring(i, Math.Min(4000, text.Length - i)), replyTo: i == 0 ? r : null)){input.Text=text[i..]+input.Text;break;}
+            if(!await Store.Send(ChatId, "text", text.Substring(i, Math.Min(4000, text.Length - i)), meta:i==0 && effect!=null?J.O(("fx",effect)):null,replyTo: i == 0 ? r : null)){input.Text=text[i..]+input.Text;break;}
     }
 
     // ----- голосовые и кружки -----
@@ -585,6 +612,20 @@ public sealed class ChatView : Grid
         try { File.Delete(path); } catch { }
     }
 
+    int replyAnimation;
+    async void AnimateReply(bool show)
+    {
+        if(!show && replyBar.Visibility==Visibility.Collapsed)return;
+        var ticket=++replyAnimation;
+        if(replyBar.Visibility==Visibility.Collapsed){replyBar.Opacity=0;replyBar.Visibility=Visibility.Visible;}
+        replyBar.OpacityTransition=new ScalarTransition{Duration=TimeSpan.FromMilliseconds(165)};
+        replyBar.Opacity=show?1:0;
+        replyBar.IsHitTestVisible=show;
+        if(show)return;
+        await Task.Delay(170);
+        if(ticket==replyAnimation)replyBar.Visibility=Visibility.Collapsed;
+    }
+
     public void Reply(Message m)
     {
         if (m.Id <= 0 || Store.Chat(ChatId)?.CanPost != true) return;
@@ -592,7 +633,7 @@ public sealed class ChatView : Grid
         replyIcon.Glyph = "\uE97A";
         replyTitle.Text = "Ответ: " + Store.DisplayName(m.SenderId);
         replyText.Text = m.Preview.Replace('\n', ' ');
-        replyBar.Visibility = Visibility.Visible;
+        AnimateReply(true);
         input.Focus(FocusState.Programmatic);
     }
 
@@ -602,7 +643,7 @@ public sealed class ChatView : Grid
         replyIcon.Glyph = "\uE70F";
         replyTitle.Text = "Изменение сообщения";
         replyText.Text = m.Preview.Replace('\n', ' ');
-        replyBar.Visibility = Visibility.Visible;
+        AnimateReply(true);
         input.Text = m.Body ?? "";
         input.SelectionStart = input.Text.Length;
         input.Focus(FocusState.Programmatic);
@@ -612,7 +653,7 @@ public sealed class ChatView : Grid
     {
         if (editing != null) input.Text = "";
         replyTo = null; editing = null;
-        replyBar.Visibility = Visibility.Collapsed;
+        AnimateReply(false);
         SendMode();
     }
 
@@ -681,6 +722,10 @@ public sealed class ChatView : Grid
         var c = Store.Chat(ChatId);
         var mine = m.SenderId == Store.MyId;
         var fl = new MenuFlyout();
+        if(c?.IsSystem==true){
+            fl.Items.Add(Item("Напомнить","\uEA8F",async()=>await Actions.Run(()=>Tools.Remind(m))));
+            fl.ShowAt(target,new FlyoutShowOptions{Position=at});return;
+        }
         if (m.Id > 0)
         {
             var rx = new MenuFlyoutSubItem { Text = "Реакция", Icon = Fi("\uE76E") };
@@ -692,7 +737,7 @@ public sealed class ChatView : Grid
                 rx.Items.Add(it);
             }
             fl.Items.Add(rx);
-            if (c?.CanPost == true) fl.Items.Add(Item("Ответить", "\uE97A", () => Reply(m)));
+            if (c?.CanPost == true) fl.Items.Add(Item(UiLanguage.Tr("Ответить"), "\uE97A", () => Reply(m)));
         }
         if(m.Id>0 && !m.Deleted)
         {
@@ -701,9 +746,10 @@ public sealed class ChatView : Grid
                 Add("Перевести","\uE8C1",async()=>{
                     var lang=Actions.Choice("Язык перевода","Русский","Английский","Немецкий","Испанский","Французский");
                     if(!await Actions.Ask("Яндекс Переводчик",Actions.Stack(T.Txt("Текст этого сообщения будет передан Яндексу и может сохраниться в истории браузера."),lang),"Перевести"))return;
-                    var target=new[]{"ru","en","de","es","fr"}[lang.SelectedIndex];
-                    Browser.Open(new Uri("https://translate.yandex.ru/?lang="+target+"&text="+Uri.EscapeDataString(original)));
+                    var targetLang=new[]{"ru","en","de","es","fr"}[lang.SelectedIndex];
+                    Browser.Open(new Uri("https://translate.yandex.ru/?lang="+targetLang+"&text="+Uri.EscapeDataString(original)));
                 });
+            if(m.Kind is "voice" or "video_note")Add("Расшифровать речь","\uE720",()=>Transcript.Read(m));
             Add("Напомнить","\uEA8F",()=>Tools.Remind(m));
             if(mine||c?.IsChannel==true) Add(c?.IsChannel==true?"Просмотры":"Кто прочитал","\uE890",()=>Tools.Readers(m));
             if(!mine)Add("Пожаловаться","\uE7BA",()=>Tools.Report(m));
@@ -718,15 +764,15 @@ public sealed class ChatView : Grid
             fl.Items.Add(Item("Сохранить в «Загрузки»", "\uE896", async () => await SaveMedia(m)));
         if (m.Id > 0)
         {
-            if(!Tools.Locked(ChatId)) fl.Items.Add(Item("Переслать", "\uE72A", async () => await Dialogs.Forward(win, new List<Message> { m })));
+            if(!Tools.Locked(ChatId)) fl.Items.Add(Item(UiLanguage.Tr("Переслать"), "\uE72A", async () => await Dialogs.Forward(win, new List<Message> { m })));
             if (c != null && (c.IsPrivate || c.IsAdmin))
                 fl.Items.Add(Item(c.PinnedMessageId == m.Id ? "Открепить" : "Закрепить", "\uE718", async () => await Store.Pin(c.PinnedMessageId == m.Id ? null : m, ChatId)));
-            if (mine && m.Kind == "text" && m.Body != E2E.LOCKED) fl.Items.Add(Item("Изменить", "\uE70F", () => Edit(m)));
+            if (mine && m.Kind == "text" && m.Body != E2E.LOCKED) fl.Items.Add(Item(UiLanguage.Tr("Изменить"), "\uE70F", () => Edit(m)));
             if (m.Enc && c?.PeerId != null)
                 fl.Items.Add(Item("Запросить ключ заново", "\uE72E", async () => { await E2E.ForceRefresh(ChatId, c.PeerId); await Store.LoadMessages(ChatId); }));
             fl.Items.Add(new MenuFlyoutSeparator());
             var canAll = mine || c?.IsAdmin == true;
-            if (canAll) fl.Items.Add(Item("Удалить у всех", "\uE74D", async () => { if (await Dialogs.Confirm(win, "Удалить сообщение у всех?", "Удалить")) await Store.Delete(new List<Message> { m }, true); }, true));
+            if (canAll) fl.Items.Add(Item(UiLanguage.Tr("Удалить у всех"), "\uE74D", async () => { if (await Dialogs.Confirm(win, "Удалить сообщение у всех?", "Удалить")) await Store.Delete(new List<Message> { m }, true); }, true));
             fl.Items.Add(Item("Удалить у меня", "\uE74D", async () => await Store.Delete(new List<Message> { m }, false), true));
         }
         fl.ShowAt(target, new FlyoutShowOptions { Position = at });
@@ -747,9 +793,12 @@ public sealed class ChatView : Grid
         var c = Store.Chat(ChatId);
         var fl = new MenuFlyout();
         if (c == null) return fl;
+        if(c.IsSystem){
+            fl.Items.Add(Item("Уведомления","\uEA8F",()=>ShowInfo()));return fl;
+        }
         fl.Items.Add(Item("Управление чатом","\uE713",async()=>await Actions.Run(()=>Tools.Manage(c))));
-        fl.Items.Add(Item("Запланированные","\uE823",async()=>await Actions.Run(async()=>await Actions.Show("Запланированные",await Tools.History("schedule",ChatId)))));
-        if(c.PeerId is string peer)fl.Items.Add(Item("Профиль","\uE77B",async()=>await Actions.Run(async()=>await Actions.Show(c.DisplayName,await People.Profile(peer,false)))));
+        fl.Items.Add(Item(UiLanguage.Tr("Запланированные"),"\uE823",async()=>await Actions.Run(async()=>await Actions.Show("Запланированные",await Tools.History("schedule",ChatId)))));
+        if(c.PeerId is string peer)fl.Items.Add(Item(UiLanguage.Tr("Профиль"),"\uE77B",async()=>await Actions.Run(async()=>await Actions.Show(c.DisplayName,await People.Profile(peer,false)))));
         fl.Items.Add(Item(c.Muted ? "Включить уведомления" : "Выключить уведомления", c.Muted ? "\uE767" : "\uE74F", async () => { await Store.SetMuted(ChatId, !c.Muted); Header(); }));
         fl.Items.Add(Item(c.Pinned ? "Открепить чат" : "Закрепить чат", "\uE718", async () => await Store.SetPinned(ChatId, !c.Pinned)));
         if (c.IsPrivate && c.PeerId != null && c.PeerId != Store.MyId)
@@ -758,7 +807,13 @@ public sealed class ChatView : Grid
         return fl;
     }
 
-    void ShowInfo() { var c = Store.Chat(ChatId); if (c != null) _ = Dialogs.ChatInfo(win, c); }
+    void ShowInfo()
+    {
+        var c=Store.Chat(ChatId);
+        if(c?.IsSystem==true){
+            _=Actions.Show("Системные уведомления",T.Txt("Здесь Люмо сообщает о входах в аккаунт и других важных событиях."));
+        }else if(c!=null)_=Dialogs.ChatInfo(win,c);
+    }
 
     async Task SaveMedia(Message m)
     {
@@ -792,14 +847,7 @@ public sealed class ChatView : Grid
         overlay.Children.Clear();
         var pe = new MediaPlayerElement { AreTransportControlsEnabled = !round, AutoPlay = true, Margin = new Thickness(40) };
         pe.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(m.MediaUrl)!));
-        if (round)
-        {
-            var g = new Grid { Width = 380, Height = 380, CornerRadius = new CornerRadius(190), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            pe.Margin = new Thickness(0); pe.Stretch = Stretch.UniformToFill;
-            g.Children.Add(pe);
-            overlay.Children.Add(g);
-        }
-        else overlay.Children.Add(pe);
+        overlay.Children.Add(pe);
         AddOverlayTools(m);
         overlay.Visibility = Visibility.Visible;
         overlay.Tapped += CloseOverlayTap;

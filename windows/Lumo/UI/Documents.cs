@@ -46,7 +46,7 @@ internal static class Documents
                 }finally{busy=false;}
             }
             await Page(0);
-            var nav=Stack(Btn("Назад",()=>Page(-1)),label,Btn("Далее",()=>Page(1)));
+            var nav=Stack(Btn(UiLanguage.Tr("Назад"),()=>Page(-1)),label,Btn("Далее",()=>Page(1)));
             nav.Orientation=Orientation.Horizontal;
             await Show(name,Stack(picture,nav));
         });

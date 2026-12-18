@@ -59,10 +59,10 @@ public static class Dialogs
         ts.Children.Add(photo);
         top.Children.Add(ts);
         sp.Children.Add(top);
-        var first = new TextBox { Header = "Имя", Text = me.FirstName };
-        var last = new TextBox { Header = "Фамилия", Text = me.LastName };
-        var user = new TextBox { Header = "Юзернейм", Text = me.Username };
-        var bio = new TextBox { Header = "О себе", Text = me.Bio, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 80 };
+        var first = new TextBox { Header = UiLanguage.Tr("Имя"), Text = me.FirstName };
+        var last = new TextBox { Header = UiLanguage.Tr("Фамилия"), Text = me.LastName };
+        var user = new TextBox { Header = UiLanguage.Tr("Юзернейм"), Text = me.Username };
+        var bio = new TextBox { Header = UiLanguage.Tr("О себе"), Text = me.Bio, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 80 };
         sp.Children.Add(first); sp.Children.Add(last); sp.Children.Add(user); sp.Children.Add(bio);
         var enc = E2E.Status == E2E.State.Ready ? "Сквозное шифрование включено: ключ сохранён на этом компьютере" : "Ключ шифрования не восстановлен — личные чаты не читаются";
         sp.Children.Add(T.Txt(enc, 12, E2E.Status == E2E.State.Ready ? T.Muted : T.Danger));
@@ -169,7 +169,7 @@ public static class Dialogs
                 blocked.Children.Add(row);
             }
         }
-        catch { blocked.Children.Add(T.Txt("Не удалось загрузить", 13, T.Muted)); }
+        catch { blocked.Children.Add(T.Txt(UiLanguage.Tr("Не удалось загрузить"), 13, T.Muted)); }
         return sp;
     }
 
@@ -296,7 +296,7 @@ public static class Dialogs
                 var button = new HyperlinkButton { Content = entry.label, NavigateUri = entry.url, MaxWidth = 370 };
                 results.Children.Add(button);
             }
-            if (results.Children.Count == 0) results.Children.Add(T.Txt("Ничего не найдено", 14, T.Muted));
+            if (results.Children.Count == 0) results.Children.Add(T.Txt(UiLanguage.Tr("Ничего не найдено"), 14, T.Muted));
         }
         search.TextChanged += (_, _) => Render();
         Render();
@@ -616,7 +616,7 @@ public static class Dialogs
         {
             var sp = new StackPanel { Spacing = 10, Width = 400 };
             sp.Children.Add(T.Txt("Автоматическое восстановление пока недоступно. Откройте Lumo на прежнем устройстве. Если вы ранее создали парольную копию, её можно восстановить здесь.", 13, T.Muted));
-            var pw = new PasswordBox { PlaceholderText = "Пароль резервной копии" };
+            var pw = new PasswordBox { PlaceholderText = UiLanguage.Tr("Пароль резервной копии") };
             sp.Children.Add(pw);
             sp.Children.Add(T.Txt("«Новые ключи» — если пароль забыт: старые зашифрованные сообщения прочитать будет нельзя, на телефоне ключ тоже сменится.", 12, T.Danger));
             var r = await Show(Make(w, "Восстановление ключа", sp, "Восстановить", "Позже", "Новые ключи"));
@@ -662,7 +662,7 @@ public static class Dialogs
         sp.Children.Add(circle);
         var time = T.Txt("Нажмите «Начать»", 14, T.Muted); time.HorizontalAlignment = HorizontalAlignment.Center;
         sp.Children.Add(time);
-        var sheet = new Sheet { Title = "Видеосообщение", Content = sp, PrimaryButtonText = "Начать", CloseButtonText = "Отмена", Width = 386 };
+        var sheet = new Sheet { Title = "Видеосообщение", Content = sp, PrimaryButtonText = "Начать", CloseButtonText = UiLanguage.Tr("Отмена"), Width = 386 };
         bool recording = false;
         DispatcherTimer? timer = null;
         (string, double)? result = null;
@@ -678,7 +678,7 @@ public static class Dialogs
                 if (e2 != null) { Store.Say(e2); break; }
                 recording = true;
                 Store.UserTyping(chatId, "video");
-                sheet = new Sheet { Title = "Идёт запись", Content = Detach(sp), PrimaryButtonText = "Отправить", CloseButtonText = "Отмена", Width = 386 };
+                sheet = new Sheet { Title = "Идёт запись", Content = Detach(sp), PrimaryButtonText = UiLanguage.Tr("Отправить"), CloseButtonText = UiLanguage.Tr("Отмена"), Width = 386 };
                 timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
                 timer.Tick += async (_, _) =>
                 {
@@ -769,7 +769,7 @@ public static class Dialogs
         var title = new TextBox { Header = channel ? "Название канала" : "Название группы", Width = 330, MaxLength = 64 };
         top.Children.Add(title);
         sp.Children.Add(top);
-        var desc = new TextBox { Header = "Описание (необязательно)", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 70 };
+        var desc = new TextBox { Header = UiLanguage.Tr("Описание (необязательно)"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 70 };
         sp.Children.Add(desc);
         TextBox? uname = null;
         if (channel)
@@ -898,7 +898,7 @@ public static class Dialogs
     {
         var sp = new StackPanel { Width = 560 };
         sp.Children.Add(PolicyView());
-        await Show(new Sheet { Title = "Политика конфиденциальности", Content = sp, CloseButtonText = "Закрыть", Width = 606 });
+        await Show(new Sheet { Title = "Политика конфиденциальности", Content = sp, CloseButtonText = UiLanguage.Tr("Закрыть"), Width = 606 });
     }
 
     public static async Task DeleteAccount(MainWindow w)

@@ -52,7 +52,7 @@ public sealed class BubbleView : Grid
             AddCentered(state, 13, T.Muted);
             var details = new Button { Content = "Подробнее", HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(14) };
             details.Click += async (_, _) => {
-                var dialog = new ContentDialog { XamlRoot = this.XamlRoot, PrimaryButtonText = "Готово", DefaultButton = ContentDialogButton.Primary };
+                var dialog = new ContentDialog { XamlRoot = this.XamlRoot, PrimaryButtonText = UiLanguage.Tr("Готово"), DefaultButton = ContentDialogButton.Primary };
                 var stack = new StackPanel { Spacing = 12, MinWidth = 250 };
                 var header = new Grid();
                 var heading = T.Txt(premium ? "Детали подарка" : "Детали перевода", 20, T.Text, bold:true);
@@ -111,14 +111,19 @@ public sealed class BubbleView : Grid
         var bare = m.Kind is "sticker" or "video_note" or "game" or "dice" || big;
         var inner = new StackPanel { Spacing = 4 };
 
-        if (showName && !mine && chat != null && !chat.IsPrivate && !chat.IsChannel && m.SenderId != null)
+        if (showName && !mine && chat != null && !chat.IsPrivate && !chat.IsChannel && !chat.IsSystem && m.SenderId != null)
         {
             var color = Store.Profiles.GetValueOrDefault(m.SenderId)?.Color ?? m.SenderId.GetHashCode();
             inner.Children.Add(T.Txt(Store.DisplayName(m.SenderId), 13, T.NameBrush(color), bold: true, lines: 1));
         }
         if (!string.IsNullOrEmpty(m.ForwardedFrom))
-            inner.Children.Add(T.Txt("Переслано от " + m.ForwardedFrom, 12.5, mine ? T.OutMuted : T.A2, lines: 1));
-        if(m.Meta.Get("story") is System.Text.Json.Nodes.JsonObject story) inner.Children.Add(T.Txt(story.Str("mode")=="reply"?"Ответ на историю":"Поделились историей",12,T.A2));
+            inner.Children.Add(T.Txt(UiLanguage.Tr("Переслано от ") + m.ForwardedFrom, 12.5, mine ? T.OutMuted : T.A2, lines: 1));
+        if(m.Meta.Get("story") is System.Text.Json.Nodes.JsonObject story && story.Int("id") is int storyId)
+        {
+            var reference=T.Txt(story.Str("mode")=="reply"?"Ответ на историю  ↗":"Поделились историей  ↗",12,mine?T.OutMuted:T.A2);
+            reference.Tapped+=async(_,e)=>{e.Handled=true;await Actions.Run(()=>App.Win!.OpenStory(storyId));};
+            inner.Children.Add(reference);
+        }
         if (m.ReplyTo is int rid) inner.Children.Add(ReplyQuote(rid));
 
         inner.Children.Add(Content(m, big));
@@ -129,7 +134,7 @@ public sealed class BubbleView : Grid
         var foot = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
         var fg = mine && !bare ? T.OutMuted : T.Muted;
         if (m.Enc) { var l = T.Icon("\uE72E", 10, fg); l.VerticalAlignment = VerticalAlignment.Center; ToolTipService.SetToolTip(l, "Сквозное шифрование"); foot.Children.Add(l); }
-        if (m.EditedAt != null) foot.Children.Add(T.Txt("изм.", 11, fg));
+        if (m.EditedAt != null) foot.Children.Add(T.Txt(UiLanguage.Tr("изм."), 11, fg));
         foot.Children.Add(T.Txt(Fmt.Clock(m.CreatedAt), 11, fg));
         if (mine) foot.Children.Add(check);
         inner.Children.Add(foot);
@@ -156,6 +161,11 @@ public sealed class BubbleView : Grid
         UpdateStatus();
         UpdateReactions();
 
+        col.Holding+=(_,e)=>{
+            if(e.HoldingState.ToString()!="Started")return;
+            e.Handled=true;
+            _=Actions.Show(Store.DisplayName(m.SenderId),T.Txt(m.Preview,16));
+        };
         col.RightTapped += (_, e) => { e.Handled = true; owner.Menu(this, col, e.GetPosition(col)); };
         col.DoubleTapped += (_, e) => { e.Handled = true; owner.Reply(M); };
     }
@@ -448,9 +458,10 @@ public sealed class BubbleView : Grid
         if (m.Kind == "image")
         {
             BitmapImage? src = null;
-            if (m.MediaUrl != null) src = T.Bitmap(m.MediaUrl, (int)(w * 2));
+            if (m.MediaUrl != null && Prefs.GetBool("auto_images",true)) src = T.Bitmap(m.MediaUrl, (int)(w * 2));
             else if (m.LocalPath != null) try { src = new BitmapImage(new Uri(m.LocalPath)); } catch { }
             g.Children.Add(new Image { Source = src, Stretch = Stretch.UniformToFill });
+                    if(src==null)g.Children.Add(T.Txt("Открыть фото",13,T.White));
             g.Tapped += (_, e) => { e.Handled = true; owner.ShowImage(m); };
         }
         else
@@ -495,9 +506,10 @@ public sealed class BubbleView : Grid
                 if (m.Kind == "image")
                 {
                     BitmapImage? src = null;
-                    if (m.MediaUrl != null) src = T.Bitmap(m.MediaUrl, (int)(cw * 2));
+                    if (m.MediaUrl != null && Prefs.GetBool("auto_images",true)) src = T.Bitmap(m.MediaUrl, (int)(cw * 2));
                     else if (m.LocalPath != null) try { src = new BitmapImage(new Uri(m.LocalPath)); } catch { }
                     cell.Children.Add(new Image { Source = src, Stretch = Stretch.UniformToFill });
+                    if(src==null)cell.Children.Add(T.Txt("Открыть фото",13,T.White));
                     cell.Tapped += (_, e) => { e.Handled = true; owner.ShowImage(m); };
                 }
                 else
@@ -606,6 +618,7 @@ public sealed class BubbleView : Grid
     public void UpdateReactions()
     {
         reacts.Children.Clear();
+        if(Store.Chat(M.ChatId)?.IsSystem==true){reacts.Visibility=Visibility.Collapsed;return;}
         var list = Store.Reactions.GetValueOrDefault(M.Id);
         if (list == null || list.Count == 0) { reacts.Visibility = Visibility.Collapsed; return; }
         reacts.Visibility = Visibility.Visible;
@@ -744,6 +757,7 @@ public static class VideoPreview
 
     public static FrameworkElement Make(Message m, double w)
     {
+        if(!Prefs.GetBool("auto_video",true))return new Grid();
         var thumb = m.Meta.Str("thumb") ?? m.Meta.Str("poster");
         if (thumb != null) return new Image { Source = T.Bitmap(thumb, (int)(w * 2)), Stretch = Stretch.UniformToFill };
         var url = m.MediaUrl;

@@ -20,7 +20,7 @@ public sealed class StoriesStrip : Grid
         MediaPlayerElement? video = null;
         try
         {
-            var mode=await new Sheet{Title="Новая история",Content=T.Txt("Выберите готовый файл или добавьте текст, стикеры и музыку в редакторе."),PrimaryButtonText="Редактор",SecondaryButtonText="Файл",CloseButtonText="Отмена"}.ShowAsync();
+            var mode=await new Sheet{Title="Новая история",Content=T.Txt("Выберите готовый файл или добавьте текст, стикеры и музыку в редакторе."),PrimaryButtonText="Редактор",SecondaryButtonText=UiLanguage.Tr("Файл"),CloseButtonText=UiLanguage.Tr("Отмена")}.ShowAsync();
             if(mode==ContentDialogResult.None)return;
             if(mode==ContentDialogResult.Primary){await Actions.Run(()=>StoryEditor.Open(me));return;}
             var picker = new Windows.Storage.Pickers.FileOpenPicker();
@@ -55,7 +55,7 @@ public sealed class StoriesStrip : Grid
             var pin = new CheckBox { Content = "Оставить в профиле через 24 часа" };
             preview.Children.Add(pin);
             var confirm = new Sheet { Title = "Новая история · 24 часа", Content = preview,
-                PrimaryButtonText = "Опубликовать", CloseButtonText = "Отмена" };
+                PrimaryButtonText = UiLanguage.Tr("Опубликовать"), CloseButtonText = UiLanguage.Tr("Отмена") };
             if (await confirm.ShowAsync() != ContentDialogResult.Primary || Store.MyId != me) return;
             if (video != null) video.Source = null;
             var visibility = audience.SelectedIndex switch { 1 => "close", 2 => "all", _ => "contacts" };
@@ -138,7 +138,7 @@ public sealed class StoryViewer : Grid
     MediaPlayerElement? player;
     public event Action? Closed;
 
-    public StoryViewer(List<StoryGroup> groups, int start)
+    public StoryViewer(List<StoryGroup> groups, int start, int? selected=null)
     {
         this.groups = groups; gi = start;
         Background = T.B(0xF2050610);
@@ -165,7 +165,8 @@ public sealed class StoryViewer : Grid
         Grid.SetColumn(r, 1); nav.Children.Add(l); nav.Children.Add(r);
         nav.Margin = new Thickness(0, 70, 0, 0);
         stage.Children.Add(nav); stage.Children.Add(actions);
-        Children.Add(stage);
+        Children.Add(new Viewbox{Child=stage,Stretch=Stretch.Uniform,MaxWidth=420,MaxHeight=746});
+        Unloaded+=(_,_)=>{timer.Stop();StopPlayer();};
         var close = T.IconButton("\uE711", "Закрыть (Esc)", Close, 44, 16, T.White);
         close.HorizontalAlignment = HorizontalAlignment.Right; close.VerticalAlignment = VerticalAlignment.Top; close.Margin = new Thickness(16);
         Children.Add(close);
@@ -175,7 +176,7 @@ public sealed class StoryViewer : Grid
         var left = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Left }; left.Invoked += (_, e) => { e.Handled = true; Prev(); }; KeyboardAccelerators.Add(left);
         timer.Tick += (_, _) => Tick();
         // первая непросмотренная в группе
-        var g0 = groups[gi]; ii = Math.Max(0, g0.Items.FindIndex(x => !x.Seen));
+        var g0 = groups[gi]; ii = Math.Max(0, g0.Items.FindIndex(x => selected.HasValue?x.Id==selected.Value:!x.Seen));
         Loaded += (_, _) => Show();
     }
 

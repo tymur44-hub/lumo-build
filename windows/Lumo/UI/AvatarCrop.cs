@@ -87,7 +87,7 @@ public static class AvatarCrop
         sp.Children.Add(zr);
         var hint = T.Txt("Перетащите фото и прокрутите колёсико, чтобы выбрать область", 12.5, T.Muted); hint.HorizontalAlignment = HorizontalAlignment.Center;
         sp.Children.Add(hint);
-        var sheet = new Sheet { Title = "Выбор области", Content = sp, PrimaryButtonText = "Готово", CloseButtonText = "Отмена", Width = 420 };
+        var sheet = new Sheet { Title = "Выбор области", Content = sp, PrimaryButtonText = UiLanguage.Tr("Готово"), CloseButtonText = UiLanguage.Tr("Отмена"), Width = 420 };
         if (await sheet.ShowAsync() != ContentDialogResult.Primary) return null;
 
         // видимый квадрат в пикселях исходника

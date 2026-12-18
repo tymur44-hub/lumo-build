@@ -193,17 +193,33 @@ struct IncomingBannerView: View {
     @State private var drag: CGFloat = 0
     @State private var pulling = false
 
+    private func openBanner(peek: Bool) {
+        Task { @MainActor in
+            if let owner = banner.account, model.myId != owner {
+                guard CallManager.shared.state == .idle else {
+                    model.say("Переключение аккаунта доступно после звонка")
+                    model.banner = nil
+                    return
+                }
+                model.banner = nil
+                await model.switchAccount(owner)
+                guard model.myId == owner else { return }
+            }
+            if peek { model.showPeek(banner.chatId, fromBanner: true) }
+            else { model.open(banner.chatId) }
+        }
+    }
+
     var body: some View {
         // кнопка на всю площадь баннера: нажатие в любом месте (и на пустом справа) открывает чат
         Button {
             guard !pulling else { return }
-            let chatId = banner.chatId
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             model.banner = nil
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             // идёт игра — она плавно уезжает вниз полоской, открывается чат
             if GameHost.shared.open != nil, !GameHost.shared.mini { GameHost.shared.minimize() }
-            model.open(chatId)
+            openBanner(peek: false)
         } label: {
             HStack(spacing: 12) {
                 AvatarView(name: banner.title, url: banner.avatarURL, color: banner.color, size: 42)
@@ -225,7 +241,7 @@ struct IncomingBannerView: View {
             if !pulling { pulling = true; model.holdBanner() }
             drag = v.translation.height
         }.onEnded { v in
-            if v.translation.height > 24 { model.showPeek(banner.chatId, fromBanner: true) }
+            if v.translation.height > 24 { openBanner(peek: true) }
             else if v.translation.height < -20 { model.banner = nil }
             else { withAnimation(Motion.snappy) { drag = 0 }; model.showBanner(banner) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { pulling = false }

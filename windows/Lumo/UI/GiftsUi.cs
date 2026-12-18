@@ -135,7 +135,7 @@ public static class Gifts
     {
         string? res = null;
         var list = new StackPanel { Spacing = 2 };
-        var search = new TextBox { PlaceholderText = "Поиск" };
+        var search = new TextBox { PlaceholderText = UiLanguage.Tr("Поиск") };
         var root = new StackPanel { Spacing = 8 }; root.Children.Add(search); root.Children.Add(list);
         var sheet = new Sheet { Title = "Кому подарить", Content = root, Width = 420 };
         void Render()

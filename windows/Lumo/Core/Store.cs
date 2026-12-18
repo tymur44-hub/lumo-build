@@ -783,6 +783,7 @@ public static class Store
 
     public static string Status(ChatItem c)
     {
+        if(c.IsSystem)return "Системные уведомления";
         var t = TypingText(c.Id); if (t != null) return t;
         if (c.IsPrivate)
         {
@@ -871,7 +872,7 @@ public static class Store
         if (m.SenderId == MyId || m.Kind == "system") return;
         _ = LoadProfiles(m.SenderId == null ? Array.Empty<string>() : new[] { m.SenderId });
         var visible = WindowActive && OpenChatId == m.ChatId;
-        if (visible) { _ = Task.Delay(300).ContinueWith(_ => Realtime.Post(() => MarkRead(m.ChatId))); return; }
+        if (visible) { MarkRead(m.ChatId); return; }
         if (m.Kind == "call" && (m.MetaStatus == null || m.MetaStatus is "ended" or "rejected")) return;
         if (!notified.Add(m.Id)) return;
         _ = NotifyAsync(m);

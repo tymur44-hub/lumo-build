@@ -70,6 +70,15 @@ html,body{height:100%;background:transparent;color:var(--text);font-family:"Sego
 #call.event-theme{background:var(--event-art,linear-gradient(145deg,#101a32,#243b59)) center/cover no-repeat}#call.event-theme #av{box-shadow:0 0 0 3px var(--event-accent,#7c5cff)}
 #status{font-variant-numeric:tabular-nums;white-space:nowrap;line-height:21px}
 #call.vid #name{max-width:45vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#call.grp .tile{animation:tileIn .24s ease-out;transition:box-shadow .25s ease,background-color .25s ease}
+@keyframes tileIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+#call.grp .tile.sp{box-shadow:inset 0 0 0 3px #39e5b3,0 0 24px #39e5b338}
+@media (prefers-reduced-motion:reduce){#call.grp .tile{animation:none;transition:none}}
+@media(max-width:520px){
+ #bar{gap:8px;bottom:15px}#bar .b{height:40px;width:40px}#bar .lab{display:none}
+ #call.vid #min{right:auto;left:8px}#call.vid #who{top:12px;left:56px}#call.vid #lv{width:88px;height:68px;right:10px;top:88px}
+ #call:not(.vid) #av{width:62px;height:62px;font-size:24px}#call:not(.vid) #name{font-size:17px}
+}
 @media (max-width:260px) {
  #call.vid{border-radius:16px;overflow:hidden;cursor:pointer}
  #call.vid #bar,#call.vid #min,#call.vid #lv,#call.vid #code,#call.vid #fitbtn,#call.vid #name{display:none!important}

@@ -48,7 +48,7 @@ static class LocationCard
                 Content = Actions.Stack(T.Txt("Получатель · " + target.DisplayName + (canStream ?
                     "\n\nТрансляция обновляет координаты, пока Люмо открыт. Остановить её можно в сообщении." : "")),duration),
                 PrimaryButtonText = "Отправить точку", SecondaryButtonText = canStream ? "Начать эфир" : "",
-                CloseButtonText = "Отмена", Width = 510
+                CloseButtonText = UiLanguage.Tr("Отмена"), Width = 510
             }.ShowAsync();
             if (choice == ContentDialogResult.None || me != Store.MyId) return;
             if (await Geolocator.RequestAccessAsync() != GeolocationAccessStatus.Allowed)

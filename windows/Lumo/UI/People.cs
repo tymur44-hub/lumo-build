@@ -52,8 +52,8 @@ static class People
         }));
         if(self)
         {
-            page.Children.Add(Link("Мой QR-код",()=>select?.Invoke("qr")));
-            page.Children.Add(Link("Изменить профиль",()=>select?.Invoke("profile")));
+            page.Children.Add(Link(UiLanguage.Tr("Мой QR-код"),()=>select?.Invoke("qr")));
+            page.Children.Add(Link(UiLanguage.Tr("Изменить профиль"),()=>select?.Invoke("profile")));
             try {
                 var state=await Rpc("lm_my_phone");
                 var phone=(state as JsonObject??state.Objects().FirstOrDefault()).Str("phone");
@@ -99,13 +99,13 @@ static class People
         p.Children.Add(Btn("Музыка в профиле",async()=>{
             var f=await Pick(".mp3",".m4a",".wav");if(f==null)return;
             var info=await f.Properties.GetMusicPropertiesAsync();
-            var title=new TextBox{Header="Название",Text=string.IsNullOrEmpty(info.Title)?f.DisplayName:info.Title};
+            var title=new TextBox{Header=UiLanguage.Tr("Название"),Text=string.IsNullOrEmpty(info.Title)?f.DisplayName:info.Title};
             var artist=new TextBox{Header="Исполнитель",Text=info.Artist??""};
             if(await Ask("Добавить музыку",Stack(title,artist)))
                 await Save("lm_set_profile_music",("p",J.O(("url",await Upload(f)),("title",title.Text),("artist",artist.Text))));
         }));
         p.Children.Add(Btn("Убрать музыку",async()=>{if(await Ask("Музыка",T.Txt("Удалить трек из профиля?"),"Удалить"))await Save("lm_set_profile_music",("p",null));}));
-        p.Children.Add(Btn("Персональные цвета",async()=>{
+        p.Children.Add(Btn(UiLanguage.Tr("Персональные цвета"),async()=>{
             var colors=new Grid{ColumnSpacing=6};
             int selected=Store.Me?.Color??0;
             for(int i=0;i<8;i++){
@@ -149,6 +149,7 @@ static class People
     {
         var filter=new TextBox{PlaceholderText="Поиск по контактам"};
         var list=Stack();
+        TextChangedEventHandler? previous=null;
         async Task Refresh()
         {
             var contacts=await Api.Select("lm_contacts",Api.Q(("select","contact_id,alias,note,photo")));
@@ -162,11 +163,11 @@ static class People
                     var name=row.Str("alias")??person.Name;
                     if(!(name+" "+person.Username).Contains(filter.Text,StringComparison.CurrentCultureIgnoreCase))continue;
                     var button=Btn(name,async()=>{
-                        var alias=new TextBox{Header="Имя в контактах",Text=name};
-                        var note=new TextBox{Header="Заметка",Text=row.Str("note")??""};
-                        var card=Stack(Btn("Профиль",async()=>await Show(person.Name,await Profile(id,false))),
-                            Btn("Написать",async()=>{var cid=await Store.OpenDm(id);if(cid!=null){Sheet.CloseTop();App.Win?.OpenChat(cid);}}),alias,note);
-                        var answer=await new Sheet{Title=name,Content=card,PrimaryButtonText="Сохранить",SecondaryButtonText="Удалить",CloseButtonText="Отмена",DangerSecondary=true}.ShowAsync();
+                        var alias=new TextBox{Header=UiLanguage.Tr("Имя в контактах"),Text=name};
+                        var note=new TextBox{Header=UiLanguage.Tr("Заметка"),Text=row.Str("note")??""};
+                        var card=Stack(Btn(UiLanguage.Tr("Профиль"),async()=>await Show(person.Name,await Profile(id,false))),
+                            Btn(UiLanguage.Tr("Написать"),async()=>{var cid=await Store.OpenDm(id);if(cid!=null){Sheet.CloseTop();App.Win?.OpenChat(cid);}}),alias,note);
+                        var answer=await new Sheet{Title=name,Content=card,PrimaryButtonText=UiLanguage.Tr("Сохранить"),SecondaryButtonText=UiLanguage.Tr("Удалить"),CloseButtonText=UiLanguage.Tr("Отмена"),DangerSecondary=true}.ShowAsync();
                         if(answer==ContentDialogResult.Secondary){
                             if(!await Ask("Удалить из контактов?",T.Txt(name),"Удалить"))return;
                             await Api.Raw("DELETE","/rest/v1/lm_contacts",Api.Q(("contact_id","eq."+id)));
@@ -186,7 +187,9 @@ static class People
                 }
                 if(list.Children.Count==0)list.Children.Add(T.Txt("Контактов не найдено",13,T.Muted));
             }
-            filter.TextChanged+=(_,_)=>Render();Render();
+            if(previous!=null)filter.TextChanged-=previous;
+            previous=(_,_)=>Render();
+            filter.TextChanged+=previous;Render();
         }
         var add=Btn("Добавить по имени пользователя",async()=>{
             var input=new TextBox{PlaceholderText="@username"};
@@ -246,11 +249,11 @@ static class People
         var state=await Rpc("lm_my_phone");
         var on=(state as JsonObject??state.Objects().FirstOrDefault()).Bool("tfa");
         var old=new PasswordBox{Header="Текущий пароль",Visibility=on?Visibility.Visible:Visibility.Collapsed};
-        var next=new PasswordBox{Header="Новый пароль"};
-        var repeat=new PasswordBox{Header="Повторите пароль"};
+        var next=new PasswordBox{Header=UiLanguage.Tr("Новый пароль")};
+        var repeat=new PasswordBox{Header=UiLanguage.Tr("Повторите пароль")};
         var hint=new TextBox{PlaceholderText="Подсказка"};
         var answer=await new Sheet{Title="Двухэтапная защита",Content=Stack(old,next,repeat,hint),
-            SecondaryButtonText=on?"Отключить":"",DangerSecondary=true,PrimaryButtonText="Сохранить",CloseButtonText="Отмена"}.ShowAsync();
+            SecondaryButtonText=on?"Отключить":"",DangerSecondary=true,PrimaryButtonText=UiLanguage.Tr("Сохранить"),CloseButtonText=UiLanguage.Tr("Отмена")}.ShowAsync();
         if(answer==ContentDialogResult.Secondary && on)await Save("lm_tfa_remove",("p_pwd",old.Password));
         if(answer!=ContentDialogResult.Primary)return;
         if(next.Password.Length<6||next.Password!=repeat.Password||hint.Text.Contains(next.Password)){Store.Say("Проверьте пароль, повтор и подсказку");return;}

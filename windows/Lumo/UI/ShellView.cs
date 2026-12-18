@@ -11,7 +11,7 @@ public sealed class ShellView : Grid
 {
     readonly MainWindow win;
     readonly AvatarView meAv = new(34);
-    readonly TextBox search = new() { PlaceholderText = "Поиск", Height = 36, CornerRadius = new CornerRadius(18) };
+    readonly TextBox search = new() { PlaceholderText = UiLanguage.Tr("Поиск"), Height = 36, CornerRadius = new CornerRadius(18) };
     readonly ListView list = new() { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, Padding = new Thickness(6, 0, 6, 8) };
     readonly ListView results = new() { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true, Visibility = Visibility.Collapsed, Padding = new Thickness(6, 0, 6, 8) };
     readonly Grid right = new() { Background = T.ChatBg };
@@ -47,7 +47,7 @@ public sealed class ShellView : Grid
         ToolTipService.SetToolTip(meBtn, "Мой профиль и настройки");
         meBtn.Click += (_, _) => ShowSettings();
         head.Children.Add(meBtn);
-        var title = T.Txt("Чаты", 20, bold: true); title.VerticalAlignment = VerticalAlignment.Center; title.Margin = new Thickness(12, 0, 0, 0);
+        var title = T.Txt(UiLanguage.Tr("Чаты"), 20, bold: true); title.VerticalAlignment = VerticalAlignment.Center; title.Margin = new Thickness(12, 0, 0, 0);
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 8 };
         titleRow.Children.Add(title);
         var shield = T.IconButton("\uEA18", "Подключение", () => { }, 28, 15);
@@ -207,10 +207,20 @@ public sealed class ShellView : Grid
         BuildTabs();
     }
 
-    void ShowStories(int i)
+    internal async Task OpenStory(int id)
+    {
+        await Store.LoadStories();
+        if(!IsLoaded)return;
+        var index=Store.Stories.FindIndex(g=>g.Items.Any(s=>s.Id==id));
+        if(index<0){Store.Say("История больше недоступна");return;}
+        ShowStories(index,id);
+    }
+
+    void ShowStories(int i)=>ShowStories(i,null);
+    void ShowStories(int i,int? selected)
     {
         if (Store.Stories.Count == 0) return;
-        var v = new StoryViewer(Store.Stories.ToList(), Math.Clamp(i, 0, Store.Stories.Count - 1));
+        var v = new StoryViewer(Store.Stories.ToList(), Math.Clamp(i, 0, Store.Stories.Count - 1),selected);
         Grid.SetColumnSpan(v, 2);
         v.Closed += () => Children.Remove(v);
         Children.Add(v);
@@ -422,7 +432,7 @@ public sealed class ShellView : Grid
         var add = found.Where(s => !have.Contains(s.Id) && !Store.Chats.Any(c => c.Id == s.Id || (s.Kind == "user" && c.PeerId == s.Id))).ToList();
         if (add.Count > 0)
         {
-            var h = T.Txt("Глобальный поиск", 12, T.Muted); h.Margin = new Thickness(10, 10, 0, 4);
+            var h = T.Txt(UiLanguage.Tr("Глобальный поиск"), 12, T.Muted); h.Margin = new Thickness(10, 10, 0, 4);
             results.Items.Add(new ListViewItem { Content = h, IsEnabled = false });
             foreach (var s in add) results.Items.Add(ResultRow(s));
         }

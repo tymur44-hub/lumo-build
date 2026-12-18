@@ -183,6 +183,7 @@ public static class Api
         var path = uid + "/" + Guid.NewGuid().ToString("N")[..8] + "." + ext;
         await Raw("POST", "/storage/v1/object/" + Config.BUCKET + "/" + path, headers: Q(("x-upsert", "false"), ("Cache-Control", "max-age=31536000")),
             bytes: data, contentType: contentType, progress: progress);
+        Prefs.Set("upload_bytes",Prefs.GetLong("upload_bytes")+data.LongLength);
         return Config.SUPABASE + "/storage/v1/object/public/" + Config.BUCKET + "/" + path;
     }
 

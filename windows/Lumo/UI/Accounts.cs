@@ -27,8 +27,13 @@ static class Accounts
     {
         var p=Stack(T.Txt("У каждого аккаунта свои чаты, ключи и настройки. При переключении Люмо перезапустится.",13,T.Muted));
         if (Store.Me is {} me) p.Children.Add(T.Txt("●  "+me.Name,17,T.Ok,true));
-        foreach (var entry in Others()) p.Children.Add(Btn(entry.Name,()=>Switch(entry.Slot,entry.Name)));
-        if (Store.MyId!=null) p.Children.Add(Btn("Добавить аккаунт",()=>Switch(Guid.NewGuid().ToString("N"),"Новый аккаунт")));
+        var others=Others().ToList();
+        foreach (var entry in others) p.Children.Add(Btn(entry.Name,()=>Switch(entry.Slot,entry.Name)));
+        if (Store.MyId!=null){
+            var limit=Store.Me?.Premium==true?3:1;
+            if(others.Count+1<limit)p.Children.Add(Btn("Добавить аккаунт",()=>Switch(Guid.NewGuid().ToString("N"),"Новый аккаунт")));
+            else p.Children.Add(T.Txt(limit==3?"Подключено 3 аккаунта":"С Premium можно подключить до 3 аккаунтов.",13,T.Muted));
+        }
         return Task.FromResult<UIElement>(p);
     }
 

@@ -35,7 +35,7 @@ internal static class StoryActions
                 await Run(async()=>{await Rpc("lm_story_set_pinned",("p_id",id),("p_on",on));pin.IsChecked=on;});
             };
             card.Children.Add(pin);
-            card.Children.Add(Btn("Удалить",async()=>{
+            card.Children.Add(Btn(UiLanguage.Tr("Удалить"),async()=>{
                 if(!await Ask("Удалить историю?",T.Txt("Действие нельзя отменить"),"Удалить"))return;
                 await Rpc("lm_story_delete",("p_id",id));page.Children.Remove(card);await Store.LoadStories();
             }));

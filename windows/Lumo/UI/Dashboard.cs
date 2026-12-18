@@ -22,11 +22,11 @@ public sealed partial class SettingsPage
         var qr = T.IconButton("\uED14","Мой QR-код",()=>Select("qr"),42,19,T.White);
         T.Fill(qr,T.B(0x1FFFFFFF),T.Hover);
         nav.Children.Add(qr);
-        var title = T.Txt("Настройки",17,T.Text,true,1);
+        var title = T.Txt(UiLanguage.Tr("Настройки"),17,T.Text,true,1);
         title.VerticalAlignment = VerticalAlignment.Center;
         title.HorizontalAlignment = HorizontalAlignment.Center;
         title.Margin = new Thickness(92,0,78,0);
-        var edit = Link("Изм.",()=>Select("profile"));
+        var edit = Link(UiLanguage.Tr("Изм."),()=>Select("profile"));
         edit.HorizontalAlignment = HorizontalAlignment.Right;
         edit.CornerRadius = new CornerRadius(22);
         header.Children.Add(nav); header.Children.Add(title); header.Children.Add(edit);
@@ -50,7 +50,7 @@ public sealed partial class SettingsPage
         foreach(var (glyph,label,key) in new[]{("\uE77B","Мой профиль","me"),("\uED14","QR-код","qr"),("\uE716","Аккаунты","accounts")})
         {
             var b=Link(label,()=>Select(key));
-            var content=Stack(T.Icon(glyph,18,T.White),T.Txt(label,11,T.White,false,1));
+            var content=Stack(T.Icon(glyph,18,T.White),T.Txt(UiLanguage.Tr(label),11,T.White,false,1));
             content.Spacing=5;
             b.Content=content; b.Height=52; b.Padding=new Thickness(2);
             SetColumn(b,actions.ColumnDefinitions.Count);
@@ -86,14 +86,14 @@ public sealed partial class SettingsPage
             var q=search.Text.Trim();
             original.Visibility=q.Length==0?Visibility.Visible:Visibility.Collapsed;
             if(q.Length==0)return;
-            foreach(var pair in pages.Where(p=>p.Value.Title.Contains(q,StringComparison.CurrentCultureIgnoreCase)))
-                results.Children.Add(Link(pair.Value.Title,()=>Select(pair.Key)));
-            foreach(var it in groups.SelectMany(x=>x).Where(it=>it.Act!=null && it.Title.Contains(q,StringComparison.CurrentCultureIgnoreCase)))
-                results.Children.Add(Link(it.Title,it.Act!));
-            if(results.Children.Count==0) results.Children.Add(T.Txt("Ничего не найдено",14,T.Muted));
+            foreach(var pair in pages.Where(p=>UiLanguage.Tr(p.Value.Title).Contains(q,StringComparison.CurrentCultureIgnoreCase)))
+                results.Children.Add(Link(UiLanguage.Tr(pair.Value.Title),()=>Select(pair.Key)));
+            foreach(var it in groups.SelectMany(x=>x).Where(it=>it.Act!=null && UiLanguage.Tr(it.Title).Contains(q,StringComparison.CurrentCultureIgnoreCase)))
+                results.Children.Add(Link(UiLanguage.Tr(it.Title),it.Act!));
+            if(results.Children.Count==0) results.Children.Add(T.Txt(UiLanguage.Tr("Ничего не найдено"),14,T.Muted));
         };
         var scroll=new ScrollViewer {Content=menu,HorizontalScrollMode=ScrollMode.Disabled,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
-        scroll.ViewChanged+=(_,_)=>title.Text=scroll.VerticalOffset>100 ? Store.Me?.Name??"Настройки":"Настройки";
+        scroll.ViewChanged+=(_,_)=>title.Text=scroll.VerticalOffset>100 ? Store.Me?.Name??"Настройки":UiLanguage.Tr("Настройки");
         SetRow(scroll,1); root.Children.Add(scroll); Children.Add(root);
         Loaded+=async (_,_)=>{
             if(Store.Demo)return;

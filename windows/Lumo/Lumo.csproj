@@ -27,6 +27,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\native\Resources\en.lproj\Localizable.strings" Link="Assets\en.strings" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\native\Resources\tt.lproj\Localizable.strings" Link="Assets\tt.strings" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\web\games.html" Link="Assets\games.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
@@ -34,6 +36,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="System.Speech" Version="8.0.0" />
   </ItemGroup>
   <Target Name="PublishTunnel" AfterTargets="Publish">
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\tunnel\build.ps1&quot; &quot;$(PublishDir).&quot;" />
