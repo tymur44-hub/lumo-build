@@ -35,4 +35,7 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
   </ItemGroup>
+  <Target Name="PublishTunnel" AfterTargets="Publish">
+    <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildProjectDirectory)\..\tunnel\build.ps1&quot; &quot;$(PublishDir).&quot;" />
+  </Target>
 </Project>

@@ -752,7 +752,7 @@ public sealed class ChatView : Grid
         if (m.MediaUrl == null) return;
         overlay.Children.Clear();
         var pe = new MediaPlayerElement { AreTransportControlsEnabled = !round, AutoPlay = true, Margin = new Thickness(40) };
-        pe.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.Px(m.MediaUrl)!));
+        pe.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(m.MediaUrl)!));
         if (round)
         {
             var g = new Grid { Width = 380, Height = 380, CornerRadius = new CornerRadius(190), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };

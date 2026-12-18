@@ -72,7 +72,7 @@ public sealed class LoginView : Grid
         card.Children.Add(pl);
         Children.Add(card);
 
-        Loaded += async (_, _) => { await Net.Pick(); Rotate(); };
+        Loaded += async (_, _) => { await Task.WhenAny(Net.Pick(), Task.Delay(1900)); Rotate(); };
         Unloaded += (_, _) => Stop();
     }
 

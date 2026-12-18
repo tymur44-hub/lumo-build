@@ -689,7 +689,7 @@ public sealed class VoiceView : Grid
         if (playing != null) { playing.icon.Glyph = "\uE768"; playing.bar.Value = 0; }
         playing = this;
         Listened.Mark(m, mine, dot);
-        player.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.Px(m.MediaUrl)!));
+        player.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(m.MediaUrl)!));
         player.Play();
         icon.Glyph = "\uE769";
     }
@@ -729,7 +729,7 @@ public static class VideoPreview
                     host.DispatcherQueue.TryEnqueue(() => { try { mp?.Pause(); } catch { } });
                 };
                 mp.MediaOpened += (_, _) => host.DispatcherQueue.TryEnqueue(() => { try { mp?.Play(); } catch { } });
-                mp.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.Px(url)!));
+                mp.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(url)!));
             }
             catch { }
         };

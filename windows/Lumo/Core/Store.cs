@@ -52,7 +52,8 @@ public static class Store
         Started = true;
         if (Demo) { DemoData.Load(); ChatsChanged?.Invoke(); MeChanged?.Invoke(); StoriesChanged?.Invoke(); return; }
         var id = MyId!;
-        _ = Net.Pick();
+        await Task.WhenAny(Net.Pick(), Task.Delay(1900));
+        _ = Net.RefreshNodes();
         await LoadMe();
         await E2E.Setup(id);
         await LoadChats();

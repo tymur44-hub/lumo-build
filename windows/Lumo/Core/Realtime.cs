@@ -33,11 +33,21 @@ public static class Realtime
 
     static string NextRef() => (++refNo).ToString();
 
+    public static void ChangeRoute()
+    {
+        if (!wanted) return;
+        cts?.Cancel();
+        Dropped();
+        Connect();
+    }
+
     public static void Connect()
     {
         wanted = true;
         if (ws != null) return;
         var s = new ClientWebSocket();
+        var route = Net.Current;
+        if (route.Proxy != null) s.Options.Proxy = route.Proxy;
         s.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
         ws = s;
         var c = new CancellationTokenSource(); cts = c;
@@ -45,7 +55,7 @@ public static class Realtime
         {
             try
             {
-                await s.ConnectAsync(new Uri(Config.RealtimeUrl), c.Token);
+                await s.ConnectAsync(new Uri(Config.RealtimeUrl(route.Address)), c.Token);
                 Post(() => Opened(s));
                 var buf = new byte[64 * 1024];
                 var sb = new MemoryStream();

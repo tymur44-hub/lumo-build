@@ -70,7 +70,7 @@ public static class Music
         VoiceView.StopAll();
         Current = t; Position = 0; Length = 0;
         var p = P();
-        p.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.Px(t.Url)!));
+        p.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(t.Url)!));
         fadingOut = false; p.Volume = 0;
         p.Play(); FadeTo(p, 1, 600);
         Playing = true;

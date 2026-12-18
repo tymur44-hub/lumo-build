@@ -124,7 +124,7 @@ public sealed class StoryViewer : Grid
         if (s.Kind == "video")
         {
             player = new MediaPlayerElement { AutoPlay = true, Stretch = Stretch.Uniform, AreTransportControlsEnabled = false };
-            player.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.Px(s.MediaUrl)!));
+            player.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(s.MediaUrl)!));
             media.Children.Add(player);
             duration = 15;
         }

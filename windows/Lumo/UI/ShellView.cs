@@ -50,6 +50,31 @@ public sealed class ShellView : Grid
         var title = T.Txt("Чаты", 20, bold: true); title.VerticalAlignment = VerticalAlignment.Center; title.Margin = new Thickness(12, 0, 0, 0);
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 8 };
         titleRow.Children.Add(title);
+        var shield = T.IconButton("\uEA18", "Подключение", () => { }, 28, 15);
+        var status = T.Txt(Net.Status, 14, T.Text, bold: true);
+        var details = new StackPanel { Spacing = 10 };
+        details.Children.Add(status);
+        details.Children.Add(T.Txt("Люмо выбирает подключение автоматически.", 12, T.Muted));
+        var retry = new Button { Content = "Проверить подключение" };
+        details.Children.Add(retry);
+        shield.Flyout = new Flyout { Content = details };
+        void UpdateConnection()
+        {
+            status.Text = Net.Status;
+            shield.Content = T.Icon("\uEA18", 15, Net.Current.Proxy != null && Realtime.IsOpen ? T.Ok : T.Muted);
+            ToolTipService.SetToolTip(shield, Net.Status);
+        }
+        retry.Click += async (_, _) =>
+        {
+            retry.IsEnabled = false;
+            status.Text = "Проверка…";
+            try { await Net.Pick(true); }
+            finally { retry.IsEnabled = true; UpdateConnection(); }
+        };
+        void RefreshShield(bool connected) => UpdateConnection();
+        shield.Loaded += (_, _) => { Net.Changed += UpdateConnection; Realtime.OnState += RefreshShield; UpdateConnection(); };
+        shield.Unloaded += (_, _) => { Net.Changed -= UpdateConnection; Realtime.OnState -= RefreshShield; };
+        titleRow.Children.Add(shield);
         // временная тема: звёзды «уровня розыска» — сколько чатов с непрочитанными
         var stars = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
         for (int i = 0; i < 5; i++) stars.Children.Add(new FontIcon { Glyph = "\uE735", FontSize = 12 });

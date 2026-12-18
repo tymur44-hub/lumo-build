@@ -54,7 +54,7 @@ public static class Prefs
     {
         if (v == null) { Set(k, null); return; }
         try { Set(k, "d:" + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(v), null, DataProtectionScope.CurrentUser))); }
-        catch { Set(k, "p:" + v); }
+        catch { if (k != "tunnel_nodes") Set(k, "p:" + v); }
     }
 
     public static string? GetSecret(string k)

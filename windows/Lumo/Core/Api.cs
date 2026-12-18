@@ -14,7 +14,7 @@ public static class Config
     public const string SITE = "https://lumomess.ru/";
     /// <summary>Свой адрес сервера (прокси к Supabase) — чтобы Lumo работал в России без VPN</summary>
     public const string PROXY = "https://api.lumomess.ru";
-    public static string RealtimeUrl => Net.Base.Replace("https://", "wss://") + "/realtime/v1/websocket?apikey=" + ANON + "&vsn=1.0.0";
+    public static string RealtimeUrl(string address) => address.Replace("https://", "wss://") + "/realtime/v1/websocket?apikey=" + ANON + "&vsn=1.0.0";
 }
 
 public class ApiError : Exception
@@ -25,56 +25,10 @@ public class ApiError : Exception
 
 public record Session(string Access, string Refresh, long ExpiresAt, string UserId);
 
-/// <summary>Выбор адреса сервера: напрямую (supabase.co) или через свой прокси (api.lumomess.ru)</summary>
-public static class Net
-{
-    public static string Base { get; private set; } = Prefs.Get("net_base") ?? Config.SUPABASE;
-    static DateTime lastPick = DateTime.MinValue;
-    static readonly HttpClient probe = new() { Timeout = TimeSpan.FromSeconds(8) };
-
-    static async Task<bool> Ok(string b)
-    {
-        try
-        {
-            using var rq = new HttpRequestMessage(HttpMethod.Get, b + "/functions/v1/lumo/ping?kb=48");
-            rq.Headers.TryAddWithoutValidation("apikey", Config.ANON);
-            rq.Headers.TryAddWithoutValidation("Authorization", "Bearer " + Config.ANON);
-            using var r = await probe.SendAsync(rq);
-            if (!r.IsSuccessStatusCode) return false;
-            var bytes = await r.Content.ReadAsByteArrayAsync();
-            return bytes.Length > 40000;
-        }
-        catch { return false; }
-    }
-
-    /// <summary>Проверить оба пути и выбрать работающий (не чаще раза в 20 секунд)</summary>
-    public static async Task Pick(bool force = false)
-    {
-        if (!force && (DateTime.UtcNow - lastPick).TotalSeconds < 20) return;
-        lastPick = DateTime.UtcNow;
-        var a = Ok(Config.SUPABASE); var p = Ok(Config.PROXY);
-        await Task.WhenAll(a, p);
-        string? nb = p.Result ? Config.PROXY : a.Result ? Config.SUPABASE : null;
-        if (nb != null && nb != Base) { Base = nb; Prefs.Set("net_base", nb); }
-    }
-
-    /// <summary>Ссылка на файл через выбранный адрес</summary>
-    public static string? Px(string? url)
-    {
-        if (url == null || Base == Config.SUPABASE) return url;
-        return url.StartsWith(Config.SUPABASE) ? Base + url[Config.SUPABASE.Length..] : url;
-    }
-}
-
 /// <summary>Сервер Lumo (Supabase): вход, база (PostgREST), файлы, функции</summary>
 public static class Api
 {
-    public static readonly HttpClient Http = new(new SocketsHttpHandler
-    {
-        ConnectTimeout = TimeSpan.FromSeconds(20),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        AutomaticDecompression = DecompressionMethods.All,
-    }) { Timeout = TimeSpan.FromMinutes(5) };
+    public static HttpClient Http => Net.Current.Client;
 
     public static Session? Session { get; private set; }
     public static event Action<Session?>? SessionChanged;
@@ -162,9 +116,10 @@ public static class Api
         Dictionary<string, string>? headers = null, bool auth = true, byte[]? bytes = null, string? contentType = null, IProgress<double>? progress = null)
     {
         var tk = auth ? await Token() : null;
+        var route = Net.Current;
         HttpRequestMessage Build()
         {
-            var sb = new StringBuilder(Net.Base).Append(path);
+            var sb = new StringBuilder(route.Address).Append(path);
             if (query != null && query.Count > 0)
                 sb.Append('?').Append(string.Join("&", query.Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value))));
             var rq = new HttpRequestMessage(new HttpMethod(method), sb.ToString());
@@ -182,14 +137,15 @@ public static class Api
             return rq;
         }
         HttpResponseMessage resp;
-        try { resp = await Http.SendAsync(Build()); }
+        try { resp = await route.Client.SendAsync(Build()); }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException)
         {
             // нет связи — проверяем, какой адрес сервера сейчас работает, и пробуем ещё раз
-            var was = Net.Base;
+            var was = route;
             await Net.Pick(true);
-            if (Net.Base == was) throw;
-            resp = await Http.SendAsync(Build());
+            route = Net.Current;
+            if (route == was) throw;
+            resp = await route.Client.SendAsync(Build());
         }
         using (resp)
         {

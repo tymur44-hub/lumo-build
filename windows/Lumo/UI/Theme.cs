@@ -113,11 +113,11 @@ public static class T
     public static BitmapImage? Bitmap(string? url, int decode = 0)
     {
         if (string.IsNullOrEmpty(url)) return null;
-        var key = url + "#" + decode;
+        var real = url.StartsWith("http") ? Net.MediaUrl(url) : url;
+        var key = real + "#" + decode;
         if (imgCache.TryGetValue(key, out var b)) return b;
         try
         {
-            var real = url.StartsWith("http") ? Net.Px(url)! : url;
             b = new BitmapImage();
             if (decode > 0) b.DecodePixelWidth = decode;
             b.UriSource = new Uri(real);
