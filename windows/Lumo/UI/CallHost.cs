@@ -107,7 +107,7 @@ public sealed class CallHost
     public void Start(ChatItem c, bool video)
     {
         if (failed) { Store.Say("Звонки недоступны: нет компонента Microsoft Edge WebView2"); return; }
-        if (c.PeerId == null || c.PeerId == Store.MyId) return;
+        if (!c.IsPrivate || c.PeerBot || c.PeerId == null || c.PeerId == Store.MyId) return;
         if (State != null) { Store.Say("Вы уже в звонке"); Expand(); return; }
         Send(new JsonObject
         {

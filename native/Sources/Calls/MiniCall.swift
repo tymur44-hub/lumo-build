@@ -28,6 +28,15 @@ struct MiniCallLayout: ViewModifier {
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // Keep one source alive across fullScreenCover presentation and dismissal.
+        .background {
+            if calls.video && calls.state == .active {
+                PiPAnchor().allowsHitTesting(false).accessibilityHidden(true)
+                    .onAppear { CallPiP.shared.setTrack(calls.remoteVideo) }
+                    .onChange(of: calls.remoteVideo) { CallPiP.shared.setTrack($0) }
+                    .onChange(of: calls.relayImage) { if let image = $0 { CallPiP.shared.push(image) } }
+            }
+        }
         .background(Theme.bg.ignoresSafeArea())
         .overlay {
             if calls.video { MiniCallOverlay() }
@@ -118,7 +127,6 @@ struct MiniCallOverlay: View {
                 AvatarView(name: calls.peerName, url: calls.peerAvatar, color: calls.peerColor, size: 64)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            PiPAnchor().frame(width: 2, height: 2).opacity(0.01).allowsHitTesting(false)
             Text(line).font(.system(size: 11, weight: .bold).monospacedDigit()).foregroundColor(.white)
                 .padding(.horizontal, 7).padding(.vertical, 3).background(Capsule().fill(Color.black.opacity(0.45)))
                 .padding(.bottom, 6)
@@ -142,7 +150,6 @@ struct MiniCallOverlay: View {
                 }
         )
         .onTapGesture { grow() }
-        .onAppear { CallPiP.shared.setTrack(calls.remoteVideo) }
         .transition(.asymmetric(insertion: .scale(scale: 0.3, anchor: corner % 2 == 0 ? .topLeading : .topTrailing).combined(with: .opacity),
                                 removal: .scale(scale: 2.2).combined(with: .opacity)))
     }

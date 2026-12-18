@@ -66,7 +66,7 @@ public static class CallsSheet
             list.Children.Clear();
             var me = Store.MyId;
             bool Miss(Message m) => m.SenderId != me && m.MetaStatus is not ("ended" or "rejected");
-            var rows = calls.Where(m => !missed.On || Miss(m)).Select(m => (m, c: Store.Chat(m.ChatId))).Where(x => x.c is { IsPrivate: true }).ToList();
+            var rows = calls.Where(m => !missed.On || Miss(m)).Select(m => (m, c: Store.Chat(m.ChatId))).Where(x => x.c is { IsPrivate: true, PeerBot: false, PeerId: not null } && x.c.PeerId != me).ToList();
             if (rows.Count == 0) { list.Children.Add(T.Txt(missed.On ? "Пропущенных звонков нет" : "Звонков пока нет", 14, T.Muted)); return; }
             // подряд идущие звонки одному человеку за день — одной строкой
             var groups = new List<List<(Message m, ChatItem? c)>>();

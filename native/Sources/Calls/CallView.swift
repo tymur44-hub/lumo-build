@@ -117,7 +117,6 @@ struct CallView: View {
                                center: .init(x: 0.5, y: 0.32), startRadius: 0, endRadius: 480)
                     .background(Color(hex: 0x11121D)).ignoresSafeArea()
             }
-            if calls.video && calls.state == .active { PiPAnchor().frame(width: 2, height: 2).opacity(0.01).allowsHitTesting(false) }
             if swapped, let lv = calls.localVideo {
                 RTCVideoView(track: lv, mirror: calls.front, fill: true).ignoresSafeArea()
             } else if showRemote {
@@ -154,18 +153,23 @@ struct CallView: View {
                         VicePlaque(text: "Отличная связь").transition(.scale.combined(with: .opacity))
                     }
                 } else {
-                    HStack {
-                        Text(calls.peerName + " · " + statusLine)
-                            .font(.headline).foregroundColor(.white).shadow(radius: 6)
-                        Spacer()
+                    HStack(spacing: 5) {
+                        Text(calls.peerName)
+                            .lineLimit(1).truncationMode(.tail)
+                        Text("· " + statusLine)
+                            .monospacedDigit().lineLimit(1).fixedSize()
+                            .transaction { $0.animation = nil }
+                        Spacer(minLength: 0)
                         if let code = calls.callCode, calls.state == .active {
-                            CallCodeBadge(code: code)
+                            CallCodeBadge(code: code).fixedSize()
                         }
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white).shadow(radius: 6)
+                    .padding(.horizontal, 10).padding(.vertical, 10)
                     .lumoGlass(Capsule())
                     .environment(\.colorScheme, .dark)
-                    .padding(.horizontal, 70).padding(.top, 10)
+                    .padding(.leading, 65).padding(.trailing, 14).padding(.top, 10)
                     .opacity(hideUI ? 0 : 1)
                 }
                 Spacer()
@@ -224,7 +228,7 @@ struct CallView: View {
                             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.3)))
                             .contentShape(Rectangle())
                             .onTapGesture { if showRemote || showRelay { selfLarge.toggle(); touch() } }
-                            .padding(.trailing, 16).padding(.top, 50)
+                            .padding(.trailing, 16).padding(.top, 78)
                     }
                     Spacer()
                 }
@@ -239,14 +243,11 @@ struct CallView: View {
             }
         }
         .onChange(of: calls.state) { if $0 == .idle { selfLarge = false } }
-        .onChange(of: calls.remoteVideo) { CallPiP.shared.setTrack(calls.video ? $0 : nil) }
-        .onChange(of: calls.relayImage) { if let im = $0 { CallPiP.shared.push(im) } }
         .background(Color(hex: 0x11121D).ignoresSafeArea())
         .scaleEffect(1 - pull / 1100, anchor: .top)
         .offset(y: pull)
         .animation(pull == 0 ? .spring(response: 0.36, dampingFraction: 0.76) : nil, value: pull)
         .simultaneousGesture(collapse)
-        .onAppear { CallPiP.shared.setTrack(calls.video ? calls.remoteVideo : nil) }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: banner?.text)
         .animation(.spring(response: 0.45, dampingFraction: 0.7), value: calls.callCode)
         .background(Color(hex: 0x11121D).ignoresSafeArea())

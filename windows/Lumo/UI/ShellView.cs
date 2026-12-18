@@ -72,8 +72,8 @@ public sealed class ShellView : Grid
             finally { retry.IsEnabled = true; UpdateConnection(); }
         };
         void RefreshShield(bool connected) => UpdateConnection();
-        shield.Loaded += (_, _) => { Net.Changed += UpdateConnection; Realtime.OnState += RefreshShield; UpdateConnection(); };
-        shield.Unloaded += (_, _) => { Net.Changed -= UpdateConnection; Realtime.OnState -= RefreshShield; };
+        shield.Loaded += (_, _) => { Net.Changed += UpdateConnection; Store.NetState += RefreshShield; UpdateConnection(); };
+        shield.Unloaded += (_, _) => { Net.Changed -= UpdateConnection; Store.NetState -= RefreshShield; };
         titleRow.Children.Add(shield);
         // временная тема: звёзды «уровня розыска» — сколько чатов с непрочитанными
         var stars = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
@@ -145,10 +145,11 @@ public sealed class ShellView : Grid
         Children.Add(right);
 
         list.ItemClick += (_, e) => { if (e.ClickedItem is ChatRow r) Open(r.Id); };
-        list.SelectionChanged += (_, _) => { if (list.SelectedItem is ChatRow r && r.Id != openId) Open(r.Id); };
+        list.SelectionChanged += (_, _) => { if (list.FocusState == FocusState.Keyboard && list.SelectedItem is ChatRow r && r.Id != openId) Open(r.Id); };
         results.ItemClick += (_, e) => { if (e.ClickedItem is FrameworkElement fe && fe.Tag is SearchResult s) OpenResult(s); };
+        search.GotFocus += (_, _) => { if (search.Text.Length == 0) ShowRecent(); };
         search.TextChanged += (_, _) => OnSearch();
-        search.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) search.Text = ""; };
+        search.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) CloseSearch(); };
 
         Store.ChatsChanged += OnChats;
         Store.OnlineChanged += OnChats;
@@ -190,7 +191,7 @@ public sealed class ShellView : Grid
         for (int i = 0; i < chats.Count; i++)
         {
             var c = chats[i]; seen.Add(c.Id);
-            if (!rows.TryGetValue(c.Id, out var r)) { r = new ChatRow(c.Id); rows[c.Id] = r; }
+            if (!rows.TryGetValue(c.Id, out var r)) { r = new ChatRow(c.Id, Open); rows[c.Id] = r; }
             r.Update(c);
             var cur = list.Items.IndexOf(r);
             if (cur != i)
@@ -268,7 +269,7 @@ public sealed class ShellView : Grid
 
     public async void Open(string chatId)
     {
-        search.Text = "";
+        CloseSearch();
         if (openId == chatId && chat != null) return;
         openId = chatId;
         if (rows.TryGetValue(chatId, out var r)) list.SelectedItem = r;
@@ -279,6 +280,8 @@ public sealed class ShellView : Grid
             chat = new ChatView(win, chatId);
             right.Children.Add(chat);
             Store.OpenChatId = chatId;
+            if (Store.Chat(chatId) is { IsPrivate: true, PeerBot: false, PeerId: not null })
+                Prefs.Set(FrequencyKey, string.Join("|", Visits.Prepend(chatId).Take(100)));
             Notifications.ClearChat(chatId);
             await chat.Load();
         }
@@ -337,6 +340,63 @@ public sealed class ShellView : Grid
 
     CancellationTokenSource? searchCts;
 
+    string FrequencyKey => "visits_" + Store.MyId;
+    string[] Visits => (Prefs.Get(FrequencyKey) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries);
+    string RecentKey => "recent_search_" + Store.MyId;
+    string[] Recent => (Prefs.Get(RecentKey) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries);
+
+    void CloseSearch()
+    {
+        search.Text = "";
+        searchCts?.Cancel();
+        results.Visibility = Visibility.Collapsed;
+        list.Visibility = Visibility.Visible;
+    }
+
+    void ShowRecent()
+    {
+        results.Items.Clear();
+        var recent = Recent.Select(id => Store.Chat(id)).OfType<ChatItem>().ToList();
+        var frequent = Visits.GroupBy(id => id).OrderByDescending(g => g.Count())
+            .Select(g => Store.Chat(g.Key)).OfType<ChatItem>().Take(5).ToList();
+        if (recent.Count == 0 && frequent.Count == 0) { CloseSearch(); return; }
+        results.Visibility = Visibility.Visible;
+        list.Visibility = Visibility.Collapsed;
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        bar.Children.Add(T.Txt(frequent.Count > 0 ? "Частые контакты" : "Недавние поиски", 13, T.Muted));
+        var clear = new Button { Content = "Очистить" };
+        clear.Click += (_, _) => { Prefs.Remove(RecentKey, FrequencyKey); CloseSearch(); };
+        bar.Children.Add(clear);
+        bar.Children.Add(T.IconButton("\uE711", "Закрыть поиск", CloseSearch));
+        results.Items.Add(bar);
+        if (frequent.Count > 0)
+        {
+            var strip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            foreach (var person in frequent)
+            {
+                var cell = new StackPanel { Width = 50, Spacing = 4 };
+                var avatar = new AvatarView(42);
+                avatar.Set(person.DisplayName, person.DisplayAvatar, person.DisplayColor);
+                cell.Children.Add(avatar);
+                cell.Children.Add(T.Txt(person.DisplayName, 11, T.Text, lines: 1));
+                var button = new Button { Content = cell, Background = T.Transparent, Padding = new Thickness(2) };
+                ToolTipService.SetToolTip(button, person.DisplayName);
+                button.Click += (_, _) => OpenFromSearch(person.Id);
+                strip.Children.Add(button);
+            }
+            results.Items.Add(strip);
+            if (recent.Count > 0) results.Items.Add(T.Txt("Недавние поиски", 13, T.Muted));
+        }
+        foreach (var c in recent)
+            results.Items.Add(ResultRow(new SearchResult(c.Id, "chat", c.DisplayName, c.IsPrivate ? c.PeerUsername : c.Username, c.DisplayAvatar, c.DisplayColor, Store.Status(c))));
+    }
+
+    void OpenFromSearch(string id)
+    {
+        Prefs.Set(RecentKey, string.Join("|", Recent.Prepend(id).Distinct().Take(12)));
+        Open(id);
+    }
+
     async void OnSearch()
     {
         var q = search.Text.Trim();
@@ -385,11 +445,11 @@ public sealed class ShellView : Grid
 
     async void OpenResult(SearchResult s)
     {
-        if (s.Kind == "chat") { Open(s.Id); return; }
+        if (s.Kind == "chat") { OpenFromSearch(s.Id); return; }
         if (s.Kind is "user" or "bot")
         {
             var cid = await Store.OpenDm(s.Id);
-            if (cid != null) Open(cid);
+            if (cid != null) OpenFromSearch(cid);
             return;
         }
         // группа или канал: вступить и открыть
@@ -398,7 +458,7 @@ public sealed class ShellView : Grid
             if (!await Dialogs.JoinChat(win, s)) return;
             await Store.Join(s.Id);
         }
-        Open(s.Id);
+        OpenFromSearch(s.Id);
     }
 }
 
@@ -416,7 +476,7 @@ public sealed class ChatRow : ListViewItem
         lockIc = T.Icon("\uE72E", 11, T.Muted);
     readonly CheckMark check = new();
 
-    public ChatRow(string id)
+    public ChatRow(string id, Action<string> open)
     {
         Id = id;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -454,7 +514,39 @@ public sealed class ChatRow : ListViewItem
         Grid.SetColumn(mid, 1);
         g.Children.Add(mid);
         Content = g;
+        openChat = open;
         RightTapped += (_, e) => { e.Handled = true; Menu().ShowAt(this, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = e.GetPosition(this) }); };
+    }
+
+    readonly Action<string> openChat;
+
+    async Task Peek(ChatItem chat)
+    {
+        var account = Store.MyId;
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(T.Txt("Загрузка…", 13, T.Muted));
+        var sheet = new Sheet { Title = chat.DisplayName, Content = panel,
+            PrimaryButtonText = "Открыть чат", CloseButtonText = "Закрыть" };
+        var closed = sheet.ShowAsync();
+        try
+        {
+            if (Store.OpenChatId != Id) await Store.LoadMessages(Id);
+            if (account != Store.MyId) { sheet.Hide(); return; }
+            panel.Children.Clear();
+            foreach (var m in Store.Msgs(Id).TakeLast(6))
+            {
+                var mine = m.SenderId == account;
+                var body = new StackPanel { Spacing = 3 };
+                body.Children.Add(T.Txt(m.Preview, 14, T.Text, lines: 3));
+                body.Children.Add(T.Txt(Fmt.ListTime(m.CreatedAt), 11, T.Muted));
+                panel.Children.Add(new Border { Background = mine ? T.Selected : T.Bubble, MaxWidth = 330,
+                    CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 7, 12, 7),
+                    HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left, Child = body });
+            }
+            if (panel.Children.Count == 0) panel.Children.Add(T.Txt("Нет сообщений", 13, T.Muted));
+        }
+        catch { panel.Children.Clear(); panel.Children.Add(T.Txt("Не удалось загрузить сообщения", 13, T.Muted)); }
+        if (await closed == ContentDialogResult.Primary && Store.MyId == account) openChat(Id);
     }
 
     MenuFlyout Menu()
@@ -468,6 +560,7 @@ public sealed class ChatRow : ListViewItem
             i.Click += (_, _) => a();
             return i;
         }
+        fl.Items.Add(It("Предпросмотр", "\uE890", async () => await Peek(c)));
         fl.Items.Add(It(c.Pinned ? "Открепить" : "Закрепить", "\uE718", async () => await Store.SetPinned(Id, !c.Pinned)));
         fl.Items.Add(It(c.Muted ? "Включить уведомления" : "Выключить уведомления", c.Muted ? "\uE767" : "\uE74F", async () => await Store.SetMuted(Id, !c.Muted)));
         if (c.Unread > 0) fl.Items.Add(It("Отметить прочитанным", "\uE73E", async () => { await Store.LoadMessages(Id); Store.MarkRead(Id); }));

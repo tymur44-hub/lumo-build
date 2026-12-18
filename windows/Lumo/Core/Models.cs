@@ -138,6 +138,11 @@ public record Message(
     public static string PreviewText(string kind, string? body)
     {
         var b = (body ?? "").Replace("**", "").Replace("__", "").Replace("`", "").Replace("~~", "");
+        if (kind == "text" && body != null)
+        {
+            if (body.StartsWith("Геопозиция в реальном времени\nlumo://live-location/")) return "Геопозиция в реальном времени";
+            if (body.StartsWith("📍 ") && body.Contains("\nhttps://maps.apple.com/?ll=")) return "Геопозиция";
+        }
         if (E2E.IsEnc(body)) b = "Зашифрованное сообщение";
         return kind switch
         {

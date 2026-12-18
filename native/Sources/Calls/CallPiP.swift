@@ -20,6 +20,10 @@ final class CallPiP: NSObject, AVPictureInPictureControllerDelegate {
 
     func attach(_ view: UIView) {
         guard supported, source !== view else { return }
+        guard let window = view.window ?? UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })?.windows.first(where: { $0.isKeyWindow })
+        else { return }
         detachController()
         source = view
         let vc = AVPictureInPictureVideoCallViewController()
@@ -29,7 +33,7 @@ final class CallPiP: NSObject, AVPictureInPictureControllerDelegate {
         vc.view.addSubview(display)
         vc.view.backgroundColor = .black
         callVC = vc
-        let c = AVPictureInPictureController(contentSource: .init(activeVideoCallSourceView: view, contentViewController: vc))
+        let c = AVPictureInPictureController(contentSource: .init(activeVideoCallSourceView: window, contentViewController: vc))
         c.canStartPictureInPictureAutomaticallyFromInline = true
         c.delegate = self
         controller = c
@@ -48,7 +52,8 @@ final class CallPiP: NSObject, AVPictureInPictureControllerDelegate {
         display.renderer.enqueue(image: image)
     }
 
-    func detach() {
+    func detach(_ view: UIView) {
+        guard source === view else { return }
         setTrack(nil)
         detachController()
         source = nil
@@ -177,12 +182,20 @@ final class SampleRenderer: NSObject, RTCVideoRenderer {
 
 /// Невидимый якорь в экране звонка: от него iOS открывает окошко «картинка в картинке»
 struct PiPAnchor: UIViewRepresentable {
+    final class AnchorView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { CallPiP.shared.attach(self) }
+        }
+    }
+
     func makeUIView(context: Context) -> UIView {
-        let v = UIView()
+        let v = AnchorView()
         v.isUserInteractionEnabled = false
-        DispatchQueue.main.async { CallPiP.shared.attach(v) }
+        CallPiP.shared.attach(v)
         return v
     }
+
     func updateUIView(_ v: UIView, context: Context) {}
-    static func dismantleUIView(_ v: UIView, coordinator: ()) { CallPiP.shared.detach() }
+    static func dismantleUIView(_ v: UIView, coordinator: ()) { CallPiP.shared.detach(v) }
 }

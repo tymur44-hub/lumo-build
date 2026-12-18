@@ -87,7 +87,7 @@ public sealed class ChatView : Grid
         }
         if (cc != null && cc.Type == "group")
             tools.Children.Add(T.IconButton("\uE717", "Групповой звонок", () => { var c = Store.Chat(ChatId); if (c != null) CallHost.I?.StartGroup(c); }));
-        tools.Children.Add(T.IconButton("\uE721", "Поиск по чату (Ctrl+F)", () => _ = Dialogs.SearchInChat(win, this)));
+        tools.Children.Add(T.IconButton("\uE721", cc?.IsChannel == true ? "Поиск по каналу (Ctrl+F)" : "Поиск по чату (Ctrl+F)", () => _ = Dialogs.SearchInChat(win, this)));
         tools.Children.Add(T.IconButton("\uE946", "Информация", ShowInfo));
         var more = T.IconButton("\uE712", "Ещё", () => { });
         more.Click += (_, _) => MoreMenu().ShowAt(more);
