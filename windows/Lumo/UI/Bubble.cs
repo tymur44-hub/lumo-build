@@ -210,6 +210,7 @@ public sealed class BubbleView : Grid
         switch (m.Kind)
         {
             case "text":
+                if (LocationCard.Make(m) is { } location) return location;
                 if (big) return T.Txt(m.Body ?? "", 44);
                 return RichText(m.Body ?? "", fg);
             case "image":

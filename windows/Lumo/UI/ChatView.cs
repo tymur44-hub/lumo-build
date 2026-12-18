@@ -166,6 +166,7 @@ public sealed class ChatView : Grid
         {
             var fl = new MenuFlyout();
             fl.Items.Add(Item("Файл, фото или видео", "\uE8E5", async () => await PickFiles()));
+            fl.Items.Add(Item("Геопозиция", "\uE707", async () => await LocationCard.Share(ChatId)));
             fl.Items.Add(Item("Игры", "\uE7FC", async () => await Dialogs.Games(win, ChatId)));
             fl.ShowAt(attach);
         };

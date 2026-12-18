@@ -110,6 +110,7 @@ public static class Store
     public static void Stop()
     {
         loops?.Cancel();
+        Lumo.UI.LocationCard.Halt();
         Realtime.Disconnect();
         Started = false; Me = null;
         Chats = new(); Stories = new(); ChatPreview.Clear(); Messages.Clear(); Reactions.Clear(); ReplyCache.Clear(); Profiles.Clear(); Online.Clear(); Typing.Clear();

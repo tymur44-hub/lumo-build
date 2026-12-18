@@ -195,7 +195,24 @@ public sealed class CallHost
                 }
                 break;
             case "hide": State = null; Minimized = false; Collapse(); Changed?.Invoke(); break;
-            case "minimize": if (State != null) { Minimized = true; Collapse(); Changed?.Invoke(); } break;
+            case "expand": if (State != null) Expand(); break;
+            case "minimize":
+                if (State != null)
+                {
+                    Minimized = true;
+                    if (m.Bool("video") && State == "active")
+                    {
+                        layer.IsHitTestVisible = true;
+                        web.Width = 210; web.Height = 154;
+                        web.HorizontalAlignment = HorizontalAlignment.Right;
+                        web.VerticalAlignment = VerticalAlignment.Top;
+                        web.Margin = new Thickness(0, 76, 16, 0);
+                        web.Opacity = 1;
+                    }
+                    else Collapse();
+                    Changed?.Invoke();
+                }
+                break;
             case "state":
                 State = m.Str("st"); Seconds = m.Int("t") ?? 0; PeerName = m.Str("name") ?? "";
                 Changed?.Invoke();
@@ -217,6 +234,7 @@ public sealed class CallHost
         Minimized = false;
         layer.Visibility = Visibility.Visible;
         layer.IsHitTestVisible = true;
+        web.Margin = new Thickness(0);
         web.Width = double.NaN; web.Height = double.NaN;
         web.HorizontalAlignment = HorizontalAlignment.Stretch; web.VerticalAlignment = VerticalAlignment.Stretch;
         web.Opacity = 1;
@@ -227,6 +245,7 @@ public sealed class CallHost
     void Collapse()
     {
         layer.IsHitTestVisible = false;
+        web.Margin = new Thickness(0);
         web.Width = 1; web.Height = 1;
         web.HorizontalAlignment = HorizontalAlignment.Left; web.VerticalAlignment = VerticalAlignment.Top;
         web.Opacity = 0.01;
