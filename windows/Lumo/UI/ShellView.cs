@@ -119,6 +119,7 @@ public sealed class ShellView : Grid
         var topBox = new StackPanel();
         topBox.Children.Add(new UpdateBar());
         topBox.Children.Add(new MiniPlayerBar(false));
+        topBox.Children.Add(VoiceView.Mini());
         topBox.Children.Add(new BirthdayBar(Open));
         topBox.Children.Add(search);
         Grid.SetRow(topBox, 1); left.Children.Add(topBox);

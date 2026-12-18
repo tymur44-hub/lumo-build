@@ -1,0 +1,110 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; media-src blob:">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eee;font:14px "Segoe UI";display:grid;grid-template-columns:42% 1fr;gap:18px;background:#14152a;padding:12px;border-radius:20px}
+canvas{width:100%;max-height:470px;aspect-ratio:9/16;border-radius:18px;touch-action:none;cursor:grab;background:#090a13}section{display:grid;align-content:start;gap:9px}
+input,select,button,.pick{font:inherit;color:inherit;min-width:0;padding:8px;border:0;border-radius:12px;background:#30324c}button,.pick{cursor:pointer;text-align:center}input[type=range]{padding:0;width:100%;accent-color:#9984ff}input[type=color]{height:34px;padding:4px}div{display:flex;align-items:center;gap:8px}div>*{flex:1}
+#done{background:#7454ef;font-weight:600}small{color:#c3bde1}fieldset{display:contents}#note{min-height:20px}button:hover,.pick:hover{filter:brightness(1.25)}
+</style>
+<canvas id="stage" width="720" height="1280"></canvas>
+<section><fieldset id="tools">
+<div><label class="pick">Фото или видео<input hidden type="file" accept="image/jpeg,image/png,video/mp4,video/quicktime" id="file"></label><label class="pick">♫ Музыка<input hidden type="file" accept="audio/*" id="music"></label></div>
+<div><button id="play">▶ Просмотр</button><button id="remove">Без музыки</button></div>
+<div><input placeholder="Текст на истории" maxlength="80" id="label"><input type="color" value="#ffffff" id="color"></div>
+<div><select id="sticker"><option value="">Без стикера</option><option>❤️</option><option>✨</option><option>🔥</option><option>🥰</option><option>🎉</option><option>❄️</option></select>
+<select id="filter"><option value="none">Оригинал</option><option value="grayscale(1)">Моно</option><option value="saturate(1.5)">Ярче</option><option value="sepia(.4)">Теплее</option></select></div>
+<small>Тяните текст и стикер по кадру</small>
+<div>Размер<input type="range" min="24" max="110" value="60" id="size">Угол<input type="range" min="-180" max="180" value="0" id="angle"></div>
+<div><select id="fit"><option value="contain">Вписать</option><option value="cover">Заполнить</option></select>
+<select id="rate"><option value="1">Скорость 1×</option><option value=".5">0,5×</option><option value="1.5">1,5×</option><option value="2">2×</option></select></div>
+<small id="range">Начало и конец видео</small>
+<input id="start" type="range" min="0" max="6" step=".1" value="0" disabled>
+<input id="finish" type="range" min="0" max="6" step=".1" value="6" disabled>
+<button id="done">Далее</button></fieldset><small id="note">Выберите фото или видео</small></section>
+<script>
+const $=id=>document.getElementById(id),canvas=$('stage'),ctx=canvas.getContext('2d'),v=document.createElement('video'),img=new Image(),song=new Audio();
+let src,drag,playing=false,recording=false,track=false,ac,mix,job=0;
+const text={x:360,y:620},emoji={x:360,y:340};
+function paint(){
+ ctx.fillStyle='#090a13';ctx.fillRect(0,0,720,1280);
+ if(!src)return;
+ const w=src.videoWidth||src.naturalWidth,h=src.videoHeight||src.naturalHeight;
+ const k=($('fit').value==='cover'?Math.max:Math.min)(720/w,1280/h);
+ ctx.filter=$('filter').value;ctx.drawImage(src,(720-w*k)/2,(1280-h*k)/2,w*k,h*k);ctx.filter='none';
+ function draw(p,str,size){
+  ctx.save();ctx.translate(p.x,p.y);ctx.rotate(+$('angle').value*Math.PI/180);
+  ctx.font='bold '+size+'px "Segoe UI","Segoe UI Emoji"';ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.shadowColor='#000';ctx.shadowBlur=10;ctx.fillStyle=$('color').value;ctx.fillText(str,0,0,680);ctx.restore();
+ }
+ draw(text,$('label').value,+$('size').value);draw(emoji,$('sticker').value,1.9*$('size').value);
+}
+function point(e){let r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*720/r.width,y:(e.clientY-r.top)*1280/r.height}}
+canvas.onpointerdown=e=>{
+ if(recording)return;
+ const p=point(e),dist=a=>Math.hypot(p.x-a.x,p.y-a.y);
+ drag=$('sticker').value&&(!$('label').value||dist(emoji)<dist(text))?emoji:text;canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove=e=>{if(drag&&!recording){let p=point(e);drag.x=Math.max(30,Math.min(690,p.x));drag.y=Math.max(60,Math.min(1220,p.y));paint()}};
+canvas.onlostpointercapture=()=>drag=null;
+const start=$('start'),end=$('finish'),note=$('note');
+function range(){ $('range').textContent='От '+(+start.value).toFixed(1)+' до '+(+end.value).toFixed(1)+' с';paint() }
+function stop(){job++;playing=false;v.pause();song.pause();$('play').textContent='▶ Просмотр'}
+function ready(s){
+ src=s;const duration=s===v?v.duration:6;
+ start.disabled=end.disabled=s!==v;start.max=end.max=duration;start.value=0;end.value=Math.min(duration,30);
+ note.textContent='';range()
+}
+function load(el,f){if(el.src)URL.revokeObjectURL(el.src);el.src=URL.createObjectURL(f)}
+$('file').onchange=e=>{let f=e.target.files[0];if(!f)return;stop();src=null;paint();load(f.type.startsWith('video')?v:img,f)};
+img.onload=()=>ready(img);v.onloadeddata=()=>ready(v);v.onseeked=paint;
+v.onerror=img.onerror=()=>note.textContent='Не удалось открыть файл';
+$('music').onchange=e=>{let f=e.target.files[0];if(f){stop();load(song,f);track=true;note.textContent=f.name}};
+$('remove').onclick=()=>{stop();track=false;note.textContent='Музыка убрана'};
+song.onerror=()=>{track=false;note.textContent='Аудиофайл не поддерживается'};
+$('tools').oninput=e=>{if(e.target===start||e.target===end){stop();v.currentTime=+e.target.value}range()};
+function audio(){
+ if(!ac){ac=new AudioContext();mix=ac.createMediaStreamDestination();for(let el of [v,song]){let n=ac.createMediaElementSource(el);n.connect(mix);n.connect(ac.destination)}}
+ return ac.resume()
+}
+async function run(exporting){
+ if(!src||+end.value<=+start.value){note.textContent='Проверьте файл и границы фрагмента';return}
+ stop();let id=job;
+ const duration=src===v?(end.value-start.value)/$('rate').value:6;
+ if(duration>60){note.textContent='Сократите видео до 60 секунд';return}
+ let recorder,stream,chunks=[];
+ try{
+  recording=exporting;$('tools').disabled=exporting;
+  if(exporting&&src===img&&!track){paint();return await send(await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.92)),'image')}
+  await audio();
+  if(src===v){v.playbackRate=+$('rate').value;v.currentTime=+start.value;if(v.seeking)await new Promise(r=>v.addEventListener('seeked',r,{once:true}))}
+  if(track){song.currentTime=0;song.loop=true;song.volume=src===v ? 0.5 : 1}
+  if(id!==job)return;
+  if(exporting){
+   if(!MediaRecorder.isTypeSupported('video/mp4'))throw Error('Для экспорта MP4 обновите WebView2');
+   stream=canvas.captureStream(30);stream.addTrack(mix.stream.getAudioTracks()[0]);
+   recorder=new MediaRecorder(stream,{mimeType:'video/mp4',videoBitsPerSecond:4000000});
+   recorder.ondataavailable=e=>chunks.push(e.data);recorder.start()
+  }
+  if(src===v)await v.play();if(track)await song.play();
+  playing=true;$('play').textContent='Пауза';let began=performance.now();
+  await new Promise(resolve=>{function tick(){
+   if(id!==job)return resolve();paint();
+   let elapsed=(performance.now()-began)/1000;
+   if(exporting)note.textContent='Сохранение · '+Math.min(100,Math.floor(elapsed/duration*100))+'%';
+   if((src===v?(v.ended||v.currentTime>=+end.value):elapsed>=duration)||elapsed>duration+5)return resolve();
+   requestAnimationFrame(tick)
+  }tick()});
+  if(id!==job)return;
+  stop();
+  if(recorder){await new Promise(r=>{recorder.onstop=r;recorder.stop()});await send(new Blob(chunks),'video')}
+ }catch(e){stop();note.textContent=e.message||'Ошибка сохранения'}
+ finally{if(recorder?.state==='recording')recorder.stop();stream?.getVideoTracks().forEach(t=>t.stop());recording=false;$('tools').disabled=false}
+}
+async function send(blob,kind){
+ if(!blob?.size||blob.size>64*1024*1024)throw Error('Проверьте размер файла');
+ const post=s=>window.chrome.webview.postMessage(s);post(kind);
+ for(let i=0;i<blob.size;i+=49152){const data=new Uint8Array(await blob.slice(i,i+49152).arrayBuffer());post(btoa(String.fromCharCode(...data)))}
+ post('end')
+}
+$('play').onclick=()=>playing?stop():run(false);$('done').onclick=()=>run(true);
+</script></html>

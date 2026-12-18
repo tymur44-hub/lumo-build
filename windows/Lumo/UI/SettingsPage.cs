@@ -67,6 +67,7 @@ public sealed partial class SettingsPage : Grid
                 new("archive", "\uE7B8", 0xFF8370CA, "Архив историй", "", StoryActions.Archive),
                 new("remind", "\uEA8F", 0xFFF09B69, "Напоминания", "", ()=>Tools.History("remind")),
                 new("schedule", "\uE823", 0xFF689AD1, "Запланированные сообщения", "", ()=>Tools.History("schedule")),
+                new("location", "\uE707", 0xFF2DB87E, "Трансляции геопозиции", "", LocationCard.Sessions),
                 new("outbox", "\uE898", 0xFF729BE5, "Исходящие", "", Outbox.Panel),
                 new("calls", "\uE717", 0xFF2BD67B, "Недавние звонки", "Недавние и пропущенные", null, () => _ = CallsSheet.Show(id => { shell.CloseSettings(); shell.Open(id); })),
             },

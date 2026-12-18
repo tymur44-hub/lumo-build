@@ -200,7 +200,34 @@ static class People
             await Store.ContactIds(true);await Refresh();
         });
         await Refresh();
-        return Stack(filter,add,list);
+        var import=Btn("Найти контакты из vCard",async()=>{
+            var file=await Pick(".vcf");if(file==null)return;
+            var numbers=new HashSet<string>();
+            foreach(var line in await File.ReadAllLinesAsync(file.Path)){
+                if(!line.StartsWith("TEL",StringComparison.OrdinalIgnoreCase)||!line.Contains(':'))continue;
+                var phone=new string(line[(line.IndexOf(':')+1)..].Where(char.IsAsciiDigit).ToArray());
+                if(phone.Length==11&&phone[0]=='8')phone="7"+phone[1..];
+                if(phone.Length==10&&phone[0]=='9')phone="7"+phone;
+                if(phone.Length==11&&phone.StartsWith("79"))numbers.Add(phone);
+            }
+            if(numbers.Count==0){Store.Say("В файле нет мобильных номеров +7");return;}
+            if(!await Ask("Поиск контактов",T.Txt($"Передать Люмо номера из файла ({numbers.Count}) для поиска зарегистрированных пользователей?"),"Найти"))return;
+            var existing=(await Store.ContactIds(true)).ToHashSet();
+            var matches=Stack();
+            foreach(var chunk in numbers.Chunk(400))
+                foreach(var contact in (await Rpc("lm_match_contacts",("p_phones",chunk))).Objects()){
+                    if(contact.Str("user_id") is not string id||id==Store.MyId||!existing.Add(id))continue;
+                    Button? button=null;
+                    button=Btn("Добавить · "+contact.Str("name")+"  +"+contact.Str("phone"),async()=>{
+                        await Api.Insert("lm_contacts",J.O(("contact_id",id)));matches.Children.Remove(button);
+                        await Store.ContactIds(true);await Refresh();
+                    });
+                    matches.Children.Add(button);
+                }
+            if(matches.Children.Count==0)matches.Children.Add(T.Txt("Новых контактов не найдено"));
+            await Show("Контакты в Люмо",matches);
+        });
+        return Stack(filter,add,import,list);
     }
 
     public static async Task<UIElement> Friends()

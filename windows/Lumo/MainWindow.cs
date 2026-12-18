@@ -16,6 +16,33 @@ public sealed class MainWindow : Window
     readonly Grid host = new();
     readonly Grid layer = new() { Visibility = Visibility.Collapsed };
     readonly Grid callLayer = new();
+    bool callCompact;
+    Button? restoreCall;
+    void Compact(bool on)
+    {
+        if(on==callCompact)return;
+        try{
+            if(on){
+                if(pinLayer!=null||CallHost.I?.State!="active")return;
+                callCompact=true;
+                AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.CompactOverlay);
+                host.Visibility=Visibility.Collapsed;
+                CallHost.I.Expand();
+                restoreCall=T.IconButton("\uE740","Вернуться в Люмо",()=>Compact(false),38,17,T.White);
+                restoreCall.HorizontalAlignment=HorizontalAlignment.Right;
+                restoreCall.VerticalAlignment=VerticalAlignment.Top;
+                restoreCall.Margin=new Thickness(0,40,8,0);
+                Grid.SetRowSpan(restoreCall,2);
+                root.Children.Add(restoreCall);
+            }else{
+                callCompact=false;
+                if(restoreCall!=null)root.Children.Remove(restoreCall);
+                restoreCall=null;
+                host.Visibility=pinLayer==null?Visibility.Visible:Visibility.Collapsed;
+                AppWindow.SetPresenter(Microsoft.UI.Windowing.AppWindowPresenterKind.Default);
+            }
+        }catch(Exception e){App.Log("Compact overlay: "+e.Message);if(callCompact)Compact(false);}
+    }
     readonly Grid gameLayer = new();
     readonly Border gameBar;
     readonly TextBlock gameBarText = new() { Foreground = T.Text, FontSize = 13 };
@@ -105,6 +132,7 @@ public sealed class MainWindow : Window
         var calls = new CallHost(this, callLayer);
         calls.Changed += () =>
         {
+            if(callCompact && (calls.State!="active" || calls.Minimized))Compact(false);
             callBar.Visibility = calls.State != null && calls.Minimized ? Visibility.Visible : Visibility.Collapsed;
             callBarText.Text = "Звонок · " + calls.PeerName + (calls.Seconds > 0 ? " · " + Fmt.Duration(calls.Seconds) : "") + " — вернуться";
         };
@@ -118,13 +146,16 @@ public sealed class MainWindow : Window
         Activated += (_, e) =>
         {
             Store.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
-            if (!Store.WindowActive) inactiveAt ??= DateTimeOffset.UtcNow;
+            if (!Store.WindowActive) {
+                inactiveAt ??= DateTimeOffset.UtcNow;
+                if(calls.State=="active" && !callCompact) DispatcherQueue.TryEnqueue(()=>{if(!Store.WindowActive)Compact(true);});
+            }
             else {
                 if (inactiveAt is { } t && DateTimeOffset.UtcNow - t > TimeSpan.FromMinutes(1) && loggedIn && HasAppLock && !Store.Demo) ShowPinScreen(true);
                 inactiveAt = null;
                 if (loggedIn && !Store.Demo) _ = Vice.Refresh();
             }
-            if (Store.WindowActive && Store.OpenChatId != null) { Store.MarkRead(Store.OpenChatId); Notifications.ClearChat(Store.OpenChatId); }
+            if (Store.WindowActive && !callCompact && pinLayer==null && Store.OpenChatId != null) { Store.MarkRead(Store.OpenChatId); Notifications.ClearChat(Store.OpenChatId); }
         };
         Closed += (_, _) => { Store.Presence(false); Notifications.Shutdown(); };
         Store.Toast += ShowToast;
@@ -159,6 +190,8 @@ public sealed class MainWindow : Window
     public void ShowPinScreen(bool unlock = false)
     {
         if (pinLayer != null) { if (!unlock || pinUnlock) return; root.Children.Remove(pinLayer); pinLayer = null; }
+        CloseCircle();
+        Compact(false);
         pinUnlock = unlock;
         var overlay = new Grid { Background = T.Bg };
         if(banner!=null)root.Children.Remove(banner);
@@ -226,6 +259,7 @@ public sealed class MainWindow : Window
         if (want == loggedIn && host.Children.Count > 0) return;
         loggedIn = want;
         if (!want && pinLayer != null) { root.Children.Remove(pinLayer); pinLayer = null; host.Visibility = Visibility.Visible; }
+        CloseCircle();VoiceView.Stop();
         shell?.Detach();
         host.Children.Clear();
         if (!want)
@@ -341,6 +375,42 @@ public sealed class MainWindow : Window
             await enc.FlushAsync();
         }
         catch (Exception e) { App.Log("capture: " + e.Message); }
+    }
+
+    Grid? circle;
+    MediaPlayerElement? clip;
+    void CloseCircle()
+    {
+        if(circle!=null)root.Children.Remove(circle);
+        clip?.MediaPlayer?.Pause();
+        if(clip!=null)clip.Source=null;
+        circle=null;clip=null;
+    }
+
+    public void PlayCircle(Message m)
+    {
+        CloseCircle();VoiceView.Stop();
+        if(pinLayer!=null||m.MediaUrl==null)return;
+        var panel=new Grid{Width=200,Height=200,Margin=new Thickness(12,75,12,12),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top};
+        circle=panel;
+        var video=new MediaPlayerElement{AutoPlay=true,Stretch=Stretch.UniformToFill,Source=Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(m.MediaUrl)!))};
+        clip=video;
+        var mask=new Grid{CornerRadius=new CornerRadius(100)};
+        mask.Children.Add(video);
+        panel.Children.Add(mask);
+        var tap=new Border{Background=T.Transparent};
+        tap.Tapped+=(_,_)=>{
+            if(video.MediaPlayer is not {} p)return;
+            if(p.PlaybackSession.PlaybackState==Windows.Media.Playback.MediaPlaybackState.Playing)p.Pause();else p.Play();
+        };
+        panel.Children.Add(tap);
+        var close=T.IconButton("\uE711","Закрыть",CloseCircle);
+        close.HorizontalAlignment=HorizontalAlignment.Right;close.VerticalAlignment=VerticalAlignment.Top;
+        panel.Children.Add(close);
+        Grid.SetRow(panel,1);root.Children.Add(panel);
+        video.Loaded+=(_,_)=>{
+            if(video.MediaPlayer is {} player)player.MediaEnded+=(_,_)=>DispatcherQueue.TryEnqueue(()=>{if(circle==panel)CloseCircle();});
+        };
     }
 
     public void CloseChatView() => shell?.CloseChat();

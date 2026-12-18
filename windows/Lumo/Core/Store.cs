@@ -251,6 +251,10 @@ public static class Store
                 await E2E.Prepare(c.Id, c.PeerId);
                 ChatPreview[c.Id] = E2E.Decrypt(c.Id, c.LastBody) ?? "";
             }
+            var reads=Chats.Where(x=>x.IsPrivate && x.OthersReadAt!=null).ToDictionary(x=>x.Id,x=>x.OthersReadAt);
+            for(int i=0;i<list.Count;i++)
+                if(reads.TryGetValue(list[i].Id,out var read) && read>(list[i].OthersReadAt??DateTimeOffset.MinValue))
+                    list[i]=list[i] with {OthersReadAt=read};
             Chats = list.OrderByDescending(c => c.Pinned).ThenByDescending(c => c.LastAt ?? DateTimeOffset.MinValue).ToList();
             ChatsChanged?.Invoke();
             SyncTyping();
@@ -815,7 +819,17 @@ public static class Store
                 }
                 break;
             }
-            case "lm_members": ScheduleReload(); break;
+            case "lm_members":
+            {
+                if(type=="UPDATE" && rec.Str("chat_id") is string cid && rec.Str("user_id") is string uid && rec.Date("last_read_at") is DateTimeOffset date){
+                    var i=Chats.FindIndex(c=>c.Id==cid && c.IsPrivate && c.PeerId==uid);
+                    if(i>=0 && date>(Chats[i].OthersReadAt??DateTimeOffset.MinValue)){
+                        Chats[i]=Chats[i] with{OthersReadAt=date};
+                        ChatsChanged?.Invoke();
+                    }
+                }
+                ScheduleReload();break;
+            }
             case "lm_reactions":
             case "lm_reactions_extra":
             {

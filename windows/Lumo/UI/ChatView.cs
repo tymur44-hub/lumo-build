@@ -118,7 +118,7 @@ public sealed class ChatView : Grid
         // ----- переписка -----
         var area = new Grid { AllowDrop = true, Background = T.ChatBg };
         sv.Content = msgs;
-        area.Children.Add(new WallLayer());   // обои из «Оформления»
+        area.Children.Add(new WallLayer(ChatId));   // обои из «Оформления»
         area.Children.Add(sv);
         area.Children.Add(loading);
         down = new Button
@@ -697,6 +697,13 @@ public sealed class ChatView : Grid
         if(m.Id>0 && !m.Deleted)
         {
             void Add(string title,string icon,Func<Task> run)=>fl.Items.Add(Item(title,icon,async()=>await Actions.Run(run)));
+            if(!Tools.Locked(ChatId) && m.Kind=="text" && m.Body is string original && original!=E2E.LOCKED)
+                Add("Перевести","\uE8C1",async()=>{
+                    var lang=Actions.Choice("Язык перевода","Русский","Английский","Немецкий","Испанский","Французский");
+                    if(!await Actions.Ask("Яндекс Переводчик",Actions.Stack(T.Txt("Текст этого сообщения будет передан Яндексу и может сохраниться в истории браузера."),lang),"Перевести"))return;
+                    var target=new[]{"ru","en","de","es","fr"}[lang.SelectedIndex];
+                    Browser.Open(new Uri("https://translate.yandex.ru/?lang="+target+"&text="+Uri.EscapeDataString(original)));
+                });
             Add("Напомнить","\uEA8F",()=>Tools.Remind(m));
             if(mine||c?.IsChannel==true) Add(c?.IsChannel==true?"Просмотры":"Кто прочитал","\uE890",()=>Tools.Readers(m));
             if(!mine)Add("Пожаловаться","\uE7BA",()=>Tools.Report(m));
@@ -781,6 +788,7 @@ public sealed class ChatView : Grid
     public void ShowVideo(Message m, bool round)
     {
         if (m.MediaUrl == null) return;
+        if(round){win.PlayCircle(m);return;}
         overlay.Children.Clear();
         var pe = new MediaPlayerElement { AreTransportControlsEnabled = !round, AutoPlay = true, Margin = new Thickness(40) };
         pe.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(m.MediaUrl)!));
@@ -800,7 +808,7 @@ public sealed class ChatView : Grid
     void AddOverlayTools(Message m)
     {
         var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10), Spacing = 4 };
-        bar.Children.Add(T.IconButton("\uE896", "Сохранить в «Загрузки»", async () => await SaveMedia(m), 40, 16, T.White));
+        if(!Tools.Locked(m.ChatId))bar.Children.Add(T.IconButton("\uE896", "Сохранить в «Загрузки»", async () => await SaveMedia(m), 40, 16, T.White));
         bar.Children.Add(T.IconButton("\uE711", "Закрыть (Esc)", CloseOverlay, 40, 16, T.White));
         overlay.Children.Add(bar);
         var esc = new KeyboardAccelerator { Key = VirtualKey.Escape };

@@ -40,12 +40,14 @@ static class LocationCard
         try
         {
             var canStream = !target.IsChannel && !target.PeerBot && (!target.IsPrivate || target.PeerId != null);
+            var duration=Actions.Choice("Длительность трансляции","15 минут","1 час","8 часов");
+            duration.Visibility=canStream?Visibility.Visible:Visibility.Collapsed;
             var choice = await new Sheet
             {
                 Title = "Геопозиция",
-                Content = T.Txt("Получатель · " + target.DisplayName + (canStream ?
-                    "\n\nТрансляция обновляет координаты 15 минут, пока Люмо открыт. Остановить её можно в сообщении." : "")),
-                PrimaryButtonText = "Отправить точку", SecondaryButtonText = canStream ? "В эфир на 15 мин" : "",
+                Content = Actions.Stack(T.Txt("Получатель · " + target.DisplayName + (canStream ?
+                    "\n\nТрансляция обновляет координаты, пока Люмо открыт. Остановить её можно в сообщении." : "")),duration),
+                PrimaryButtonText = "Отправить точку", SecondaryButtonText = canStream ? "Начать эфир" : "",
                 CloseButtonText = "Отмена", Width = 510
             }.ShowAsync();
             if (choice == ContentDialogResult.None || me != Store.MyId) return;
@@ -64,11 +66,12 @@ static class LocationCard
                 await Store.Send(chat, "text", "📍 Геопозиция\n" + Point + coords);
                 return;
             }
-            var result = await Api.Rpc("lm_live_location_start", J.O(("p_chat", chat), ("p_minutes", 15)));
+            int minutes=new[]{15,60,480}[duration.SelectedIndex];
+            var result = await Api.Rpc("lm_live_location_start", J.O(("p_chat", chat), ("p_minutes", minutes)));
             if (!Guid.TryParse(result?.GetValue<string>(), out var key)) throw new InvalidOperationException();
             pending = key.ToString();
             if (me != Store.MyId || Store.OpenChatId != chat || !await Store.Send(chat, "text", Live + pending) || me != Store.MyId) return;
-            var source = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+            var source = new CancellationTokenSource(TimeSpan.FromMinutes(minutes));
             active[pending] = source;
             _ = Broadcast(locator, position, pending, me, source);
             pending = null;
@@ -104,6 +107,37 @@ static class LocationCard
         }
     }
 
+    public static async Task<UIElement> Sessions()
+    {
+        var list=Actions.Stack();
+        foreach(var row in (await Api.Rpc("lm_live_location_mine")).Objects())
+        {
+            if(row.Str("id") is not string id)continue;
+            var label=Store.Chat(row.Str("chat_id")??"")?.DisplayName??"Геопозиция";
+            var card=Actions.Stack(T.Txt(label+" · "+Fmt.ListTime(row.Date("expires_at"))));
+            card.Children.Add(Actions.Btn("Остановить",async()=>{
+                await Stop(id);
+                if(!(await Api.Rpc("lm_live_location_mine")).Objects().Any(x=>x.Str("id")==id))list.Children.Remove(card);
+            }));
+            list.Children.Add(card);
+        }
+        if(list.Children.Count==0)list.Children.Add(T.Txt("Активных трансляций нет"));
+        return list;
+    }
+
+    static async Task Map(string chat,double lat,double lng,bool live)
+    {
+        var pins=new List<string>{FormattableString.Invariant($"{lng:F6},{lat:F6},pm2rdm")};
+        if(live){
+            foreach(var r in (await Actions.Rpc("lm_live_location_group",("p_chat",chat))).Objects()){
+                if(r.Dbl("lat") is double a && r.Dbl("lng") is double b && Math.Abs(a)<=90 && Math.Abs(b)<=180 && (a!=lat||b!=lng))
+                    pins.Add(FormattableString.Invariant($"{b:F6},{a:F6},pm2blm"));
+            }
+        }
+        if(await Actions.Ask("Яндекс Карты",T.Txt($"Передать координаты точек ({pins.Count}) для показа карты?"),"Открыть"))
+            Browser.Open(new Uri("https://yandex.ru/maps/?pt="+string.Join("~",pins.Distinct())));
+    }
+
     public static FrameworkElement? Make(Message m)
     {
         if (m.Body is not string body) return null;
@@ -125,9 +159,12 @@ static class LocationCard
         var map = new Button { Content = "Открыть в Яндекс Картах", IsEnabled = id == null };
         map.Click += async (_, _) =>
         {
-            try { await Windows.System.Launcher.LaunchUriAsync(new Uri(FormattableString.Invariant($"https://yandex.ru/maps/?pt={lng:F6},{lat:F6}&z=16"))); }
-            catch { Store.Say("Не удалось открыть карту"); }
+            await Actions.Run(()=>Map(m.ChatId,lat,lng,id!=null));
         };
+        card.Children.Add(Actions.Link("Построить маршрут в Яндекс Картах",()=>{
+            if(map.IsEnabled)Browser.Open(new Uri(FormattableString.Invariant($"https://yandex.ru/maps/?rtext=~{lat:F6},{lng:F6}&rtt=auto")));
+            else Store.Say("Нет актуальных координат");
+        }));
         if (id == null) { card.Children.Add(map); return card; }
         card.Children.Add(status);
         card.Children.Add(map);

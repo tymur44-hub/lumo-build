@@ -20,6 +20,9 @@ public sealed class StoriesStrip : Grid
         MediaPlayerElement? video = null;
         try
         {
+            var mode=await new Sheet{Title="Новая история",Content=T.Txt("Выберите готовый файл или добавьте текст, стикеры и музыку в редакторе."),PrimaryButtonText="Редактор",SecondaryButtonText="Файл",CloseButtonText="Отмена"}.ShowAsync();
+            if(mode==ContentDialogResult.None)return;
+            if(mode==ContentDialogResult.Primary){await Actions.Run(()=>StoryEditor.Open(me));return;}
             var picker = new Windows.Storage.Pickers.FileOpenPicker();
             WinRT.Interop.InitializeWithWindow.Initialize(picker, window.Hwnd);
             foreach (var type in new[] { ".jpg", ".jpeg", ".png", ".mp4", ".mov" }) picker.FileTypeFilter.Add(type);
@@ -93,7 +96,7 @@ public sealed class StoriesStrip : Grid
     {
         row.Children.Clear();
         var list = Store.Stories;
-        Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Visibility = Visibility.Visible;
         row.Children.Add(T.IconButton("\uE710", "Добавить историю", async () =>
         {
             if (App.Win is { } window) await Publish(window);

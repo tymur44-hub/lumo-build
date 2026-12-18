@@ -104,19 +104,50 @@ public sealed class WallLayer : Grid
 
     UIElement? vice;
 
-    public WallLayer()
+    static event Action<string>? WallChanged;
+    int? preset;
+    string? custom;
+    int generation;
+    public static async Task Configure(string id)
+    {
+        if(Store.MyId is not string me)return;
+        var list=Enumerable.Range(0,36).Where(i=>!Look.IsPremium(i)||Store.Me?.Premium==true).ToArray();
+        var pick=Actions.Choice("Фон",list.Select(i=>i==0?"Без обоев":"Обои "+i).ToArray());
+        var page=Actions.Stack(pick,Actions.Btn("Использовать общие настройки",async()=>{
+            await Api.Delete("lm_chat_wall",Api.Q(("chat_id",id),("user_id",me)));
+            WallChanged?.Invoke(id);Store.Say("Установлен общий фон");
+        }));
+        if(!await Actions.Ask("Обои чата",page))return;
+        await Actions.Save("lm_set_wall",("p_chat",id),("p_preset",list[pick.SelectedIndex]),("p_url",null),("p_blur",false),("p_dim",0),("p_both",false));
+        WallChanged?.Invoke(id);
+    }
+
+    public WallLayer(string? chat=null)
     {
         IsHitTestVisible = false;
         Action again = () => { shown = -1; Apply(); };
-        Loaded += (_, _) => { Look.Changed += Apply; Vice.Changed += again; Apply(); };
-        Unloaded += (_, _) => { Look.Changed -= Apply; Vice.Changed -= again; Drop(); };
+        async void Refresh(string id)
+        {
+            if(id!=chat || Store.MyId is not string me || Store.Demo)return;
+            var ticket=++generation;
+            try{
+                var row=(await Api.Select("lm_chat_wall",Api.Q(("chat_id","eq."+id),("user_id","eq."+me),("select","preset,url,dim")))).FirstOrDefault();
+                if(ticket!=generation || !IsLoaded)return;
+                custom=row.Str("url");
+                preset=string.IsNullOrEmpty(custom)?row.Int("preset"):1000;
+                Opacity=1-Math.Clamp(row.Int("dim")??0,0,100)/100.0;
+                again();
+            }catch{ }
+        }
+        Loaded += (_, _) => { WallChanged+=Refresh; if(chat!=null)Refresh(chat); Look.Changed += Apply; Vice.Changed += again; Apply(); };
+        Unloaded += (_, _) => { generation++;WallChanged-=Refresh; Look.Changed -= Apply; Vice.Changed -= again; Drop(); };
     }
 
     void Drop() { if (web != null) { Children.Remove(web); try { web.Close(); } catch { } web = null; } shown = -1; }
 
     async void Apply()
     {
-        var n = Look.Wall;
+        var n = preset??Look.Wall;
         if (n == shown) return;
         if (n == 0 || (Look.IsPremium(n) && Store.Me?.Premium != true))
         {
@@ -137,7 +168,7 @@ public sealed class WallLayer : Grid
                 await WebEnv.Setup(web);
                 web.CoreWebView2.NavigationCompleted += (_, _) => Music.Fade(web!, true);
             }
-            var url = n >= 1000 && Look.WallUrl is string u ? "&url=" + Uri.EscapeDataString(Net.Px(u)!) : "";
+            var url = n >= 1000 && (custom??Look.WallUrl) is string u ? "&url=" + Uri.EscapeDataString(Net.Px(u)!) : "";
             web.CoreWebView2.Navigate("https://lumo.app.local/wallbg.html#n=" + n + url + "&r=" + Environment.TickCount);
         }
         catch (Exception e) { App.Log("wall: " + e.Message); }

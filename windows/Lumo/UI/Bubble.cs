@@ -584,6 +584,9 @@ public sealed class BubbleView : Grid
             var path = await Media.Cached(m.MediaUrl, m.FileName, m.Parts, prog);
             ring.Visibility = Visibility.Collapsed; ring.IsActive = false; ic.Visibility = Visibility.Visible;
             if (path == null) { Store.Say("Не удалось скачать файл"); return; }
+            if(await Documents.PreviewFile(path,m.FileName))return;
+            if(Tools.Locked(m.ChatId)){Store.Say("Внешнее открытие запрещено");return;}
+            if(!await Actions.Ask("Открыть файл в Windows?",T.Txt(m.FileName),"Открыть"))return;
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
             catch { Store.Say("Файл скачан: " + path); }
         };
@@ -671,6 +674,34 @@ public sealed class VoiceView : Grid
         if (playing != null) { playing.icon.Glyph = "\uE768"; playing.bar.Value = 0; playing = null; }
     }
 
+    static event Action? Changed;
+    static readonly double[] rates={1,1.25,1.5,2};
+    static int speed=(int)Math.Clamp(Prefs.GetLong("voice_speed"),0,3);
+    static void Rate(){if(player!=null)player.PlaybackSession.PlaybackRate=rates[speed];}
+    public static void Stop()
+    {
+        var v=playing;playing=null;
+        if(player!=null){player.Pause();player.Source=null;}
+        if(v!=null){v.icon.Glyph="\uE768";v.bar.Value=0;v.time.Text=Fmt.Duration(v.m.Duration);}
+        Changed?.Invoke();
+    }
+    public static UIElement Mini()
+    {
+        var row=new StackPanel{Spacing=5,Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center};
+        void Refresh()
+        {
+            row.Children.Clear();
+            if(playing is not VoiceView v)return;
+            var pause=player?.PlaybackSession.PlaybackState==Windows.Media.Playback.MediaPlaybackState.Playing;
+            row.Children.Add(T.IconButton(pause?"\uE769":"\uE768","Воспроизведение",v.Toggle));
+            row.Children.Add(Actions.Link("Голосовое",()=>App.Win?.OpenMessage(v.m.ChatId,v.m.Id)));
+            row.Children.Add(Actions.Link(rates[speed]+"×",()=>{speed=(speed+1)%rates.Length;Prefs.Set("voice_speed",(long)speed);Rate();Refresh();}));
+            row.Children.Add(T.IconButton("\uE711","Закрыть",Stop));
+        }
+        row.Loaded+=(_,_)=>{Changed+=Refresh;Refresh();};
+        row.Unloaded+=(_,_)=>Changed-=Refresh;
+        return row;
+    }
     void Toggle()
     {
         if (m.MediaUrl == null) return;
@@ -684,7 +715,9 @@ public sealed class VoiceView : Grid
                 var pos = s.Position.TotalSeconds; var dur = s.NaturalDuration.TotalSeconds;
                 v.DispatcherQueue?.TryEnqueue(() => { v.bar.Value = dur > 0 ? pos / dur : 0; v.time.Text = Fmt.Duration(pos) + " / " + Fmt.Duration(dur > 0 ? dur : v.m.Duration); });
             };
-            player.MediaEnded += (_, _) => { var v = playing; v?.DispatcherQueue?.TryEnqueue(() => { v.icon.Glyph = "\uE768"; v.bar.Value = 0; v.time.Text = Fmt.Duration(v.m.Duration); }); playing = null; };
+            player.MediaEnded += (_, _) => {var v=playing;v?.DispatcherQueue.TryEnqueue(()=>{if(playing==v)Stop();});};
+            player.MediaOpened+=(_,_)=>playing?.DispatcherQueue.TryEnqueue(Rate);
+            player.PlaybackSession.PlaybackStateChanged+=(_,_)=>playing?.DispatcherQueue.TryEnqueue(()=>Changed?.Invoke());
         }
         if (playing == this)
         {
@@ -697,6 +730,7 @@ public sealed class VoiceView : Grid
         Listened.Mark(m, mine, dot);
         player.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(m.MediaUrl)!));
         player.Play();
+        Changed?.Invoke();
         icon.Glyph = "\uE769";
     }
 }

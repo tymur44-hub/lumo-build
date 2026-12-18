@@ -94,16 +94,28 @@ public sealed class LoginView : Grid
             var number = new TextBox { Header = "Номер телефона", PlaceholderText = "+7 900 000-00-00", MaxLength = 20 };
             var code = new TextBox { Header = "Код из сообщения", MaxLength = 5 };
             var password = new PasswordBox { Header = "Пароль двухэтапной проверки" };
-            var info = T.Txt("Введите российский номер, привязанный к аккаунту Люмо.", 13, T.Muted);
+            var info = T.Txt("Введите российский номер для входа или регистрации.", 13, T.Muted);
             var panel = new StackPanel { Spacing = 12 };
             panel.Children.Add(info);
             panel.Children.Add(number);
+            var first=new TextBox{Header="Имя",MaxLength=50};
+            var last=new TextBox{Header="Фамилия",MaxLength=50};
+            var handle=new TextBox{Header="Имя пользователя",MaxLength=32};
+            bool registering=false,second=false;
+            void Registration(StackPanel target){
+                registering=true;
+                target.Children.Add(first);target.Children.Add(last);target.Children.Add(handle);
+            }
             string? phone = null;
             while (IsLoaded && Api.Session == null)
             {
                 var sheet = new Sheet { Title = "Вход по номеру", Content = panel,
-                    PrimaryButtonText = phone == null ? "Получить код" : "Войти", CloseButtonText = "Отмена" };
-                if (await sheet.ShowAsync() != ContentDialogResult.Primary) return;
+                    PrimaryButtonText = phone == null ? "Получить код" : registering ? "Создать аккаунт" : "Войти",
+                    SecondaryButtonText=second?"Забыли пароль?":"", CloseButtonText = "Отмена",Width=540 };
+                var answer=await sheet.ShowAsync();
+                if(answer==ContentDialogResult.None)return;
+                var reset=answer==ContentDialogResult.Secondary;
+                if(reset&&!await Actions.Ask("Сбросить пароль?",T.Txt("Сервер проверит срок ожидания. После первого запроса повторите вход через 7 дней."),"Запросить сброс"))return;
                 // Each sheet owns its panel until its dismissal animation completes.
                 panel.Children.Clear();
                 panel = new StackPanel { Spacing = 12 };
@@ -127,7 +139,12 @@ public sealed class LoginView : Grid
                         continue;
                     }
                     body["code"] = code.Text;
-                    if (password.Password.Length > 0) body["tfa"] = password.Password;
+                    if(registering){
+                        body["name"]=first.Text.Trim();body["last_name"]=last.Text.Trim();body["username"]=handle.Text.Trim().TrimStart('@');
+                        if(first.Text.Trim().Length==0){info.Text="Укажите имя";Registration(panel);continue;}
+                    }
+                    if(reset)body["reset_tfa"]=true;
+                    else if (password.Password.Length > 0) body["tfa"] = password.Password;
                 }
                 status.Text = sending ? "Запрашиваем код…" : "Проверяем код…";
                 var result = await Api.Raw("POST", "/functions/v1/lumo-phone/" + (sending ? "send" : "verify"), body: body, auth: false);
@@ -136,6 +153,10 @@ public sealed class LoginView : Grid
                 if (result == null) throw new InvalidOperationException();
                 if (result.Str("error") is string error)
                 {
+                    if(error is "username_taken" or "bad_username"){
+                        info.Text=error=="username_taken"?"Это имя пользователя занято":"Введите 3–32 символа латиницей, цифры или _";
+                        Registration(panel);continue;
+                    }
                     if (error == "bad_code") { info.Text = "Неверный код"; code.Text = ""; continue; }
                     if (error == "bad_tfa") { info.Text = "Неверный пароль"; password.Password = ""; panel.Children.Add(password); continue; }
                     status.Text = error switch {
@@ -154,11 +175,13 @@ public sealed class LoginView : Grid
                 }
                 if (result.Bool("need_tfa"))
                 {
-                    info.Text = "Подтвердите вход паролем";
+                    second=true;
+                    info.Text = "Подтвердите вход паролем. " + result.Str("hint");
                     panel.Children.Add(password);
                     continue;
                 }
-                if (result.Bool("need_name")) { status.Text = "Создайте аккаунт в мобильном приложении"; return; }
+                if (result.Bool("reset_pending")) { status.Text="Запрос принят. Повторите вход и сброс через 7 дней";return; }
+                if (result.Bool("need_name")) { info.Text = "Создание аккаунта Люмо";Registration(panel);continue; }
                 if (result.Str("token_hash") is not string hash) throw new InvalidOperationException();
                 await Api.SignInWithHash(hash);
                 done = true;

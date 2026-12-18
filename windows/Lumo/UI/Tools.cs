@@ -180,6 +180,7 @@ static class Tools
     public static async Task Manage(ChatItem c)
     {
         var p=Stack();
+        p.Children.Add(Btn("Обои чата",()=>WallLayer.Configure(c.Id)));
         if(c.IsPrivate&&!c.PeerBot&&!c.IsSaved)p.Children.Add(Btn("Включить огонёк",async()=>await Save("lm_streak_enable",("p_chat",c.Id))));
         if(c.IsPrivate||c.IsAdmin){
             var ttl=Choice("Автоудаление новых сообщений","Выключено","Через час","Через сутки","Через неделю","Через месяц");
