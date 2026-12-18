@@ -196,8 +196,8 @@ struct IncomingBannerView: View {
     private func openBanner(peek: Bool) {
         Task { @MainActor in
             if let owner = banner.account, model.myId != owner {
-                guard CallManager.shared.state == .idle else {
-                    model.say("Переключение аккаунта доступно после звонка")
+                guard CallManager.shared.state == .idle, LumoLiveLocation.shared.sessions.isEmpty else {
+                    model.say("Переключение аккаунта доступно после звонка или трансляции геопозиции")
                     model.banner = nil
                     return
                 }

@@ -544,7 +544,6 @@ final class AppModel: ObservableObject {
     }
 
     func resetAfterLogout() {
-        bannerTask?.cancel(); banner = nil
         departures.removeAll()
         otherAccountsTask?.cancel(); otherAccountsTask = nil
         notified.removeAll()
@@ -1830,6 +1829,7 @@ final class AppModel: ObservableObject {
             var wire = body
             if kind == "text", let b = body {
                 await prep(chatId)
+                guard myId == me, chat(chatId) != nil else { throw CancellationError() }
                 if let e = E2E.shared.encrypt(chatId, b) { wire = e }
                 else if let c = chat(chatId), c.isPrivate && !c.peerBot && !isBotUser(c.peerId) { throw APIError(message: "Ключ шифрования пока недоступен. Сообщение не отправлено", status: 409) }
             }

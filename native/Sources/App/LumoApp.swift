@@ -106,8 +106,27 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             defer { completionHandler() }
             let model = AppModel.shared
             let owner = response.notification.request.content.userInfo["account"] as? String ?? ""
+            let quick = response.actionIdentifier == "LUMO_REPLY"
+            var delivered = false
+            defer {
+                if quick && !delivered, let chat, !owner.isEmpty {
+                    if model.isActive { model.say("Ответ не отправлен. Откройте чат и повторите попытку.") }
+                    else {
+                        let failure = UNMutableNotificationContent()
+                        failure.title = "Ответ не отправлен"
+                        failure.body = "Откройте чат в Люмо и повторите попытку."
+                        failure.userInfo = ["chat": chat, "account": owner]
+                        center.add(UNNotificationRequest(identifier: "failed-" + UUID().uuidString, content: failure, trigger: nil),
+                                   withCompletionHandler: nil)
+                    }
+                }
+            }
+            if quick && ExtraStore.shared.hasLock && ExtraStore.shared.locked { return }
             if !owner.isEmpty && owner != model.myId {
-                guard CallManager.shared.state == .idle, model.loggedIn else { return }
+                guard CallManager.shared.state == .idle, model.loggedIn, LumoLiveLocation.shared.sessions.isEmpty else {
+                    if !quick { model.say("Переключение аккаунта доступно после звонка или трансляции геопозиции") }
+                    return
+                }
                 await model.switchAccount(owner)
                 guard owner == model.myId else { return }
             }
@@ -123,7 +142,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                 }
                 guard owner == model.myId else { return }
                 if await model.send(chatId: chat, kind: "text", body: text), owner == model.myId {
-                    model.markRead(chat)
+                    delivered = true
+                    center.removeDeliveredNotifications(withIdentifiers: [response.notification.request.identifier])
                 }
                 return
             }
