@@ -3,13 +3,10 @@ name: Собрать отдельное приложение (Swift)
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - 'native/**'
-      - '.lumo-build-request'
+    branches: [build/mobile-parity-41e0867]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   ipa:
@@ -109,10 +106,8 @@ jobs:
           zip -qry LumoNative.ipa Payload
           ls -lh LumoNative.ipa
 
-      - name: Выложить в Releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG="native-${{ github.run_number }}"
-          gh release create "$TAG" LumoNative.ipa --title "Lumo (отдельное приложение) — сборка ${{ github.run_number }}" \
-            --notes "Отдельное приложение Lumo на Swift. Неподписанный IPA: установка через Sideloadly со своим Apple ID." --latest=false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lumo-iPhone
+          path: native/LumoNative.ipa
+          if-no-files-found: error

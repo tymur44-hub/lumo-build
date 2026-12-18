@@ -2,15 +2,12 @@ name: build-windows-native
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - 'windows/**'
-      - '.lumo-build-request'
+    branches: [build/mobile-parity-41e0867]
 
 jobs:
   win:
     runs-on: windows-latest
-    permissions: { contents: write }
+    permissions: { contents: read }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -57,12 +54,12 @@ jobs:
           Compress-Archive -Path windows/out/* -DestinationPath Lumo-Windows-x64.zip
           & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" /Qp "/DAppVer=1.0.${{ github.run_number }}" windows/installer.iss
           Get-ChildItem windows/dist
-      - uses: softprops/action-gh-release@v2
+      - uses: actions/upload-artifact@v4
         with:
-          tag_name: windows-native-${{ github.run_number }}
-          name: Lumo для Windows (нативное) ${{ github.run_number }}
-          files: |
+          name: Lumo-Windows
+          path: |
             Lumo-Windows-x64.zip
             windows/dist/Lumo-Setup.exe
             screen.png
             shots.zip
+          if-no-files-found: error
