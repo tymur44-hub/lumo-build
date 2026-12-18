@@ -1,6 +1,13 @@
 import SwiftUI
 import UIKit
 
+private struct ChatSearchOffsetKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 enum ChatFolder: String, CaseIterable {
     case all, privateChats, groups, channels
     var title: String {
@@ -45,13 +52,17 @@ struct ChatListView: View {
     @State private var recents: [String] = []
     @State private var category = "Чаты"
     private var historyKey: String { "search.history." + (model.myId ?? "") }
-    @State private var listTop: CGFloat = 0
+    @State private var searchOffset: CGFloat = 0
     @State private var archiveMode: String?
     @Environment(\.accessibilityReduceMotion) private var reduceDropMotion
     @Namespace private var foldNS
     @Namespace private var searchCategorySpace
     /// поиск уезжает, когда листаешь список вниз, и возвращается, когда тянешь к началу
-    @State private var searchHidden = false
+    // 48 pt field + two 10 pt margins, leaving a 6 pt gap above the folders.
+    private let searchTravel: CGFloat = 62
+    private var searchRemaining: CGFloat {
+        model.chatSearchActive || storiesOpen ? searchTravel : searchTravel - searchOffset
+    }
     @FocusState private var searchFocused: Bool
     /// iPad: список слева, чат справа (без собственной навигации)
     var sidebar = false
@@ -132,21 +143,31 @@ struct ChatListView: View {
                     BirthdayBar().padding(.horizontal, 14).padding(.top, 8)
                 }
                 if model.chatSearchActive { VoicePlaybackBar() }
-                if !searchHidden || model.chatSearchActive {
-                    HStack {
-                        SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused)
-                            .contentShape(Rectangle()).onTapGesture { searchFocused = true }
-                        if model.chatSearchActive {
-                            HeroGlassButton(icon: "xmark") { endSearch() }.accessibilityLabel("Закрыть поиск")
-                        }
-                    }.padding(.horizontal, 14).padding(.vertical, 10)
-                } else { Color.clear.frame(height: 6) }
+                HStack {
+                    SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused)
+                        .contentShape(Rectangle()).onTapGesture { searchFocused = true }
+                    if model.chatSearchActive {
+                        HeroGlassButton(icon: "xmark") { endSearch() }.accessibilityLabel("Закрыть поиск")
+                    }
+                }.padding(.horizontal, 14).padding(.vertical, 10)
+                .fixedSize(horizontal: false, vertical: true)
+                .opacity(Double(min(1, searchRemaining / 44)))
+                .frame(height: 6 + searchRemaining, alignment: .bottom)
+                .clipped()
+                .contentShape(Rectangle())
+                .allowsHitTesting(searchRemaining >= 34)
+                .accessibilityHidden(searchRemaining < 34)
                 if model.chatSearchActive {
                     searchList.safeAreaInset(edge: .bottom) { categories }
                 } else {
                     AnnounceCard()
                     folders
+                    // Cancel the changing header height outside the scroll view.
+                    // The matching spacer inside it scrolls away with the first row.
                     chatList
+                        .padding(.top, -searchRemaining)
+                        .clipped()
+                        .contentShape(Rectangle())
                 }
             }
             .onChange(of: searchFocused) { focused in
@@ -168,7 +189,6 @@ struct ChatListView: View {
             }
             .animation(.easeOut(duration: 0.17), value: model.chatSearchActive)
             .animation(.easeInOut(duration: 0.25), value: model.netStatus)
-            .animation(.spring(response: 0.32, dampingFraction: 0.86), value: searchHidden)
             .animation(.spring(response: 0.4, dampingFraction: 0.82), value: storiesOpen)
             .background(alignment: .top) { if vice.on { ViceSky().ignoresSafeArea(edges: .top) } }
             .background(Theme.bg.ignoresSafeArea())
@@ -283,7 +303,7 @@ struct ChatListView: View {
         guard !open || rcfg.on("stories") else { return }
         withAnimation(reduceDropMotion ? nil : .spring(response: 0.36, dampingFraction: 0.86)) {
             storiesOpen = open; spread = open ? 1 : 0
-            if open { searchHidden = false }
+            if open { searchOffset = 0 }
         }
         if open { Task { await model.loadStories() } }
     }
@@ -424,10 +444,13 @@ struct ChatListView: View {
     private var chatList: some View {
         ScrollViewReader { proxy in
         ScrollView {
-            Color.clear.frame(height: 0).id("chatsTop")
+            Color.clear.frame(height: searchTravel).id("chatsTop")
                 .background(StoryPanObserver(enabled: rcfg.on("stories"), open: storiesOpen,
                     onPull: { spread = $0 }, onCommit: setStories))
-            GeometryReader { g in Color.clear.preference(key: ProfileScrollKey.self, value: g.frame(in: .named("clist")).minY) }.frame(height: 0)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: ChatSearchOffsetKey.self,
+                        value: min(searchTravel, max(0, -g.frame(in: .named("clist")).minY)))
+                })
             LazyVStack(spacing: 0) {
                 if folder == .all { RemindersBar() }
                 if folder == .all, customFolder == nil, !archivedChats.isEmpty { archiveRow }
@@ -460,10 +483,10 @@ struct ChatListView: View {
         }
         .coordinateSpace(name: "clist")
 
-        .onPreferenceChange(ProfileScrollKey.self) { y in
-            listTop = y
-            if y < -40, !searchHidden { searchHidden = true }
-            else if y > -4, searchHidden { searchHidden = false }
+        .onPreferenceChange(ChatSearchOffsetKey.self) { offset in
+            guard searchOffset != offset else { return }
+            // The scroll physics already supply the animation, including deceleration.
+            withTransaction(Transaction(animation: nil)) { searchOffset = offset }
         }
         // свайп из середины экрана — соседняя папка (от края — кнопки строки)
         .simultaneousGesture(
