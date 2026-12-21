@@ -492,7 +492,7 @@ struct ChatListView: View {
                         SwipeChatRow(id: c.id, openId: $swipeOpen, leading: leadingSwipes(c), trailing: trailingSwipes(c)) {
                             Button { choose(c) } label: { ChatRow(chat: c) }.buttonStyle(RowButtonStyle())
                         }
-                            .simultaneousGesture(LongPressGesture(minimumDuration: 0.42).onEnded { _ in
+                            .simultaneousGesture(LongPressGesture(minimumDuration: 0.27).onEnded { _ in
                                 guard !folderSwiping, swipeOpen == nil else { return }
                                 model.showPeek(c.id, folder: customFolder.map { "custom:" + $0 } ?? folder.rawValue)
                             })
@@ -735,6 +735,8 @@ struct IdentifiedString: Identifiable {
 struct RowButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+            .scaleEffect(configuration.isPressed ? 0.965 : 1)
+            .animation(.interactiveSpring(response: 0.18, dampingFraction: 0.78), value: configuration.isPressed)
             .background(RoundedRectangle(cornerRadius: 16).fill(configuration.isPressed ? Theme.hover : Color.clear))
     }
 }

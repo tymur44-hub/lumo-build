@@ -39,6 +39,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-famil
 .ttt .o circle,.mk.o circle{stroke:#ff6f8e;stroke-width:12;fill:none}
 .mk.x line,.mk.o circle{stroke-width:14}
 .draw line,.draw circle{stroke-dasharray:140;stroke-dashoffset:140;animation:dr .35s ease forwards}
+.draw circle{stroke-dasharray:208;stroke-dashoffset:208;stroke-linecap:round}
 .draw line+line{animation-delay:.15s}
 @keyframes dr{to{stroke-dashoffset:0}}
 /* шашки */

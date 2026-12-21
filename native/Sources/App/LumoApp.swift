@@ -34,6 +34,7 @@ struct LumoApp: App {
                 }
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: model.banner)
                 .overlay { LumoPeekHost().environmentObject(model).environmentObject(calls).environmentObject(look) }
+                .overlay { RecordingOverlayHost() }
                 .overlay { LockOverlayView() }
                 .overlay {
                     if let b = model.myBan, model.loggedIn {
@@ -199,11 +200,11 @@ struct MainView: View {
     @Environment(\.horizontalSizeClass) private var hsc
     @ObservedObject private var browser = InAppBrowser.shared
 
-    private var split: Bool { hsc == .regular && model.tab == .chats }
+    private var split: Bool { hsc == .regular }
 
     private var tabBarVisible: Bool {
         switch model.tab {
-        case .chats: return model.path.isEmpty && !model.chatSearchActive
+        case .chats: return (split || model.path.isEmpty) && !model.chatSearchActive
         case .contacts: return model.contactsPath.isEmpty
         case .calls: return true
         case .settings: return model.settingsPath.isEmpty || model.settingsPath.last == .wallet || model.settingsPath.last == .premium
@@ -220,14 +221,9 @@ struct MainView: View {
     @ViewBuilder private var rootBody: some View {
         if split {
             HStack(spacing: 0) {
-                ZStack(alignment: .bottom) {
-                    ChatListView(sidebar: true)
-                    FloatingTabBar(tab: $model.tab,
-                                   chatsBadge: model.chats.filter { !$0.muted }.reduce(0) { $0 + $1.unread },
-                                   settingsBadge: 0)
-                        .padding(.bottom, 4)
-                }
-                .frame(width: 370)
+                phoneBody
+                    .frame(width: 370)
+                    .clipped()
                 Rectangle().fill(Theme.line).frame(width: 1).ignoresSafeArea()
                 ChatDetail()
             }
@@ -245,7 +241,7 @@ struct MainView: View {
                 if model.tab != .chats && model.tab != .settings && tabBarVisible { SeasonalHeader() }
                 Group {
                     switch model.tab {
-                    case .chats: ChatListView()
+                    case .chats: ChatListView(sidebar: split)
                     case .contacts: ContactsView(path: $model.contactsPath)
                     case .calls: NavigationStack { CallsView().navigationBarTitleDisplayMode(.inline) }
                     case .settings: SettingsView(path: $model.settingsPath)
@@ -255,8 +251,7 @@ struct MainView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .id(model.tab)
-            .transition(.opacity)
-            .animation(.easeInOut(duration: 0.16), value: model.tab)
+            .transition(.scale(scale: 0.955, anchor: .bottom).combined(with: .opacity))
             // Recreate the dock when search or navigation ends instead of keeping
             // an invisible glass layer translated offscreen during keyboard changes.
             ZStack {
@@ -271,6 +266,6 @@ struct MainView: View {
             .zIndex(1)
             .animation(.easeInOut(duration: 0.2), value: tabBarVisible)
         }
-        .animation(.easeInOut(duration: 0.16), value: model.tab)
+        .animation(.interactiveSpring(response: 0.26, dampingFraction: 0.84), value: model.tab)
     }
 }

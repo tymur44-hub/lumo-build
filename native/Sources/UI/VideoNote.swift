@@ -402,6 +402,15 @@ struct NoteGestureCatcher: UIViewRepresentable {
 }
 
 /// Экран записи поверх чата
+struct RecordingOverlayHost: View {
+    @State private var active = NoteRec.shared.active
+    var body: some View {
+        ZStack { if active { VideoNoteOverlay() } }
+            .onReceive(NoteRec.shared.$active) { active = $0 }
+            .animation(.easeOut(duration: 0.16), value: active)
+    }
+}
+
 struct VideoNoteOverlay: View {
     @ObservedObject private var note = NoteRec.shared
     @State private var shown = false
@@ -410,6 +419,7 @@ struct VideoNoteOverlay: View {
 
     var body: some View {
         ZStack {
+            Rectangle().fill(.regularMaterial).ignoresSafeArea()
             GeometryReader { geo in
                 let p = note.locked ? 1 : max(0,min(1,-note.dragY / 120))
                 let width = geo.size.width * (1-p) + min(298,geo.size.width-24)*p
@@ -473,7 +483,7 @@ struct VideoNoteOverlay: View {
                     HStack {
                         Button { note.cancel() } label: {
                             Image(systemName: "trash").font(.system(size: 20, weight: .semibold)).foregroundColor(Theme.danger)
-                                .frame(width: 54, height: 54).background(Circle().fill(Color.white.opacity(0.15)))
+                                .frame(width: 54, height: 54).background(Circle().fill(Color.white.opacity(0.94)))
                         }
                         Spacer()
                         Button { note.finish() } label: {
@@ -490,13 +500,15 @@ struct VideoNoteOverlay: View {
                             Image(systemName: "chevron.up").font(.system(size: 12, weight: .bold))
                         }
                         .foregroundColor(.white.opacity(0.75))
+                        Image(systemName: "trash.fill").foregroundColor(Theme.danger)
+                            .frame(width: 40, height: 40).background(.white, in: Circle())
                         Text(note.dragX < -80 ? "Отпустите для отмены" : "Влево — отмена, вверх — без удержания")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(note.dragX < -80 ? Theme.danger : .white.opacity(0.8))
                             .offset(x: max(-60, min(0, note.dragX / 2)))
                     }
                     .allowsHitTesting(false)
-                    .padding(.bottom, 96)
+                    .padding(.bottom, 42)
                 }
             }
         }

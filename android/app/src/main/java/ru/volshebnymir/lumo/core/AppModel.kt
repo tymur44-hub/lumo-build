@@ -1397,8 +1397,15 @@ object AppModel {
     }
 
     suspend fun openByUsername(username: String) {
-        val u = username.lowercase()
-        val r = runCatching { Api.select("lm_profiles", mapOf("select" to "id", "username" to "eq.$u")).firstOrNull() }.getOrNull()
+        val u = username.trim().removePrefix("@").lowercase()
+        val r = try {
+            Api.select("lm_profiles", mapOf("select" to "id", "username" to "eq.$u")).firstOrNull()
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            say("Не удалось проверить профиль. Проверьте соединение")
+            return
+        }
             ?: run { say("Пользователь @$u не найден"); return }
         val p = fetchProfiles(listOf(r.str("id") ?: "")).firstOrNull() ?: return
         profiles[p.id] = p

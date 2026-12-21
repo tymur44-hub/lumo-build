@@ -8,6 +8,7 @@ struct MyQRView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var logoPulse = false
     @State private var scan = false
     @AppStorage("lm_qr_tone_v2") private var tone = 0
     @State private var previousTone: Int?
@@ -192,7 +193,16 @@ struct MyQRView: View {
             ZStack {
                 if let code {
                     Image(uiImage: code).resizable().interpolation(.none).scaledToFit()
-                    // Keep the QR modules black for reliable scanning.
+                    Image("LaunchLogo").resizable().scaledToFit()
+                        .frame(width: width * 0.113, height: width * 0.113)
+                        .clipShape(Circle())
+                        .scaleEffect(logoPulse ? 1 : 0.9)
+                        .padding(width * 0.009)
+                        .background(Circle().fill(.white))
+                        .onAppear {
+                            guard reveal, !UIAccessibility.isReduceMotionEnabled else { return }
+                            withAnimation(.easeInOut(duration: 1.15).repeatForever(autoreverses: true)) { logoPulse = true }
+                        }
                 }
             }
             .compositingGroup()

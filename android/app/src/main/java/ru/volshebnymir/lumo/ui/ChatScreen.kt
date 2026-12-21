@@ -1366,14 +1366,14 @@ private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:
     val scope = rememberCoroutineScope()
     val rs = AppModel.reactions[m.id].orEmpty()
     if (rs.isEmpty() && !channel) return
-    FlowRow(modifier.padding(end = 5.dp, top = if (channel) 0.dp else 4.dp, bottom = if (insideBubble && !channel) 2.dp else 0.dp),
+    FlowRow(modifier.padding(start = 3.dp, end = 8.dp, top = if (channel) 0.dp else 4.dp, bottom = if (insideBubble && !channel) 2.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if(channel) LumenReactChip(m,onLumen)
         rs.groupBy { it.emoji }.toList().sortedByDescending { it.second.size }.forEach { (e, l) ->
             key(m.id, e) {
                 val my = l.any { it.userId == AppModel.myId }
                 val cnt = l.size
-                val fresh = remember { !channel && ReactionFX.take(m.id.toLong(), e) }
+                val fresh = remember { ReactionFX.take(m.id.toLong(), e) }
                 val pop = remember { Animatable(if (fresh) 0.18f else 1f) }
                 var burst by remember { mutableIntStateOf(if (fresh) 1 else 0) }
                 var initial by remember { mutableStateOf(true) }
@@ -1382,7 +1382,7 @@ private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:
                         initial = false
                         if (!fresh) return@LaunchedEffect
                     } else {
-                        if (channel || !ReactionFX.take(m.id.toLong(), e)) return@LaunchedEffect
+                        if (!ReactionFX.take(m.id.toLong(), e)) return@LaunchedEffect
                         burst++
                         pop.snapTo(0.58f)
                     }

@@ -283,6 +283,7 @@ object CallsUi {
                     if (Vice.on) Text(Calls.peerName.uppercase(), style = viceTitleStyle, fontSize = 38.sp, maxLines = 1)
                     else Text(Calls.peerName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 30.sp)
                     Spacer(Modifier.height(6.dp))
+                    if (active && !Calls.muted && !Calls.onHold) SpeechBars()
                     Text(status, color = Color.White.copy(alpha = 0.75f), fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                     if (Vice.on && active && !Calls.reconnecting) { Spacer(Modifier.height(10.dp)); VicePlaque("Отличная связь") }
                 } else {
@@ -375,6 +376,23 @@ object CallsUi {
             }
             Spacer(Modifier.height(8.dp))
             Text(label, color = Color.White, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun SpeechBars() {
+    var values by remember { mutableStateOf(List(7) { 0f }) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            Calls.sampleMic { values = values.drop(1) + it }
+            delay(135)
+        }
+    }
+    Row(Modifier.height(20.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        values.forEach { peak ->
+            val h by androidx.compose.animation.core.animateFloatAsState(3f + 16f * peak, androidx.compose.animation.core.tween(120), label = "speech")
+            Box(Modifier.size(3.dp, h.dp).background(Color.White, RoundedCornerShape(2.dp)))
         }
     }
 }

@@ -70,7 +70,12 @@ struct ReactionChip: View {
             // The measuring copy has no Canvas, timeline or animation at all.
             Color.clear.frame(width: 18, height: 18)
         } else {
-            Text(emoji).font(.system(size: 16)).frame(width: 18, height: 18)
+            if reducedMotion {
+                Text(emoji).font(.system(size: 16)).frame(width: 18, height: 18)
+            } else {
+                AnimatedEmoji(emoji: emoji, size: 15, tappable: false, small: true)
+                    .frame(width: 18, height: 18).allowsHitTesting(false)
+            }
         }
     }
 
@@ -90,6 +95,7 @@ struct ReactionChip: View {
                 : (mine ? AnyShapeStyle(Theme.accent) : AnyShapeStyle(Theme.a1.opacity(0.13)))))
         }
         .buttonStyle(.plain)
+        .fixedSize()
         .overlay { if activeBurst && !ghost { EmojiBurst(emoji: emoji).id(burst).allowsHitTesting(false) } }
         .animation(nil, value: count)
         .animation(ghost || reducedMotion ? nil : .spring(response: 0.24, dampingFraction: 0.75), value: pop)

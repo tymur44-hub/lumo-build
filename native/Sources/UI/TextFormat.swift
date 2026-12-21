@@ -268,11 +268,12 @@ struct ComposerField: UIViewRepresentable {
     func updateUIView(_ tv: UITextView, context: Context) {
         context.coordinator.parent = self
         if tv.markedTextRange == nil && tv.text != text { tv.text = text }
+        if tv.text.isEmpty && tv.contentOffset.y > 0 { tv.contentOffset = .zero }
         tv.textColor = textColor
         tv.tintColor = tint
         context.coordinator.ph?.text = placeholder
         context.coordinator.ph?.textColor = placeholderColor
-        context.coordinator.ph?.isHidden = !text.isEmpty
+        context.coordinator.ph?.isHidden = !tv.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if focused && !tv.isFirstResponder && tv.window != nil {
             DispatchQueue.main.async { if self.focused { tv.becomeFirstResponder() } }
         } else if !focused && tv.isFirstResponder {
@@ -302,7 +303,7 @@ struct ComposerField: UIViewRepresentable {
         }
 
         func textViewDidChange(_ tv: UITextView) {
-            ph?.isHidden = !tv.text.isEmpty
+            ph?.isHidden = !tv.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if parent.text != tv.text { parent.text = tv.text }
         }
         func textViewDidBeginEditing(_ tv: UITextView) {

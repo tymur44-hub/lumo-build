@@ -25,7 +25,6 @@ struct ChatView: View {
     @ObservedObject private var e2e = E2E.shared
     @EnvironmentObject var calls: CallManager
     @EnvironmentObject var look: Appearance
-    @ObservedObject private var note = NoteRec.shared
     let chatId: String
     @Environment(\.dismiss) private var dismissChat
     var pushed = true
@@ -229,8 +228,7 @@ struct ChatView: View {
             if confirmDelete { deleteOverlay }
         }
         .overlay {
-            if note.active { VideoNoteOverlay() }
-            else if let mm = menuMsg { menuOverlay(mm) }
+            if let mm = menuMsg { menuOverlay(mm) }
         }
         .overlay {
             if sendMenu {
@@ -256,7 +254,7 @@ struct ChatView: View {
         .sheet(isPresented: $showScheduled2) { ScheduledListSheet(chatId: chatId).environmentObject(model) }
         .sheet(isPresented: $showBubSheet) { BubbleColorSheet(chatId: chatId) }
         .onChange(of: model.messages[chatId]?.last?.id) { _ in checkFx() }
-        .animation(.easeOut(duration: 0.18), value: note.active))
+        )
         let lifecycle = AnyView(overlays.task(id: chatId) {
             guard chat?.type == "group" else { return }
             while !Task.isCancelled {
@@ -666,7 +664,7 @@ struct ChatView: View {
             let height = max(1, geo.size.height - 24)
             let reactionHeight: CGFloat = menuReactions.isEmpty ? 0 : 52
             let available = max(1, height - reactionHeight - 20)
-            let actionsHeight = min(available * 0.48, CGFloat(54 + acts.count * 52))
+            let actionsHeight = min(max(1, available - 60), CGFloat(60 + ((acts.count + 1) / 2) * 48))
             let previewHeight = max(1, available - actionsHeight)
             ZStack {
                 Color.black.opacity(0.42).ignoresSafeArea()
@@ -702,7 +700,7 @@ struct ChatView: View {
                         menuActionCard(m, acts: acts).fixedSize(horizontal: false, vertical: true)
                         ScrollView(showsIndicators: true) {
                             menuActionCard(m, acts: acts).fixedSize(horizontal: false, vertical: true)
-                        }.frame(width: 260, height: actionsHeight)
+                        }.frame(maxWidth: 380).frame(height: actionsHeight)
                     }
                     .frame(maxHeight: actionsHeight)
                 }
@@ -725,26 +723,27 @@ struct ChatView: View {
         VStack(spacing: 0) {
             menuHeader(m)
             Divider().overlay(Theme.line)
-            ForEach(Array(acts.enumerated()), id: \.offset) { i, a in
-                if a.separated { Divider().overlay(Theme.line).padding(.vertical, 4) }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 2) {
+            ForEach(Array(acts.enumerated()), id: \.offset) { _, a in
                 Button {
                     closeMenu()
                     a.run()
                 } label: {
-                    HStack(spacing: 16) {
-                        Image(systemName: a.icon).font(.system(size: 19)).frame(width: 26)
-                        Text(a.title).font(.system(size: 17))
+                    HStack(spacing: 6) {
+                        Image(systemName: a.icon).font(.system(size: 16)).frame(width: 21)
+                        Text(a.title).font(.system(size: 14, weight: .medium)).lineLimit(2).minimumScaleFactor(0.8)
                         Spacer()
                     }
                     .foregroundColor(a.destructive ? Theme.danger : Theme.text)
-                    .padding(.horizontal, 18).frame(height: 48)
+                     .padding(.horizontal, 8).frame(height: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(RowButtonStyle())
             }
+            }
         }
-        .padding(.vertical, 4)
-        .frame(width: 260)
+        .padding(5)
+        .frame(maxWidth: 380)
         .background(
             RoundedRectangle(cornerRadius: 26)
                 .fill(Theme.panel)
@@ -793,7 +792,7 @@ struct ChatView: View {
                                        onImage: { imageURL = IdentifiedURL(url: $0) },
                                        onVideo: { videoURL = IdentifiedURL(url: $0) },
                                        onReport: { m in reporting = ReportTarget(user: m.senderId, chat: chatId, message: m.id) },
-                                       onMenu: { m in NotificationCenter.default.post(name: .lumoMenuOpen, object: nil); withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { menuMsg = m } },
+                                       onMenu: { m in NotificationCenter.default.post(name: .lumoMenuOpen, object: nil); withAnimation(.spring(response: 0.19, dampingFraction: 0.85)) { menuMsg = m } },
                                        selecting: selecting, isSelected: selected.contains(f.id), onToggle: { toggle($0) },
                                        onComments: { commentsFor = $0 },
                                        onJump: { id in
@@ -831,6 +830,7 @@ struct ChatView: View {
             .onPreferenceChange(ChatRowFrames.self) { frames in if !peek || !peekExpanding { scrollInfo.capture(frames) } }
             .rotationEffect(.degrees(180))
             .scaleEffect(x: -1, y: 1)
+            .modifier(ChatScrollEdges())
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
@@ -1339,7 +1339,25 @@ struct ComposerView: View {
     @State private var videoMode = false
     private var recordingModeKey: String { "lm.recordMode.\(model.myId ?? "").\(chatId)" }
     @State private var dragX: CGFloat = 0
+    @GestureState private var fingerDown = false
+    @State private var pendingRecording: Task<Void, Never>?
+    @State private var didHold = false
     @State private var holding = false
+    private func resetHold() {
+        pendingRecording?.cancel()
+        pendingRecording = nil
+        holding = false
+        dragX = 0
+        dragY = 0
+    }
+
+    private func interruptHold() {
+        guard holding else { return }
+        resetHold()
+        if rec.recording && !voiceLocked { rec.cancel() }
+        let video = NoteRec.shared
+        if video.active && !video.locked { video.cancel() }
+    }
     @State private var voiceLocked = false
     @State private var dragY: CGFloat = 0
     @State private var levels: [CGFloat] = []
@@ -1533,6 +1551,13 @@ struct ComposerView: View {
         // «записывает голосовое/видео…» у собеседника
         .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in reportActivity() }
         .onChange(of: rec.recording) { _ in reportActivity() }
+        .onChange(of: fingerDown) { down in
+            if !down { interruptHold() }
+        }
+        .onDisappear {
+            interruptHold()
+            if rec.recording { rec.cancel(); voiceLocked = false }
+        }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { img, video in
                 if let i = img, let res = Media.jpeg(i) {
@@ -1658,7 +1683,8 @@ struct ComposerView: View {
             .animation(.spring(response: 0.3, dampingFraction: 0.75), value: rec.recording)
             .onAppear { videoMode = UserDefaults.standard.bool(forKey: recordingModeKey) }
             .gesture(
-                DragGesture(minimumDistance: 0)
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($fingerDown) { _, down, _ in down = true }
                     .onChanged { v in
                         dragX = v.translation.width
                         dragY = v.translation.height
@@ -1674,23 +1700,25 @@ struct ComposerView: View {
                         }
                         guard !holding else { return }
                         holding = true
-                        Task {
-                            try? await Task.sleep(nanoseconds: 180_000_000)
-                            guard holding else { return }
+                        didHold = false
+                        pendingRecording = Task { @MainActor in
+                            try? await Task.sleep(nanoseconds: 145_000_000)
+                            guard holding, !Task.isCancelled else { return }
+                            didHold = true
                             if videoMode { startNote(locked: false); return }
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             voiceLocked = false
                             let ok = await rec.start()
+                            guard !Task.isCancelled else { return }
                             if !ok { model.say("Нет доступа к микрофону — разрешите его в Настройках iPhone") }
                             if holding && dragY < -120 && !voiceLocked { voiceLocked = true; UIImpactFeedbackGenerator(style: .light).impactOccurred() }
                             if !holding && !voiceLocked { rec.cancel() }
                         }
                     }
                     .onEnded { v in
-                        holding = false
+                        guard holding else { return }
+                        resetHold()
                         let cancel = v.translation.width < -60
-                        dragX = 0
-                        dragY = 0
                         let note = NoteRec.shared
                         if note.active {
                             if note.locked { return }
@@ -1698,7 +1726,7 @@ struct ComposerView: View {
                             return
                         }
                         if !rec.recording {
-                            if abs(v.translation.width) < 10 && abs(v.translation.height) < 10 {
+                            if !didHold && abs(v.translation.width) < 10 && abs(v.translation.height) < 10 {
                                 withAnimation(Motion.snappy) { videoMode.toggle() }
                                 UserDefaults.standard.set(videoMode, forKey: recordingModeKey)
                                 model.say(videoMode ? "Удерживайте, чтобы записать кружок" : "Удерживайте, чтобы записать голосовое")
@@ -1719,7 +1747,7 @@ struct ComposerView: View {
         showStickers = false
         let r = reply?.id
         reply = nil
-        Task { await NoteRec.shared.begin(chatId: chatId, replyTo: r, locked: locked || dragY < -120, initialDragY: dragY) }
+        Task { guard locked || holding else { return }; await NoteRec.shared.begin(chatId: chatId, replyTo: r, locked: locked || dragY < -120, initialDragY: dragY) }
     }
 
     private func finishVoice() {
@@ -2219,5 +2247,12 @@ private struct LumoSystemCodePanel: View {
         }.frame(maxWidth: .infinity).padding(14).background(Theme.panel)
             .onDisappear { clear() }
             .onChange(of: phase) { value in if value != .active { clear() } }
+    }
+}
+
+private struct ChatScrollEdges: ViewModifier {
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 17, *) { content.scrollClipDisabled() }
+        else { content }
     }
 }

@@ -497,6 +497,19 @@ object Calls {
         end(if (startedAt != null) "ended" else "missed", why = "self_hangup")
     }
 
+    fun sampleMic(done: (Float) -> Unit) {
+        val source = pc ?: return
+        if (state != State.Active || muted || onHold) return
+        source.getStats { report ->
+            val peak = report.statsMap.values.filter { it.type == "media-source" }
+                .mapNotNull { (it.members["audioLevel"] as? Number)?.toFloat() }.maxOrNull() ?: 0f
+            scope.launch {
+                if (source === pc && state == State.Active && !muted && !onHold)
+                    done((kotlin.math.sqrt(peak.coerceAtLeast(0f)) * 1.65f).coerceAtMost(1f))
+            }
+        }
+    }
+
     fun toggleMute() { muted = !muted; syncMic() }
 
     fun toggleSpeaker() { speaker = !speaker; applySpeaker() }

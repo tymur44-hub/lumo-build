@@ -62,7 +62,7 @@ final class VoiceRecorder: ObservableObject {
         let ok: Bool = await withCheckedContinuation { cont in
             AVAudioSession.sharedInstance().requestRecordPermission { @Sendable granted in cont.resume(returning: granted) }
         }
-        guard ok else { return false }
+        guard ok, !Task.isCancelled else { return false }
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
         try? s.setActive(true)

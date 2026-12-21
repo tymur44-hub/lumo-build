@@ -38,7 +38,9 @@ struct RecordingDrop: ViewModifier {
             }
             .scaleEffect(x: pulse * press + x * 0.18 - y * 0.06,
                          y: pulse * press + y * 0.22 - x * 0.06)
-            .offset(x: -9 * x, y: -68 * y)
+            .offset(x: -15 * x, y: -74 * y)
+            .animation(reduced ? nil : .interactiveSpring(response: 0.13, dampingFraction: 0.86), value: y)
+            .animation(reduced ? nil : .interactiveSpring(response: 0.13, dampingFraction: 0.86), value: x)
             .animation(reduced ? nil : .easeOut(duration: 0.09), value: level)
             .animation(reduced ? nil : .interactiveSpring(response: 0.21, dampingFraction: 0.78), value: held)
     }

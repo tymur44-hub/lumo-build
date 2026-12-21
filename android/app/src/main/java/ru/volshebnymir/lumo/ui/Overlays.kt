@@ -689,7 +689,7 @@ private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -
 // ---------------- QR-коды ----------------
 
 fun qrBitmap(text: String, size: Int = 720): Bitmap {
-    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
+    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 2, EncodeHintType.ERROR_CORRECTION to com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.H))
     val px = IntArray(size * size) { i -> if (m.get(i % size, i / size)) AColor.BLACK else AColor.WHITE }
     return Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
 }
@@ -893,7 +893,19 @@ fun MyQRScreen(onClose: () -> Unit) {
         Column(Modifier.align(Alignment.Center).offset(y = -height * (0.035f + 0.125f * progress))
             .width(card).clip(RoundedCornerShape(34.dp)).background(Color.White).padding(card * 0.1f),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(bmp.asImageBitmap(), "QR", Modifier.fillMaxWidth().aspectRatio(1f))
+            Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                Image(bmp.asImageBitmap(), "QR", Modifier.fillMaxSize())
+                val pulse = remember { androidx.compose.animation.core.Animatable(0.9f) }
+                LaunchedEffect(pulse) {
+                    pulse.animateTo(1f, androidx.compose.animation.core.infiniteRepeatable(
+                        androidx.compose.animation.core.tween<Float>(1150), androidx.compose.animation.core.RepeatMode.Reverse))
+                }
+                Box(Modifier.fillMaxWidth(0.16f).aspectRatio(1f).background(Color.White, CircleShape).padding(2.dp)) {
+                    Image(androidx.compose.ui.res.painterResource(ru.volshebnymir.lumo.R.drawable.ic_launcher_fg), null,
+                        Modifier.fillMaxSize().graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }
+                            .background(Color(0xff7354fa), CircleShape))
+                }
+            }
             Text("@" + me?.username.orEmpty().uppercase(), fontWeight = FontWeight.Bold, maxLines = 1,
                 fontSize = 18.sp, color = Color(0xff27334c))
         }
@@ -970,8 +982,9 @@ fun QRScanScreen(onClose: () -> Unit) {
         val user = Regex("#@([A-Za-z0-9_]{3,32})").find(code)?.groupValues?.get(1)
         if (login == null && user == null) return
         done = true
-        scope.launch {
-            onClose()
+        onClose()
+        // The scanner composition is disposed immediately on close.
+        AppModel.scope.launch {
             if (login != null) { AppModel.say("Входим на компьютере…"); AppModel.approveQR(login) } else if (user != null) AppModel.openByUsername(user)
         }
     }

@@ -148,6 +148,7 @@ struct CallView: View {
                     } else {
                         Text(calls.peerName).font(.system(size: 32, weight: .semibold)).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal, 18)
                     }
+                    if calls.state == .active && !calls.muted && !calls.onHold { SpeechBars() }
                     Text(statusLine).font(.system(size: 17, weight: .medium)).monospacedDigit().foregroundColor(.white.opacity(0.75))
                     if vice.on && calls.state == .active && banner == nil {
                         VicePlaque(text: "Отличная связь").transition(.scale.combined(with: .opacity))
@@ -156,6 +157,7 @@ struct CallView: View {
                     HStack(spacing: 5) {
                         Text(calls.peerName)
                             .lineLimit(1).truncationMode(.tail)
+                        if calls.state == .active && !calls.muted && !calls.onHold { SpeechBars() }
                         Text("· " + statusLine)
                             .monospacedDigit().lineLimit(1).fixedSize()
                             .transaction { $0.animation = nil }
@@ -407,5 +409,25 @@ struct RingingButton: View {
         let phase = t.truncatingRemainder(dividingBy: 1.4)
         guard phase < 0.6 else { return 0 }
         return sin(phase * 40) * 16 * (1 - phase / 0.6)
+    }
+}
+
+private struct SpeechBars: View {
+    @State private var levels = Array(repeating: CGFloat.zero, count: 7)
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<7, id: \.self) { i in
+                Capsule().fill(.white).frame(width: 3, height: 3 + 16 * levels[i])
+            }
+        }
+        .frame(height: 20).accessibilityHidden(true)
+        .task {
+            while !Task.isCancelled {
+                let peak = await CallManager.shared.localSpeechLevel()
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.12)) { levels = Array(levels.dropFirst()) + [peak] }
+                try? await Task.sleep(nanoseconds: 135_000_000)
+            }
+        }
     }
 }

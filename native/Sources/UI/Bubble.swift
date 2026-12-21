@@ -414,7 +414,7 @@ struct MessageRow: View {
                 guard !selecting, m.id > 0 else { return }
                 Task { await model.react(m, "❤️") }
             }
-            .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 8) {
+            .onLongPressGesture(minimumDuration: 0.235, maximumDistance: 8) {
                 if !selecting && m.id > 0 { onMenu(m) }
             }
             .gesture(swipeGesture)
@@ -433,7 +433,7 @@ struct MessageRow: View {
                 VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                     if isGroup && !mine { Text(senderName).font(.system(size: 13, weight: .bold)).foregroundColor(senderColor).padding(.leading, 6) }
                     CapsuleBubble(m: m, mine: mine, isGroup: chat?.type != "private")
-                        .onLongPressGesture(minimumDuration: 0.35) {
+                        .onLongPressGesture(minimumDuration: 0.235) {
                             guard !selecting, m.id > 0 else { return }
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             onMenu(m)
@@ -468,7 +468,7 @@ struct MessageRow: View {
                                 }
                         } else { GameBubble(m: m, mine: mine) }
                     }
-                    .onLongPressGesture(minimumDuration: 0.35) {
+                    .onLongPressGesture(minimumDuration: 0.235) {
                         guard !selecting, m.id > 0 else { return }
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         onMenu(m)
@@ -600,7 +600,7 @@ struct MessageRow: View {
                 guard !selecting, !m.deleted, m.id > 0 else { return }
                 Task { await model.react(m, "❤️") }
             }
-            .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 8, pressing: { p in
+            .onLongPressGesture(minimumDuration: 0.235, maximumDistance: 8, pressing: { p in
                 guard !selecting, !m.deleted, m.id > 0 else { return }
                 withAnimation(.easeOut(duration: 0.12)) { pressing = p }
             }, perform: {
@@ -729,7 +729,7 @@ struct MessageRow: View {
                     .transition(.opacity)
                 }
             }
-            .padding(.trailing, 5)
+            .padding(.horizontal, 4)
             // No implicit layout animation on the whole row; only the tapped chip animates.
         }
     }
@@ -823,10 +823,13 @@ struct MessageRow: View {
                             if timeInReacts {
                                 styled.tint(mine ? .white : Theme.a2).fixedSize(horizontal: false, vertical: true)
                             } else if chat?.isChannel != true {
-                                ChatTextTimeLayout {
-                                    styled.tint(mine ? .white : Theme.a2).fixedSize(horizontal: false, vertical: true)
-                                    timeLine(onMedia: false)
-                                }
+                                // Nonbreaking figure spaces reserve just the trailing part of the last line.
+                                let slots = (mine ? 9 : 6) + (m.editedAt == nil ? 0 : 4)
+                                let tail = Text(String(repeating: "\u{2007}", count: slots))
+                                    .font(.system(size: 12, design: .monospaced)).foregroundColor(.clear)
+                                (styled + tail).tint(mine ? .white : Theme.a2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .overlay(alignment: .bottomTrailing) { timeLine(onMedia: false).offset(x: 3) }
                             } else {
                                 ViewThatFits(in: .horizontal) {
                                     HStack(alignment: .lastTextBaseline, spacing: 7) {
@@ -942,7 +945,7 @@ struct MessageRow: View {
                 // реакции — внутри пузыря, как в Telegram
                 if hasReacts && reactionsInBubble {
                     Group {
-                        if channel && timeInReacts {
+                        if timeInReacts {
                             ChannelPostMetaLayout {
                                 reactionsRow
                                 timeLine(onMedia: false)

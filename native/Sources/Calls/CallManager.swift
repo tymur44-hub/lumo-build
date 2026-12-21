@@ -1181,6 +1181,19 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         }
     }
 
+    func localSpeechLevel() async -> CGFloat {
+        guard state == .active, !muted, !onHold, let p = pc else { return 0 }
+        let level: Double = await withCheckedContinuation { result in
+            p.statistics { report in
+                let peak = report.statistics.values.filter { $0.type == "media-source" }
+                    .compactMap { ($0.values["audioLevel"] as? NSNumber)?.doubleValue }.max() ?? 0
+                result.resume(returning: peak)
+            }
+        }
+        guard pc === p, !muted, !onHold else { return 0 }
+        return CGFloat(min(1, sqrt(max(0, level)) * 1.65))
+    }
+
     private func sampleStats() {
         guard state == .active, let p = pc, p.connectionState == .connected, !reconnecting else { return }
         p.statistics { report in
