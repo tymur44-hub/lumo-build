@@ -21,6 +21,7 @@ public sealed class Sheet
     public string SecondaryButtonText { get; set; } = "";
     public string CloseButtonText { get; set; } = "";
     public bool DangerSecondary { get; set; }
+    public bool Profile { get; set; }
     public double Width { get; set; } = 440;
 
     Grid? root;
@@ -63,6 +64,15 @@ public sealed class Sheet
         if (CloseButtonText.Length > 0) foot.Children.Add(Btn(CloseButtonText, 0, ContentDialogResult.None));
         if (PrimaryButtonText.Length > 0) foot.Children.Add(Btn(PrimaryButtonText, 1, ContentDialogResult.Primary));
         if (foot.Children.Count > 0) { Grid.SetRow(foot, 2); g.Children.Add(foot); }
+        if (Profile) {
+            card.HorizontalAlignment = HorizontalAlignment.Right;
+            card.VerticalAlignment = VerticalAlignment.Stretch;
+            card.MaxHeight = double.PositiveInfinity;
+            card.Margin = new Thickness(10);
+            card.Transitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection {
+                new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromHorizontalOffset = 72, FromVerticalOffset = 0 }
+            };
+        }
         card.Child = g;
         root.Children.Add(card);
 

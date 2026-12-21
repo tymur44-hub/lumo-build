@@ -303,21 +303,25 @@ public static class Dialogs
         await Show(Make(w, links ? "Ссылки" : "Файлы", panel));
     }
 
-    public static async Task ContactBook(MainWindow w)
+    public static FrameworkElement ContactBook(MainWindow w)
     {
         var query = new TextBox { PlaceholderText = "Имя или @юзернейм", CornerRadius = new CornerRadius(18) };
-        var rows = new ListView { Height = 358, SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true };
-        var content = new StackPanel { Width = 342, Spacing = 12 };
+        var rows = new ListView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true };
+        var content = new Grid { RowSpacing = 12 };
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         content.Children.Add(query);
+        Grid.SetRow(rows, 1);
         content.Children.Add(rows);
-        var sheet = Make(w, "Контакты", content);
         rows.Items.Add(new ProgressRing { IsActive = true, Width = 26, Height = 26 });
-        var visible = Show(sheet);
+        _ = Load();
+        return content;
+        async Task Load()
+        {
         try
         {
-            var ids = await Store.ContactIds(true);
-            await Store.LoadProfiles(ids);
-            if (visible.IsCompleted) return;
+            var ids = Store.Demo ? Store.Profiles.Keys.ToList() : await Store.ContactIds(true);
+            if (!Store.Demo) await Store.LoadProfiles(ids);
             void Filter()
             {
                 rows.Items.Clear();
@@ -343,14 +347,18 @@ public static class Dialogs
             rows.ItemClick += async (_, e) =>
             {
                 if (e.ClickedItem is not FrameworkElement item || item.Tag is not string id) return;
-                sheet.Hide();
-                var cid = await Store.OpenDm(id);
-                if (cid != null) w.OpenChat(cid);
+                var existing = Store.Chats.FirstOrDefault(c => c.IsPrivate && c.PeerId == id);
+                if (existing != null) { w.OpenChat(existing.Id); return; }
+                if (!Store.Demo)
+                {
+                    var cid = await Store.OpenDm(id);
+                    if (cid != null) w.OpenChat(cid);
+                }
             };
             Filter();
         }
         catch (Exception ex) { rows.Items.Clear(); rows.Items.Add(T.Txt(ex.Message, 13, T.Danger)); }
-        await visible;
+        }
     }
 
     public static async Task ChatInfo(MainWindow w, ChatItem c, ChatView? source = null)
@@ -449,6 +457,7 @@ public static class Dialogs
         {
             Shortcut("\uE717", "Звонок", () => CallHost.I?.Start(c, false));
             Shortcut("\uE714", "Видео", () => CallHost.I?.Start(c, true));
+            Shortcut("\uF133", "Подарок", async () => { await Task.Delay(180); await Gifts.ShowShop(c.PeerId); });
         }
         Shortcut("\uE8A5", "Файлы", () => _ = SharedItems(w, c.Id, false));
         var acts = new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 0) };
@@ -468,7 +477,10 @@ public static class Dialogs
         if (c.IsPrivate && c.PeerId != null && c.PeerId != Store.MyId)
         {
             var peer = c.PeerId;
-            if (!c.PeerBot) Act("Подарить подарок", "\uF133", async () => { sheet?.Hide(); await Task.Delay(180); await Gifts.ShowShop(peer); });
+            if (!c.PeerBot) Act("Подарки пользователя", "\uF133", async () => {
+                var gifts = Make(w, "Подарки", await Gifts.OwnedPanel(peer,false));
+                await Show(gifts);
+            });
             var contacts = await Store.ContactIds();
             if (!contacts.Contains(peer))
                 Act("Добавить в контакты", "\uE8FA", async () => { try { await Api.InsertQuiet("lm_contacts", J.O(("contact_id", peer))); await Store.ContactIds(true); Store.Say("Добавлено в контакты"); } catch (Exception e2) { Store.Say(e2.Message); } });
@@ -512,6 +524,8 @@ public static class Dialogs
         }, true);
         sp.Children.Add(acts);
         sheet = Make(w, "", sp);
+        sheet.Profile = true;
+        sheet.CloseButtonText = "";
         await Show(sheet);
     }
 

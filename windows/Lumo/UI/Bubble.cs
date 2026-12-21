@@ -256,24 +256,7 @@ public sealed class BubbleView : Grid
                 var img = new Image { Width = 160, Height = 160, Stretch = Stretch.Uniform, Source = T.Bitmap(m.MediaUrl, 320) };
                 return img;
             }
-            case "video_note":
-            {
-                var g = new Grid { Width = 220, Height = 220 };
-                g.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Fill = T.Bubble });
-                var pl = new Border { Width = 56, Height = 56, CornerRadius = new CornerRadius(28), Background = T.B(0x99000000), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = T.Icon("\uE768", 22, T.White) };
-                g.Children.Add(pl);
-                var d = T.Txt(Fmt.Duration(m.Duration), 12, T.White); d.HorizontalAlignment = HorizontalAlignment.Center; d.VerticalAlignment = VerticalAlignment.Bottom; d.Margin = new Thickness(0, 0, 0, 14);
-                g.Children.Add(d);
-                Border? nd = null;
-                if (Listened.Unheard(m, mine))
-                {
-                    nd = new Border { Width = 15, Height = 15, CornerRadius = new CornerRadius(7.5), Background = T.ChatBg, Padding = new Thickness(2.5), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 18, 18), Child = Listened.Dot(mine, 10) };
-                    ((Border)nd.Child).Background = T.Accent;
-                    g.Children.Add(nd);
-                }
-                g.Tapped += (_, e) => { e.Handled = true; Listened.Mark(m, mine, nd); owner.ShowVideo(m, true); };
-                return g;
-            }
+            case "video_note": return new RoundVideo(m, mine);
             case "voice": return new VoiceView(m, mine);
             case "game": return GameCard(m);
             case "dice": return ThrowCard(m);
@@ -713,6 +696,7 @@ public sealed class VoiceView : Grid
 
     void Toggle()
     {
+        RoundVideo.StopCurrent();
         if (m.MediaUrl == null) return;
         if (Music.Playing) Music.Pause();   // голосовое — музыку на паузу
         if (player == null)
@@ -814,5 +798,184 @@ internal sealed class ReactionPanel : Panel
             x += d.Width + 4;
         }
         return new Windows.Foundation.Size(used, y + line);
+    }
+}
+
+
+// The first frame is a bitmap. Only the currently playing note owns a decoder.
+internal sealed class RoundVideo : Grid
+{
+    static readonly SemaphoreSlim readers = new(2);
+    static RoundVideo? playing;
+    readonly Message message;
+    readonly bool mine;
+    readonly Image poster = new() { Stretch = Stretch.UniformToFill };
+    readonly Grid disk = new() { Background = T.Panel2, CornerRadius = new CornerRadius(160) };
+    readonly ProgressRing spinner = new() { Width = 32, Height = 32, IsActive = false };
+    readonly Border play = new() { Width = 48, Height = 48, CornerRadius = new CornerRadius(24), Background = T.B(0x95000000), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = T.Icon("\uE768", 20, T.White) };
+    readonly TextBlock duration;
+    readonly Border? dot;
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    Windows.Media.Playback.MediaPlayer? player;
+    MediaPlayerElement? surface;
+    Task<string?>? download;
+    bool previewing, starting, heard;
+    int generation;
+
+    internal RoundVideo(Message m, bool outgoing)
+    {
+        message = m; mine = outgoing;
+        Width = Height = 212;
+        HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        Children.Add(disk);
+        disk.Children.Add(poster);
+        disk.Children.Add(play);
+        disk.Children.Add(spinner);
+        duration = T.Txt(Fmt.Duration(m.Duration), 12, T.White, bold: true);
+        disk.Children.Add(new Border { Background = T.B(0x92000000), Padding = new Thickness(9, 3, 9, 3),
+            CornerRadius = new CornerRadius(12), HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 13), Child = duration });
+        if (Listened.Unheard(m, mine))
+        {
+            dot = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), Background = T.ChatBg,
+                Padding = new Thickness(3), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 18, 18), Child = Listened.Dot(mine, 10) };
+            Children.Add(dot);
+        }
+        var thumb = m.Meta.Str("thumb") ?? m.Meta.Str("poster");
+        if (!string.IsNullOrEmpty(thumb)) poster.Source = T.Bitmap(thumb, 440);
+        poster.ImageFailed += (_, _) => { poster.Source = null; _ = Preview(); };
+        EffectiveViewportChanged += (_, e) =>
+        {
+            if (e.EffectiveViewport.Height > 0 && e.EffectiveViewport.Width > 0 && poster.Source == null) _ = Preview();
+        };
+        Loaded += (_, _) => { if (poster.Source == null) _ = Preview(); };
+        Unloaded += (_, _) => Stop();
+        Tapped += async (_, e) => { e.Handled = true; await Toggle(); };
+        timer.Tick += (_, _) =>
+        {
+            if (player == null) return;
+            var session = player.PlaybackSession;
+            var total = session.NaturalDuration.TotalSeconds;
+            duration.Text = Fmt.Duration(Math.Max(0, (total > 0 ? total : m.Duration) - session.Position.TotalSeconds));
+        };
+    }
+
+    async Task<string?> Local()
+    {
+        if (string.IsNullOrEmpty(message.MediaUrl)) return null;
+        if (download == null) download = Media.Cached(message.MediaUrl, "note.mp4", message.Parts);
+        var path = await download;
+        if (path == null || !File.Exists(path)) download = null;
+        return path;
+    }
+
+    async Task Preview()
+    {
+        if (previewing || poster.Source != null) return;
+        previewing = true;
+        await readers.WaitAsync();
+        try
+        {
+            if (!IsLoaded || player != null) return;
+            var path = await Local();
+            if (path == null || !IsLoaded) return;
+            var cached = path + ".cover.jpg";
+            if (!File.Exists(cached))
+            {
+                var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+                var clip = await Windows.Media.Editing.MediaClip.CreateFromFileAsync(file);
+                var composition = new Windows.Media.Editing.MediaComposition();
+                composition.Clips.Add(clip);
+                var time = TimeSpan.FromSeconds(Math.Min(0.35, clip.OriginalDuration.TotalSeconds * 0.25));
+                using var image = await composition.GetThumbnailAsync(time, 420, 0, Windows.Media.Editing.VideoFramePrecision.NearestFrame);
+                using var stream = image.AsStreamForRead();
+                using var memory = new MemoryStream();
+                await stream.CopyToAsync(memory);
+                if (memory.Length > 0) await File.WriteAllBytesAsync(cached, memory.ToArray());
+            }
+            if (IsLoaded && File.Exists(cached))
+            {
+                var bitmap = new BitmapImage();
+                var f = await Windows.Storage.StorageFile.GetFileFromPathAsync(cached);
+                using var input = await f.OpenReadAsync();
+                await bitmap.SetSourceAsync(input);
+                poster.Source = bitmap;
+            }
+        }
+        catch (Exception ex) { App.Log("circle preview: " + ex.Message); }
+        finally { previewing = false; readers.Release(); }
+    }
+
+    async Task Toggle()
+    {
+        if (starting) { Stop(); return; }
+        if (player != null)
+        {
+            if (player.PlaybackSession.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Playing)
+            {
+                player.Pause(); timer.Stop(); play.Visibility = Visibility.Visible;
+            }
+            else { player.Play(); timer.Start(); play.Visibility = Visibility.Collapsed; }
+            return;
+        }
+        playing?.Stop();
+        VoiceView.StopAll();
+        if (Music.Playing) Music.Pause();
+        playing = this;
+        int ticket = ++generation;
+        starting = true;
+        spinner.IsActive = true;
+        play.Visibility = Visibility.Collapsed;
+        try
+        {
+            var path = await Local();
+            if (ticket != generation || !IsLoaded) return;
+            if (path == null) throw new IOException("Кружок не загружен");
+            var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+            if (ticket != generation || !IsLoaded) return;
+            var mp = new Windows.Media.Playback.MediaPlayer { AutoPlay = false };
+            player = mp;
+            var queue = DispatcherQueue;
+            surface = new MediaPlayerElement { Stretch = Stretch.UniformToFill, AreTransportControlsEnabled = false, IsHitTestVisible = false };
+            surface.SetMediaPlayer(mp);
+            disk.Children.Insert(1, surface);
+            Width = Height = 278;
+            mp.MediaOpened += (_, _) => queue.TryEnqueue(() =>
+            {
+                if (player != mp) return;
+                starting = false; spinner.IsActive = false;
+                mp.Play(); timer.Start();
+                if (!heard) { heard = true; Listened.Mark(message, mine, dot); }
+            });
+            mp.MediaEnded += (_, _) => queue.TryEnqueue(() => { if (player == mp) Stop(); });
+            mp.MediaFailed += (_, _) => queue.TryEnqueue(() =>
+            {
+                if (player != mp) return;
+                Stop(); Store.Say("Не удалось воспроизвести кружок. Проверьте видеокодеки Windows.");
+            });
+            mp.Source = Windows.Media.Core.MediaSource.CreateFromStorageFile(file);
+        }
+        catch (Exception ex)
+        {
+            if (ticket != generation) return;
+            App.Log("circle play: " + ex.Message);
+            Stop(); Store.Say("Не удалось открыть кружок. Нажмите для повтора.");
+        }
+    }
+
+    public static void StopCurrent() => playing?.Stop();
+
+    void Stop()
+    {
+        generation++;
+        if (playing == this) playing = null;
+        timer.Stop(); starting = false; spinner.IsActive = false;
+        var old = player; player = null;
+        if (surface != null) { disk.Children.Remove(surface); surface = null; }
+        old?.Dispose();
+        Width = Height = 212;
+        duration.Text = Fmt.Duration(message.Duration);
+        play.Visibility = Visibility.Visible;
     }
 }

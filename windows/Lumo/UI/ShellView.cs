@@ -10,6 +10,45 @@ namespace Lumo.UI;
 public sealed class ShellView : Grid
 {
     readonly MainWindow win;
+    readonly Grid section = new() { Background = T.Panel, Visibility = Visibility.Collapsed };
+    readonly Grid dock = new() { Background = T.Panel2, VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new CornerRadius(27), Padding = new Thickness(4), Margin = new Thickness(9, 6, 9, 10) };
+    readonly List<Action<int>> dockUpdates = new();
+    int selectedTab = 2;
+    void Highlight(int index)
+    {
+        selectedTab = index;
+        foreach (var paint in dockUpdates) paint(index);
+    }
+    public void ShowTab(int index)
+    {
+        if (index == 3) { ShowSettings(); return; }
+        CloseSettings();
+        CloseSearch();
+        Highlight(index);
+        section.Children.Clear();
+        section.Visibility = index == 2 ? Visibility.Collapsed : Visibility.Visible;
+        if (index == 2) return;
+        var page = new Grid { Padding = new Thickness(14, 8, 14, 4), RowSpacing = 12 };
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var header = new Grid();
+        var title = T.Txt(index == 0 ? "Контакты" : "Звонки", 24, bold: true);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        header.Children.Add(title);
+        var refresh = T.IconButton("\uE72C", "Обновить", () => ShowTab(index), 34, 16, T.A2);
+        refresh.HorizontalAlignment = HorizontalAlignment.Right;
+        header.Children.Add(refresh);
+        page.Children.Add(header);
+        var content = index == 0 ? Dialogs.ContactBook(win) : CallsSheet.Panel(Open);
+        Grid.SetRow(content, 1);
+        page.Children.Add(content);
+        section.Children.Add(page);
+        var anim = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(165) };
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(anim, page);
+        Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(anim, "Opacity");
+        var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+        sb.Children.Add(anim); sb.Begin();
+    }
     readonly AvatarView meAv = new(34);
     readonly TextBox search = new() { PlaceholderText = "Поиск", Height = 36, CornerRadius = new CornerRadius(18) };
     readonly ListView list = new() { SelectionMode = ListViewSelectionMode.Single, IsItemClickEnabled = true, Padding = new Thickness(6, 0, 6, 8) };
@@ -132,26 +171,38 @@ public sealed class ShellView : Grid
         loading.HorizontalAlignment = HorizontalAlignment.Center; loading.VerticalAlignment = VerticalAlignment.Top;
         listHost.Children.Add(loading);
         Grid.SetRow(listHost, 4); left.Children.Add(listHost);
-        var dock = new Grid { Background = T.Panel2, CornerRadius = new CornerRadius(26), Padding = new Thickness(4), Margin = new Thickness(9, 6, 9, 10) };
-        void TabButton(string label, string glyph, Action action, bool selected = false)
+        Grid.SetRowSpan(section, 5);
+        left.Children.Add(section);
+        var dockSpace = new Border { Height = 78 };
+        Grid.SetRow(dockSpace, 5);
+        left.Children.Add(dockSpace);
+        void TabButton(string label, string glyph)
         {
             var index = dock.ColumnDefinitions.Count;
             dock.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var stack = new StackPanel { Spacing = 3 };
-            stack.Children.Add(T.Icon(glyph, 18, selected ? T.A2 : T.Text));
-            stack.Children.Add(T.Txt(label, 11, selected ? T.A2 : T.Muted));
+            var icon = T.Icon(glyph, 19, T.Text);
+            var text = T.Txt(label, 11, T.Muted);
+            stack.Children.Add(icon);
+            stack.Children.Add(text);
             var btn = new Button { Content = stack, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(23), BorderThickness = new Thickness(0), Padding = new Thickness(0, 7, 0, 7) };
-            T.Fill(btn, selected ? T.Selected : T.Transparent, T.B(0x14FFFFFF));
-            btn.Click += (_, _) => action();
+            dockUpdates.Add(active =>
+            {
+                btn.Background = index == active ? T.Selected : T.Transparent;
+                icon.Foreground = index == active ? T.A2 : T.Text;
+                text.Foreground = index == active ? T.A2 : T.Muted;
+            });
+            btn.Click += (_, _) => ShowTab(index);
             Grid.SetColumn(btn, index);
             dock.Children.Add(btn);
         }
-        TabButton("Контакты", "\uE716", () => _ = Dialogs.ContactBook(win));
-        TabButton("Звонки", "\uE717", () => _ = CallsSheet.Show(Open));
-        TabButton("Чаты", "\uE8BD", CloseSearch, true);
-        TabButton("Профиль", "\uE77B", () => ShowSettings());
-        Grid.SetRow(dock, 5); left.Children.Add(dock);
+        TabButton("Контакты", "\uE716");
+        TabButton("Звонки", "\uE717");
+        TabButton("Чаты", "\uE8BD");
+        TabButton("Профиль", "\uE77B");
         Children.Add(left);
+        Children.Add(dock);
+        Highlight(2);
 
         // ----- правая колонка -----
         empty = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 10 };
@@ -347,11 +398,14 @@ public sealed class ShellView : Grid
             esc.Invoked += (_, e) => { if (settings == null || Sheet.IsOpen) return; e.Handled = true; settings.Back(); };
             KeyboardAccelerators.Add(esc);
         }
+        this.section.Children.Clear();
+        this.section.Visibility = Visibility.Collapsed;
+        Highlight(3);
         if (settings == null)
         {
             settings = new SettingsPage(win, this) { Opacity = 0, RenderTransform = new ScaleTransform { CenterX = 0, CenterY = 0 } };
             Grid.SetColumn(settings, 0);
-            Children.Add(settings);
+            Children.Insert(Children.IndexOf(dock), settings);
             var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
             var o = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(175), EasingFunction = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut } };
             Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(o, settings); Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(o, "Opacity");
@@ -364,6 +418,8 @@ public sealed class ShellView : Grid
     {
         var s = settings; if (s == null) return;
         settings = null;
+        s.IsHitTestVisible = false;
+        Highlight(2);
         var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
         var o = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(180) };
         Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(o, s); Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(o, "Opacity");

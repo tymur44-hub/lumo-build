@@ -154,7 +154,9 @@ public sealed class MainWindow : Window
         Hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         try
         {
-            AppWindow.Resize(new SizeInt32(1240, 820));
+            var work = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
+            int width = Math.Min(1240, work.Width - 24), height = Math.Min(820, work.Height - 24);
+            AppWindow.MoveAndResize(new RectInt32(work.X + (work.Width - width) / 2, work.Y + (work.Height - height) / 2, width, height));
             AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "lumo.ico"));
         }
         catch { }
@@ -373,6 +375,11 @@ public sealed class MainWindow : Window
         shell?.ShowSettings("wallet");
         await Task.Delay(3500);
         await Capture(Path.Combine(dir, "13-wallet.png"));
+        foreach (var key in new[] { "premium", "self", "profile" }) {
+            shell?.ShowSettings(key);
+            await Task.Delay(key == "premium" ? 3500 : 800);
+            await Capture(Path.Combine(dir, key + ".png"));
+        }
         shell?.ShowSettings("qr");
         await Task.Delay(3000);
         await Capture(Path.Combine(dir, "9-qr.png"));
@@ -384,6 +391,11 @@ public sealed class MainWindow : Window
         await Capture(Path.Combine(dir, "10-privacy.png"));
         shell?.CloseSettings();
         await Task.Delay(500);
+        foreach (var tab in new[] { 0,1,2 }) {
+            shell?.ShowTab(tab);
+            await Task.Delay(900);
+            await Capture(Path.Combine(dir,"tab-" + tab + ".png"));
+        }
         shell?.ShowSettings();
         await Task.Delay(1500);
         await Capture(Path.Combine(dir, "11-menu.png"));

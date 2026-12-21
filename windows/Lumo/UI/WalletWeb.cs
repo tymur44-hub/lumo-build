@@ -16,8 +16,10 @@ public sealed class WalletWeb : Grid, IFillPage
     readonly Action? openGifts;
     bool ready;
 
-    public WalletWeb(Action? openGifts = null)
+    readonly bool premiumPage;
+    public WalletWeb(Action? openGifts = null, bool premiumPage = false)
     {
+        this.premiumPage = premiumPage;
         this.openGifts = openGifts;
         Background = T.ChatBg;
         Children.Add(web);
@@ -42,7 +44,7 @@ public sealed class WalletWeb : Grid, IFillPage
                 if (Environment.GetEnvironmentVariable("LUMO_DEMO") == "1")
                 {
                     await Task.Delay(1500);
-                    try { var dir = Path.Combine(Prefs.Dir, "shots"); Directory.CreateDirectory(dir); using var fs = File.Create(Path.Combine(dir, "web-wallet.png")); await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs.AsRandomAccessStream()); } catch (Exception ex) { App.Log("capture: " + ex.Message); }
+                    try { var dir = Path.Combine(Prefs.Dir, "shots"); Directory.CreateDirectory(dir); using var fs = File.Create(Path.Combine(dir, premiumPage ? "web-premium.png" : "web-wallet.png")); await cw.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs.AsRandomAccessStream()); } catch (Exception ex) { App.Log("capture: " + ex.Message); }
                 }
             };
             cw.Navigate("https://lumo.web.local/wallet.html");
@@ -64,14 +66,14 @@ public sealed class WalletWeb : Grid, IFillPage
     {
         try
         {
-            var w = await Api.Rpc("lm_wallet_me");
-            var hist = (await Api.Rpc("lm_wallet_history", new JsonObject { ["p_limit"] = 100 })) as JsonArray ?? new JsonArray();
+            var w = Store.Demo || premiumPage ? new JsonObject() : await Api.Rpc("lm_wallet_me");
+            var hist = Store.Demo || premiumPage ? new JsonArray() : (await Api.Rpc("lm_wallet_history", new JsonObject { ["p_limit"] = 100 })) as JsonArray ?? new JsonArray();
             var ids = hist.OfType<JsonObject>().Select(o => o.Str("ref_user")).Where(x => x != null).Select(x => x!).Distinct().ToList();
             if (ids.Count > 0) await Store.LoadProfiles(ids);
             string? until = null;
             try
             {
-                var pr = await Api.Rpc("lm_my_premium");
+                var pr = Store.Demo ? null : await Api.Rpc("lm_my_premium");
                 var po = pr as JsonObject ?? (pr as JsonArray)?.OfType<JsonObject>().FirstOrDefault();
                 until = po?.Str("until");
             }
@@ -93,7 +95,7 @@ public sealed class WalletWeb : Grid, IFillPage
             }
             var data = new JsonObject
             {
-                ["balance"] = w.Long("balance") ?? 0, ["transferLimit"] = w.Int("transfer_limit"), ["withoutDebit"] = w.Bool("transfer_without_debit"), ["streak"] = w.Int("streak") ?? 0, ["canClaim"] = w.Bool("can_claim"),
+                ["premiumPage"] = premiumPage, ["balance"] = w.Long("balance") ?? 0, ["transferLimit"] = w.Int("transfer_limit"), ["withoutDebit"] = w.Bool("transfer_without_debit"), ["streak"] = w.Int("streak") ?? 0, ["canClaim"] = w.Bool("can_claim"),
                 ["premium"] = Store.Me?.Premium == true,
                 ["until"] = until != null && DateTimeOffset.TryParse(until, out var ud) ? ud.ToLocalTime().ToString("d MMMM yyyy", new System.Globalization.CultureInfo("ru-RU")) : null,
                 ["ops"] = ops,
@@ -266,7 +268,15 @@ function ops(){const a=D.ops.filter(o=>tab==1?o.delta>0:tab==2?o.delta<0:true);
   else if(o.initial)av=`<div class="av" style="background:${COLORS[((o.color%8)+8)%8]}">${esc(o.initial)}</div>`;
   else{const k=KIND[o.kind]||[I.spark,'#36b8ff','#3a7bff'];av=`<div class="av" style="background:linear-gradient(135deg,${k[1]},${k[2]})">${k[0]}</div>`}
   return `<div class="op" style="animation-delay:${Math.min(i,12)*25}ms">${av}<div class="t"><b>${esc(o.title)}</b>${o.sub?`<span>${esc(o.sub)}</span>`:''}<span>${esc(o.date)}</span></div><div class="amt ${o.delta>0?'plus':'minus'}">${o.delta>0?'+':'−'}${fmt(Math.abs(o.delta))}${gem()}</div></div>`}).join('')+'</div>'}
-function draw(){const d=D;const st=d.streak>0?`Серия ${d.streak} дн. подряд — завтра +${Math.min(3+d.streak,10)}`:'Заходите каждый день — до 10 люменов в день';
+function draw(){const d=D;
+ if(d.premiumPage){
+ document.getElementById('app').innerHTML=`<div class="mini"><div class="glow" style="background:radial-gradient(circle,#937aff77,transparent 65%)"></div><svg class="star" viewBox="0 0 24 24"><path fill="#9277ff" d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></div>
+ <h1>Lumo Premium</h1><div class="desc">${d.premium?(d.until?'Активна до '+esc(d.until):'Подписка активна'):'Одна подписка на всех устройствах'}</div>
+ <div class="card"><div class="it"><div class="ic" style="background:#9165ff">${I.star}</div><div><b>Значок Premium</b><span>Звезда рядом с вашим именем</span></div></div>
+ <div class="it"><div class="ic" style="background:#f56394">${I.heart}</div><div><b>Эмодзи-статус</b><span>Выберите анимацию для профиля</span></div></div></div>
+ <button class="btn pri wide" id="bPrem">${d.premium?'Продлить':'Выбрать срок подписки'}</button>`;
+ document.getElementById('bPrem').onclick=()=>premSheet();return;
+ }const st=d.streak>0?`Серия ${d.streak} дн. подряд — завтра +${Math.min(3+d.streak,10)}`:'Заходите каждый день — до 10 люменов в день';
  document.getElementById('app').innerHTML=hero()+`
  <h1>Люмены Lumo</h1><div class="desc">Покупайте люмены, чтобы дарить подарки, поддерживать авторов и каналы и отправлять их друзьям.</div>
  <div class="card balc"><div class="row">${gem()}<span class="n">${fmt(d.balance)}</span></div><div class="l">Ваш баланс</div>

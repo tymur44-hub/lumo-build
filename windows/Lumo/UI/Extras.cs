@@ -50,7 +50,7 @@ public sealed class BirthdayBar : Grid
 /// <summary>Звонки: недавние, пропущенные, перезвонить</summary>
 public static class CallsSheet
 {
-    public static async Task Show(Action<string> openChat)
+    public static FrameworkElement Panel(Action<string> openChat)
     {
         var list = new StackPanel { Spacing = 2 };
         var filter = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 0, 0, 8) };
@@ -59,7 +59,7 @@ public static class CallsSheet
         var root = new StackPanel(); root.Children.Add(filter); root.Children.Add(list);
         var ring = new ProgressRing { IsActive = true, Width = 26, Height = 26, Margin = new Thickness(20) };
         list.Children.Add(ring);
-        var sheet = new Sheet { Title = "Звонки", Content = root, Width = 460 };
+
         List<Message> calls = new();
         void Render()
         {
@@ -93,25 +93,31 @@ public static class CallsSheet
                 Grid.SetColumn(sp, 1); row.Children.Add(sp);
                 var tools = new StackPanel { Orientation = Orientation.Horizontal };
                 var cc = c; var vid = m.IsVideoCall;
-                tools.Children.Add(T.IconButton(vid ? "" : "", "Перезвонить", () => { sheet.Hide(); CallHost.I?.Start(cc, vid); }));
-                tools.Children.Add(T.IconButton("", "Открыть чат", () => { sheet.Hide(); openChat(cc.Id); }));
+                tools.Children.Add(T.IconButton(vid ? "" : "", "Перезвонить", () => { CallHost.I?.Start(cc, vid); }));
+                tools.Children.Add(T.IconButton("", "Открыть чат", () => { openChat(cc.Id); }));
                 Grid.SetColumn(tools, 2); row.Children.Add(tools);
                 list.Children.Add(row);
             }
         }
         all.Click += () => { all.On = true; missed.On = false; Render(); };
         missed.Click += () => { all.On = false; missed.On = true; Render(); };
-        _ = Task.Run(async () =>
+        var queue = list.DispatcherQueue;
+        if (Store.Demo)
+        {
+            calls = Store.Chats.SelectMany(c => Store.Msgs(c.Id)).Where(m => m.Kind == "call").ToList();
+            Render();
+        }
+        else _ = Task.Run(async () =>
         {
             try
             {
                 var rows = await Api.Select("lm_messages", new() { ["select"] = "*", ["kind"] = "eq.call", ["order"] = "id.desc", ["limit"] = "100" });
                 var ms = rows.Select(Message.From).ToList();
-                list.DispatcherQueue.TryEnqueue(() => { calls = ms; Render(); });
+                queue.TryEnqueue(() => { calls = ms; Render(); });
             }
-            catch { list.DispatcherQueue.TryEnqueue(() => { list.Children.Clear(); list.Children.Add(T.Txt("Не удалось загрузить звонки", 14, T.Muted)); }); }
+            catch { queue.TryEnqueue(() => { list.Children.Clear(); list.Children.Add(T.Txt("Не удалось загрузить звонки", 14, T.Muted)); }); }
         });
-        await sheet.ShowAsync();
+        return new ScrollViewer { Content = root, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 }
 
