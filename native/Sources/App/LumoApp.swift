@@ -204,7 +204,7 @@ struct MainView: View {
 
     private var tabBarVisible: Bool {
         switch model.tab {
-        case .chats: return (split || model.path.isEmpty) && !model.chatSearchActive
+        case .chats: return (split || model.path.isEmpty) && !model.chatSearchActive && !model.chatListEditing
         case .contacts: return model.contactsPath.isEmpty
         case .calls: return true
         case .settings: return model.settingsPath.isEmpty || model.settingsPath.last == .wallet || model.settingsPath.last == .premium

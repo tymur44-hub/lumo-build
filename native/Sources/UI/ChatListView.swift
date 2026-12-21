@@ -37,6 +37,83 @@ struct ChatListView: View {
     @State private var manageFolders = false
     @State private var showArchive = false
     @State private var showNew = false
+    @State private var chosen = Set<String>()
+    @State private var deleteBatch = false
+    private var editingList: Bool { model.chatListEditing }
+
+    private func toggleEditing() {
+        withAnimation(reduceDropMotion ? nil : .spring(response: 0.26,dampingFraction: 0.84)) {
+            swipeOpen = nil
+            chosen.removeAll()
+            model.chatListEditing.toggle()
+        }
+    }
+
+    private var selectionBar: some View {
+        HStack {
+            Button(chosen.isEmpty ? "Прочитать все" : "Прочитать") {
+                let ids = chosen
+                if ids.isEmpty { model.markAllRead() }
+                else {
+                    let owner = model.myId
+                    Task {
+                        for id in ids where owner == model.myId {
+                            await model.loadMessages(id)
+                            if owner == model.myId { model.markRead(id) }
+                        }
+                    }
+                }
+                toggleEditing()
+            }
+            Spacer()
+            Button("В архив") {
+                for id in chosen { fstore.setArchived(id, true) }
+                toggleEditing()
+            }.disabled(chosen.isEmpty)
+            Spacer()
+            Button("Удалить",role: .destructive) {
+                if chosen.count == 1, let id = chosen.first {
+                    deleting = model.chat(id); toggleEditing()
+                } else { deleteBatch = true }
+            }.disabled(chosen.isEmpty)
+        }
+        .font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+        .padding(.horizontal,18).frame(height:54)
+        .lumoGlass(Capsule()).padding(.horizontal,10).padding(.bottom,5)
+        .confirmationDialog("Удалить выбранные чаты у себя и выйти из выбранных групп и каналов?", isPresented: $deleteBatch, titleVisibility: .visible) {
+            Button("Удалить у меня",role: .destructive) {
+                let ids = chosen, owner = model.myId
+                toggleEditing()
+                Task {
+                    for id in ids where owner == model.myId {
+                        guard let c = model.chat(id) else { continue }
+                        if !c.isPrivate && c.role == "owner" {
+                            model.say("Для выхода из своего чата передайте права владельца")
+                            continue
+                        }
+                        await model.deleteChat(id,everyone:false)
+                    }
+                }
+            }
+            Button("Отмена",role:.cancel) {}
+        }
+    }
+
+    private func selectionRow(_ c: ChatItem) -> some View {
+        Button {
+            withAnimation(.easeOut(duration:0.14)) {
+                if !chosen.insert(c.id).inserted { chosen.remove(c.id) }
+            }
+        } label: {
+            HStack(spacing:4) {
+                Image(systemName:chosen.contains(c.id) ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size:23)).foregroundColor(chosen.contains(c.id) ? Theme.a1 : Theme.muted.opacity(0.45))
+                    .frame(width:32)
+                ChatRow(chat:c).allowsHitTesting(false)
+            }.contentShape(Rectangle())
+        }.buttonStyle(RowButtonStyle())
+    }
+
     @State private var deleting: ChatItem?
     @State private var swipeOpen: String?
     /// идёт свайп между папками — нажатие на строку не открывает чат
@@ -214,6 +291,11 @@ struct ChatListView: View {
             .background(alignment: .top) { if vice.on { ViceSky().ignoresSafeArea(edges: .top) } }
             .background(Theme.bg.ignoresSafeArea())
             .onChange(of: query) { q in runSearch(q) }
+            .overlay(alignment: .bottom) {
+                if editingList { selectionBar.transition(.move(edge:.bottom).combined(with:.opacity)) }
+            }
+            .onDisappear { model.chatListEditing = false; chosen.removeAll() }
+            .onChange(of: model.chatSearchActive) { active in if active && editingList { toggleEditing() } }
             .onAppear { fstore.use(model.myId) }
             .task(id: model.myId) { if model.myId != nil, rcfg.on("stories") { await model.loadStories() } }
             .onChange(of: rcfg.on("stories")) { enabled in
@@ -233,12 +315,8 @@ struct ChatListView: View {
     /// Шапка как в Telegram: «Изм.», истории + «Чаты», кнопки справа и синяя «Новый чат»
     private var header: some View {
         HStack(spacing: 8) {
-            Menu {
-                Button { model.markAllRead() } label: { Label("Прочитать все", systemImage: "checkmark.message") }
-                Button { showNew = true } label: { Label("Новый чат, группа или канал", systemImage: "square.and.pencil") }
-            } label: {
-                // компактная кнопка: всегда в одну строку и не распирает шапку
-                Text("Изм.").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
+            Button { toggleEditing() } label: {
+                Text(editingList ? "Готово" : "Изм.").font(.system(size: 16, weight: .semibold)).foregroundColor(Theme.text)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .frame(width: 58, height: 40)
                     .lumoGlass(Capsule(), interactive: true)
@@ -267,6 +345,7 @@ struct ChatListView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            if !editingList {
             HStack(spacing: 0) {
                 Button { showNet = true } label: {
                     Image(systemName: Net.mode == .direct ? "checkmark.shield" : "bolt.shield")
@@ -289,6 +368,7 @@ struct ChatListView: View {
                     .background(Circle().fill(Theme.a1))
             }
             .buttonStyle(BouncyButtonStyle(drop: true, glass: true))
+            } else if !chosen.isEmpty { Text(String(chosen.count)).font(.headline).foregroundColor(Theme.a1) }
         }
         .frame(maxWidth: .infinity)
         .sheet(isPresented: $showEmoji) { EmojiStatusSheet().environmentObject(model) }
@@ -338,7 +418,7 @@ struct ChatListView: View {
         VStack(spacing: 0) {
         Group {
             if fstore.folders.isEmpty {
-                HStack(spacing: 2) { builtinChips; addFolderChip }
+                HStack(spacing: 2) { builtinChips; if !editingList { addFolderChip } }
                     .padding(4)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -410,7 +490,11 @@ struct ChatListView: View {
                 HStack(spacing: 6) {
                     Text(f.title).font(.system(size: 15, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     let (n, loud) = count(f)
-                    if n > 0 {
+                    if editingList && f != .all {
+                        Image(systemName:"xmark").font(.caption.bold()).onTapGesture {
+                            fstore.setVisible(f,false)
+                        }
+                    } else if n > 0 {
                         Text(n > 999 ? "999+" : "\(n)").font(.system(size: 11.5, weight: .bold)).foregroundColor(.white)
                             .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
                             .background(Capsule().fill(loud ? Theme.a1 : Color(hex: 0xa3a6b8)))
@@ -489,6 +573,7 @@ struct ChatListView: View {
                     .padding(.top, 60)
                 } else {
                     ForEach(orderedChats) { c in
+                        if editingList { selectionRow(c) } else {
                         SwipeChatRow(id: c.id, openId: $swipeOpen, leading: leadingSwipes(c), trailing: trailingSwipes(c)) {
                             Button { choose(c) } label: { ChatRow(chat: c) }.buttonStyle(RowButtonStyle())
                         }
@@ -496,6 +581,7 @@ struct ChatListView: View {
                                 guard !folderSwiping, swipeOpen == nil else { return }
                                 model.showPeek(c.id, folder: customFolder.map { "custom:" + $0 } ?? folder.rawValue)
                             })
+                        }
                     }
                 }
                 // 62 pt dock, 8 pt internal padding, 4 pt outer margin and 12 pt clearance.

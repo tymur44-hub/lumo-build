@@ -1472,21 +1472,26 @@ struct ProfileStyleBackground: View {
 
     private struct Dot: Identifiable { let id: Int; let dx: CGFloat; let dy: CGFloat; let size: CGFloat; let alpha: Double }
 
-    private static let dots: [Dot] = {
+    private static func dots(_ width: CGFloat, _ height: CGFloat, _ center: CGFloat) -> [Dot] {
         var out: [Dot] = []
-        let counts = [7, 11, 15], radii: [CGFloat] = [92, 140, 190], sizes: [CGFloat] = [22, 19, 16]
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        let diagonal = hypot(width/2, max(center, height-center)/0.82)
+        let rings = tablet ? max(3,min(24,Int(ceil(diagonal/56)))) : 3
         var id = 0
-        for ring in 0..<3 {
-            for k in 0..<counts[ring] {
-                let a = Double(k) / Double(counts[ring]) * Double.pi * 2 + Double(ring) * 0.35
-                let dx = CGFloat(cos(a)) * radii[ring]
-                let dy = CGFloat(sin(a)) * radii[ring] * 0.82
-                out.append(Dot(id: id, dx: dx, dy: dy, size: sizes[ring], alpha: 0.42 - Double(ring) * 0.1))
+        for ring in 0..<rings {
+            let count = 7 + 4*ring
+            let radius = CGFloat(92 + min(2,ring)*49 + max(0,ring-2)*56)
+            for k in 0..<count {
+                let a = Double(k) / Double(count) * Double.pi * 2 + Double(ring) * 0.35
+                let dx = CGFloat(cos(a)) * radius
+                let dy = CGFloat(sin(a)) * radius * 0.82
+                if abs(dx) > width/2 + radius*0.2 + 25 || abs(dy+center-height/2) > height/2 + radius*0.2 + 25 { continue }
+                out.append(Dot(id: id, dx: dx, dy: dy, size: CGFloat(max(16,22-3*ring)), alpha: max(0.17,0.42 - Double(ring)*0.1)))
                 id += 1
             }
         }
         return out
-    }()
+    }
 
     var body: some View {
         ZStack {
@@ -1506,7 +1511,7 @@ struct ProfileStyleBackground: View {
                     let tint: Color = bg == nil ? Theme.a1 : Color.white
                     let anchor = UnitPoint(x: 0.5, y: avatarCenterY / max(geo.size.height, 1))
                     ZStack {
-                        ForEach(Self.dots) { d in
+                        ForEach(Self.dots(geo.size.width, geo.size.height, avatarCenterY)) { d in
                             Group {
                                 if useStatus { StatusEmojiView(s: status ?? "", size: d.size).saturation(0.15) }
                                 else { Image(systemName: p == "@status" ? "star.fill" : p).font(.system(size: d.size * 0.8)).foregroundColor(tint) }

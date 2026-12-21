@@ -549,7 +549,10 @@ struct SendLumensSheet: View {
 /// Отправить люмены за сообщение
 struct TipSheet: View {
     let message: Message
-    var body: some View { SendLumensSheet(userId: message.senderId ?? "", msgId: message.id) }
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        LumenReactSheet(message: message, channelName: model.displayName(message.senderId)).environmentObject(model)
+    }
 }
 
 /// Сумма люменов под сообщением
@@ -724,67 +727,102 @@ struct LumenReactSheet: View {
     @State private var busy = false
     @State private var done = false
 
-    private var owner: Bool { model.staffRole == "owner" }
-    private var maxV: Double { owner ? 1000 : Double(min(1000, lumens.balance)) }
+    @State private var failure: String?
+    @State private var loaded = false
+    @State private var reviewing = false
 
-    var body: some View {
-        VStack(spacing: 14) {
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text)
-                        .frame(width: 42, height: 42).background(Circle().fill(Theme.panel2))
-                }.buttonStyle(BouncyButtonStyle())
-                Spacer()
-                VStack(spacing: 1) {
-                    Text("Реакция люменами").font(.system(size: 18, weight: .bold)).foregroundColor(Theme.text)
-                    Text("на публикацию").font(.system(size: 13)).foregroundColor(Theme.muted)
-                }
-                Spacer()
-                HStack(spacing: 4) { LumenGem(size: 16); Text("\(lumens.balance)").font(.system(size: 14, weight: .bold)).foregroundColor(Theme.text) }
-                    .padding(.horizontal, 10).frame(height: 42).background(Capsule().fill(Theme.panel2))
+    private var limit: Int {
+        let cap = max(0,lumens.tipLimit ?? 0)
+        return lumens.transferWithoutDebit ? cap : min(cap,max(0,lumens.balance))
+    }
+
+    private var controls: some View {
+        VStack(spacing: 16) {
+            HStack(spacing: 9) {
+                LumenGem(size: 44)
+                Text("\(Int(amount))").font(.system(size: 44,weight: .heavy,design:.rounded))
+                    .monospacedDigit().minimumScaleFactor(0.55).lineLimit(1)
             }
-            if done {
-                LumenLive(size: 90).padding(.top, 20)
-                Text("Отправлено").font(.system(size: 24, weight: .heavy)).foregroundColor(Theme.text)
-                Spacer()
-            } else if maxV < 1 {
-                LumenLive(size: 80).padding(.top, 14)
-                Text("У вас пока нет люменов").font(.system(size: 17, weight: .semibold)).foregroundColor(Theme.text)
-                Text("Люмены можно получить в разделе «Мои люмены» в настройках.").font(.system(size: 14)).foregroundColor(Theme.muted).multilineTextAlignment(.center)
-                Spacer()
-            } else {
-                HStack {
-                    HStack(spacing: 6) { LumenGem(size: 22); Text("\(Int(amount))").font(.system(size: 26, weight: .black)).foregroundColor(.white) }
-                        .padding(.horizontal, 16).padding(.vertical, 9)
-                        .background(Capsule().fill(LinearGradient(colors: [Color(hex: 0xffb347), Color(hex: 0xf2994a)], startPoint: .top, endPoint: .bottom)))
-                        .shadow(color: Color(hex: 0xf2994a).opacity(0.4), radius: 8, y: 3)
-                    Spacer()
-                }.padding(.top, 8)
-                if maxV > 1 {
-                    Slider(value: $amount, in: 1...maxV, step: 1).tint(Color(hex: 0xf2b24a))
-                }
-                Text("Выберите количество люменов для отправки \(channelName) в поддержку этой публикации.")
-                    .font(.system(size: 16)).foregroundColor(Theme.text).multilineTextAlignment(.center).padding(.top, 8)
-                Spacer(minLength: 6)
-                Button { send() } label: {
-                    HStack(spacing: 6) {
-                        if busy { ProgressView().tint(.white) } else { Text("Отправить").font(.system(size: 18, weight: .bold)); LumenGem(size: 20); Text("\(Int(amount))").font(.system(size: 18, weight: .bold)) }
+            if !reviewing {
+                HStack(spacing: 6) {
+                    ForEach([1,5,10,50,100].filter { $0 <= limit },id: \.self) { value in
+                        Button {
+                            withAnimation(.easeOut(duration:0.14)) { amount = Double(value) }
+                        } label: {
+                            Text(String(value)).font(.subheadline.bold()).frame(maxWidth:.infinity).frame(height:40)
+                                .foregroundColor(Int(amount) == value ? .white : Theme.text)
+                                .background(Int(amount) == value ? Theme.a1 : Theme.panel2,in: Capsule())
+                        }.buttonStyle(BouncyButtonStyle())
                     }
-                    .foregroundColor(.white).frame(maxWidth: .infinity).frame(height: 56)
-                    .background(Capsule().fill(Color(hex: 0x3390ec)))
                 }
-                .buttonStyle(BouncyButtonStyle()).disabled(busy)
+                if limit > 1 {
+                    Slider(value:$amount,in:1...Double(max(2,limit)),step:1).tint(Theme.a1)
+                        .accessibilityLabel("Количество люменов")
+                }
+            } else {
+                Text("Подтвердите реакцию на сообщение").font(.headline)
+                Button("Изменить сумму") { reviewing = false }.disabled(busy)
             }
         }
-        .padding(18)
-        .background(Theme.bg.ignoresSafeArea())
-        .presentationDetents([.fraction(0.6)])
-        .task { await lumens.load(); if !owner && Double(lumens.balance) < amount { amount = max(1, Double(lumens.balance)) } }
+        .padding(18).background(Theme.panel,in:RoundedRectangle(cornerRadius:26))
+    }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Button { dismiss() } label: {
+                    Image(systemName:"xmark").frame(width:40,height:40).lumoGlass(Circle())
+                }.disabled(busy).accessibilityLabel("Закрыть")
+                Spacer()
+                HStack { LumenGem(size:18); Text(String(lumens.balance)).bold() }
+                    .padding(.horizontal,14).frame(height:40).lumoGlass(Capsule())
+            }
+            ScrollView(showsIndicators:false) {
+                VStack(spacing:14) {
+                    Text(done ? "Реакция отправлена" : "Реакция люменами").font(.title2.bold())
+                    Text(channelName).font(.headline).foregroundStyle(Theme.a1)
+                    if let text = message.body, !text.isEmpty {
+                        Text(text).font(.subheadline).foregroundStyle(Theme.muted).lineLimit(2)
+                    }
+                    if done {
+                        LumenLive(size:92)
+                        Text("\(Int(amount)) \(lumenWord(Int(amount)))").font(.title.bold())
+                    } else if !loaded { ProgressView() }
+                    else if lumens.tipLimit == nil {
+                        Text("Не удалось получить лимит реакций")
+                        Button("Повторить") { Task { await refresh() } }
+                    } else if limit < 1 {
+                        Text(lumens.balance < 1 ? "Пополните баланс в кошельке" : "Платные реакции временно недоступны")
+                    } else { controls }
+                    if let failure { Text(failure).foregroundColor(Theme.danger).font(.footnote) }
+                }.frame(maxWidth:.infinity).multilineTextAlignment(.center)
+            }
+            if loaded && !done && limit > 0 {
+                Button {
+                    if reviewing { send() } else { reviewing = true }
+                } label: {
+                    HStack {
+                        if busy { ProgressView().tint(.white) }
+                        else { Text(reviewing ? "Отправить \(Int(amount)) \(lumenWord(Int(amount)))" : "Продолжить").font(.headline) }
+                    }.frame(maxWidth:.infinity).frame(height:54).foregroundColor(.white).background(Theme.accent,in:Capsule())
+                }.buttonStyle(BouncyButtonStyle()).disabled(busy || amount > Double(limit))
+            }
+        }.padding(18).foregroundStyle(Theme.text).background(Theme.bg.ignoresSafeArea())
+        .presentationDetents([.height(496),.large]).interactiveDismissDisabled(busy)
+        .task { await refresh() }
+    }
+
+    private func refresh() async {
+        loaded = false
+        await lumens.load()
+        amount = Double(max(1,min(10,limit)))
+        loaded = true
     }
 
     private func send() {
         let n = Int(amount)
-        guard n > 0, !busy else { return }
+        guard n > 0, n <= limit, !busy, !done, reviewing else { return }
+        failure = nil
         busy = true
         Task {
             defer { busy = false }
@@ -793,7 +831,7 @@ struct LumenReactSheet: View {
                 withAnimation(.spring()) { done = true }
                 try? await Task.sleep(nanoseconds: 1_300_000_000)
                 dismiss()
-            } catch { model.say(error.localizedDescription) }
+            } catch { failure = error.localizedDescription }
         }
     }
 }

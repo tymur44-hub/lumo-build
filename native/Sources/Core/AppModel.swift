@@ -30,6 +30,7 @@ final class AppModel: ObservableObject {
     }
     @Published var hasMore: [String: Bool] = [:]
     @Published var profiles: [String: Profile] = [:]
+    @Published var chatListEditing = false
     @Published var chatSearchActive = false
     @Published var path: [String] = []
     /// открыть чат на сообщении и сразу ответить на него («Ответить позже»)

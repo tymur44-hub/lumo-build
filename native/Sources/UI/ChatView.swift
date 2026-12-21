@@ -670,16 +670,17 @@ struct ChatView: View {
         let mine = m.senderId == model.myId
         let reserved: CGFloat = choices.isEmpty ? 44 : 96
         let available: CGFloat = max(1, size.height - reserved)
-        let rows: Int = (acts.count + 1) / 2
+        let single = CGFloat(acts.count)*46 + 150 < available
+        let rows: Int = single ? acts.count : (acts.count + 1) / 2
         let gridHeight: CGFloat = 60 + CGFloat(rows) * 48
         let actionHeight: CGFloat = min(max(1, available - 60), gridHeight)
         let previewHeight: CGFloat = max(1, available - actionHeight)
         let alignment: HorizontalAlignment = mine ? .trailing : .leading
-        let edge: Alignment = mine ? .trailing : .leading
+        let edge: Alignment = mine ? .bottomTrailing : .bottomLeading
         let preview = AnyView(menuMessagePreview(m, album: album))
-        let card = AnyView(menuActionCard(m, acts: acts))
+        let card = AnyView(menuActionCard(m, acts: acts, single: single))
         return AnyView(ZStack {
-            Color.black.opacity(0.42).ignoresSafeArea().onTapGesture { closeMenu() }
+            Rectangle().fill(.regularMaterial).ignoresSafeArea().onTapGesture { closeMenu() }
             VStack(alignment: alignment, spacing: 10) {
                 if !choices.isEmpty {
                     menuReactionStrip(m, choices: choices, width: size.width)
@@ -699,7 +700,7 @@ struct ChatView: View {
             ScrollView(showsIndicators: true) {
                 content.fixedSize(horizontal: false, vertical: true)
             }.frame(height: height)
-        }.frame(maxHeight: height)
+        }.frame(maxHeight: height).fixedSize(horizontal: false, vertical: true)
     }
 
     private func menuReactionStrip(_ m: Message, choices: [String], width: CGFloat) -> some View {
@@ -719,7 +720,7 @@ struct ChatView: View {
             }.padding(.horizontal, 6)
         }
         .frame(width: stripWidth, height: 46)
-        .background(Capsule().fill(Theme.panel))
+        .background(.thinMaterial, in: Capsule())
     }
 
     private func menuMessagePreview(_ m: Message, album: [Message]) -> some View {
@@ -729,11 +730,10 @@ struct ChatView: View {
             .allowsHitTesting(false)
     }
 
-    private func menuActionCard(_ m: Message, acts: [MsgAction]) -> some View {
+    private func menuActionCard(_ m: Message, acts: [MsgAction], single: Bool) -> some View {
         VStack(spacing: 0) {
-            menuHeader(m)
-            Divider().overlay(Theme.line)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 2) {
+            if !single { menuHeader(m); Divider().overlay(Theme.line) }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: single ? 1 : 2), spacing: 2) {
             ForEach(Array(acts.enumerated()), id: \.offset) { _, a in
                 Button {
                     closeMenu()
@@ -753,10 +753,10 @@ struct ChatView: View {
             }
         }
         .padding(5)
-        .frame(maxWidth: 380)
+        .frame(maxWidth: single ? 228 : 380)
         .background(
             RoundedRectangle(cornerRadius: 26)
-                .fill(Theme.panel)
+                .fill(.thinMaterial)
                 .overlay(RoundedRectangle(cornerRadius: 26).fill(LinearGradient(colors: [Theme.a2.opacity(0.10), Theme.a1.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing)))
         )
         .overlay(RoundedRectangle(cornerRadius: 26).stroke(Color.white.opacity(0.25), lineWidth: 0.8))
@@ -802,7 +802,7 @@ struct ChatView: View {
                                        onImage: { imageURL = IdentifiedURL(url: $0) },
                                        onVideo: { videoURL = IdentifiedURL(url: $0) },
                                        onReport: { m in reporting = ReportTarget(user: m.senderId, chat: chatId, message: m.id) },
-                                       onMenu: { m in NotificationCenter.default.post(name: .lumoMenuOpen, object: nil); withAnimation(.spring(response: 0.19, dampingFraction: 0.85)) { menuMsg = m } },
+                                       onMenu: { m in NotificationCenter.default.post(name: .lumoMenuOpen, object: nil); withAnimation(.spring(response: 0.16, dampingFraction: 0.85)) { menuMsg = m } },
                                        selecting: selecting, isSelected: selected.contains(f.id), onToggle: { toggle($0) },
                                        onComments: { commentsFor = $0 },
                                        onJump: { id in

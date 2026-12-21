@@ -532,16 +532,14 @@ private struct LiveWalletCard<Front: View>: View {
     @State private var manager = CMMotionManager()
     @State private var pitch: Double = 0
     @State private var roll: Double = 0
-    @State private var pose = simd_quatd(angle: 0, axis: SIMD3<Double>(0,1,0))
-    @State private var previous: CGSize = .zero
+    @State private var yaw = 0.0
+    @State private var tilt = 0.0
+    @State private var startYaw = 0.0
     @State private var returnTask: Task<Void, Never>?
-    private let rest = simd_quatd(angle: 0, axis: SIMD3<Double>(0,1,0))
+    @GestureState private var touching = false
     private var running: Bool { motionAllowed && !reduced && phase == .active }
-    private var displayed: simd_quatd {
-        simd_normalize(simd_quatd(angle: pitch * .pi / 180, axis: SIMD3<Double>(1,0,0)) *
-                       simd_quatd(angle: roll * .pi / 180, axis: SIMD3<Double>(0,1,0)) * pose)
-    }
-    private var normal: SIMD3<Double> { displayed.act(SIMD3<Double>(0,0,1)) }
+    private var angle: Double { yaw + (dragging ? 0 : roll) }
+    private var normal: SIMD3<Double> { SIMD3(sin(angle * .pi / 180), sin((pitch + tilt) * .pi / 180), cos(angle * .pi / 180)) }
     private var backVisible: Bool { normal.z < 0 }
     private var cardNumber: String {
         guard let uuid = UUID(uuidString: accountID) else { return "—" }
@@ -562,8 +560,6 @@ private struct LiveWalletCard<Front: View>: View {
         return "LM-" + stride(from: 0, to: chars.count, by: 5).map { String(chars[$0..<min($0+5,chars.count)]) }.joined(separator: "-")
     }
     var body: some View {
-        let q = displayed
-        let axis = abs(q.angle) < 0.00001 ? SIMD3<Double>(0,1,0) : q.axis
         ZStack {
             RoundedRectangle(cornerRadius: 28).fill(Color(hex: 0x8B7DBD))
                 .frame(height: 195).opacity(abs(normal.z) < 0.12 ? 1 : 0)
@@ -573,24 +569,6 @@ private struct LiveWalletCard<Front: View>: View {
                 .opacity(backVisible ? 1 : 0).accessibilityHidden(!backVisible)
         }
         .frame(height: 195)
-        .contentShape(RoundedRectangle(cornerRadius: 28))
-        .onTapGesture { revealBack() }
-        .highPriorityGesture(DragGesture(minimumDistance: 8)
-            .onChanged { value in
-                guard !reduced else { return }
-                if !dragging {
-                    returnTask?.cancel(); dragging = true; previous = .zero
-                    UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-                }
-                rotate(dx: Double(value.translation.width - previous.width), dy: Double(value.translation.height - previous.height))
-                previous = value.translation
-            }
-            .onEnded { value in
-                dragging = false; previous = .zero
-                guard !reduced else { return }
-                settle(dx: Double(value.predictedEndTranslation.width - value.translation.width),
-                       dy: Double(value.predictedEndTranslation.height - value.translation.height))
-            })
         .overlay(alignment: .bottomTrailing) {
             // Keep the crystal outside the card's high-priority flip gesture.
             LumenGem(size: 76, interactive: true)
@@ -600,55 +578,51 @@ private struct LiveWalletCard<Front: View>: View {
                 .allowsHitTesting(!backVisible && !dragging)
                 .accessibilityHidden(backVisible)
         }
-        .rotation3DEffect(.radians(q.angle), axis: (x: axis.x, y: axis.y, z: axis.z), perspective: 0.36)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: Text("Показать обратную сторону")) { revealBack() }
-        .task(id: running) { await trackMotion() }
-        .onDisappear { returnTask?.cancel(); manager.stopDeviceMotionUpdates(); dragging = false; pose = rest }
-    }
-    private func revealBack() {
-        returnTask?.cancel()
-        let start = pose
-        let target = simd_quatd(angle: .pi, axis: SIMD3<Double>(0,1,0))
-        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        returnTask = Task { @MainActor in
-            if !reduced {
-                for i in 1...22 {
-                    guard !Task.isCancelled else { return }
-                    pose = simd_slerp(start, target, 1 - pow(1 - Double(i)/22,3))
-                    do { try await Task.sleep(nanoseconds: 16_666_667) } catch { return }
+        .rotation3DEffect(.degrees(angle), axis: (x: 0,y: 1,z: 0), perspective: 0.28)
+        .rotation3DEffect(.degrees(tilt + pitch), axis: (x: 1,y: 0,z: 0), perspective: 0.22)
+        .frame(maxWidth: .infinity).frame(height: 195)
+        .contentShape(RoundedRectangle(cornerRadius: 28))
+        .onTapGesture { snap(to: backVisible ? 0 : 180) }
+        .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .updating($touching) { _, flag, _ in flag = true }
+            .onChanged { v in
+                guard running else { return }
+                if !dragging {
+                    guard abs(v.translation.width) > abs(v.translation.height) else { return }
+                    returnTask?.cancel(); startYaw = yaw; dragging = true
                 }
-            } else { pose = target }
-            guard !Task.isCancelled else { return }
-            settle(dx: 0, dy: 0)
-        }
-    }
-    private func rotate(dx: Double, dy: Double) {
-        let distance = hypot(dx,dy)
-        guard distance > 0.0001 else { return }
-        pose = simd_normalize(simd_quatd(angle: distance * 0.014, axis: SIMD3<Double>(-dy/distance,dx/distance,0)) * pose)
-    }
-    private func settle(dx: Double, dy: Double) {
-        returnTask?.cancel()
-        returnTask = Task { @MainActor in
-            if !reduced {
-                var vx = max(-42,min(42,dx*0.12)), vy = max(-42,min(42,dy*0.12))
-                for _ in 0..<18 {
-                    guard !Task.isCancelled else { return }
-                    vx *= 0.84; vy *= 0.84; rotate(dx: vx,dy: vy)
-                    do { try await Task.sleep(nanoseconds: 16_666_667) } catch { return }
-                }
+                yaw = startYaw + max(-195,min(195,Double(v.translation.width)*0.85))
+                tilt = max(-10,min(10,-Double(v.translation.height)*0.09))
             }
-            do { try await Task.sleep(nanoseconds: 700_000_000) } catch { return }
-            guard !Task.isCancelled else { return }
-            if reduced { pose = rest; return }
-            let start = pose
-            for i in 1...33 {
+            .onEnded { v in
+                guard dragging else { return }
+                let momentum = Double(v.predictedEndTranslation.width - v.translation.width)
+                snap(to: ((yaw + max(-60,min(60,momentum*0.32)))/180).rounded()*180)
+            })
+        .onChange(of: touching) { active in
+            if !active && dragging { snap(to: (yaw/180).rounded()*180) }
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: Text("Перевернуть карту")) { snap(to: backVisible ? 0 : 180) }
+        .task(id: running) { await trackMotion() }
+        .onDisappear { returnTask?.cancel(); manager.stopDeviceMotionUpdates(); dragging = false; yaw = 0; tilt = 0 }
+    }
+    private func snap(to target: Double) {
+        returnTask?.cancel()
+        dragging = false
+        let start = yaw, lean = tilt
+        let delta = (target - start).remainder(dividingBy: 360)
+        let end = abs(target.truncatingRemainder(dividingBy: 360)) < 90 ? 0.0 : 180.0
+        if reduced { yaw = end; tilt = 0; return }
+        returnTask = Task { @MainActor in
+            for i in 1...23 {
                 guard !Task.isCancelled else { return }
-                pose = simd_slerp(start,rest,1-pow(1-Double(i)/33,3))
+                let progress = 1 - pow(1 - Double(i)/23, 3)
+                yaw = start + delta*progress
+                tilt = lean*(1-progress)
                 do { try await Task.sleep(nanoseconds: 16_666_667) } catch { return }
             }
-            pose = rest
+            yaw = end; tilt = 0
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
         }
     }

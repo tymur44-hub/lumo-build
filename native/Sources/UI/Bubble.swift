@@ -436,7 +436,7 @@ struct MessageRow: View {
                 guard !selecting, m.id > 0 else { return }
                 Task { await model.react(m, "❤️") }
             }
-            .onLongPressGesture(minimumDuration: 0.235, maximumDistance: 8) {
+            .onLongPressGesture(minimumDuration: 0.165, maximumDistance: 8) {
                 if !selecting && m.id > 0 { onMenu(m) }
             }
             .gesture(swipeGesture)
@@ -455,7 +455,7 @@ struct MessageRow: View {
                 VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                     if isGroup && !mine { Text(senderName).font(.system(size: 13, weight: .bold)).foregroundColor(senderColor).padding(.leading, 6) }
                     CapsuleBubble(m: m, mine: mine, isGroup: chat?.type != "private")
-                        .onLongPressGesture(minimumDuration: 0.235) {
+                        .onLongPressGesture(minimumDuration: 0.165) {
                             guard !selecting, m.id > 0 else { return }
                             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                             onMenu(m)
@@ -490,7 +490,7 @@ struct MessageRow: View {
                                 }
                         } else { GameBubble(m: m, mine: mine) }
                     }
-                    .onLongPressGesture(minimumDuration: 0.235) {
+                    .onLongPressGesture(minimumDuration: 0.165) {
                         guard !selecting, m.id > 0 else { return }
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         onMenu(m)
@@ -622,7 +622,7 @@ struct MessageRow: View {
                 guard !selecting, !m.deleted, m.id > 0 else { return }
                 Task { await model.react(m, "❤️") }
             }
-            .onLongPressGesture(minimumDuration: 0.235, maximumDistance: 8, pressing: { p in
+            .onLongPressGesture(minimumDuration: 0.165, maximumDistance: 8, pressing: { p in
                 guard !selecting, !m.deleted, m.id > 0 else { return }
                 withAnimation(.easeOut(duration: 0.12)) { pressing = p }
             }, perform: {

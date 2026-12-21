@@ -122,7 +122,7 @@ struct ChatInfoView: View {
         .fullScreenCover(isPresented: $editChat) { EditChatView(chatId: chatId).environmentObject(model) }
         .sheet(isPresented: $showGcSettings) { GroupCallSettingsSheet(chatId: chatId).environmentObject(model) }
         .fullScreenCover(item: $avatarFull) { ImageScreen(url: $0.url) }
-        .sheet(isPresented: $showQR) {
+        .fullScreenCover(isPresented: $showQR) {
             if let c = chat {
                 UserQRSheet(name: c.displayName, username: (c.isPrivate ? c.peerUsername : c.username) ?? "", avatar: c.displayAvatar, color: c.displayColor)
                     .environmentObject(model)

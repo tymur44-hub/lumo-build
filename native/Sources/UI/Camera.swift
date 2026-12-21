@@ -8,6 +8,12 @@ struct MyQRView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var peerName: String? = nil
+    var peerUsername: String? = nil
+    var peerAvatar: String? = nil
+    var peerColor: Int = 0
+    private var profileURL: String { peerUsername.map { "https://lumomess.ru/#@" + $0 } ?? model.profileLink }
+    private var activeTone: Int { peerUsername == nil ? min(max(0,tone),Self.tones.count-1) : 18 + abs(peerColor % 12) }
     @State private var logoPulse = false
     @State private var scan = false
     @AppStorage("lm_qr_tone_v2") private var tone = 0
@@ -15,7 +21,7 @@ struct MyQRView: View {
     @State private var wave: CGFloat = 1
     @AppStorage("lm_qr_pattern_v2") private var pattern = "😘"
     @State private var drift = CGSize.zero
-    private var emojis: [String] { pattern.split(separator: "|").map(String.init) }
+    private var emojis: [String] { peerUsername == nil ? pattern.split(separator: "|").map(String.init) : ["✨"] }
     private func toggleEmoji(_ item: String) {
         if item.isEmpty { pattern = ""; return }
         var next = emojis
@@ -39,7 +45,7 @@ struct MyQRView: View {
     ]
     private static let emojis = ["", "😘","❤️","🔥","😎","😲","❄️","🌸","🎉","🚀","🏆","👻","💎","🥰","🤭","✨","🥳","💜","🌟","😂","🤩","😍","🫶","🎵","🌈","👑","🍀","⚡️","🦋","🪐","🌙","🌷","🐾","🎈"]
     private static let winter = ["🎄","🍬","☕️","🎁","⛄️","🧸","🎅","🦌","🔔","🧦","⭐️","🕯️"]
-    private var color: Color { Color(hex: Self.tones[tone]) }
+    private var color: Color { Color(hex: Self.tones[activeTone]) }
     private var spring: Animation { reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.38, dampingFraction: 0.88) }
 
     var body: some View {
@@ -56,7 +62,7 @@ struct MyQRView: View {
                         GeometryReader { area in
                             let diameter = 2 * hypot(area.size.width, area.size.height)
                             let origin = CGPoint(x: area.size.width / 2, y: area.size.height * 0.39)
-                            backdrop(Self.tones[tone])
+                            backdrop(Self.tones[activeTone])
                                 .mask(Circle().frame(width: diameter, height: diameter)
                                     .scaleEffect(wave).position(origin))
                             Circle().stroke(Color.white.opacity(Double(1 - wave) * 0.55), lineWidth: 3)
@@ -64,7 +70,7 @@ struct MyQRView: View {
                                 .scaleEffect(wave).position(origin)
                         }
                     } else {
-                        backdrop(Self.tones[tone])
+                        backdrop(Self.tones[activeTone])
                     }
                     if !emojis.isEmpty {
                         QRPattern(emojis: emojis, still: reduceMotion, drift: drift)
@@ -90,17 +96,26 @@ struct MyQRView: View {
                         HeroGlassButton(icon: "xmark", light: true) { dismiss() }
                             .accessibilityLabel("Закрыть")
                         Spacer()
-                        HeroGlassButton(icon: nil, text: "Сканировать QR-код", light: true) { scan = true }
+                        if let peerName {
+                            HStack {
+                                AvatarView(name: peerName, url: peerAvatar, color: peerColor, size: 36)
+                                Text(peerName).font(.headline).foregroundStyle(.white).lineLimit(1)
+                            }.padding(.trailing,12).padding(5).background(.thinMaterial,in: Capsule())
+                        } else {
+                            HeroGlassButton(icon: nil, text: "Сканировать QR-код", light: true) { scan = true }
+                        }
                     }
                     Spacer()
                     HStack {
                         action("square.and.arrow.up", "Поделиться") { share(width: 320) }
                         Spacer()
                         HStack(spacing: 0) {
+                            if peerUsername == nil {
                             panelButton("paintpalette", "Цвета", .colors)
                             panelButton("face.smiling", "Эмодзи", .emojis)
+                            }
                             Button {
-                                UIPasteboard.general.string = model.profileLink
+                                UIPasteboard.general.string = profileURL
                                 model.say("Ссылка скопирована")
                             } label: {
                                 Image(systemName: "link").font(.title3).foregroundColor(.white)
@@ -133,8 +148,8 @@ struct MyQRView: View {
             }
             .frame(width: geo.size.width, height: height)
         }
-        .task(id: model.profileLink) {
-            code = QRCode.image(model.profileLink, correction: "H")
+        .task(id: profileURL) {
+            code = QRCode.image(profileURL, correction: "H")
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { revealed = true }
         }
         .task(id: tone) {
@@ -193,7 +208,10 @@ struct MyQRView: View {
             ZStack {
                 if let code {
                     Image(uiImage: code).resizable().interpolation(.none).scaledToFit()
-                    Image("LaunchLogo").resizable().scaledToFit()
+                    ZStack {
+                        color
+                        Image("LaunchLogo").resizable().scaledToFit().saturation(0).contrast(3).brightness(-0.2).blendMode(.screen)
+                    }.compositingGroup()
                         .frame(width: width * 0.113, height: width * 0.113)
                         .clipShape(Circle())
                         .scaleEffect(logoPulse ? 1 : 0.9)
@@ -208,7 +226,7 @@ struct MyQRView: View {
             .compositingGroup()
             .mask(Circle().scaleEffect(reveal ? 1.5 : 0.04))
             .aspectRatio(1, contentMode: .fit)
-            Text("@" + (model.me?.username ?? "")).textCase(.uppercase)
+            Text("@" + (peerUsername ?? model.me?.username ?? "")).textCase(.uppercase)
                 .font(.system(size: width * 0.076, weight: .bold, design: .rounded))
                 .lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(color)
                 .padding(.top, 6)
@@ -274,7 +292,7 @@ struct MyQRView: View {
     @MainActor private func renderQR(width: CGFloat) -> UIImage? {
         guard code != nil else { return nil }
         let renderer = ImageRenderer(content: ZStack {
-            backdrop(Self.tones[tone])
+            backdrop(Self.tones[activeTone])
             QRPattern(emojis: emojis, still: true, drift: .zero)
             card(width: width)
         }.frame(width: width + 80, height: width * 1.65))
@@ -284,7 +302,7 @@ struct MyQRView: View {
 
     @MainActor private func share(width: CGFloat) {
         if let image = renderQR(width: width) { shareImage = ShareImageItem(item: image) }
-        else { shareImage = ShareImageItem(item: model.profileLink) }
+        else { shareImage = ShareImageItem(item: profileURL) }
     }
 
     @MainActor private func saveQR() async {
@@ -476,67 +494,11 @@ struct UserQRSheet: View {
     let username: String
     let avatar: String?
     let color: Int
-    @State private var share = false
-    @State private var copied = false
-    @State private var appear = false
-
-    private var link: String { "https://lumomess.ru/#@" + username }
-
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                VStack(spacing: 8) {
-                    AvatarView(name: name, url: avatar, color: color, size: 70)
-                    Text(name).font(.title3.weight(.heavy)).foregroundColor(Theme.text)
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 22).fill(Color.white)
-                        if let img = QRCode.image(link) {
-                            Image(uiImage: img).interpolation(.none).resizable().scaledToFit().padding(14)
-                        }
-                        Image(systemName: "person.fill").font(.system(size: 20)).foregroundColor(.white)
-                            .frame(width: 46, height: 46)
-                            .background(RoundedRectangle(cornerRadius: 14).fill(Theme.accent))
-                            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white, lineWidth: 4))
-                    }
-                    .frame(width: 240, height: 240)
-                    .scaleEffect(appear ? 1 : 0.85)
-                    .opacity(appear ? 1 : 0)
-                    .padding(.top, 8)
-                    Button {
-                        UIPasteboard.general.string = "@" + username
-                        UINotificationFeedbackGenerator().notificationOccurred(.success)
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { copied = true }
-                        Task { try? await Task.sleep(nanoseconds: 1_500_000_000); withAnimation(Motion.snappy) { copied = false } }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("@" + username).font(.system(size: 22, weight: .bold))
-                            Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 17, weight: .semibold))
-                        }
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 18).padding(.vertical, 10)
-                        .background(Capsule().fill(Theme.a1.opacity(0.14)))
-                        .shadow(color: Theme.a1.opacity(appear ? 0.45 : 0), radius: 12)
-                    }
-                    .buttonStyle(BouncyButtonStyle())
-                    .padding(.top, 6)
-                    Text(copied ? "Скопировано" : "Нажмите, чтобы скопировать").font(.footnote).foregroundColor(Theme.muted)
-                }
-                .padding(.vertical, 22).frame(maxWidth: .infinity)
-                .background(RoundedRectangle(cornerRadius: 24).fill(LinearGradient(colors: [Theme.a1.opacity(0.18), Theme.a2.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)))
-                GradientButton(title: "Поделиться") { share = true }
-                Spacer()
-            }
-            .padding(16)
-            .background(Theme.bg.ignoresSafeArea())
-            .navigationTitle("QR-код")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } } }
-            .sheet(isPresented: $share) { ShareSheet(items: [link]) }
-            .onAppear { withAnimation(.spring(response: 0.45, dampingFraction: 0.7)) { appear = true } }
-        }
+        MyQRView(peerName: name, peerUsername: username, peerAvatar: avatar, peerColor: color)
+            .environmentObject(model)
     }
 }
-
 
 extension View {
     @ViewBuilder func qrZoomSource(_ space: Namespace.ID) -> some View {
