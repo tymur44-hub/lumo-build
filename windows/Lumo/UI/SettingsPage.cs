@@ -73,8 +73,8 @@ public sealed class SettingsPage : Grid
         identity.Tapped += (_,_) => Select("self");
         hero.HorizontalAlignment = HorizontalAlignment.Stretch;
         hero.Children.Add(identity);
-        var heroBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
-        heroBtns.Children.Add(Pill("\uE722", "Фото", ChangePhoto));
+        var heroBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+        heroBtns.Children.Add(Pill("\uE77B", "Профиль", () => Select("self")));
         heroBtns.Children.Add(Pill("\uE70F", "Изменить", () => Select("profile")));
         heroBtns.Children.Add(Pill("\uED14", "QR-код", () => Select("qr")));
         hero.Children.Add(heroBtns);
@@ -239,7 +239,8 @@ public sealed class SettingsPage : Grid
     async void Reload()
     {
         try {
-            await Store.LoadMe(); RefreshHero();
+            if (!Store.Demo) await Store.LoadMe();
+            RefreshHero();
             if (!Store.Demo) balance.Text = ((await Api.Rpc("lm_wallet_me")).Long("balance")?.ToString("N0") ?? "—") + " лм";
             else balance.Text = "0 лм";
         } catch { balance.Text = "—"; }

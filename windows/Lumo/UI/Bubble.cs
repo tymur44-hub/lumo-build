@@ -845,11 +845,14 @@ internal sealed class RoundVideo : Grid
         var thumb = m.Meta.Str("thumb") ?? m.Meta.Str("poster");
         if (!string.IsNullOrEmpty(thumb)) poster.Source = T.Bitmap(thumb, 440);
         poster.ImageFailed += (_, _) => { poster.Source = null; _ = Preview(); };
-        EffectiveViewportChanged += (_, e) =>
+        if (Store.Demo && m.MediaUrl == "demo:fixture") DemoNote = this;
+        EffectiveViewportChanged += (sender, e) =>
         {
-            if (e.EffectiveViewport.Height > 0 && e.EffectiveViewport.Width > 0 && poster.Source == null) _ = Preview();
+            var vp = e.EffectiveViewport;
+            visible = vp.Height > 0 && vp.Width > 0 && vp.Y < ActualHeight && vp.Bottom > 0;
+            if (visible && poster.Source == null) _ = Preview();
         };
-        Loaded += (_, _) => { if (poster.Source == null) _ = Preview(); };
+        Loaded += (_, _) => { if (visible && poster.Source == null) _ = Preview(); };
         Unloaded += (_, _) => Stop();
         Tapped += async (_, e) => { e.Handled = true; await Toggle(); };
         timer.Tick += (_, _) =>
@@ -861,8 +864,23 @@ internal sealed class RoundVideo : Grid
         };
     }
 
+    bool visible;
+    internal static RoundVideo? DemoNote;
+    internal async Task<bool> CheckDemo()
+    {
+        if (!Store.Demo || poster.Source is not BitmapImage cover || cover.PixelWidth <= 0) return false;
+        await Toggle();
+        for (int i=0; i<40; i++) {
+            await Task.Delay(100);
+            if (player != null && player.PlaybackSession.Position.TotalMilliseconds > 150) { Stop(); return true; }
+        }
+        Stop();
+        return false;
+    }
+
     async Task<string?> Local()
     {
+        if (Store.Demo && message.MediaUrl == "demo:fixture") return Path.Combine(Prefs.Dir,"shots","fixture.mp4");
         if (string.IsNullOrEmpty(message.MediaUrl)) return null;
         if (download == null) download = Media.Cached(message.MediaUrl, "note.mp4", message.Parts);
         var path = await download;
@@ -877,7 +895,7 @@ internal sealed class RoundVideo : Grid
         await readers.WaitAsync();
         try
         {
-            if (!IsLoaded || player != null) return;
+            if (!IsLoaded || !visible || player != null) return;
             var path = await Local();
             if (path == null || !IsLoaded) return;
             var cached = path + ".cover.jpg";

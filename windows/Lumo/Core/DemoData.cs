@@ -37,6 +37,11 @@ public static class DemoData
             M("c1", "u1", "text", "Супер, посмотрю сценарий **сегодня** и напишу. Вот ссылка на зал: https://lumomess.ru", 12),
         };
         a.Add(M("c1", "me", "text", "Тогда до вечера!", 2, reply: a[^1].Id));
+        if (File.Exists(Path.Combine(Prefs.Dir, "shots", "fixture.mp4")))
+        {
+            a.Insert(0,M("c1","u1","call",null,45,new JsonObject { ["status"]="ended", ["dur"]=62 }));
+            a.Add(M("c1","me","video_note",null,1,new JsonObject { ["dur"]=4 }, media:"demo:fixture"));
+        }
         Store.Messages["c1"] = a;
         Store.Reactions[a[1].Id] = new() { new Reaction(a[1].Id, "u1", "❤️") };
         Store.Reactions[a[4].Id] = new() { new Reaction(a[4].Id, "me", "\U0001F44D"), new Reaction(a[4].Id, "u1", "\U0001F44D") };

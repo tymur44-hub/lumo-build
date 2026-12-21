@@ -86,10 +86,12 @@ public static class CallsSheet
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var av = new AvatarView(40); av.Set(c!.DisplayName, c.DisplayAvatar, c.DisplayColor);
+                av.Tapped += async (_, e) => { e.Handled = true; if (App.Win is {} win) await Dialogs.ChatInfo(win,c); };
                 row.Children.Add(av);
                 var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
                 sp.Children.Add(T.Txt(c.DisplayName, 14.5, Miss(m) ? T.B(0xFFFF5A6E) : T.Text, bold: true, lines: 1));
                 sp.Children.Add(T.Txt(label + " · " + Fmt.ListTime(m.CreatedAt), 12, T.Muted, lines: 1));
+                sp.Tapped += (_,_) => openChat(c.Id);
                 Grid.SetColumn(sp, 1); row.Children.Add(sp);
                 var tools = new StackPanel { Orientation = Orientation.Horizontal };
                 var cc = c; var vid = m.IsVideoCall;

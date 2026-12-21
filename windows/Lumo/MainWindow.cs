@@ -338,6 +338,8 @@ public sealed class MainWindow : Window
             else if (first != null) OpenChat(first.Id);
             await Task.Delay(2500);
             await Capture(Path.Combine(dir, "1-chat.png"));
+            if (RoundVideo.DemoNote is {} note && await note.CheckDemo())
+                File.WriteAllText(Path.Combine(dir,"video-ok.txt"),"Decoded cover and advanced playback");
             shell?.ShowSettings();
             await Task.Delay(1500);
             await Capture(Path.Combine(dir, "2-profile.png"));

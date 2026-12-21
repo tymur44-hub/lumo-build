@@ -334,6 +334,8 @@ public static class Dialogs
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Tag = id, Padding = new Thickness(2, 6, 2, 6) };
                     var avatar = new AvatarView(42);
                     avatar.Set(title, person.AvatarUrl, person.Color, Store.Online.Contains(id));
+                    if (Store.Chats.FirstOrDefault(x => x.IsPrivate && x.PeerId == id) is {} chat)
+                        avatar.Tapped += async (_,e) => { e.Handled = true; await ChatInfo(w,chat); };
                     row.Children.Add(avatar);
                     var labels = new StackPanel { Width = 226, VerticalAlignment = VerticalAlignment.Center };
                     labels.Children.Add(T.Txt(title, 15, bold: true, lines: 1));
@@ -418,6 +420,7 @@ public static class Dialogs
             {
                 av.Set(p.Name, p.AvatarUrl, p.Color, Store.Online.Contains(p.Id));
                 photoUrl = p.AvatarUrl ?? photoUrl;
+                if (p.Premium && string.IsNullOrEmpty(p.EmojiStatus)) nameRow.Children.Add(T.Txt("★",18,T.A2));
                 if (!string.IsNullOrEmpty(p.EmojiStatus) && p.Premium) nameRow.Children.Add(new StatusEmoji(p.EmojiStatus, 24));
                 if (p.Verified || c.PeerVerified) nameRow.Children.Add(VerifiedMark.Make(c.PeerBot ? "бот" : "профиль", 18));
                 if (Store.Aliases.ContainsKey(p.Id) && p.Name.Length > 0 && p.Name != Store.DisplayName(p.Id)) Row("Имя в Lumo", p.Name);
