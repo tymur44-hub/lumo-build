@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import CallKit
+import Intents
 import AudioToolbox
 import UserNotifications
 import UIKit
@@ -133,8 +134,8 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         cfg.supportsVideo = true
         cfg.maximumCallsPerCallGroup = 1
         cfg.maximumCallGroups = 2   // обычный звонок поверх Lumo: можно поставить Lumo на удержание
-        cfg.supportedHandleTypes = [.generic]
-        cfg.includesCallsInRecents = false
+        cfg.supportedHandleTypes = [.generic, .phoneNumber]
+        cfg.includesCallsInRecents = true
         provider = CXProvider(configuration: cfg)
         super.init()
         provider.setDelegate(self, queue: nil)
@@ -304,13 +305,98 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
 
     // MARK: - исходящий звонок
 
+    private var dialTask: Task<Void, Never>?
+    private var preparingCall = false
+
+    // Resolve only the identity supplied by the system. Display names can collide.
+    func continueCall(_ activity: NSUserActivity) {
+        let people: [INPerson]
+        let videoCall: Bool
+        switch activity.interaction?.intent {
+        case let request as INStartCallIntent:
+            people = request.contacts ?? []
+            videoCall = request.callCapability == .videoCall
+        case let request as INStartAudioCallIntent:
+            people = request.contacts ?? []
+            videoCall = false
+        case let request as INStartVideoCallIntent:
+            people = request.contacts ?? []
+            videoCall = true
+        default: return
+        }
+        let app = AppModel.shared
+        guard people.count == 1, let raw = people.first?.personHandle?.value,
+              let account = app.myId, state == .idle else { return }
+        dialTask?.cancel()
+        dialTask = Task { @MainActor in
+            for _ in 0..<150 {
+                if app.chatsLoaded && app.me != nil && !ExtraStore.shared.locked && UIApplication.shared.applicationState == .active { break }
+                do { try await Task.sleep(nanoseconds: 200_000_000) } catch { return }
+            }
+            guard !Task.isCancelled, app.myId == account, app.loggedIn, !ExtraStore.shared.locked,
+                  app.myBan == nil, UIApplication.shared.applicationState == .active else { return }
+            var user: String?
+            if raw.hasPrefix("lumo:"), let id = UUID(uuidString: String(raw.dropFirst(5))) {
+                user = id.uuidString.lowercased()
+            } else if let phone = PhoneStore.normalize(raw) {
+                let rows = try? await API.shared.rpc("lm_match_contacts", ["p_phones": [phone]]) as? [JSON]
+                let ids = Set((rows ?? []).filter { $0.str("phone").flatMap(PhoneStore.normalize) == phone }.compactMap { $0.str("user_id") })
+                if ids.count == 1 { user = ids.first }
+            }
+            guard !Task.isCancelled, app.myId == account else { return }
+            guard let user, user != account, !app.blockedByMe.contains(user), !app.blockedMe.contains(user) else {
+                app.say("Контакт недоступен для звонка в Люмо"); return
+            }
+            if !app.chats.contains(where: { $0.isPrivate && $0.peerId == user }) {
+                await app.openDM(user)
+            }
+            guard !Task.isCancelled, app.myId == account, !ExtraStore.shared.locked, app.myBan == nil,
+                  UIApplication.shared.applicationState == .active,
+                  let target = app.chats.first(where: { $0.isPrivate && $0.peerId == user && !$0.peerBot }) else { return }
+            startCall(chat: target, video: videoCall)
+        }
+    }
+
+    private func systemHandle(_ id: String) -> CXHandle {
+        if let match = PhoneStore.shared.matched.first(where: { $0.id == id }),
+           let number = PhoneStore.normalize(match.phone) {
+            return CXHandle(type:.phoneNumber, value:"+" + number)
+        }
+        return CXHandle(type:.generic, value:"lumo:" + id)
+    }
+
+    private func updateSystemContact(_ u: UUID) {
+        guard let id = peerId, uuid == u else { return }
+        let info = CXCallUpdate()
+        info.localizedCallerName = peerName
+        info.remoteHandle = systemHandle(id)
+        info.hasVideo = video
+        info.supportsHolding = true
+        provider.reportCall(with:u, updated:info)
+        Task { @MainActor in
+            guard let raw = (try? await API.shared.rpc("lm_phone_of", ["p_user": id])) as? String,
+                  let digits = PhoneStore.normalize(raw), uuid == u, peerId == id else { return }
+            let update = CXCallUpdate()
+            update.remoteHandle = CXHandle(type:.phoneNumber,value:"+" + digits)
+            update.localizedCallerName = peerName
+            update.hasVideo = video
+            update.supportsHolding = true
+            provider.reportCall(with:u, updated:update)
+        }
+    }
+
     func startCall(chat: ChatItem, video v: Bool) {
         guard state == .idle else { AppModel.shared.say("Вы уже в звонке"); return }
         guard let peer = chat.peerId, let me = AppModel.shared.me, peer != me.id else { return }
         guard chat.isPrivate, !chat.peerBot, !AppModel.shared.isBotUser(peer) else { return }
+        guard !preparingCall else { return }
+        preparingCall = true
         AudioManager.shared.pause()   // музыку — на паузу на время звонка
         Task {
+            defer { preparingCall = false }
             guard await permissions(video: v) else { AppModel.shared.say("Нет доступа к микрофону"); return }
+            preparingCall = false
+            guard state == .idle, AppModel.shared.myId == me.id else { return }
             callId = randomId()
             role = "caller"
             peerId = peer
@@ -337,7 +423,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
             } else {
                 let u = UUID()
                 uuid = u
-                let action = CXStartCallAction(call: u, handle: CXHandle(type: .generic, value: peerName))
+                let action = CXStartCallAction(call: u, handle: systemHandle(peer))
                 action.isVideo = video
                 controller.request(CXTransaction(action: action)) { @Sendable err in
                     if err != nil { Task { @MainActor in CallManager.shared.uuid = nil; CallManager.shared.manualAudio() } }
@@ -644,7 +730,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         let u = UUID()
         uuid = u
         let up = CXCallUpdate()
-        up.remoteHandle = CXHandle(type: .generic, value: peerName)
+        if let id = peerId { up.remoteHandle = systemHandle(id) }
         up.localizedCallerName = peerName
         up.hasVideo = video
         up.supportsHolding = true
@@ -657,6 +743,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
             let e = err.map { "\($0)" }
             Task { @MainActor in
                 let cm = CallManager.shared
+                if e == nil { cm.updateSystemContact(u) }
                 cm.log(e == nil ? "report_ok" : "report_err", ["err": e ?? ""])
                 if e != nil {
                     cm.uuid = nil
@@ -1388,6 +1475,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         Task { @MainActor in
             self.configureAudio()
             provider.reportOutgoingCall(with: action.callUUID, startedConnectingAt: nil)
+            self.updateSystemContact(action.callUUID)
             action.fulfill()
         }
     }

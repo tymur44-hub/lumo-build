@@ -50,7 +50,7 @@ targets:
           UIImageName: LaunchLogo
           UIImageRespectsSafeAreaInsets: true
         UIBackgroundModes: [audio, voip, location]
-        NSUserActivityTypes: [INSendMessageIntent]
+        NSUserActivityTypes: [INSendMessageIntent, INStartCallIntent, INStartAudioCallIntent, INStartVideoCallIntent]
         NSMotionUsageDescription: "Датчики движения используются только для реакции карты Lumo Wallet на наклон телефона."
         NSCameraUsageDescription: "Камера нужна для видеозвонков, фото и видео"
         NSFaceIDUsageDescription: "Face ID нужен, чтобы быстро разблокировать Lumo"

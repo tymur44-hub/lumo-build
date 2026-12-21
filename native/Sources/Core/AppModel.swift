@@ -293,16 +293,28 @@ final class AppModel: ObservableObject {
                 }
             }
             let oc = Realtime.shared.channel("lm-online", presenceKey: id)
-            oc.onPresenceState = { [weak self] st in self?.online = Set(st.keys) }
+            var sessions: [String:Set<String>] = [:]
+            func refs(_ value: Any?) -> Set<String> {
+                let metas = (value as? JSON)?["metas"] as? [JSON] ?? []
+                return Set(metas.compactMap { $0.str("phx_ref") })
+            }
+            oc.onPresenceState = { [weak self] st in
+                sessions = st.mapValues { refs($0) }
+                self?.online = Set(st.keys)
+            }
             oc.onPresenceDiff = { [weak self] joins, leaves in
-                guard let self = self else { return }
-                var s = self.online
-                for k in joins.keys { s.insert(k) }
-                for k in leaves.keys where joins[k] == nil {
-                    s.remove(k)
-                    if var p = self.profiles[k] { p.lastSeen = Date(); self.profiles[k] = p }
+                guard let self else { return }
+                for (id,value) in leaves {
+                    let lost = refs(value)
+                    if lost.isEmpty { sessions[id] = nil }
+                    else { sessions[id]?.subtract(lost) }
+                    if sessions[id]?.isEmpty == true { sessions[id] = nil }
+                    if joins[id] == nil && sessions[id] == nil, var p = self.profiles[id] {
+                        p.lastSeen = Date(); self.profiles[id] = p
+                    }
                 }
-                self.online = s
+                for (id,value) in joins { sessions[id,default:[]].formUnion(refs(value)) }
+                self.online = Set(sessions.keys)
             }
             Realtime.shared.track(oc, ["at": Int(Date().timeIntervalSince1970 * 1000)])
             onlineChannel = oc
@@ -886,12 +898,18 @@ final class AppModel: ObservableObject {
         guard ok else { return false }
         let number = CNPhoneNumber(stringValue: "+" + digits)
         let pred = CNContact.predicateForContacts(matching: number)
-        if let ex = try? store.unifiedContacts(matching: pred, keysToFetch: [CNContactGivenNameKey as CNKeyDescriptor]), !ex.isEmpty { return true }
-        let c = CNMutableContact()
-        c.givenName = displayName(id)
-        c.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: number)]
+        let keys = [CNContactGivenNameKey,CNContactFamilyNameKey,CNContactPhoneNumbersKey,CNContactUrlAddressesKey] as [CNKeyDescriptor]
+        guard let existing = try? store.unifiedContacts(matching: pred, keysToFetch:keys), existing.count <= 1 else { return false }
+        let c = (existing.first?.mutableCopy() as? CNMutableContact) ?? CNMutableContact()
+        if existing.isEmpty {
+            c.givenName = displayName(id)
+            c.phoneNumbers = [CNLabeledValue(label: CNLabelPhoneNumberMobile, value: number)]
+        }
+        let link = "lumo://profile/" + id
+        if c.urlAddresses.contains(where: { ($0.value as String) == link }) { return true }
+        c.urlAddresses.append(CNLabeledValue(label:"Люмо",value:link as NSString))
         let req = CNSaveRequest()
-        req.add(c, toContainerWithIdentifier: nil)
+        if existing.isEmpty { req.add(c,toContainerWithIdentifier:nil) } else { req.update(c) }
         return (try? store.execute(req)) != nil
     }
 

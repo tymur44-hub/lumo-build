@@ -53,6 +53,7 @@ struct WebBrowserView: View {
     let initial: URL
     var onClose: () -> Void
     @StateObject private var m = WebModel()
+    @State private var toChat: ShareURL?
     @State private var share: URL?
     @State private var started = false
 
@@ -62,7 +63,7 @@ struct WebBrowserView: View {
             HStack(spacing: 12) {
                 Button { onClose() } label: {
                     Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text)
-                        .frame(width: 34, height: 34).background(Theme.panel2, in: Circle())
+                        .frame(width:44,height:44).lumoGlass(Circle(),interactive:true)
                 }
                 .buttonStyle(BouncyButtonStyle())
                 VStack(spacing: 1) {
@@ -80,7 +81,7 @@ struct WebBrowserView: View {
                     Button { UIApplication.shared.open(m.web.url ?? initial) } label: { Label("Открыть в Safari", systemImage: "safari") }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 16, weight: .bold)).foregroundColor(Theme.text)
-                        .frame(width: 34, height: 34).background(Theme.panel2, in: Circle())
+                        .frame(width:44,height:44).lumoGlass(Circle(),interactive:true)
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -93,27 +94,30 @@ struct WebBrowserView: View {
                 }
                 .frame(height: 2)
             }
-            WebRepresentable(model: m)
-                .ignoresSafeArea(edges: .bottom)
-            // нижняя панель навигации
-            HStack(spacing: 40) {
-                Button { m.web.goBack() } label: { Image(systemName: "chevron.left").font(.system(size: 20, weight: .semibold)) }
-                    .disabled(!m.canBack).opacity(m.canBack ? 1 : 0.3)
-                Button { m.web.goForward() } label: { Image(systemName: "chevron.right").font(.system(size: 20, weight: .semibold)) }
-                    .disabled(!m.canForward).opacity(m.canForward ? 1 : 0.3)
-                Spacer()
-                Button { if m.loading { m.web.stopLoading() } else { m.web.reload() } } label: {
-                    Image(systemName: m.loading ? "xmark" : "arrow.clockwise").font(.system(size: 18, weight: .semibold))
-                }
-            }
-            .foregroundColor(Theme.a1)
-            .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 2)
+            WebRepresentable(model:m)
+            HStack(spacing: 0) {
+                tool("chevron.left","Назад",m.canBack) { m.web.goBack() }
+                tool("chevron.right","Вперёд",m.canForward) { m.web.goForward() }
+                tool(m.loading ? "xmark" : "arrow.clockwise","Обновить") { if m.loading { m.web.stopLoading() } else { m.web.reload() } }
+                tool("arrowshape.turn.up.right","Отправить в Люмо") { toChat = ShareURL(url:m.web.url ?? initial) }
+                tool("square.and.arrow.up","Поделиться") { share = m.web.url ?? initial }
+                tool("safari","Открыть в браузере") { UIApplication.shared.open(m.web.url ?? initial) }
+            }.padding(.horizontal,10).padding(.vertical,8)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .sheet(item:$toChat) { item in
+            ForwardView(messages:[],link:item.url).environmentObject(AppModel.shared)
+        }
         .sheet(item: Binding(get: { share.map { ShareURL(url: $0) } }, set: { share = $0?.url })) { s in
             ShareSheet(items: [s.url])
         }
         .onAppear { if !started { started = true; m.load(initial) } }
+    }
+    private func tool(_ symbol:String,_ title:String,_ enabled:Bool = true,run:@escaping () -> Void) -> some View {
+        Button(action:run) {
+            Image(systemName:symbol).font(.system(size:17,weight:.semibold))
+                .frame(width:44,height:44).lumoGlass(Circle(),interactive:true)
+        }.buttonStyle(.plain).accessibilityLabel(title).disabled(!enabled).opacity(enabled ? 1 : 0.35).frame(maxWidth:.infinity)
     }
     private func model_say(_ s: String) { AppModel.shared.say(s) }
 }

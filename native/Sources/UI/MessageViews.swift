@@ -349,18 +349,28 @@ enum Gallery {
 
 struct ImageScreen: View {
     let url: URL
+    var source: Message? = nil
+    var protected = false
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @State private var last: CGFloat = 1
     @State private var offset: CGSize = .zero
-    @State private var share = false
+    @State private var sharing: ShareImageItem?
+    @State private var forwarding = false
+    @State private var failed = false
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.ignoresSafeArea()
+        VStack(spacing:10) {
+            HStack {
+                HeroGlassButton(icon:"xmark",light:true) { dismiss() }.accessibilityLabel("Закрыть")
+                Spacer()
+                if !protected {
+                    HeroGlassButton(icon:"arrow.down.to.line",light:true) { Task { await Gallery.saveImage(url) } }.accessibilityLabel("Сохранить")
+                }
+            }
+            GeometryReader { geo in
             CachedImage(url: url) { img in img.resizable().scaledToFit() } placeholder: { ProgressView().tint(.white) }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .ignoresSafeArea()
+                .frame(width:geo.size.width,height:geo.size.height)
                 .scaleEffect(scale)
                 .offset(offset)
                 .gesture(MagnificationGesture()
@@ -373,25 +383,27 @@ struct ImageScreen: View {
                         else if scale <= 1 { withAnimation(Motion.snappy) { offset = .zero } }
                     })
                 .onTapGesture(count: 2) { withAnimation(Motion.snappy) { scale = scale > 1 ? 1 : 2.5; last = scale; offset = .zero } }
-            HStack {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.headline).foregroundColor(.white)
-                        .frame(width: 42, height: 42).background(Circle().fill(Color.white.opacity(0.15)))
-                }
-                Spacer()
-                Button { Task { await Gallery.saveImage(url) } } label: {
-                    Image(systemName: "arrow.down.to.line").font(.headline).foregroundColor(.white)
-                        .frame(width: 42, height: 42).background(Circle().fill(Color.white.opacity(0.15)))
-                }
-                Button { share = true } label: {
-                    Image(systemName: "square.and.arrow.up").font(.headline).foregroundColor(.white)
-                        .frame(width: 42, height: 42).background(Circle().fill(Color.white.opacity(0.15)))
+            }.clipShape(RoundedRectangle(cornerRadius:18))
+            if !protected {
+                HStack(spacing:20) {
+                    if source != nil {
+                        HeroGlassButton(icon:"arrowshape.turn.up.right",light:true) { forwarding = true }.accessibilityLabel("Переслать в Люмо")
+                    }
+                    HeroGlassButton(icon:"square.and.arrow.up",light:true) {
+                        Task {
+                            if let image = await ImageCache.shared.load(url) { sharing = ShareImageItem(item:image) }
+                            else { failed = true }
+                        }
+                    }.accessibilityLabel("Поделиться фото")
                 }
             }
-            .padding(16)
         }
-        .sheet(isPresented: $share) {
-            if let i = ImageCache.shared.get(url) { ShareSheet(items: [i]) } else { ShareSheet(items: [url]) }
+        .padding(.horizontal,14).padding(.vertical,10)
+        .background(Color.black.ignoresSafeArea())
+        .alert("Не удалось загрузить фото",isPresented:$failed) { Button("OK") {} }
+        .sheet(item:$sharing) { ShareSheet(items:[$0.item]) }
+        .sheet(isPresented:$forwarding) {
+            if let source { ForwardView(messages:[source]).environmentObject(AppModel.shared) }
         }
     }
 }

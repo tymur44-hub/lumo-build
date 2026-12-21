@@ -54,6 +54,7 @@ struct ChatView: View {
     @State private var reply: Message?
     @State private var editing: Message?
     @State private var loadingOlder = false
+    @State private var imageSource: Message?
     @State private var imageURL: IdentifiedURL?
     @State private var videoURL: IdentifiedURL?
     @State private var showInfo = false
@@ -339,7 +340,7 @@ struct ChatView: View {
             return .systemAction
         })
         )
-        return lifecycle.fullScreenCover(item: $imageURL) { ImageScreen(url: $0.url) }
+        return lifecycle.fullScreenCover(item: $imageURL) { ImageScreen(url:$0.url, source:imageSource, protected:isProt) }
         .fullScreenCover(item: $videoURL) { VideoScreen(url: $0.url) }
         .navigationDestination(isPresented: $showInfo) {
             ChatInfoView(chatId: chatId, onSearch: {
@@ -799,7 +800,10 @@ struct ChatView: View {
                                        onReply: { reply = $0; editing = nil },
                                        onEdit: { editing = $0; reply = nil; text = $0.body ?? "" },
                                        onForward: { forwarding = ForwardBatch(messages: [$0]) },
-                                       onImage: { imageURL = IdentifiedURL(url: $0) },
+                                       onImage: { url in
+                                           imageSource = f.album.first { $0.mediaURL == url.absoluteString } ?? f.message
+                                           imageURL = IdentifiedURL(url:url)
+                                       },
                                        onVideo: { videoURL = IdentifiedURL(url: $0) },
                                        onReport: { m in reporting = ReportTarget(user: m.senderId, chat: chatId, message: m.id) },
                                        onMenu: { m in NotificationCenter.default.post(name: .lumoMenuOpen, object: nil); withAnimation(.spring(response: 0.16, dampingFraction: 0.85)) { menuMsg = m } },

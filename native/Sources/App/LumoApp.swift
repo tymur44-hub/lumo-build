@@ -24,6 +24,9 @@ struct LumoApp: App {
                 .id("\(look.version)-\(lang)")
                 .fullScreenCover(item: $model.miniApp) { MiniAppView(req: $0).environmentObject(model).environmentObject(look) }
                 .onOpenURL { url in handle(url) }
+                .onContinueUserActivity("INStartCallIntent") { calls.continueCall($0) }
+                .onContinueUserActivity("INStartAudioCallIntent") { calls.continueCall($0) }
+                .onContinueUserActivity("INStartVideoCallIntent") { calls.continueCall($0) }
                 .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { KeyboardDismiss.shared.install() } }
                 .overlay(alignment: .top) {
                     if let b = model.banner {
@@ -53,6 +56,16 @@ struct LumoApp: App {
     }
 
     private func handle(_ url: URL) {
+        if url.scheme == "lumo", url.host == "profile", let id = UUID(uuidString: url.lastPathComponent) {
+            Task {
+                for _ in 0..<100 {
+                    if model.chatsLoaded && !ExtraStore.shared.locked { break }
+                    try? await Task.sleep(nanoseconds:200_000_000)
+                }
+                if model.loggedIn && !ExtraStore.shared.locked { await model.openProfile(id.uuidString.lowercased()) }
+            }
+            return
+        }
         let s = url.absoluteString
         if let r = s.range(of: #"#@([a-zA-Z0-9_]{3,32})"#, options: .regularExpression) {
             let u = String(s[r].dropFirst(2))

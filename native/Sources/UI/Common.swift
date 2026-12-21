@@ -193,6 +193,7 @@ struct SearchField: View {
     let placeholder: String
     @Binding var text: String
     var focused: FocusState<Bool>.Binding?
+    var showClear = true
 
     var body: some View {
         HStack(spacing: 10) {
@@ -206,7 +207,7 @@ struct SearchField: View {
             }
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            if !text.isEmpty {
+            if showClear && !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(Theme.muted).frame(width: 32, height: 32).lumoGlass(Circle(), interactive: true) }.buttonStyle(BouncyButtonStyle(drop: true))
             }
         }

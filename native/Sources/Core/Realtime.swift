@@ -206,7 +206,7 @@ final class Realtime: NSObject, URLSessionWebSocketDelegate {
             c.joinRef = rt.nextRef()
             var payload: JSON = ["config": [
                 "broadcast": ["self": false, "ack": false] as JSON,
-                "presence": ["key": c.presenceKey] as JSON,
+                "presence": ["key": c.presenceKey, "enabled": !c.presenceKey.isEmpty] as JSON,
                 "postgres_changes": c.changes,
                 "private": false,
             ] as JSON]

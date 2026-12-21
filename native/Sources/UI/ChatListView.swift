@@ -222,9 +222,12 @@ struct ChatListView: View {
                 if model.chatSearchActive { VoicePlaybackBar() }
                 HStack {
                     if model.chatSearchActive {
-                        SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused)
-                            .onAppear { searchFocused = true }
-                        HeroGlassButton(icon: "xmark") { endSearch() }.accessibilityLabel("Закрыть поиск")
+                        SearchField(placeholder: "Поиск сообщений и людей", text: $query, focused: $searchFocused, showClear: false)
+                            .onAppear { if model.chatSearchActive { searchFocused = true } }
+                        Button(action:endSearch) {
+                            Image(systemName:"xmark").font(.headline).frame(width:48,height:48)
+                                .contentShape(Rectangle()).lumoGlass(Circle(),interactive:true)
+                        }.buttonStyle(.plain).fixedSize().layoutPriority(2).accessibilityLabel("Закрыть поиск")
                     } else {
                         // Only an explicit tap may enter search. A late focus change from
                         // the dismissing keyboard must never hide the dock again.
@@ -248,7 +251,8 @@ struct ChatListView: View {
                 .frame(height: 6 + searchRemaining, alignment: .bottom)
                 .clipped()
                 .contentShape(Rectangle())
-                .allowsHitTesting(searchRemaining >= 34)
+                .zIndex(model.chatSearchActive ? 5 : 0)
+                .allowsHitTesting(model.chatSearchActive || searchRemaining >= 34)
                 .accessibilityHidden(searchRemaining < 34)
                 if model.chatSearchActive {
                     searchList.safeAreaInset(edge: .bottom) { categories }
@@ -654,7 +658,9 @@ struct ChatListView: View {
     private func endSearch() {
         guard model.chatSearchActive else { return }
         searchFocused = false
+        searchOffset = 0
         model.chatSearchActive = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to:nil, from:nil, for:nil)
         query = ""
         category = "Чаты"
     }

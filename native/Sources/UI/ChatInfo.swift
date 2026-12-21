@@ -457,6 +457,14 @@ struct ChatInfoView: View {
                             UIPasteboard.general.string = number
                             model.say("Номер скопирован")
                         } label: { Label("Копировать номер", systemImage: "doc.on.doc") }
+                        if let id = c.peerId {
+                            Button {
+                                Task {
+                                    let ok = await model.savePhonebook(id)
+                                    model.say(ok ? "Контакт и ссылка на профиль сохранены" : "Не удалось обновить контакт")
+                                }
+                            } label: { Label("Сохранить контакт и ссылку Люмо",systemImage:"person.crop.circle.badge.plus") }
+                        }
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
@@ -1057,6 +1065,7 @@ struct ForwardView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let messages: [Message]
+    var link: URL? = nil
     @State private var q = ""
     /// можно выбрать сразу несколько чатов
     @State private var picked: [String] = []
@@ -1069,14 +1078,39 @@ struct ForwardView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
-                SearchField(placeholder: "Кому переслать?", text: $q).padding(.horizontal, 14)
+                VStack(spacing:4) {
+                    if !picked.isEmpty {
+                        ScrollViewReader { reader in
+                            ScrollView(.horizontal,showsIndicators:false) {
+                                HStack(spacing:6) {
+                                    ForEach(picked,id:\.self) { id in
+                                        if let c = model.chat(id) {
+                                            Button {
+                                                withAnimation(Motion.snappy) { picked.removeAll { $0 == id } }
+                                            } label: {
+                                                HStack(spacing:5) {
+                                                    AvatarView(name:c.displayName,url:c.displayAvatar,color:c.displayColor,size:28)
+                                                    Text(c.displayName).font(.footnote.weight(.medium)).lineLimit(1).frame(maxWidth:112)
+                                                    Image(systemName:"xmark").font(.caption.bold())
+                                                }.padding(5).padding(.trailing,6).background(Theme.a1.opacity(0.14),in:Capsule())
+                                            }.buttonStyle(.plain).id(id).accessibilityLabel("Убрать " + c.displayName)
+                                        }
+                                    }
+                                }.padding(.horizontal,7)
+                            }.onChange(of:picked) { values in
+                                if let last = values.last { withAnimation(Motion.snappy) { reader.scrollTo(last,anchor:.trailing) } }
+                            }
+                        }
+                    }
+                    SearchField(placeholder:"Кому переслать?",text:$q)
+                }.padding(.top,picked.isEmpty ? 0 : 6).background(Theme.panel,in:RoundedRectangle(cornerRadius:23)).padding(.horizontal,14)
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(list) { c in
                             Button {
                                 UISelectionFeedbackGenerator().selectionChanged()
                                 withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                                    if let k = picked.firstIndex(of: c.id) { picked.remove(at: k) } else { picked.append(c.id) }
+                                    if let k = picked.firstIndex(of: c.id) { picked.remove(at: k) } else { picked.append(c.id); q = "" }
                                 }
                             } label: {
                                 HStack(spacing: 0) {
@@ -1099,10 +1133,12 @@ struct ForwardView: View {
             .overlay(alignment: .bottom) {
                 if !picked.isEmpty {
                     VStack(spacing: 10) {
+                        if link == nil {
                         Toggle(isOn: $hideAuthor) {
                             Label("Скрыть автора", systemImage: "person.crop.circle.badge.xmark").font(.system(size: 15, weight: .medium))
                         }
                         .tint(Theme.a1)
+                        }
                         Button { send() } label: {
                             Text(picked.count == 1 ? "Переслать" : "Переслать в \(picked.count) чата")
                                 .font(.system(size: 17, weight: .semibold)).foregroundColor(.white)
@@ -1129,6 +1165,14 @@ struct ForwardView: View {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         dismiss()
         Task {
+            if let link {
+                var sent = 0
+                for target in targets {
+                    if await model.send(chatId:target, kind:"text", body:link.absoluteString) { sent += 1 }
+                }
+                model.say(sent == targets.count ? "Ссылка отправлена" : "Отправлено в \(sent) из \(targets.count) чатов")
+                return
+            }
             for t in targets { for m in msgs { await model.forward(m, to: t, quiet: true, hideAuthor: hide) } }
             model.say(targets.count > 1 ? "Переслано в \(targets.count) чата" : (msgs.count > 1 ? "Сообщения пересланы" : "Сообщение переслано"))
         }
