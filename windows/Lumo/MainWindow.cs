@@ -355,6 +355,16 @@ public sealed class MainWindow : Window
             await Task.Delay(2500);
             await Capture(Path.Combine(dir, "4-group.png"));
             await DemoExtra(dir);
+            if (Environment.GetEnvironmentVariable("LUMO_TEST_CHAT_CLICK") == "1") {
+                Notifications.Show("idle-test","Люмо","Проверка ожидания мыши");
+                await Task.Delay(11500);
+                if (Notifications.VisibleCount != 1) throw new InvalidOperationException("Notice expired while idle");
+                File.WriteAllText(Path.Combine(dir,"move.txt"),"ready");
+                await Task.Delay(9000);
+                if (Notifications.VisibleCount != 1) throw new InvalidOperationException("Notice expired early");
+                await Task.Delay(3500);
+                if (Notifications.VisibleCount == 0) File.WriteAllText(Path.Combine(dir,"notice-ok.txt"),"Idle > 11s, visible at 9s, hidden after 10s");
+            }
         }
         catch (Exception e) { App.Log("demo: " + e); }
         File.WriteAllText(Path.Combine(dir, "done.txt"), "ok");

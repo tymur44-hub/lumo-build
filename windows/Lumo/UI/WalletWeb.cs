@@ -95,7 +95,7 @@ public sealed class WalletWeb : Grid, IFillPage
             }
             var data = new JsonObject
             {
-                ["premiumPage"] = premiumPage, ["balance"] = w.Long("balance") ?? 0, ["transferLimit"] = w.Int("transfer_limit"), ["withoutDebit"] = w.Bool("transfer_without_debit"), ["streak"] = w.Int("streak") ?? 0, ["canClaim"] = w.Bool("can_claim"),
+                ["ownerName"] = Store.Me?.Name, ["username"] = Store.Me?.Username, ["premiumPage"] = premiumPage, ["balance"] = w.Long("balance") ?? 0, ["transferLimit"] = w.Int("transfer_limit"), ["withoutDebit"] = w.Bool("transfer_without_debit"), ["streak"] = w.Int("streak") ?? 0, ["canClaim"] = w.Bool("can_claim"),
                 ["premium"] = Store.Me?.Premium == true,
                 ["until"] = until != null && DateTimeOffset.TryParse(until, out var ud) ? ud.ToLocalTime().ToString("d MMMM yyyy", new System.Globalization.CultureInfo("ru-RU")) : null,
                 ["ops"] = ops,
@@ -231,6 +231,14 @@ h1{margin:0;text-align:center;font-size:27px;font-weight:800}
 .plan span.pm{display:block;color:var(--muted);font-size:13px}.plan .pr{font-weight:600}
 .star{width:84px;height:84px;filter:drop-shadow(0 6px 22px rgba(138,123,255,.6));animation:sway 2.8s ease-in-out infinite}
 .err{color:#ff7a90;padding:30px;text-align:center}
+#flip{width:100%;height:192px;display:block;position:relative;background:none;border:0;perspective:1100px;touch-action:pan-y;color:white;font:inherit;cursor:grab}
+.plastic,.face{position:absolute;inset:0;border-radius:26px}
+.plastic{transform-style:preserve-3d;transition:transform .42s cubic-bezier(.2,.8,.2,1)}
+.face{display:flex;flex-direction:column;align-items:flex-start;padding:21px 24px;text-align:left;background:radial-gradient(circle at 80% 0%,#a590ff,transparent 65%),linear-gradient(125deg,#4734cd,#784aff);backface-visibility:hidden;overflow:hidden}
+.face>span{opacity:.83;font-size:14px;margin-top:auto}.face strong{font-size:clamp(24px,6vw,36px);max-width:80%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.face small{font-size:13px}.face .big{position:absolute;right:6%;bottom:18%;width:17%;height:auto}
+.reverse{transform:rotateY(180deg)}.reverse i{height:28px;width:120%;margin:16px -10%;background:#29178588}.reverse strong{font-size:20px}
+.walletActions{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0}.walletActions button{background:none;font:inherit;font-size:clamp(10px,2.4vw,14px);border:0;color:var(--text);cursor:pointer;padding:0}.walletActions svg{display:block;background:var(--panel);color:#9684ff;border-radius:50%;margin:0 auto 6px;width:44px;height:44px;padding:11px}.walletActions button:hover svg{background:#40347d}
+@media(prefers-reduced-motion:reduce){.plastic{transition:none}.face .big{animation:none}}
 </style></head><body><div class="wrap" id="app"><div class="load"><i></i><i></i><i></i></div></div>
 <div class="dim" id="dim"><div class="sheet" id="sheet"></div></div>
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset=".5" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ff5e8a"/></linearGradient>
@@ -277,11 +285,16 @@ function draw(){const d=D;
  <button class="btn pri wide" id="bPrem">${d.premium?'Продлить':'Выбрать срок подписки'}</button>`;
  document.getElementById('bPrem').onclick=()=>premSheet();return;
  }const st=d.streak>0?`Серия ${d.streak} дн. подряд — завтра +${Math.min(3+d.streak,10)}`:'Заходите каждый день — до 10 люменов в день';
- document.getElementById('app').innerHTML=hero()+`
- <h1>Люмены Lumo</h1><div class="desc">Покупайте люмены, чтобы дарить подарки, поддерживать авторов и каналы и отправлять их друзьям.</div>
- <div class="card balc"><div class="row">${gem()}<span class="n">${fmt(d.balance)}</span></div><div class="l">Ваш баланс</div>
-  <div class="btns"><button class="btn pri" id="bBuy">${I.plus}Пополнить</button><button class="btn sec" id="bClaim" ${d.canClaim?'':'disabled'}>${d.canClaim?I.spark+'Бонус дня':I.check+'Бонус получен'}</button></div></div>
- <div class="link" id="bFriend">${I.gift}Подарить люмены друзьям${I.chev}</div>
+ document.getElementById('app').innerHTML=`
+ <button id="flip" aria-label="Перевернуть карту Люмо" aria-pressed="false">
+ <span class="plastic"><span class="face"><b>✦　Lumo Wallet</b><span>Доступно сейчас</span>
+ <strong>${fmt(d.balance)} <small>люменов</small></strong>${gem('big')}</span>
+ <span class="face reverse"><b>✦　Lumo Wallet</b><i></i><strong>${esc(d.ownerName||'')}</strong><span>@${esc(d.username||'')}</span></span></span></button>
+ <div class="walletActions"><button id="bBuy">${I.plus}Пополнить</button><button id="bFriend">${I.spark}Отправить</button><button id="giftsFast">${I.gift}Подарки</button><button id="history">${I.cal}История</button></div>
+ <h2>Последние операции</h2>
+ <div class="seg" id="seg"><span class="ind" id="ind"></span><button>Все операции</button><button>Зачисления</button><button>Списания</button></div>
+ <div id="ops">${ops()}</div>
+ <button class="btn sec wide" id="bClaim" ${d.canClaim?'':'disabled'}>${d.canClaim?I.spark+'Бонус дня':I.check+'Бонус получен'}</button>
  <div class="prem"><div class="ic" style="background:linear-gradient(135deg,#a48bff,#6a7bff)">${I.star}</div><div class="t"><b>Lumo Premium</b><span>${d.premium?(d.until?'Активен до '+esc(d.until):'Подписка активна'):'Дополнительные функции на всех устройствах'}</span></div><button class="btn pri" id="bPrem">${d.premium?'Продлить':'Оформить'}</button></div>
  <div class="cap">ЗАРАБОТАТЬ ЛЮМЕНЫ</div>
  <div class="card"><div class="it"><div class="ic" style="background:#ff9a3d">${I.cal}</div><div><b>Ежедневный бонус</b><span>${st}</span></div></div>
@@ -289,8 +302,17 @@ function draw(){const d=D;
   <div class="it"><div class="ic" style="background:#7c5cff">${I.game}</div><div><b>Игры с друзьями</b><span>Ставки и выигрыши в играх Lumo</span></div></div>
   <div class="it click" id="bGifts"><div class="ic" style="background:#c65cff">${I.gift}</div><div><b>Подарки</b><span>Подарки за люмены — дарите и храните в профиле</span></div></div></div>
  <div class="card"><div class="it"><div class="ic" style="background:#2bd67b">${I.shield}</div><div><b>Оплата работает</b><span>Банковской картой через ЮMoney прямо в Lumo. Люмены и Premium зачисляются автоматически, обычно за минуту.</span></div></div></div>
- <div class="seg" id="seg"><span class="ind" id="ind"></span><button>Все операции</button><button>Зачисления</button><button>Списания</button></div>
- <div id="ops">${ops()}</div>`;
+`;
+ const flip=document.getElementById('flip'),plastic=flip.firstElementChild;
+ let start=null,base=0,delta=0;
+ function snap(angle){base=angle;plastic.style.transition='';plastic.style.transform='rotateY('+base+'deg)';flip.setAttribute('aria-pressed',String(Math.abs(base%360)===180))}
+ flip.onpointerdown=e=>{if(!e.isPrimary||e.button!==0)return;flip.setPointerCapture(e.pointerId);start=e.clientX;delta=0};
+ flip.onpointermove=e=>{if(start===null||!e.isPrimary)return;delta=Math.max(-190,Math.min(190,(e.clientX-start)*240/flip.clientWidth));if(Math.abs(delta)>3){plastic.style.transition='none';plastic.style.transform='rotateY('+(base+delta)+'deg)'}};
+ flip.onpointercancel=()=>{start=null;snap(base)};
+ flip.onpointerup=e=>{if(start===null||!e.isPrimary)return;start=null;snap(base+(Math.abs(delta)<4?180:Math.abs(delta)>60?Math.sign(delta)*180:0))};
+ flip.onclick=e=>{if(!e.detail)snap(base+180)};
+ document.getElementById('history').onclick=()=>document.getElementById('seg').scrollIntoView({behavior:'smooth'});
+ document.getElementById('giftsFast').onclick=()=>post({t:'gifts'});
  document.getElementById('bBuy').onclick=()=>buySheet();
  document.getElementById('bClaim').onclick=()=>{if(!D.canClaim)return;post({t:'claim'})};
  document.getElementById('bFriend').onclick=()=>post({t:'friend'});

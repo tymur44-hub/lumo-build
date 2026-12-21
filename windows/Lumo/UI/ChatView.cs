@@ -721,6 +721,8 @@ public sealed class ChatView : Grid
                 rx.Items.Add(it);
             }
             fl.Items.Add(rx);
+            if (!mine && m.SenderId != null && c != null && !c.IsSaved && !c.PeerBot && m.Kind != "system")
+                fl.Items.Add(Item("Реакция люменами", "\uE734", async () => await Dialogs.ReactWithLumens(win,m,c)));
             if (c?.CanPost == true) fl.Items.Add(Item("Ответить", "\uE97A", () => Reply(m)));
         }
         if (!string.IsNullOrEmpty(m.Body) && m.Body != E2E.LOCKED)

@@ -13,7 +13,28 @@ public static class Notifications
 {
     static MainWindow? win;
     static NoticeWindow? popup;
-    public static void Init(MainWindow w) => win = w;
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out PointInt32 p);
+    static PointInt32? cursor;
+    static long lastMove = -60000;
+    static DispatcherTimer? idleSample;
+    internal static int VisibleCount => popup?.Count ?? 0;
+    public static void Init(MainWindow w)
+    {
+        win = w;
+        ObservePointer();
+        idleSample = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        idleSample.Tick += (_,_) => { if (VisibleCount == 0) ObservePointer(); };
+        idleSample.Start();
+    }
+    static void ObservePointer()
+    {
+        if (!GetCursorPos(out var p)) return;
+        if (cursor is {} old && (old.X != p.X || old.Y != p.Y)) {
+            lastMove = Environment.TickCount64;
+            popup?.ResumeCountdown(lastMove);
+        }
+        cursor = p;
+    }
 
     public static void Show(string chatId, string title, string body)
     {
@@ -42,6 +63,7 @@ public static class Notifications
     public static void ClearAll() => popup?.Clear();
     public static void Shutdown()
     {
+        idleSample?.Stop(); idleSample = null; cursor = null;
         win = null;
         var current = popup;
         popup = null;
@@ -63,19 +85,11 @@ public static class Notifications
             public bool Leaving;
         }
         readonly List<Entry> entries = new();
-        [DllImport("user32.dll")] static extern bool GetCursorPos(out PointInt32 p);
-        PointInt32? cursor;
-        long lastMove = -60000;
-        void ObservePointer()
+        public int Count => entries.Count;
+        public void ResumeCountdown(long now)
         {
-            if (!GetCursorPos(out var p)) return;
-            if (cursor is {} old && (old.X != p.X || old.Y != p.Y))
-            {
-                lastMove = Environment.TickCount64;
-                foreach (var e in entries)
-                    if (e.Until == long.MaxValue) e.Until = lastMove + 10000;
-            }
-            cursor = p;
+            foreach (var e in entries)
+                if (e.Until == long.MaxValue) e.Until = now + 10000;
         }
         readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
         bool hovering;

@@ -363,6 +363,40 @@ public static class Dialogs
         }
     }
 
+    public static async Task ReactWithLumens(MainWindow w, Message m, ChatItem chat)
+    {
+        var account = Store.MyId;
+        if (account == null || m.SenderId == null || m.SenderId == account || m.Id <= 0 || Store.Demo) return;
+        try {
+            var wallet = await Api.Rpc("lm_wallet_me");
+            var balance = wallet.Int("balance") ?? 0;
+            var cap = wallet.Int("tip_limit") ?? 0;
+            if (!wallet.Bool("transfer_without_debit")) cap = Math.Min(cap,balance);
+            if (cap < 1) { Store.Say(balance < 1 ? "Пополните баланс в кошельке" : "Платные реакции временно недоступны"); return; }
+            var sp = new StackPanel { Spacing = 14 };
+            var who = chat.IsChannel ? chat.DisplayName : Store.DisplayName(m.SenderId);
+            sp.Children.Add(T.Txt(who,18,bold:true,lines:1));
+            if (!string.IsNullOrWhiteSpace(m.Body) && m.Body != E2E.LOCKED)
+                sp.Children.Add(T.Txt(m.Body,14,T.Muted,lines:2));
+            sp.Children.Add(T.Txt($"Баланс  {balance:N0} лм",14,T.Muted));
+            var amount = new TextBox { Header = "Количество люменов", Text = Math.Min(10,cap).ToString(), MaxLength = 10 };
+            sp.Children.Add(amount);
+            var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            foreach (var n in new[] {1,5,10,50,100}.Where(n => n <= cap)) {
+                var b = new Button { Content = n.ToString(), CornerRadius = new CornerRadius(14) };
+                b.Click += (_,_) => amount.Text = n.ToString();
+                choices.Children.Add(b);
+            }
+            sp.Children.Add(choices);
+            sp.Children.Add(T.Txt($"От 1 до {cap:N0} лм",13,T.Muted));
+            if (await Show(Make(w,"Реакция люменами",sp,"Продолжить","Отмена")) != ContentDialogResult.Primary) return;
+            if (!int.TryParse(amount.Text,out var count) || count < 1 || count > cap) { Store.Say("Проверьте сумму реакции"); return; }
+            if (!await Confirm(w,$"Отправить {count:N0} лм?", "Отправить", $"Реакция на сообщение · {who}") || Store.MyId != account) return;
+            await Api.Rpc("lm_wallet_tip",J.O(("p_message",m.Id),("p_amount",count)));
+            Store.Say("Реакция отправлена");
+        } catch (Exception ex) { Store.Say(ex.Message); }
+    }
+
     public static async Task ChatInfo(MainWindow w, ChatItem c, ChatView? source = null)
     {
         var sp = new StackPanel { Spacing = 8, Width = 380, HorizontalAlignment = HorizontalAlignment.Center };
@@ -474,6 +508,11 @@ public static class Dialogs
             b.Click += async (_, _) => await fn();
             acts.Children.Add(b);
         }
+        if (!string.IsNullOrWhiteSpace(c.IsPrivate ? c.PeerUsername : c.Username))
+            Act("QR-код", "\uED14", async () => {
+                var qr = new QrWeb(c) { Width = 380, Height = 532 };
+                await Show(Make(w,"QR-код",qr,close:""));
+            });
         if (source != null) Act("Поиск по переписке", "\uE721", async () => { sheet?.Hide(); await Task.Delay(180); await SearchInChat(w, source); });
         Act(c.Pinned ? "Открепить чат" : "Закрепить чат", "\uE718", async () => { sheet?.Hide(); await Store.SetPinned(c.Id, !c.Pinned); });
         Act("Ссылки", "\uE71B", async () => { sheet?.Hide(); await Task.Delay(200); await SharedItems(w, c.Id, true); });

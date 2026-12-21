@@ -16,14 +16,17 @@ public sealed class QrWeb : Grid, IFillPage
     readonly WebView2 web = new() { DefaultBackgroundColor = Windows.UI.Color.FromArgb(255, 0x0E, 0x0F, 0x22) };
     bool ready;
 
-    public QrWeb()
+    readonly ChatItem? peer;
+    public QrWeb(ChatItem? peer = null)
     {
+        this.peer = peer;
         Background = T.ChatBg;
         Children.Add(web);
         Loaded += async (_, _) => { if (!ready) await Init(); };
     }
 
-    static string Link => "https://lumomess.ru/#@" + (Store.Me?.Username ?? "");
+    string Username => (peer == null ? Store.Me?.Username : peer.IsPrivate ? peer.PeerUsername : peer.Username) ?? "";
+    string Link => "https://lumomess.ru/#@" + Username;
 
     async Task Init()
     {
@@ -41,23 +44,25 @@ public sealed class QrWeb : Grid, IFillPage
                     var dp = new Windows.ApplicationModel.DataTransfer.DataPackage(); dp.SetText(Link);
                     Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(dp);
                 }
-                else if (m != null && m.StartsWith("pref:")) Prefs.Set("qr_style", m[5..]);
+                else if (peer == null && m != null && m.StartsWith("pref:")) Prefs.Set("qr_style", m[5..]);
             };
             cw.NavigationCompleted += async (_, _) =>
             {
-                var me = Store.Me;
+                var name = peer == null ? Store.Me?.Name : peer.DisplayName;
+                var avatar = peer == null ? Store.Me?.AvatarUrl : peer.DisplayAvatar;
                 using var gen = new QRCodeGenerator();
                 using var data = gen.CreateQrCode(Link, QRCodeGenerator.ECCLevel.H);
                 var logoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "logo.png");
                 var svg = new SvgQRCode(data).GetGraphic(10, "#14143A", "#FFFFFF", false);
                 var j = new JsonObject
                 {
-                    ["name"] = me?.Name ?? "", ["user"] = me?.Username ?? "", ["link"] = Link.Replace("https://", ""),
-                    ["avatar"] = me?.AvatarUrl != null ? Net.Px(me.AvatarUrl) : null,
-                    ["initials"] = Fmt.Initials(me?.Name ?? "?"),
+                    ["name"] = name ?? "", ["user"] = Username, ["link"] = Link.Replace("https://", ""),
+                    ["avatar"] = avatar != null ? Net.Px(avatar) : null,
+                    ["initials"] = Fmt.Initials(name ?? "?"),
                     ["logo"] = File.Exists(logoPath) ? "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(logoPath)) : null,
                     ["qr"] = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg)),
-                    ["style"] = Prefs.Get("qr_style"),
+                    ["style"] = peer == null ? Prefs.Get("qr_style") : null,
+                    ["peer"] = peer != null, ["tone"] = Math.Abs((peer?.DisplayColor ?? 0) % 8),
                 };
                 await cw.ExecuteScriptAsync("render(" + j.ToJsonString() + ")");
                 if (Environment.GetEnvironmentVariable("LUMO_DEMO") == "1")
@@ -108,6 +113,8 @@ body{display:flex;gap:28px;padding:6px 28px 28px;align-items:flex-start;flex-wra
 .copy{border:0;border-radius:16px;padding:14px;font:700 15px inherit;font-family:inherit;color:#fff;background:linear-gradient(135deg,#7c5cff,#22c1ff);cursor:pointer;transition:transform .15s,box-shadow .2s;display:flex;align-items:center;justify-content:center;gap:8px}
 .copy:hover{box-shadow:0 10px 26px rgba(124,92,255,.45)}.copy:active{transform:scale(.96)}
 .hint{font-size:12px;color:#8d90b8;line-height:1.45}
+.logo img{filter:grayscale(1) contrast(2.4);mix-blend-mode:screen}
+body.peer{display:block;padding:0}.peer .stage{min-height:450px}.peer .side{margin-top:12px}.peer .box,.peer .hint{display:none}
 </style></head><body>
 <div class="stage" id="stage"><div class="bgl" id="bgA"></div><div class="bgl" id="bgB" style="opacity:0"></div><div class="blob"></div><div class="blob b2"></div>
 <div class="card"><div class="av" id="av"></div><div class="nm" id="nm"></div><div class="un" id="un"></div>
@@ -125,6 +132,7 @@ const EM=['','❤️','🔥','⭐','😎','🎉','🚀','🌈','💎','🌸','�
 let st={bg:0,emoji:''},cur='A';
 const post=s=>{try{window.chrome.webview.postMessage(s)}catch(e){}};
 function setBg(i,instant){const g=BG[i]||BG[0];const nx=cur==='A'?'B':'A';const el=document.getElementById('bg'+nx),old=document.getElementById('bg'+cur);
+ document.querySelector('.logo').style.background=`linear-gradient(140deg,${g[0]},${g[1]})`;
  el.style.background=`linear-gradient(140deg,${g[0]},${g[1]})`;if(instant){el.style.transition='none';old.style.transition='none'}el.style.opacity=1;old.style.opacity=0;
  setTimeout(()=>{el.style.transition='';old.style.transition=''},30);cur=nx;
  document.querySelectorAll('#sw button').forEach((b,k)=>b.classList.toggle('on',k===i))}
@@ -145,6 +153,7 @@ function render(d){
    logo.animate([{transform:'scale(.91)'},{transform:'scale(1)'}],{duration:1100,direction:'alternate',iterations:Infinity,easing:'ease-in-out'});
  const av=document.getElementById('av');av.textContent=d.initials;if(d.avatar){const i=new Image();i.onload=()=>{av.textContent='';av.appendChild(i)};i.src=d.avatar}
  try{if(d.style)st=Object.assign(st,JSON.parse(d.style))}catch(e){}
+ if(d.peer){document.body.classList.add('peer');st={bg:d.tone,emoji:''}}
  setBg(st.bg,true);setEmoji(st.emoji)}
 </script></body></html>
 """;
