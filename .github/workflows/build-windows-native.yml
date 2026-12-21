@@ -46,11 +46,58 @@ jobs:
         working-directory: windows/out
         run: |
           $env:LUMO_DEMO = "1"
+          $env:LUMO_TEST_CHAT_CLICK = "1"
+          $dir = "$env:LOCALAPPDATA\Lumo\shots"
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class DemoInput {
+            [StructLayout(LayoutKind.Sequential)] public struct Point { public int x, y; }
+            [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hwnd, ref Point p);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point pt);
+            [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint flags);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+          }
+          '@
           $p = Start-Process -FilePath .\Lumo.exe -PassThru
+          for ($i=0; $i -lt 100 -and !(Test-Path "$dir\target.txt"); $i++) { Start-Sleep -Milliseconds 150 }
+          if (Test-Path "$dir\target.txt") {
+            $target = (Get-Content "$dir\target.txt") -split ' '
+            $hwnd = [IntPtr][long]$target[0]
+            $pt = [DemoInput+Point]::new()
+            $pt.x = [int]$target[1]; $pt.y = [int]$target[2]
+            [uint32]$owner = 0
+            [void][DemoInput]::GetWindowThreadProcessId($hwnd,[ref]$owner)
+            if ($owner -eq $p.Id -and [DemoInput]::ClientToScreen($hwnd,[ref]$pt) -and [DemoInput]::GetAncestor([DemoInput]::WindowFromPoint($pt),2) -eq $hwnd) {
+              [void][DemoInput]::SetCursorPos($pt.x,$pt.y)
+              Start-Sleep -Milliseconds 120
+              [DemoInput]::mouse_event(2,0,0,0,0)
+              [DemoInput]::mouse_event(4,0,0,0,0)
+            }
+            for ($i=0; $i -lt 60 -and !(Test-Path "$dir\notices.txt"); $i++) { Start-Sleep -Milliseconds 150 }
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)
+            $bmp.Save("$env:GITHUB_WORKSPACE\desktop.png")
+            $g.Dispose(); $bmp.Dispose()
+            Remove-Item "$dir\target.txt"
+          }
           for ($i = 0; $i -lt 60 -and -not (Test-Path "$env:LOCALAPPDATA\Lumo\shots\done.txt"); $i++) { Start-Sleep -Seconds 1 }
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           Get-Content "$env:LOCALAPPDATA\Lumo\log.txt" -ErrorAction SilentlyContinue
           Compress-Archive -Path "$env:LOCALAPPDATA\Lumo\shots\*" -DestinationPath "$env:GITHUB_WORKSPACE\shots.zip"
+          if (!(Test-Path "$dir\clicked.txt")) { throw "Chat click did not render messages" }
+          Get-Content "$dir\clicked.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-chat-check
+          path: |
+            shots.zip
+            desktop.png
       - name: Архив и установщик
         shell: pwsh
         run: |

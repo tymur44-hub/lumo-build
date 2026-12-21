@@ -319,7 +319,21 @@ public sealed class MainWindow : Window
             await Task.Delay(2500);
             await Capture(Path.Combine(dir, "0-list.png"));
             var first = Store.Chats.FirstOrDefault();
-            if (first != null) OpenChat(first.Id);
+            if (first != null && shell != null && Environment.GetEnvironmentVariable("LUMO_TEST_CHAT_CLICK") == "1")
+            {
+                var point = shell.DemoTarget(first.Id);
+                File.WriteAllText(Path.Combine(dir, "target.txt"), $"{Hwnd.ToInt64()} {point.X} {point.Y}");
+                for (int i = 0; i < 80 && !shell.DemoChatVisible(first.Id); i++) await Task.Delay(150);
+                if (!shell.DemoChatVisible(first.Id)) throw new InvalidOperationException("Chat row click did not render a message");
+                File.WriteAllText(Path.Combine(dir, "clicked.txt"), "CHAT-CLICK-OK");
+                foreach (var other in Store.Chats.Skip(1).Take(3))
+                    Notifications.Show(other.Id, other.DisplayName, "Проверка уведомлений Люмо");
+                await Task.Delay(800);
+                File.WriteAllText(Path.Combine(dir, "notices.txt"), "ready");
+                await Task.Delay(2000);
+                Notifications.ClearAll();
+            }
+            else if (first != null) OpenChat(first.Id);
             await Task.Delay(2500);
             await Capture(Path.Combine(dir, "1-chat.png"));
             shell?.ShowSettings();

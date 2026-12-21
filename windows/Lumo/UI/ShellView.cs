@@ -291,6 +291,19 @@ public sealed class ShellView : Grid
         return fl;
     }
 
+    internal bool DemoChatVisible(string id) =>
+        chat?.ChatId == id && chat.IsLoaded && chat.ActualWidth > 0 &&
+        chat.Bubbles.Any(b => b.IsLoaded && b.ActualHeight > 0);
+
+    internal (int X, int Y) DemoTarget(string id)
+    {
+        var row = rows[id];
+        var point = row.TransformToVisual(null).TransformPoint(
+            new Windows.Foundation.Point(row.ActualWidth * 0.45, row.ActualHeight * 0.5));
+        double scale = row.XamlRoot.RasterizationScale;
+        return ((int)(point.X * scale), (int)(point.Y * scale));
+    }
+
     public async void Open(string chatId)
     {
         CloseSettings();
