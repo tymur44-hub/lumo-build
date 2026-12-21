@@ -293,8 +293,8 @@ fun MainScreen() {
     val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val keyOf = { s: Screen? -> s?.toString() ?: "tabs" }
     val scope = rememberCoroutineScope()
-    val drag = remember { Animatable(0f) }
-    var dragging by remember { mutableStateOf(false) }
+    val drag = remember(top) { Animatable(0f) }
+    var dragging by remember(top) { mutableStateOf(false) }
     var lastPop by remember { mutableStateOf(0L) }
     BackHandler(AppModel.stack.isNotEmpty()) { val now=android.os.SystemClock.elapsedRealtime(); if(!dragging && now-lastPop>450) { lastPop=now; navInstant=false; AppModel.pop() } }
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -688,6 +688,18 @@ fun ResultRow(r: SearchResult, onChosen: () -> Unit = {}) {
     }
 }
 
+// Navigation must not depend on the recent-search cache or a previous back gesture.
+private fun openChatRow(id: String) {
+    val destination = Screen.Chat(id)
+    if (AppModel.stack.lastOrNull() == destination || ChatPeekHost.showing) return
+    AppModel.push(destination)
+    AppModel.scope.launch {
+        runCatching { FlowRecents.add(id) }.onFailure {
+            android.util.Log.w("Lumo", "Skipping recent chat update", it)
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all") {
@@ -696,7 +708,7 @@ fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all") 
     val saved = c.isPrivate && c.peerId == AppModel.myId
     Box(modifier) {
         Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = { FlowRecents.add(c.id); AppModel.push(Screen.Chat(c.id)) }, onLongClick = { ChatPeekHost.show(c, folder) })
+            Modifier.fillMaxWidth().combinedClickable(onClick = { openChatRow(c.id) }, onLongClick = { ChatPeekHost.show(c, folder) })
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -944,7 +956,7 @@ fun PinnedRow(list: List<ChatItem>) {
             val saved = c.isPrivate && c.peerId == AppModel.myId
             Box {
                 Column(Modifier.width(70.dp).clip(RoundedCornerShape(16.dp))
-                    .combinedClickable(onClick = { AppModel.push(Screen.Chat(c.id)) }, onLongClick = { ChatPeekHost.show(c) })
+                    .combinedClickable(onClick = { openChatRow(c.id) }, onLongClick = { ChatPeekHost.show(c) })
                     .padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box {
                         if (saved) Box(Modifier.size(60.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
