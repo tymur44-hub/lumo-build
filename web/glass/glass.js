@@ -3,7 +3,7 @@ const lmGlass = (() => {
  const node=(tag,cls='',text)=>{const x=document.createElement(tag);x.className=cls;if(text!=null)x.textContent=text;return x};
  const button=(label,fn,icon)=>{const b=node('button','gl-action');b.type='button';b.title=label;b.setAttribute('aria-label',label);if(icon)b.innerHTML=ic(icon);if(!b.innerHTML)b.textContent=label;b.onclick=fn;return b};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
- const css=node('style');css.textContent=`
+ const css=node('style');css.dataset.lumoOwn='1';css.textContent=`
  :is(#tabs,#chathead #who,#chathead .ib,#composer .ib,#tghead .gb,#lmsrch-close,.lmqrGlass,.lmqrGlassGroup,.lmpf-nav button,.lmsglass,.gl-action,.gl-banner,#cmenu .rx,#cmenu .drop,.gl-picker,.gl-batch){
  --gl-base:color-mix(in srgb,var(--panel) 64%,transparent);
  background:radial-gradient(120% 90% at var(--gl-x,14%) 0%,#ffffff32,transparent 58%),linear-gradient(155deg,#ffffff10,transparent 55%,#ffffff14),var(--gl-base)!important;

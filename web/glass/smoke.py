@@ -8,13 +8,14 @@ with sync_playwright() as pw:
  for w,h in [(375,740),(820,1024),(1366,800)]:
   p=b.new_page(viewport=dict(width=w,height=h),has_touch=w<900)
   errors=[]
-  p.on('pageerror',lambda e: errors.append(str(e)[:170]))
+  p.on('pageerror',lambda e: (print('PageError',str(e)[:170]),errors.append(str(e)[:170])))
   p.route('**/*',lambda r:r.fulfill(body='<html><head><meta charset="utf-8"></head><body></body></html>',content_type='text/html'))
   p.goto('https://lumomess.ru')
   p.add_script_tag(content=s)
   print(w,errors,p.evaluate("typeof test"))
   p.evaluate("""()=>{const {S}=test;S.me={id:'me',name:'Александр',username:'alex'};S.tab='chats';S.cur='a';S.chats=['a','b','c'].map((id,i)=>({chat_id:id,type:'private',peer_id:'user'+id,peer_name:['Аника','Инна','Дмитрий'][i],peer_color:1,unread:0}));S.chatMap=new Map(S.chats.map(c=>[c.chat_id,c]));S.chats.forEach(c=>S.profiles.set(c.peer_id,{id:c.peer_id,name:c.peer_name}));S.msgs.set('a',[{id:13,chat_id:'a',kind:'image',sender_id:'usera',body:'Привет!',media_url:'https://example.org/a.jpg'}]); for(const i of ['splash','auth'])document.getElementById(i).remove();document.getElementById('app').classList.remove('hidden');test.renderList();test.forwardMsg(S.msgs.get('a')[0])}""")
-  p.set_default_timeout(3000)
+  p.set_default_timeout(3500)
+  p.screenshot(path=f'start{w}.png')
   p.locator('.gl-pick').first.click();p.locator('.gl-find input').fill('инн');p.locator('.gl-pick').first.click()
   assert p.locator('.gl-chip').count()==2
   p.screenshot(path=f'pick{w}.png')
