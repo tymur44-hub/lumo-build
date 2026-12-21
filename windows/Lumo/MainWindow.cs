@@ -35,11 +35,73 @@ public sealed class MainWindow : Window
     public static bool HasAppLock => !string.IsNullOrEmpty(Prefs.Get("app_lock_v1"));
     public XamlRoot? Root => root.XamlRoot;
 
+    internal bool NoticesLocked => !loggedIn || pinUnlock && pinLayer != null ||
+        HasAppLock && !Store.WindowActive;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool ReleaseCapture();
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    static extern IntPtr SendCaptionMessage(IntPtr hwnd, uint message, IntPtr command, IntPtr data);
+
+    void InstallCaption(Grid bar)
+    {
+        if (AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter frame) return;
+        try { frame.SetBorderAndTitleBar(true, false); }
+        catch (Exception ex) { App.Log("caption: " + ex.Message); return; }
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0) };
+        void Zoom()
+        {
+            if (frame.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized) frame.Restore();
+            else frame.Maximize();
+        }
+        var minimize = T.IconButton("\uE921", "Свернуть", () => frame.Minimize(), 30, 12, T.Text);
+        var zoom = T.IconButton("\uE922", "Развернуть", Zoom, 30, 12, T.Text);
+        var close = T.IconButton("\uE711", "Закрыть", () => Close(), 30, 12, T.Danger);
+        T.Fill(minimize, T.Panel2, T.Selected);
+        T.Fill(zoom, T.Panel2, T.Selected);
+        T.Fill(close, T.B(0x20FF5B7A), T.B(0x48FF5B7A));
+        buttons.Children.Add(minimize);
+        buttons.Children.Add(zoom);
+        buttons.Children.Add(close);
+        bar.Children.Add(buttons);
+        AppWindow.Changed += (_, e) =>
+        {
+            if (!e.DidPresenterChange && !e.DidSizeChange) return;
+            var full = frame.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized;
+            zoom.Content = T.Icon(full ? "\uE923" : "\uE922", 12, T.Text);
+            ToolTipService.SetToolTip(zoom, full ? "Восстановить" : "Развернуть");
+        };
+        // A separate grip keeps pointer handling away from all three caption buttons.
+        var grip = new Border { Background = T.Transparent, Margin = new Thickness(0, 0, 118, 0) };
+        long lastPress = 0;
+        Windows.Foundation.Point previous = default;
+        grip.PointerPressed += (_, e) =>
+        {
+            var point = e.GetCurrentPoint(grip);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            e.Handled = true;
+            var t = Environment.TickCount64;
+            if (t - lastPress < 380 && Math.Abs(point.Position.X - previous.X) < 5 && Math.Abs(point.Position.Y - previous.Y) < 5)
+            {
+                lastPress = 0;
+                Zoom();
+                return;
+            }
+            previous = point.Position;
+            lastPress = t;
+            ReleaseCapture();
+            SendCaptionMessage(Hwnd, 0x0112, new IntPtr(0xF012), IntPtr.Zero);
+        };
+        bar.Children.Add(grip);
+    }
+
     public MainWindow()
     {
         Title = "Lumo";
-        ExtendsContentIntoTitleBar = true;
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
+
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
         var bar = new Grid { Background = T.Transparent };
@@ -48,7 +110,7 @@ public sealed class MainWindow : Window
         bp.Children.Add(titleText);
         bar.Children.Add(bp);
         root.Children.Add(bar);
-        SetTitleBar(bar);
+
 
         Grid.SetRow(host, 1);
         root.Children.Add(host);
@@ -70,7 +132,7 @@ public sealed class MainWindow : Window
         gameBar.Tapped += (_, _) => WebOverlay.I?.Expand();
         Grid.SetRow(gameBar, 1);
         root.Children.Add(gameBar);
-        Grid.SetRowSpan(callLayer, 2);
+        Grid.SetRow(callLayer, 1);
         root.Children.Add(callLayer);
         callBar = new Border
         {
@@ -82,7 +144,7 @@ public sealed class MainWindow : Window
         ToolTipService.SetToolTip(callBar, "Вернуться к звонку");
         Grid.SetRow(callBar, 1);
         root.Children.Add(callBar);
-        Grid.SetRowSpan(layer, 2);
+        Grid.SetRow(layer, 1);
         root.Children.Add(layer);
         Sheet.Layer = layer;
         Grid.SetRowSpan(toast, 2);
@@ -94,12 +156,9 @@ public sealed class MainWindow : Window
         {
             AppWindow.Resize(new SizeInt32(1240, 820));
             AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "lumo.ico"));
-            var tb = AppWindow.TitleBar;
-            tb.ButtonBackgroundColor = Colors.Transparent; tb.ButtonInactiveBackgroundColor = Colors.Transparent;
-            tb.ButtonForegroundColor = T.C(0xFFEEF0FF); tb.ButtonInactiveForegroundColor = T.C(0xFF8D90B8);
-            tb.ButtonHoverBackgroundColor = T.C(0x22FFFFFF);
         }
         catch { }
+        InstallCaption(bar);
 
         Realtime.Post = a => DispatcherQueue.TryEnqueue(() => a());
         var calls = new CallHost(this, callLayer);
@@ -130,9 +189,7 @@ public sealed class MainWindow : Window
         Store.Toast += ShowToast;
         Store.Notify += (c, t, b) =>
         {
-            if (!Store.WindowActive || Store.OpenChatId != c) Notifications.Show(c, t, b);
-            // идёт игра — баннер сверху: нажать, и игра свернётся, откроется чат
-            if (Store.WindowActive && WebOverlay.I is { Mode: "game", Minimized: false }) ShowBanner(c, t, b);
+            Notifications.Show(c, t, b);
         };
         Store.ChatsChanged += UpdateTitle;
         Store.NetState += _ => UpdateTitle();
@@ -158,9 +215,10 @@ public sealed class MainWindow : Window
     {
         if (pinLayer != null) { if (!unlock || pinUnlock) return; root.Children.Remove(pinLayer); pinLayer = null; }
         pinUnlock = unlock;
+        if (unlock) Notifications.ClearAll();
         var overlay = new Grid { Background = T.Bg };
         pinLayer = overlay;
-        Grid.SetRowSpan(overlay, 2);
+        Grid.SetRow(overlay, 1);
         root.Children.Add(overlay);
         host.Visibility = Visibility.Collapsed;
         var sp = new StackPanel { Width = 280, Spacing = 16, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -222,6 +280,7 @@ public sealed class MainWindow : Window
         var want = Api.Session != null || Store.Demo;
         if (want == loggedIn && host.Children.Count > 0) return;
         loggedIn = want;
+        if (!want) Notifications.ClearAll();
         if (!want && pinLayer != null) { root.Children.Remove(pinLayer); pinLayer = null; host.Visibility = Visibility.Visible; }
         shell?.Detach();
         host.Children.Clear();
@@ -348,27 +407,6 @@ public sealed class MainWindow : Window
     {
         try { if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter p && p.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized) p.Restore(); } catch { }
         Activate();
-    }
-
-    Border? banner;
-    async void ShowBanner(string chatId, string title, string body)
-    {
-        if (banner != null) root.Children.Remove(banner);
-        var sp = new StackPanel { Spacing = 2 };
-        sp.Children.Add(T.Txt(title, 14, bold: true, lines: 1));
-        sp.Children.Add(T.Txt(body, 13, T.Muted, lines: 1));
-        var b = new Border
-        {
-            Background = T.Panel2, CornerRadius = new CornerRadius(18), Padding = new Thickness(16, 10, 16, 10), BorderBrush = T.Line, BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0), Width = 420, Child = sp,
-        };
-        b.Tapped += (_, _) => { root.Children.Remove(b); WebOverlay.I?.Minimize(); OpenChat(chatId); };
-        Grid.SetRow(b, 1);
-        root.Children.Add(b);
-        banner = b;
-        await Task.Delay(4500);
-        root.Children.Remove(b);
-        if (banner == b) banner = null;
     }
 
     CancellationTokenSource? toastCts;

@@ -120,9 +120,8 @@ public sealed class BubbleView : Grid
             inner.Children.Add(T.Txt("Переслано от " + m.ForwardedFrom, 12.5, mine ? T.OutMuted : T.A2, lines: 1));
         if (m.ReplyTo is int rid) inner.Children.Add(ReplyQuote(rid));
 
-        inner.Children.Add(Content(m, big));
+        var messageBody = Content(m, big);
         var btns = BotButtons(m);
-        if (btns != null) inner.Children.Add(btns);
 
         // время и галочки
         var foot = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
@@ -130,8 +129,32 @@ public sealed class BubbleView : Grid
         if (m.Enc) { var l = T.Icon("\uE72E", 10, fg); l.VerticalAlignment = VerticalAlignment.Center; ToolTipService.SetToolTip(l, "Сквозное шифрование"); foot.Children.Add(l); }
         if (m.EditedAt != null) foot.Children.Add(T.Txt("изм.", 11, fg));
         foot.Children.Add(T.Txt(Fmt.Clock(m.CreatedAt), 11, fg));
-        if (mine) foot.Children.Add(check);
-        inner.Children.Add(foot);
+        if (mine)
+        {
+            check.Width = 18;
+            foot.Children.Add(check);
+        }
+        if (!bare && btns == null && m.Kind == "text" && messageBody is RichTextBlock rich &&
+            rich.Blocks.Count == 1 && rich.Blocks[0] is Paragraph paragraph)
+        {
+            // Reserve the entire receipt as one unbreakable object on the final line.
+            // Fixed check width covers both sent and read states.
+            foot.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            var slot = new Border { Width = Math.Ceiling(foot.DesiredSize.Width) + 7, Height = 12 };
+            paragraph.Inlines.Add(new InlineUIContainer { Child = slot });
+            var bodyGrid = new Grid();
+            bodyGrid.Children.Add(rich);
+            foot.VerticalAlignment = VerticalAlignment.Bottom;
+            foot.IsHitTestVisible = false;
+            bodyGrid.Children.Add(foot);
+            inner.Children.Add(bodyGrid);
+        }
+        else
+        {
+            inner.Children.Add(messageBody);
+            if (btns != null) inner.Children.Add(btns);
+            inner.Children.Add(foot);
+        }
 
         if (bare)
         {
@@ -143,7 +166,7 @@ public sealed class BubbleView : Grid
         {
             box = new Border
             {
-                Background = mine ? T.Out : T.Bubble, Padding = new Thickness(12, 8, 12, 6), Child = inner,
+                Background = mine ? T.Out : T.Bubble, Padding = new Thickness(12, 8, 9, 6), Child = inner,
                 CornerRadius = mine ? new CornerRadius(18, 18, tail ? 6 : 18, 18) : new CornerRadius(18, 18, 18, tail ? 6 : 18),
                 HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left,
             };

@@ -142,6 +142,7 @@ public sealed class ChatView : Grid
         };
         Grid.SetRow(area, 2); Children.Add(area);
         sv.ViewChanged += (_, _) => OnScroll();
+        sv.SizeChanged += (_, _) => UpdateEdgeFade();
 
         // ----- ответ / изменение -----
         var rg = new Grid { ColumnSpacing = 12 };
@@ -269,8 +270,11 @@ public sealed class ChatView : Grid
     /// <summary>Где остановился в чате: вернулся в течение 2 минут — туда же, позже — в конец</summary>
     static readonly Dictionary<string, (double FromBottom, DateTime At)> spots = new();
 
+    bool detached;
     public void Detach()
     {
+        if (detached) return;
+        detached = true;
         var fromBottom = sv.ScrollableHeight - sv.VerticalOffset;
         if (fromBottom > 200) spots[ChatId] = (fromBottom, DateTime.UtcNow); else spots.Remove(ChatId);
         Store.MessagesChanged -= OnMessages;
@@ -286,10 +290,14 @@ public sealed class ChatView : Grid
     {
         if (Store.Msgs(ChatId).Count > 0) Render();
         await Store.LoadMessages(ChatId);
+        if (detached || Store.OpenChatId != ChatId) return;
         loading.IsActive = false; loading.Visibility = Visibility.Collapsed;
         Render();
-        Store.MarkRead(ChatId);
-        input.Focus(FocusState.Programmatic);
+        if (Store.WindowActive)
+        {
+            Store.MarkRead(ChatId);
+            input.Focus(FocusState.Programmatic);
+        }
     }
 
     void Header()
@@ -424,8 +432,44 @@ public sealed class ChatView : Grid
         });
     }
 
+    // Only the two edge bands change opacity. Leave stationary messages fully visible.
+    readonly HashSet<BubbleView> fading = new();
+    void UpdateEdgeFade()
+    {
+        if (detached || sv.ViewportHeight < 90) return;
+        foreach (var b in fading) b.Opacity = 1;
+        fading.Clear();
+        var children = msgs.Children;
+        void Band(double top, bool upper)
+        {
+            int lo = 0, hi = children.Count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) / 2;
+                var row = (FrameworkElement)children[mid];
+                if (row.ActualOffset.Y + row.ActualHeight <= top) lo = mid + 1;
+                else hi = mid;
+            }
+            for (var i = lo; i < children.Count; i++)
+            {
+                var row = (FrameworkElement)children[i];
+                if (row.ActualOffset.Y >= top + 44) break;
+                if (row is not BubbleView b || b.ActualHeight <= 0) continue;
+                var depth = upper ? b.ActualOffset.Y + b.ActualHeight - top : top + 44 - b.ActualOffset.Y;
+                var t = Math.Clamp(depth / Math.Min(44, b.ActualHeight), 0.0, 1.0);
+                if (t >= 1) continue;
+                b.Opacity = t * t * (3 - 2 * t);
+                fading.Add(b);
+            }
+        }
+        if (sv.VerticalOffset > 0) Band(sv.VerticalOffset, true);
+        if (sv.VerticalOffset < sv.ScrollableHeight) Band(sv.VerticalOffset + sv.ViewportHeight - 44, false);
+    }
+
     async void OnScroll()
     {
+        if (detached) return;
+        UpdateEdgeFade();
         down.Visibility = sv.VerticalOffset < sv.ScrollableHeight - 400 ? Visibility.Visible : Visibility.Collapsed;
         if (loadingOlder || sv.VerticalOffset > 300 || !Store.HasMore.GetValueOrDefault(ChatId)) return;
         loadingOlder = true;

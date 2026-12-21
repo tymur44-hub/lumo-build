@@ -1,7 +1,6 @@
 using Lumo.Core;
 using Lumo.UI;
 using Microsoft.UI.Xaml;
-using Microsoft.Windows.AppNotifications;
 
 namespace Lumo;
 

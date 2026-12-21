@@ -250,13 +250,13 @@ public static class Dialogs
     {
         var sp = new StackPanel { Spacing = 10 };
         var on = new ToggleSwitch { Header = "Уведомления о новых сообщениях", IsOn = Prefs.GetBool("notify_on", true), OnContent = "Включены", OffContent = "Выключены" };
-        on.Toggled += (_, _) => Prefs.Set("notify_on", on.IsOn);
+        on.Toggled += (_, _) => { Prefs.Set("notify_on", on.IsOn); if (!on.IsOn) Notifications.ClearAll(); };
         var prev = new ToggleSwitch { Header = "Показывать текст сообщения", IsOn = Prefs.GetBool("notify_preview", true), OnContent = "Да", OffContent = "Нет" };
-        prev.Toggled += (_, _) => Prefs.Set("notify_preview", prev.IsOn);
+        prev.Toggled += (_, _) => { Prefs.Set("notify_preview", prev.IsOn); if (!prev.IsOn) Notifications.ClearAll(); };
         var flash = new ToggleSwitch { Header = "Мигать кнопкой на панели задач", IsOn = Prefs.GetBool("notify_flash", true), OnContent = "Да", OffContent = "Нет" };
         flash.Toggled += (_, _) => Prefs.Set("notify_flash", flash.IsOn);
         sp.Children.Add(on); sp.Children.Add(prev); sp.Children.Add(flash);
-        sp.Children.Add(T.Txt("Звук и «Не беспокоить» настраиваются в Параметрах Windows → Система → Уведомления.", 12, T.Muted));
+        sp.Children.Add(T.Txt("Карточки Люмо появляются внизу экрана, пока приложение запущено. Нажмите на карточку, чтобы открыть чат.", 12, T.Muted));
         return sp;
     }
 

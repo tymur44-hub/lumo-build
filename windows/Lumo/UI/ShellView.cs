@@ -163,7 +163,11 @@ public sealed class ShellView : Grid
         Grid.SetColumn(right, 1);
         Children.Add(right);
 
-        list.ItemClick += (_, e) => { if (e.ClickedItem is ChatRow r) Open(r.Id); };
+        list.ItemClick += (_, e) =>
+        {
+            if (e.ClickedItem is ChatRow row) Open(row.Id);
+            else if (e.ClickedItem is FrameworkElement element && element.Tag is string id) Open(id);
+        };
         list.SelectionChanged += (_, _) => { if (list.FocusState == FocusState.Keyboard && list.SelectedItem is ChatRow r && r.Id != openId) Open(r.Id); };
         results.ItemClick += (_, e) => { if (e.ClickedItem is FrameworkElement fe && fe.Tag is SearchResult s) OpenResult(s); };
         search.GotFocus += (_, _) => { if (search.Text.Length == 0) ShowRecent(); };
@@ -289,27 +293,31 @@ public sealed class ShellView : Grid
 
     public async void Open(string chatId)
     {
+        CloseSettings();
         CloseSearch();
-        if (openId == chatId && chat != null) return;
-        openId = chatId;
-        if (rows.TryGetValue(chatId, out var r)) list.SelectedItem = r;
+        if (openId == chatId && chat?.ChatId == chatId && right.Children.Contains(chat)) return;
+        ChatView? next = null;
         try
         {
+            next = new ChatView(win, chatId);
             chat?.Detach();
             right.Children.Clear();
-            chat = new ChatView(win, chatId);
-            right.Children.Add(chat);
+            chat = next;
+            openId = chatId;
+            right.Children.Add(next);
             Store.OpenChatId = chatId;
+            if (rows.TryGetValue(chatId, out var row)) list.SelectedItem = row;
             if (Store.Chat(chatId) is { IsPrivate: true, PeerBot: false, PeerId: not null })
                 Prefs.Set(FrequencyKey, string.Join("|", Visits.Prepend(chatId).Take(100)));
             Notifications.ClearChat(chatId);
-            await chat.Load();
+            await next.Load();
         }
         catch (Exception e)
         {
             App.Log("open chat: " + e);
+            if (next != null && chat != next) return;
+            if (next != null) CloseChat();
             Store.Say("Не удалось открыть чат: " + e.Message);
-            chat = null; openId = null;
         }
     }
 
@@ -533,8 +541,21 @@ public sealed class ChatRow : ListViewItem
         Grid.SetRow(br, 1); Grid.SetColumn(br, 1); Grid.SetColumnSpan(br, 2); mid.Children.Add(br);
         Grid.SetColumn(mid, 1);
         g.Children.Add(mid);
+        g.Background = T.Transparent;
+        g.Tag = id;
         Content = g;
         openChat = open;
+        AddHandler(UIElement.TappedEvent, new Microsoft.UI.Xaml.Input.TappedEventHandler((_, e) =>
+        {
+            e.Handled = true;
+            openChat(Id);
+        }), true);
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Enter) return;
+            e.Handled = true;
+            openChat(Id);
+        };
         RightTapped += (_, e) => { e.Handled = true; Menu().ShowAt(this, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = e.GetPosition(this) }); };
     }
 
