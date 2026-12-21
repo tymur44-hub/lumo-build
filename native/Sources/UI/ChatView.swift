@@ -657,59 +657,69 @@ struct ChatView: View {
     }
 
     private func menuOverlay(_ m: Message) -> some View {
-        let mine = m.senderId == model.myId
         let acts = actions(m)
-        let album = feed.first(where: { $0.message.id == m.id })?.album ?? []
+        let album: [Message] = feed.first(where: { $0.message.id == m.id })?.album ?? []
+        let choices = menuReactions
         return GeometryReader { geo in
-            let height = max(1, geo.size.height - 24)
-            let reactionHeight: CGFloat = menuReactions.isEmpty ? 0 : 52
-            let available = max(1, height - reactionHeight - 20)
-            let actionsHeight = min(max(1, available - 60), CGFloat(60 + ((acts.count + 1) / 2) * 48))
-            let previewHeight = max(1, available - actionsHeight)
-            ZStack {
-                Color.black.opacity(0.42).ignoresSafeArea()
-                    .onTapGesture { closeMenu() }
-                VStack(alignment: mine ? .trailing : .leading, spacing: 10) {
-                    if !menuReactions.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 2) {
-                                ForEach(menuReactions, id: \.self) { e in
-                                    Button {
-                                        closeMenu()
-                                        Task { await model.react(m, e) }
-                                    } label: {
-                                        Text(e).font(.system(size: 26)).frame(width: 36, height: 42)
-                                    }.buttonStyle(.plain)
-                                }
-                            }.padding(.horizontal, 6)
-                        }
-                        .frame(width: min(max(1, geo.size.width - 20), CGFloat(menuReactions.count * 38 + 12)), height: 46)
-                        .background(Capsule().fill(Theme.panel))
-                    }
-                    // No hard crop: short messages keep their natural size; long messages scroll
-                    // independently of the reaction strip and the action menu.
-                    ViewThatFits(in: .vertical) {
-                        menuMessagePreview(m, album: album).fixedSize(horizontal: false, vertical: true)
-                        ScrollView(showsIndicators: true) {
-                            menuMessagePreview(m, album: album).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .frame(maxHeight: previewHeight)
-                    }
-                    .frame(maxHeight: previewHeight)
-                    ViewThatFits(in: .vertical) {
-                        menuActionCard(m, acts: acts).fixedSize(horizontal: false, vertical: true)
-                        ScrollView(showsIndicators: true) {
-                            menuActionCard(m, acts: acts).fixedSize(horizontal: false, vertical: true)
-                        }.frame(maxWidth: 380).frame(height: actionsHeight)
-                    }
-                    .frame(maxHeight: actionsHeight)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: mine ? .trailing : .leading)
-            }
+            menuContents(m, acts: acts, album: album, choices: choices, size: geo.size)
         }
         .transition(.opacity)
+    }
+
+    private func menuContents(_ m: Message, acts: [MsgAction], album: [Message], choices: [String], size: CGSize) -> AnyView {
+        let mine = m.senderId == model.myId
+        let reserved: CGFloat = choices.isEmpty ? 44 : 96
+        let available: CGFloat = max(1, size.height - reserved)
+        let rows: Int = (acts.count + 1) / 2
+        let gridHeight: CGFloat = 60 + CGFloat(rows) * 48
+        let actionHeight: CGFloat = min(max(1, available - 60), gridHeight)
+        let previewHeight: CGFloat = max(1, available - actionHeight)
+        let alignment: HorizontalAlignment = mine ? .trailing : .leading
+        let edge: Alignment = mine ? .trailing : .leading
+        let preview = AnyView(menuMessagePreview(m, album: album))
+        let card = AnyView(menuActionCard(m, acts: acts))
+        return AnyView(ZStack {
+            Color.black.opacity(0.42).ignoresSafeArea().onTapGesture { closeMenu() }
+            VStack(alignment: alignment, spacing: 10) {
+                if !choices.isEmpty {
+                    menuReactionStrip(m, choices: choices, width: size.width)
+                }
+                boundedMenuSection(preview, height: previewHeight)
+                boundedMenuSection(card, height: actionHeight)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge)
+        })
+    }
+
+    private func boundedMenuSection(_ content: AnyView, height: CGFloat) -> some View {
+        ViewThatFits(in: .vertical) {
+            content.fixedSize(horizontal: false, vertical: true)
+            ScrollView(showsIndicators: true) {
+                content.fixedSize(horizontal: false, vertical: true)
+            }.frame(height: height)
+        }.frame(maxHeight: height)
+    }
+
+    private func menuReactionStrip(_ m: Message, choices: [String], width: CGFloat) -> some View {
+        let stripWidth: CGFloat = min(max(1, width - 20), CGFloat(choices.count) * 38 + 12)
+        let cell: CGFloat = max(31, min(38, (stripWidth - 12) / CGFloat(max(1, choices.count))))
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 0) {
+                ForEach(choices, id: \.self) { emoji in
+                    Button {
+                        closeMenu()
+                        Task { await model.react(m, emoji) }
+                    } label: {
+                        AnimatedEmoji(emoji: emoji, size: 21, tappable: false, small: true)
+                            .frame(width: cell, height: 42).contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+            }.padding(.horizontal, 6)
+        }
+        .frame(width: stripWidth, height: 46)
+        .background(Capsule().fill(Theme.panel))
     }
 
     private func menuMessagePreview(_ m: Message, album: [Message]) -> some View {
