@@ -374,12 +374,24 @@ public sealed class SettingsPage : Grid
         var bio = new TextBox { Header = "О себе", Text = me.Bio, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, MaxLength = 140 };
         sp.Children.Add(first); sp.Children.Add(last); sp.Children.Add(user); sp.Children.Add(bio);
         sp.Children.Add(T.Txt("Юзернейм — 5–32 символа: латиница, цифры и «_». По нему вас найдут в поиске.", 12, T.Muted));
+        var birthday = new TextBox { Header = "День рождения", PlaceholderText = "ДД.ММ.ГГГГ", MaxLength = 10 };
+        if (DateTime.TryParse(me.Birthday, out var date)) birthday.Text = date.ToString("dd.MM.yyyy");
+        var initial = birthday.Text;
+        sp.Children.Add(birthday);
         var save = T.Primary("Сохранить", () => { });
         save.HorizontalAlignment = HorizontalAlignment.Left;
         save.Click += async (_, _) =>
         {
             save.IsEnabled = false;
-            var err = await Store.SaveProfile(first.Text, last.Text, bio.Text, user.Text);
+            string? value = null;
+            if (birthday.Text.Trim().Length > 0) {
+                if (!DateTime.TryParseExact(birthday.Text.Trim(),"dd.MM.yyyy",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var d) || d > DateTime.Today) {
+                    Store.Say("Проверьте дату рождения. Формат ДД.ММ.ГГГГ"); save.IsEnabled = true; return;
+                }
+                value = d.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+            }
+            var err = await Store.SaveProfile(first.Text, last.Text, bio.Text, user.Text, birthday.Text != initial, value);
+            if (err == null) initial = birthday.Text;
             Store.Say(err ?? "Сохранено");
             save.IsEnabled = true;
             RefreshHero();

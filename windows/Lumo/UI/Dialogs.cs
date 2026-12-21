@@ -484,6 +484,16 @@ public static class Dialogs
                 var gifts = Make(w, "Подарки", await Gifts.OwnedPanel(peer,false));
                 await Show(gifts);
             });
+            if (!c.PeerBot) Act("Имя контакта", "\uE70F", async () => {
+                var field = new TextBox { Header = "Имя видно только вам", Text = Store.Aliases.GetValueOrDefault(peer) ?? "", PlaceholderText = "Оставьте пустым для сброса" };
+                if (await Show(Make(w,"Имя контакта",field,"Сохранить","Отмена")) != ContentDialogResult.Primary) return;
+                try {
+                    await Api.Rpc("lm_set_alias",J.O(("p_user",peer),("p_alias",field.Text.Trim())));
+                    await Store.ContactIds(true);
+                    await Store.LoadChats();
+                    name.Text = Store.DisplayName(peer);
+                } catch (Exception ex) { Store.Say(ex.Message); }
+            });
             var contacts = await Store.ContactIds();
             if (!contacts.Contains(peer))
                 Act("Добавить в контакты", "\uE8FA", async () => { try { await Api.InsertQuiet("lm_contacts", J.O(("contact_id", peer))); await Store.ContactIds(true); Store.Say("Добавлено в контакты"); } catch (Exception e2) { Store.Say(e2.Message); } });

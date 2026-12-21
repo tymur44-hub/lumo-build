@@ -173,7 +173,7 @@ public static class Store
         return c?.PeerName ?? "Пользователь";
     }
 
-    public static async Task<string?> SaveProfile(string first, string last, string bio, string username)
+    public static async Task<string?> SaveProfile(string first, string last, string bio, string username, bool updateBirthday = false, string? birthday = null)
     {
         var id = MyId; if (id == null) return "Войдите заново";
         try
@@ -181,7 +181,9 @@ public static class Store
             var u = username.Trim().TrimStart('@');
             if (u.Length > 0 && u != Me?.Username) await Api.Rpc("lm_set_username", J.O(("p_username", u)));
             var full = string.Join(" ", new[] { first.Trim(), last.Trim() }.Where(s => s.Length > 0));
-            await Api.Update("lm_profiles", Api.Q(("id", id)), J.O(("name", full), ("last_name", last.Trim()), ("bio", bio.Trim())));
+            var fields = J.O(("name", full), ("last_name", last.Trim()), ("bio", bio.Trim()));
+            if (updateBirthday) fields["birthday"] = birthday;
+            await Api.Update("lm_profiles", Api.Q(("id", id)), fields);
             await LoadMe();
             return null;
         }

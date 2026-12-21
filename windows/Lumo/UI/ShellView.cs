@@ -201,7 +201,7 @@ public sealed class ShellView : Grid
         TabButton("Чаты", "\uE8BD");
         TabButton("Профиль", "\uE77B");
         Children.Add(left);
-        Children.Add(dock);
+
         Highlight(2);
 
         // ----- правая колонка -----
@@ -213,6 +213,7 @@ public sealed class ShellView : Grid
         right.Children.Add(empty);
         Grid.SetColumn(right, 1);
         Children.Add(right);
+        Children.Add(dock);
 
         list.ItemClick += (_, e) =>
         {

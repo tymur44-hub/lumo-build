@@ -55,8 +55,29 @@ public static class Notifications
         readonly MainWindow owner;
         readonly StackPanel stack = new() { Spacing = 6, Padding = new Thickness(8) };
         readonly Button clear = new() { Height = 32, CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 0, 14, 0) };
-        readonly List<(string Id, Grid Card, long Until)> entries = new();
-        readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(500) };
+        sealed class Entry(string id, Grid card, long until)
+        {
+            public string Id => id;
+            public Grid Card => card;
+            public long Until = until;
+            public bool Leaving;
+        }
+        readonly List<Entry> entries = new();
+        [DllImport("user32.dll")] static extern bool GetCursorPos(out PointInt32 p);
+        PointInt32? cursor;
+        long lastMove = -60000;
+        void ObservePointer()
+        {
+            if (!GetCursorPos(out var p)) return;
+            if (cursor is {} old && (old.X != p.X || old.Y != p.Y))
+            {
+                lastMove = Environment.TickCount64;
+                foreach (var e in entries)
+                    if (e.Until == long.MaxValue) e.Until = lastMove + 10000;
+            }
+            cursor = p;
+        }
+        readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(200) };
         bool hovering;
         const int Limit = 5;
 
@@ -90,8 +111,12 @@ public static class Notifications
             Content = new Border { Background = T.Bg, Child = stack };
             timer.Tick += (_, _) =>
             {
-                if (hovering) return;
-                if (entries.RemoveAll(e => e.Until <= Environment.TickCount64) > 0) LayoutCards(false);
+                ObservePointer();
+                foreach (var entry in entries.ToArray()) {
+                    if (entry.Leaving || entry.Until == long.MaxValue) continue;
+                    if (hovering) entry.Until = Environment.TickCount64 + 10000;
+                    else if (entry.Until <= Environment.TickCount64) FadeOut(entry);
+                }
             };
             AppWindow.Closing += (_, e) => { if (win != null) { e.Cancel = true; Clear(); } };
         }
@@ -135,7 +160,10 @@ public static class Notifications
             close.VerticalAlignment = VerticalAlignment.Top;
             Grid.SetColumn(close, 1);
             card.Children.Add(close);
-            entries.Add((id, card, Environment.TickCount64 + 9500));
+            ObservePointer();
+            var now = Environment.TickCount64;
+            entries.Add(new Entry(id,card,now - lastMove < 10000 ? now + 10000 : long.MaxValue));
+            card.Opacity = 0;
             if (entries.Count > Limit) entries.RemoveAt(0);
             LayoutCards(true);
             timer.Start();
@@ -150,6 +178,18 @@ public static class Notifications
         {
             entries.Clear();
             LayoutCards(false);
+        }
+
+        void FadeOut(Entry e)
+        {
+            e.Leaving = true;
+            var sb = new Storyboard();
+            var fade = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(320) };
+            Storyboard.SetTarget(fade,e.Card);
+            Storyboard.SetTargetProperty(fade,"Opacity");
+            sb.Children.Add(fade);
+            sb.Completed += (_,_) => { if (entries.Remove(e)) LayoutCards(false); };
+            sb.Begin();
         }
 
         void LayoutCards(bool arriving)
@@ -174,12 +214,16 @@ public static class Notifications
             AppWindow.Show(false);
             if (!arriving) return;
             var sb = new Storyboard();
+            var fade = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(285) };
+            Storyboard.SetTarget(fade,entries[^1].Card);
+            Storyboard.SetTargetProperty(fade,"Opacity");
+            sb.Children.Add(fade);
             foreach (var entry in entries)
             {
                 var transform = new TranslateTransform();
                 entry.Card.RenderTransform = transform;
                 var slide = new DoubleAnimation { From = entry.Card == entries[^1].Card ? 26 : 82, To = 0,
-                    Duration = TimeSpan.FromMilliseconds(210), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+                    Duration = TimeSpan.FromMilliseconds(285), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
                 Storyboard.SetTarget(slide, transform);
                 Storyboard.SetTargetProperty(slide, "Y");
                 sb.Children.Add(slide);
