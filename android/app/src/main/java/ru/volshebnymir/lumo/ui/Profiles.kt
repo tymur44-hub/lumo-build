@@ -285,6 +285,8 @@ fun PersonScreen(userId: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val pr = AppModel.profiles[userId]
+    var peerCode by remember(userId) { mutableStateOf(false) }
+    if (peerCode && pr!=null) { MyQRScreen(peer=pr) { peerCode=false }; return }
     var viewer by remember { mutableStateOf<Message?>(null) }
     var sendLumens by remember { mutableStateOf(false) }
     var giftShop by remember { mutableStateOf(false) }
@@ -359,7 +361,10 @@ fun PersonScreen(userId: String) {
                         Divider()
                     }
                 }
-                InfoLine("@" + (pr?.username ?: ""), "Юзернейм") { copy(ctx, "@" + (pr?.username ?: "")) }
+                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { InfoLine("@" + (pr?.username ?: ""), "Юзернейм") { copy(ctx, "@" + (pr?.username ?: "")) } }
+                    if(!pr?.username.isNullOrBlank()) RoundIcon(Icons.Filled.QrCode) { peerCode=true }
+                }
                 if (!pr?.bio.isNullOrEmpty()) { Divider(); InfoLine(pr!!.bio, "О себе") }
                 ru.volshebnymir.lumo.core.Birthday.text(pr?.birthday, withAge = true)?.let { Divider(); InfoLine(it, "День рождения") }
             }

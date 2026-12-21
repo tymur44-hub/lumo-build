@@ -427,7 +427,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                 val deviceConfig = androidx.compose.ui.platform.LocalViewConfiguration.current
                 val chatConfig = remember(deviceConfig) {
                     object : androidx.compose.ui.platform.ViewConfiguration by deviceConfig {
-                        override val longPressTimeoutMillis: Long = minOf(deviceConfig.longPressTimeoutMillis, 250L)
+                        override val longPressTimeoutMillis: Long = minOf(deviceConfig.longPressTimeoutMillis, 170L)
                     }
                 }
                 LazyColumn(Modifier.fillMaxSize().then(if (preview) Modifier.pointerInput(chatId) {
@@ -640,11 +640,11 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                 onNotUrgent = { menuFor = null; scope.launch { Dnd.report(m) } },
             )
         }
-        viewer?.let { MediaViewer(it) { viewer = null } }
+        viewer?.let { photo -> MediaViewer(photo, allowExport = !prot, onForward = { forwarding = listOf(photo) }) { viewer = null } }
         remindFor?.let { m -> RemindPickerDialog(m) { remindFor = null } }
         if (capsuleOpen) CapsuleComposeDialog(chatId, capsuleReply) { capsuleOpen = false }
         if (gamesOpen) GamesDialog(chatId) { gamesOpen = false }
-        tipMsg?.let { m -> if (chat?.isChannel == true) LumenReactDialog(m, chat.displayName) { tipMsg = null } else TipDialog(m) { tipMsg = null } }
+        tipMsg?.let { m -> if (chat?.isChannel == true) LumenReactDialog(m, chat.displayName) { tipMsg = null } else LumenReactDialog(m, AppModel.displayName(m.senderId)) { tipMsg = null } }
         readersMsg?.let { m -> ReadersDialog(m) { readersMsg = null } }
         reportMsg?.let { m -> ReportDialog(m.senderId, chatId, m.id) { reportMsg = null } }
         LaunchedEffect(note) {
@@ -1513,7 +1513,7 @@ fun whenText(d: java.util.Date): String {
 }
 
 @Composable
-private fun ForwardPicker(onClose: () -> Unit, onPick: (List<String>, Boolean) -> Unit) {
+internal fun ForwardPicker(linkOnly: Boolean = false, onClose: () -> Unit, onPick: (List<String>, Boolean) -> Unit) {
     val p = P
     BackHandler { onClose() }
     var q by remember { mutableStateOf("") }
@@ -1523,12 +1523,27 @@ private fun ForwardPicker(onClose: () -> Unit, onPick: (List<String>, Boolean) -
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.8f).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(p.bg)
             .clickable(remember { MutableInteractionSource() }, null) {}.navigationBarsPadding()) {
             Text(if (picked.isEmpty()) "Переслать в…" else "Выбрано: ${picked.size}", color = p.text, fontWeight = FontWeight.Black, fontSize = 20.sp, modifier = Modifier.padding(18.dp))
+            if (picked.isNotEmpty()) {
+                val chips = rememberScrollState()
+                LaunchedEffect(picked.size, chips.maxValue) { chips.animateScrollTo(chips.maxValue) }
+                Row(Modifier.fillMaxWidth().padding(horizontal=14.dp).horizontalScroll(chips),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    picked.forEach { id ->
+                        AppModel.chat(id)?.let { c ->
+                            Row(Modifier.clip(CircleShape).background(p.a1.copy(alpha=.14f)).clickable { picked.remove(id) }.padding(6.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Avatar(c.displayName,c.displayAvatar,c.displayColor,28.dp)
+                                Text(c.displayName,Modifier.padding(horizontal=6.dp).widthIn(max=120.dp),color=p.text,maxLines=1,fontSize=13.sp)
+                                Icon(Icons.Filled.Close,"Убрать получателя",tint=p.a1,modifier=Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            }
             SearchBox(q, { q = it }, Modifier.padding(horizontal = 14.dp).fillMaxWidth())
             LazyColumn(Modifier.weight(1f)) {
                 items(AppModel.chats.filter { it.canPost && (q.isBlank() || it.displayName.contains(q, true)) }, key = { it.id }) { c ->
                     val saved = c.isPrivate && c.peerId == AppModel.myId
                     val on = c.id in picked
-                    Row(Modifier.fillMaxWidth().clickable { if (on) picked.remove(c.id) else picked.add(c.id) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { if (on) picked.remove(c.id) else { picked.add(c.id); q = "" } }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(c.displayName, c.displayAvatar, c.displayColor, 44.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(if (saved) "Избранное" else c.displayName, color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
@@ -1538,7 +1553,7 @@ private fun ForwardPicker(onClose: () -> Unit, onPick: (List<String>, Boolean) -
             }
             androidx.compose.animation.AnimatedVisibility(picked.isNotEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                    Row(Modifier.fillMaxWidth().clickable { hide = !hide }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!linkOnly) Row(Modifier.fillMaxWidth().clickable { hide = !hide }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Скрыть автора", color = p.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
                         androidx.compose.material3.Switch(hide, { hide = it })
                     }

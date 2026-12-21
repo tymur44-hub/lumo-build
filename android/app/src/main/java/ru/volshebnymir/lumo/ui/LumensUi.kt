@@ -580,45 +580,57 @@ fun lumenCommentWord(n: Int) = plr(n.toLong(), "комментарий", "ком
 fun LumenReactDialog(m: Message, channel: String, onClose: () -> Unit) {
     val p = P
     val scope = rememberCoroutineScope()
-    val owner = AppModel.staffRole == "owner"
+    var reviewed by remember { mutableStateOf<Int?>(null) }
+    val review = reviewed != null
+    val cap = (Lumens.tipLimit ?: 0).coerceAtLeast(0)
     LaunchedEffect(Unit) { Lumens.load() }
-    val maxV = if (owner) 1000 else minOf(1000L, Lumens.balance).toInt()
+    val maxV = if (Lumens.transferWithoutDebit) cap else minOf(cap.toLong(), Lumens.balance).toInt()
     var amount by remember { mutableStateOf(10f) }
     var busy by remember { mutableStateOf(false) }
     var done by remember { mutableStateOf(false) }
-    val n = amount.coerceIn(1f, maxOf(1, maxV).toFloat()).toInt()
+    val n = reviewed ?: amount.coerceIn(1f, maxOf(1, maxV).toFloat()).toInt()
     LumoAlert(
         onDismissRequest = { if (!busy) onClose() }, containerColor = p.panel,
         title = { Text("Реакция люменами", color = p.text) },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Text(channel,color=p.a1,fontWeight=FontWeight.Bold,maxLines=1)
+                m.body?.takeIf { it.isNotBlank() }?.let { Text(it,color=p.muted,maxLines=2,fontSize=14.sp) }
+                Text("Баланс  ${Lumens.balance} лм",color=p.muted,fontSize=14.sp)
                 if (done) {
                     LumenLive(90.dp)
                     Text("Отправлено", color = p.text, fontSize = 22.sp, fontWeight = FontWeight.Black)
                 } else if (maxV < 1) {
                     LumenLive(80.dp)
-                    Text("У вас пока нет люменов. Их можно получить в разделе «Мои люмены» в настройках.", color = p.muted, textAlign = TextAlign.Center)
+                    Text("Проверьте баланс и доступность реакций в кошельке.", color = p.muted, textAlign = TextAlign.Center)
                 } else {
                     Row(Modifier.clip(RoundedCornerShape(20.dp)).background(Brush.verticalGradient(listOf(Color(0xFFFFB347), Color(0xFFF2994A)))).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         LumenIcon(22.dp)
                         Text(" $n", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
                     }
-                    if (maxV > 1) Slider(value = n.toFloat(), onValueChange = { amount = it }, valueRange = 1f..maxV.toFloat())
+                    if(!review) Row {
+                        listOf(1,5,10,50,100).filter { it<=maxV }.forEach { v ->
+                            Text(v.toString(),Modifier.clip(RoundedCornerShape(12.dp)).background(if(n==v)p.panel2 else Color.Transparent).clickable { amount=v.toFloat() }.padding(9.dp),color=p.a1)
+                        }
+                    }
+                    if (!review && maxV > 1) Slider(value = n.toFloat(), onValueChange = { amount = it }, valueRange = 1f..maxV.toFloat())
                     Text("Выберите количество люменов для отправки $channel в поддержку этой публикации.", color = p.text, textAlign = TextAlign.Center, fontSize = 15.sp)
                 }
             }
         },
         confirmButton = {
-            if (!done && maxV >= 1) TextButton(enabled = !busy, onClick = {
+            if (!done && maxV >= 1) TextButton(enabled = !busy && n <= maxV, onClick = {
+                if (busy || n > maxV) return@TextButton
+                if (!review) { reviewed=n; return@TextButton }
                 busy = true
                 scope.launch {
                     runCatching { Lumens.tip(m.id, n) }
                         .onSuccess { done = true; delay(1200); onClose() }
                         .onFailure { AppModel.say(it.message ?: "Ошибка"); busy = false }
                 }
-            }) { Text("Отправить $n") }
+            }) { Text(if(review) "Отправить $n лм" else "Продолжить") }
         },
-        dismissButton = { TextButton({ onClose() }) { Text("Закрыть") } },
+        dismissButton = { TextButton(enabled=!busy,onClick={ if(review) reviewed=null else onClose() }) { Text(if(review) "Изменить" else "Закрыть") } },
     )
 }
 

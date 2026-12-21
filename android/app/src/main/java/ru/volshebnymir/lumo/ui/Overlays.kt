@@ -767,15 +767,15 @@ private fun qrCardBitmap(link: String, name: String, user: String, bg: List<Colo
 }
 
 @Composable
-fun MyQRScreen(onClose: () -> Unit) {
+fun MyQRScreen(peer:ru.volshebnymir.lumo.core.Profile?=null, onClose: () -> Unit) {
     val p = P
     val ctx = LocalContext.current
-    val me = AppModel.me
-    val link = AppModel.profileLink
+    val me = peer ?: AppModel.me
+    val link = if(peer==null) AppModel.profileLink else "https://lumomess.ru/#@" + peer.username
     val bmp = remember(link) { qrBitmap(link) }
     val pref = remember { ctx.getSharedPreferences("lumo_qr", 0) }
-    var bg by remember { mutableIntStateOf(pref.getInt("bg", 8).coerceIn(0, QR_BG.size - 1)) }
-    var emoji by remember { mutableStateOf(pref.getString("emoji", "😘") ?: "") }
+    var bg by remember { mutableIntStateOf(if(peer!=null) peer.color.coerceIn(0,QR_BG.lastIndex) else pref.getInt("bg", 8).coerceIn(0, QR_BG.size - 1)) }
+    var emoji by remember { mutableStateOf(if(peer!=null) "✨" else pref.getString("emoji", "😘") ?: "") }
     val symbols = emoji.split("|").filter { it.isNotBlank() }
     fun toggleEmoji(item: String) {
         if (item.isEmpty()) { emoji = ""; return }
@@ -788,7 +788,7 @@ fun MyQRScreen(onClose: () -> Unit) {
     var driftY by remember { mutableFloatStateOf(0f) }
     val animatedX by androidx.compose.animation.core.animateFloatAsState(driftX, androidx.compose.animation.core.spring(0.78f, 180f), label = "qrX")
     val animatedY by androidx.compose.animation.core.animateFloatAsState(driftY, androidx.compose.animation.core.spring(0.78f, 180f), label = "qrY")
-    LaunchedEffect(bg, emoji) { pref.edit().putInt("bg", bg).putString("emoji", emoji).apply() }
+    LaunchedEffect(bg, emoji) { if(peer==null) pref.edit().putInt("bg", bg).putString("emoji", emoji).apply() }
     val c0 by androidx.compose.animation.animateColorAsState(QR_BG[bg][0], androidx.compose.animation.core.tween(450), label = "c0")
     val c1 by androidx.compose.animation.animateColorAsState(QR_BG[bg][1], androidx.compose.animation.core.tween(450), label = "c1")
     val saveScope = rememberCoroutineScope()
@@ -903,7 +903,7 @@ fun MyQRScreen(onClose: () -> Unit) {
                 Box(Modifier.fillMaxWidth(0.16f).aspectRatio(1f).background(Color.White, CircleShape).padding(2.dp)) {
                     Image(androidx.compose.ui.res.painterResource(ru.volshebnymir.lumo.R.drawable.ic_launcher_fg), null,
                         Modifier.fillMaxSize().graphicsLayer { scaleX = pulse.value; scaleY = pulse.value }
-                            .background(Color(0xff7354fa), CircleShape))
+                            .background(c0, CircleShape))
                 }
             }
             Text("@" + me?.username.orEmpty().uppercase(), fontWeight = FontWeight.Bold, maxLines = 1,
@@ -912,7 +912,7 @@ fun MyQRScreen(onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Icons.Filled.Close) { onClose() }
             Spacer(Modifier.weight(1f))
-            Text("Сканировать QR-код", color = p.text, modifier = Modifier.glassChip(CircleShape)
+            if(peer!=null) Text(peer.name,color=Color.White,maxLines=1) else Text("Сканировать QR-код", color = p.text, modifier = Modifier.glassChip(CircleShape)
                 .bouncy { onClose(); Ui.qrScan = true }.padding(14.dp))
         }
         if (panel.isEmpty()) {
@@ -920,8 +920,8 @@ fun MyQRScreen(onClose: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 RoundIcon(Icons.Filled.Share) { shareImage() }
                 Row(Modifier.glassChip(CircleShape)) {
-                    Icon(Icons.Filled.Palette, "Цвета", tint = p.text, modifier = Modifier.size(48.dp).bouncy { panel = "Цвета" }.padding(12.dp))
-                    Icon(Icons.Filled.EmojiEmotions, "Эмодзи", tint = p.text, modifier = Modifier.size(48.dp).bouncy { panel = "Эмодзи" }.padding(12.dp))
+                    if(peer==null) Icon(Icons.Filled.Palette, "Цвета", tint = p.text, modifier = Modifier.size(48.dp).bouncy { panel = "Цвета" }.padding(12.dp))
+                    if(peer==null) Icon(Icons.Filled.EmojiEmotions, "Эмодзи", tint = p.text, modifier = Modifier.size(48.dp).bouncy { panel = "Эмодзи" }.padding(12.dp))
                     Icon(Icons.Filled.Link, "Скопировать ссылку", tint = p.text, modifier = Modifier.size(44.dp).bouncy { copy(ctx,link); AppModel.say("Ссылка скопирована") }.padding(12.dp))
                 }
                 RoundIcon(Icons.Filled.FileDownload) { saveImage() }

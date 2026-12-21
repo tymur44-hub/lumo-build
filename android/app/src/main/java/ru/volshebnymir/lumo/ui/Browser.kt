@@ -1,6 +1,7 @@
 package ru.volshebnymir.lumo.ui
 
 import android.annotation.SuppressLint
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.net.Uri
 import android.webkit.WebChromeClient
@@ -58,6 +59,7 @@ fun BrowserHost() {
     var progress by remember { mutableIntStateOf(0) }
     var canBack by remember { mutableStateOf(false) }
     var canFwd by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     fun close() { web?.destroy(); web = null; Browser.url = null }
     Dialog(onDismissRequest = { close() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -119,12 +121,25 @@ fun BrowserHost() {
                     web = this
                 }
             }, modifier = Modifier.weight(1f).fillMaxWidth())
-            Row(Modifier.fillMaxWidth().background(p.panel).padding(horizontal = 24.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, tint = if (canBack) p.a1 else p.muted.copy(alpha = 0.4f)) { if (canBack) web?.goBack() }
                 RoundIcon(Icons.AutoMirrored.Filled.ArrowForward, tint = if (canFwd) p.a1 else p.muted.copy(alpha = 0.4f)) { if (canFwd) web?.goForward() }
                 RoundIcon(if (progress in 1..99) Icons.Filled.Close else Icons.Filled.Refresh, tint = p.a1) { if (progress in 1..99) web?.stopLoading() else web?.reload() }
+                RoundIcon(Icons.Filled.Send,tint=p.a1) { sending = cur }
+                RoundIcon(Icons.Filled.Explore,tint=p.a1) {
+                    runCatching { ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW,Uri.parse(cur)).addCategory(Intent.CATEGORY_BROWSABLE),"Открыть в браузере")) }
+                        .onFailure { AppModel.say("Браузер недоступен") }
+                }
                 RoundIcon(Icons.Filled.Share, tint = p.a1) {
                     ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, cur), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+        sending?.let { link ->
+            ForwardPicker(linkOnly=true,onClose={sending=null}) { targets,_ ->
+                sending=null
+                AppModel.scope.launch {
+                    for (id in targets) AppModel.send(id,"text",body=link)
                 }
             }
         }

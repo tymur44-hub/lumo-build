@@ -96,6 +96,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handle(i: Intent?) {
+        i?.data?.takeIf { it.scheme == "lumo" && it.host == "profile" }?.lastPathSegment?.let { raw ->
+            i.data = null
+            val uid = runCatching { java.util.UUID.fromString(raw).toString() }.getOrNull()
+            if (uid == raw && AppModel.loggedIn) AppModel.push(Screen.Person(raw))
+        }
         if (i?.getBooleanExtra("call", false) == true || i?.getBooleanExtra("answer", false) == true) { setShowWhenLocked(true); setTurnScreenOn(true) }
         if (i?.getBooleanExtra("answer", false) == true) {
             i.removeExtra("answer")

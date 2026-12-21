@@ -1,5 +1,7 @@
 package ru.volshebnymir.lumo.core
 
+import android.telecom.*
+import ru.volshebnymir.lumo.ui.Extra
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
@@ -366,7 +368,11 @@ object Calls {
             statusText = if (video) "Входящий видеозвонок" else "Входящий звонок"
             log("ring_in", jsonOf("from" to from))
             sig(from, jsonOf("t" to "ringing"))
-            startRinging()
+            if (!LumoPhoneService.ring(ctx, from, cid)) startRinging()
+            else scope.launch {
+                delay(1800)
+                if (state == State.Incoming && callId == cid && !LumoPhoneService.owns(cid)) startRinging()
+            }
             timeout = scope.launch { delay(50_000); if (state == State.Incoming && callId == cid) end("missed", remote = true, why = "timeout_in") }
             return
         }
@@ -426,6 +432,7 @@ object Calls {
 
     // ---------- звонит ----------
 
+    internal fun systemId() = callId
     private fun startRinging() {
         runCatching {
             val r = RingtoneManager.getRingtone(ctx, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE))
@@ -572,6 +579,7 @@ object Calls {
         reconnJob?.cancel(); reconnJob = null; reconnecting = false; downSince = 0L; callCode = null
         pendingOffer = null; iceQueue.clear()
         secJob?.cancel(); secChat = null
+        LumoPhoneService.finish(callId)
         state = State.Idle; startedAt = null; callId = null; peerId = null; role = ""
         muted = false; camOff = false; peerCamOff = false; statusText = ""; video = false; speaker = false
         audioOff()
@@ -857,6 +865,7 @@ object Calls {
     private fun becomeActive() {
         if (startedAt != null || state != State.Connecting) return
         startedAt = now(); state = State.Active; statusText = ""
+        LumoPhoneService.connected(callId)
         heartbeat?.cancel()
         heartbeat = scope.launch { while (state == State.Active) { delay(4000); peerId?.let { sig(it, jsonOf("t" to "hb", "held" to onHold)) } } }
         lastPeer = now()
@@ -1205,5 +1214,110 @@ object Relay {
         while ((x and m) == 0 && ex > 0) { ex--; m = m shr 1 }
         val mn = (x shr (ex + 3)) and 0x0f
         return (sg or (ex shl 4) or mn).inv().toByte()
+    }
+}
+
+// Managed account, explicitly enabled by the owner in Android calling settings.
+class LumoPhoneService : ConnectionService() {
+    companion object {
+        private var current: Line? = null
+        private fun handle(ctx: Context) = PhoneAccountHandle(android.content.ComponentName(ctx,LumoPhoneService::class.java),"lumo")
+        fun configure(ctx: Context) {
+            runCatching {
+                val manager = ctx.getSystemService(TelecomManager::class.java)
+                manager.registerPhoneAccount(PhoneAccount.builder(handle(ctx),"Люмо")
+                    .setCapabilities(PhoneAccount.CAPABILITY_CALL_PROVIDER)
+                    .setSupportedUriSchemes(listOf("tel")).build())
+                ctx.startActivity(android.content.Intent("android.telecom.action.CHANGE_PHONE_ACCOUNTS")
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { AppModel.say("Проверьте поддержку аккаунтов вызовов в настройках приложения «Телефон»") }
+        }
+        fun owns(id: String?) = id != null && current?.id == id
+        fun connected(id: String?) { if (owns(id)) current?.setActive() }
+        fun finish(id: String?) { if (owns(id)) current?.close(DisconnectCause.REMOTE) }
+        fun ring(ctx: Context, peer: String, id: String): Boolean {
+            val number = PhoneStore.matched.singleOrNull { it.id == peer }?.phone?.let { PhoneStore.normalize(it) } ?: return false
+            if (current != null || !Calls.has(android.Manifest.permission.RECORD_AUDIO)) return false
+            return runCatching {
+                val manager = ctx.getSystemService(TelecomManager::class.java)
+                val account = handle(ctx)
+                if (manager.getPhoneAccount(account)?.isEnabled != true) return false
+                manager.addNewIncomingCall(account,android.os.Bundle().apply {
+                    putParcelable(TelecomManager.EXTRA_INCOMING_CALL_ADDRESS,android.net.Uri.fromParts("tel","+$number",null))
+                    putString("lumo_id",id)
+                })
+                true
+            }.getOrDefault(false)
+        }
+    }
+
+    private class Line(var id: String? = null) : Connection() {
+        init { setAudioModeIsVoip(true); setConnectionCapabilities(CAPABILITY_MUTE) }
+        fun close(reason: Int) {
+            if (current !== this) return
+            current = null
+            setDisconnected(DisconnectCause(reason))
+            destroy()
+        }
+        override fun onDisconnect() {
+            if (current !== this) return
+            val end = id != null && Calls.systemId() == id
+            close(DisconnectCause.LOCAL)
+            if (end) Calls.endTapped()
+        }
+        override fun onAbort() = onDisconnect()
+        override fun onReject() = onDisconnect()
+        override fun onAnswer() { if (current === this && owns(id)) Calls.answer() }
+        override fun onAnswer(videoState: Int) = onAnswer()
+        override fun onCallAudioStateChanged(state: CallAudioState) {
+            if (current === this && owns(id) && Calls.muted != state.isMuted) Calls.toggleMute()
+        }
+    }
+    private fun failed() = Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR))
+    override fun onCreateIncomingConnection(manager: PhoneAccountHandle?, request: ConnectionRequest): Connection {
+        val id = request.extras?.getString("lumo_id") ?: return failed()
+        if (request.accountHandle != handle(this) || current != null || Calls.state != Calls.State.Incoming || Calls.systemId()!=id) return failed()
+        return Line(id).apply {
+            current = this
+            setAddress(request.address,TelecomManager.PRESENTATION_ALLOWED)
+            setCallerDisplayName(Calls.peerName,TelecomManager.PRESENTATION_ALLOWED)
+            setRinging()
+        }
+    }
+    override fun onCreateOutgoingConnection(manager: PhoneAccountHandle?, request: ConnectionRequest): Connection {
+        val owner = AppModel.myId ?: return failed()
+        val address = request.address ?: return failed()
+        val phone = PhoneStore.normalize(address.schemeSpecificPart) ?: return failed()
+        fun ready() = AppModel.loggedIn && AppModel.myId == owner && Calls.state == Calls.State.Idle &&
+            !(Extra.hasLock && (Extra.locked || (Extra.lastStop > 0 && System.currentTimeMillis()-Extra.lastStop > 60_000)))
+        if (current != null || !ready() || request.accountHandle != handle(this) || address.scheme != "tel" ||
+            !address.schemeSpecificPart.matches(Regex("""\+?[0-9 ()-]+""")) || !Calls.has(android.Manifest.permission.RECORD_AUDIO)) return failed()
+        val line = Line()
+        current = line
+        line.setAddress(address,TelecomManager.PRESENTATION_ALLOWED)
+        line.setDialing()
+        AppModel.start()
+        AppModel.scope.launch {
+            val started = runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(12000) {
+                    while (AppModel.me == null && current === line && ready()) delay(100)
+                    check(current === line && ready())
+                    val rows = Api.rpc("lm_match_contacts",jsonOf("p_phones" to JSONArray().put(phone))) as JSONArray
+                    val uid = rows.objects().single { PhoneStore.normalize(it.str("phone").orEmpty()) == phone }.str("user_id")!!
+                    fun valid() = current === line && ready() && uid != owner && !AppModel.isBotUser(uid) && AppModel.peerBlockText(uid)==null
+                    check(valid())
+                    fun chat() = AppModel.chats.firstOrNull { it.isPrivate && it.peerId == uid && !it.peerBot }
+                    if (chat()==null) AppModel.openDM(uid)
+                    val target = chat() ?: error("No contact")
+                    check(valid())
+                    line.setCallerDisplayName(target.displayName,TelecomManager.PRESENTATION_ALLOWED)
+                    Calls.startCall(target,VideoProfile.isVideo(request.videoState))
+                    line.id = Calls.systemId()
+                    line.id != null
+                }
+            }.getOrNull()
+            if (started != true) line.close(DisconnectCause.ERROR)
+        }
+        return line
     }
 }

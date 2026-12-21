@@ -2,6 +2,10 @@ package ru.volshebnymir.lumo.ui
 
 import ru.volshebnymir.lumo.core.askPremium
 import ru.volshebnymir.lumo.core.AppModel
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.offset
@@ -149,6 +153,38 @@ object MediaUtil {
     }
 
     /** Сохраняет фото, видео или файл прямо в галерею или «Загрузки», без перехода по ссылке */
+    fun sharePhoto(ctx: Context, url: String) {
+        AppModel.scope.launch {
+            runCatching {
+                val image = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val dir = java.io.File(ctx.cacheDir,"share-photo").apply { mkdirs() }
+                    dir.listFiles()?.filter { it.lastModified() < System.currentTimeMillis()-86400000L }?.forEach { it.delete() }
+                    val src = java.io.File(url)
+                    val target = java.io.File.createTempFile("photo-", ".jpg", dir)
+                    if (src.isFile && src.canonicalPath.startsWith(ctx.cacheDir.canonicalPath + "/")) src.copyTo(target,true)
+                    else {
+                        val req = okhttp3.Request.Builder().url(ru.volshebnymir.lumo.core.Net.px(url) ?: url).build()
+                        ru.volshebnymir.lumo.core.Api.http.newCall(req).execute().use { r ->
+                            check(r.isSuccessful)
+                            target.outputStream().use { out -> requireNotNull(r.body).byteStream().copyTo(out) }
+                        }
+                    }
+                    val info = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeFile(target.path,info)
+                    check(info.outWidth > 0 && info.outHeight > 0)
+                    val mime = info.outMimeType ?: "image/jpeg"
+                    val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
+                    val named = java.io.File(dir,target.nameWithoutExtension+"."+ext)
+                    if (target != named) check(target.renameTo(named))
+                    androidx.core.content.FileProvider.getUriForFile(ctx,ctx.packageName+".files",named) to mime
+                }
+                val intent = android.content.Intent(android.content.Intent.ACTION_SEND).setType(image.second)
+                    .putExtra(android.content.Intent.EXTRA_STREAM,image.first).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                ctx.startActivity(android.content.Intent.createChooser(intent,"Поделиться фото").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { AppModel.say("Не удалось отправить фото") }
+        }
+    }
+
     fun save(ctx: Context, url: String?, kind: String) {
         if (url.isNullOrEmpty()) return
         if (android.os.Build.VERSION.SDK_INT < 29) { open(ctx, url); return }
@@ -545,7 +581,7 @@ fun VoiceFlowBar(inFolders: Boolean = false, excludingChat: String? = null) {
 
 /** Просмотр фото/видео на весь экран — по центру, с масштабом */
 @Composable
-fun MediaViewer(m: Message, onClose: () -> Unit) {
+fun MediaViewer(m: Message, allowExport: Boolean = !ru.volshebnymir.lumo.core.Prot.on(m.chatId) && AppModel.chat(m.chatId)?.isSystemLumo != true, onForward: (() -> Unit)? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
     BackHandler { onClose() }
     var scale by remember { mutableFloatStateOf(1f) }
@@ -556,17 +592,21 @@ fun MediaViewer(m: Message, onClose: () -> Unit) {
         if (m.kind == "video" && src != null) {
             LumoVideoPlayer(ru.volshebnymir.lumo.core.Net.px(src) ?: src, onClose, onSave = { MediaUtil.save(ctx, m.mediaUrl, m.kind) })
         } else {
-            AsyncImage(src, null, Modifier.fillMaxSize().transformable(tr)
+            AsyncImage(src, null, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal=14.dp,vertical=78.dp).clipToBounds().transformable(tr)
                 .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; off = Offset.Zero } else scale = 2.5f }) }
                 .graphicsLayer { scaleX = scale; scaleY = scale; translationX = off.x; translationY = off.y },
                 contentScale = ContentScale.Fit, alignment = Alignment.Center)
         }
         if (m.kind != "video") Row(Modifier.statusBarsPadding().fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             RoundIcon(Icons.Filled.Close, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f)) { onClose() }
-            RoundIcon(Icons.Filled.Download, tint = Color.White, bg = Color.Black.copy(alpha = 0.4f)) { MediaUtil.save(ctx, m.mediaUrl, m.kind) }
+            if (allowExport) RoundIcon(Icons.Filled.Download, tint = Color.White, bg = Color.White.copy(alpha=.16f)) { MediaUtil.save(ctx, m.mediaUrl, m.kind) }
+        }
+        if (m.kind != "video" && allowExport) Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(10.dp),horizontalArrangement=Arrangement.spacedBy(20.dp)) {
+            if (onForward != null) RoundIcon(Icons.Filled.Send,tint=Color.White,bg=Color.White.copy(alpha=.16f)) { onForward() }
+            if (src != null) RoundIcon(Icons.Filled.Share,tint=Color.White,bg=Color.White.copy(alpha=.16f)) { MediaUtil.sharePhoto(ctx,m.mediaUrl ?: src) }
         }
         if (m.kind != "video" && !m.body.isNullOrEmpty()) Text(m.body, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.5f)).padding(18.dp).padding(bottom = 24.dp))
+            maxLines=2, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom=68.dp).fillMaxWidth().background(Color.Black.copy(alpha=.5f)).padding(8.dp))
     }
 }
 

@@ -326,17 +326,29 @@ object AppModel {
             }
             myId?.let { id ->
                 val oc = Realtime.channel("lm-online", presenceKey = id)
-                oc.onPresenceState = { st -> online.clear(); st.keys().forEach { online[it] = true } }
+                val sessions = mutableMapOf<String,MutableSet<String>>()
+                fun refs(data: JSONObject,key:String):Set<String> {
+                    val list = data.optJSONObject(key)?.optJSONArray("metas") ?: return emptySet()
+                    return (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optString("phx_ref")?.takeIf { r -> r.isNotEmpty() } }.toSet()
+                }
+                oc.onPresenceState = { st ->
+                    sessions.clear(); online.clear()
+                    st.keys().forEach { sessions[it]=refs(st,it).toMutableSet(); online[it]=true }
+                }
                 oc.onPresenceDiff = { joins, leaves ->
-                    joins.keys().forEach { online[it] = true }
                     leaves.keys().forEach { k ->
-                        if (!joins.has(k)) {
-                            online.remove(k)
-                            // только что вышел из сети — запоминаем время
-                            profiles[k]?.let { profiles[k] = it.copy(lastSeen = Date()) }
-                            chats.indexOfFirst { it.peerId == k }.takeIf { it >= 0 }?.let { i -> chats[i] = chats[i].copy(peerLastSeen = Date()) }
+                        val lost = refs(leaves,k)
+                        sessions[k]?.removeAll(lost)
+                        if (lost.isEmpty() || sessions[k].isNullOrEmpty()) {
+                            sessions.remove(k)
+                            if (!joins.has(k)) {
+                                online.remove(k)
+                                profiles[k]?.let { profiles[k] = it.copy(lastSeen = Date()) }
+                                chats.indexOfFirst { it.peerId == k }.takeIf { it >= 0 }?.let { i -> chats[i] = chats[i].copy(peerLastSeen = Date()) }
+                            }
                         }
                     }
+                    joins.keys().forEach { sessions.getOrPut(it) { mutableSetOf() }.addAll(refs(joins,it)); online[it] = true }
                 }
                 if (isActive) Realtime.track(oc, jsonOf("at" to System.currentTimeMillis()))
                 onlineChannel = oc

@@ -538,7 +538,33 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
     }
     BackHandler(searching) { closeSearch() }
     var emojiDlg by remember { mutableStateOf(false) }
-    var editMenu by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val chosen = remember(AppModel.myId) { mutableStateListOf<String>() }
+    var confirmRemove by remember { mutableStateOf(false) }
+    fun edit(on:Boolean) {
+        editing=on
+        chosen.clear()
+        onSearching(on)
+    }
+    BackHandler(editing) { edit(false) }
+    if (confirmRemove) LumoAlert(
+        onDismissRequest={confirmRemove=false},
+        title={Text("Удалить выбранные чаты?")},
+        text={Text("Личные переписки удалятся у вас. Вы покинете выбранные группы и каналы. Свои группы и каналы сохранятся.")},
+        confirmButton={androidx.compose.material3.TextButton(onClick={
+            val owner=AppModel.myId
+            val ids=chosen.toList()
+            confirmRemove=false; edit(false)
+            AppModel.scope.launch {
+                for (id in ids) {
+                    if (AppModel.myId != owner) break
+                    val c=AppModel.chat(id) ?: continue
+                    if (c.isPrivate || c.role!="owner") AppModel.deleteChat(id,false)
+                }
+            }
+        }) { Text("Удалить у меня",color=p.danger) }},
+        dismissButton={androidx.compose.material3.TextButton(onClick={confirmRemove=false}){Text("Отмена")}}
+    )
     val scopeL = rememberCoroutineScope()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val pull = remember(threshold, listState) {
@@ -581,14 +607,8 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
         BirthdayBar()
         Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Box {
-                Text("Изм.", color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(22.dp)).background(p.panel2).bouncy { editMenu = true }.padding(horizontal = 16.dp, vertical = 11.dp))
-                LumoMenu(editMenu, { editMenu = false }) {
-                    LumoMenuItem(text = { Text("Новый чат, группа или канал") }, leadingIcon = { Icon(Icons.Filled.EditNote, null) },
-                        onClick = { editMenu = false; AppModel.push(Screen.NewChat) })
-                    LumoMenuItem(text = { Text("Архив историй") }, leadingIcon = { Icon(Icons.Filled.Archive, null) },
-                        onClick = { editMenu = false; Ui.storyArchive = "archive" })
-                }
+                Text(if(editing) "Готово" else "Изм.",color=p.text,fontWeight=FontWeight.SemiBold,fontSize=16.sp,
+                    modifier=Modifier.glassChip(CircleShape).bouncy { edit(!editing) }.padding(horizontal=16.dp,vertical=11.dp))
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.animation.AnimatedVisibility(spread < 0.95f && ru.volshebnymir.lumo.core.RemoteConfig.on("stories"),
@@ -602,6 +622,7 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
                     if (!es.isNullOrEmpty()) StatusEmoji(es, 20.sp) else Icon(Icons.Filled.Star, null, tint = p.a1, modifier = Modifier.size(18.dp))
                 }
             }
+            if (!editing) {
             Row(Modifier.glassChip(CircleShape), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(42.dp).bouncy { Ui.qrMine = true }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.QrCodeScanner, null, tint = p.text, modifier = Modifier.size(20.dp)) }
                 Box(Modifier.size(36.dp).bouncy { toggleStories() }, contentAlignment = Alignment.Center) { Icon(Icons.Filled.AddCircleOutline, null, tint = p.text, modifier = Modifier.size(21.dp)) }
@@ -610,6 +631,7 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
             Box(Modifier.size(44.dp).clip(CircleShape).background(p.a1).bouncy { AppModel.push(Screen.NewChat) }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.Edit, null, tint = Color.White, modifier = Modifier.size(20.dp))
             }
+            } else if (chosen.isNotEmpty()) Text(chosen.size.toString(),color=p.a1)
         }
         if (spread > 0.001f && ru.volshebnymir.lumo.core.RemoteConfig.on("stories")) {
             Box(Modifier.fillMaxWidth().height((112 * spread).dp).clipToBounds()) {
@@ -629,7 +651,7 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
             Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SearchBox(q, { q = it }, Modifier.weight(1f).onFocusChanged {
-                    if (it.hasFocus) { searching = true; onSearching(true) }
+                    if (it.hasFocus) { if(editing) edit(false); searching = true; onSearching(true) }
                 })
                 if (searching) RoundIcon(Icons.Filled.Close) { closeSearch() }
             }
@@ -640,7 +662,9 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for ((k, t) in (listOf("all" to "Все", "private" to "Чаты", "group" to "Группы", "channel" to "Каналы", "unread" to "Непрочитанные").filter { FlowFolders.visible(it.first) } + FlowFolders.items.map { it.id to it.name })) {
                     val n = when (k) { "private" -> unreadOf { it.isPrivate || it.isSystemLumo }; "group" -> unreadOf { it.type == "group" }; "channel" -> unreadOf { it.isChannel }; "unread" -> unreadOf { true }; else -> 0 }
-                    if (Vice.on) VicePill(if (n > 0) "$t  $n" else t, folder == k) { folder = k }
+                    if (editing && k in listOf("private","group","channel","unread")) {
+                        Pill("$t  ×",folder==k) { FlowFolders.setVisible(k,false); if(folder==k) folder="all" }
+                    } else if (Vice.on) VicePill(if (n > 0) "$t  $n" else t, folder == k) { folder = k }
                     else Pill(if (n > 0) "$t  $n" else t, folder == k) { folder = k }
                 }
                 RoundIcon(Icons.Filled.Add,36.dp) { folderEditor = true }
@@ -654,15 +678,31 @@ fun ChatListScreen(bottomPadding: Dp = 8.dp, onSearching: (Boolean) -> Unit = {}
             if (folder == "all") AnnounceCard()
             // нажали «Чаты» на панели — наверх списка
             LaunchedEffect(AppModel.chatsTopTick) { if (AppModel.chatsTopTick > 0) listState.animateScrollToItem(0) }
-            LazyColumn(Modifier.fillMaxSize().nestedScroll(pull), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottomPadding)) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().nestedScroll(pull), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if(editing) 12.dp else bottomPadding)) {
                 if (folder == "all" && Reminders.list.isNotEmpty()) item(key = "reminders") { RemindersBar() }
                 if (folder == "all" && archivedList.isNotEmpty()) item(key = "archive") { ArchiveRow(archivedList) }
                 if (!AppModel.chatsLoaded) items(8) { i -> SkeletonChatRow(i) }
-                items(list.sortedByDescending { it.pinned }, key = { it.id }) { c -> ChatRow(c, Modifier,folder = folder) }
+                items(list.sortedByDescending { it.pinned }, key = { it.id }) { c -> ChatRow(c, Modifier,folder = folder, selection = if(editing) chosen else null) }
                 if (AppModel.chatsLoaded && list.isEmpty()) item {
                     Text(if (folder == "all") "Пока нет чатов.\nНайдите людей через поиск или нажмите карандаш" else "Здесь пусто",
                         color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp))
                 }
+            }
+            if (editing) Row(Modifier.fillMaxWidth().padding(8.dp).glassChip(CircleShape).padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceBetween) {
+                androidx.compose.material3.TextButton(onClick={
+                    val ids=if(chosen.isEmpty()) AppModel.chats.filter { it.unread>0 }.map { it.id } else chosen.toList()
+                    val owner=AppModel.myId
+                    edit(false)
+                    AppModel.scope.launch {
+                        for(id in ids) {
+                            if(AppModel.myId!=owner) break
+                            AppModel.loadMessages(id)
+                            if(AppModel.myId==owner) AppModel.markRead(id)
+                        }
+                    }
+                }){Text(if(chosen.isEmpty()) "Прочитать все" else "Прочитать",fontSize=13.sp)}
+                androidx.compose.material3.TextButton(enabled=chosen.isNotEmpty(),onClick={ chosen.toList().forEach { ChatArchive.set(it,true) }; edit(false) }){Text("В архив",fontSize=13.sp)}
+                androidx.compose.material3.TextButton(enabled=chosen.isNotEmpty(),onClick={confirmRemove=true}){Text("Удалить",fontSize=13.sp)}
             }
         } else {
             VoiceFlowBar()
@@ -702,19 +742,29 @@ private fun openChatRow(id: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all") {
+fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all", selection: MutableList<String>? = null) {
     val p = P
     val scope = rememberCoroutineScope()
     val saved = c.isPrivate && c.peerId == AppModel.myId
     Box(modifier) {
         Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = { openChatRow(c.id) }, onLongClick = { ChatPeekHost.show(c, folder) })
+            Modifier.fillMaxWidth().combinedClickable(onClick = {
+                if (selection == null) openChatRow(c.id)
+                else if (!selection.remove(c.id)) selection.add(c.id)
+            }, onLongClick = { if(selection==null) ChatPeekHost.show(c, folder) })
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (selection!=null) {
+                Box(Modifier.size(23.dp).clip(CircleShape).background(if(c.id in selection) p.a1 else p.line),contentAlignment=Alignment.Center) {
+                    if(c.id in selection) Icon(Icons.Filled.Done,null,tint=Color.White,modifier=Modifier.size(16.dp))
+                    else Box(Modifier.size(20.dp).clip(CircleShape).background(p.bg))
+                }
+                Spacer(Modifier.width(8.dp))
+            }
             if (c.isSystemLumo) LumoSystemAvatar(56.dp)
             else if (saved) Box(Modifier.size(56.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
-            else Avatar(c.displayName, c.displayAvatar, c.displayColor, 56.dp, online = c.isPrivate && AppModel.isOnline(c.peerId), storyUid = if (c.isPrivate) c.peerId else null)
+            else Avatar(c.displayName, c.displayAvatar, c.displayColor, 56.dp, online = c.isPrivate && AppModel.isOnline(c.peerId), storyUid = if (selection == null && c.isPrivate) c.peerId else null)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

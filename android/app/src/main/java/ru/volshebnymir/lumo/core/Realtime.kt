@@ -149,7 +149,7 @@ object Realtime {
             c.joinRef = nextRef()
             val cfg = JSONObject()
                 .put("broadcast", JSONObject().put("self", false).put("ack", false))
-                .put("presence", JSONObject().put("key", c.presenceKey))
+                .put("presence", JSONObject().put("key", c.presenceKey).put("enabled", c.presenceKey.isNotEmpty()))
                 .put("postgres_changes", c.changes)
                 .put("private", false)
             val p = JSONObject().put("config", cfg)

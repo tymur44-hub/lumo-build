@@ -190,6 +190,11 @@ fun CallsHistoryScreen(tab: Boolean = false, bottomPadding: androidx.compose.ui.
             if (Vice.on) Text("ЗВОНКИ", style = viceTitleStyle, fontSize = 32.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
         } else TopBar("Звонки")
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (tab) bottomPadding else 0.dp)) {
+            item {
+                Text("Звонки Люмо в приложении «Телефон»",color=p.a1,modifier=Modifier.fillMaxWidth().bouncy {
+                    ru.volshebnymir.lumo.core.LumoPhoneService.configure(AppModel.ctx)
+                }.padding(16.dp))
+            }
             if (tab) item {
                 Row(Modifier.fillMaxWidth().bouncy { showNew = true }.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.AddIcCall, null, tint = p.a1, modifier = Modifier.size(26.dp))

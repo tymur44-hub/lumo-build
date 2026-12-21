@@ -8,6 +8,7 @@ import android.hardware.SensorManager
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -222,7 +223,7 @@ fun FlowWalletCard(){
     val uid=AppModel.myId.orEmpty()
     val name=AppModel.me?.name.orEmpty()
     val number=remember(uid){runCatching{BigInteger(UUID.fromString(uid).toString().replace("-",""),16).toString(36).uppercase().padStart(25,'0').chunked(5).joinToString("-","LM-")}.getOrDefault("—")}
-    var pose by remember(uid){mutableStateOf(Q.I)}
+    var yaw by remember(uid){mutableFloatStateOf(0f)}
     var tiltX by remember{mutableFloatStateOf(0f)}
     var tiltY by remember{mutableFloatStateOf(0f)}
     var dragging by remember{mutableStateOf(false)}
@@ -238,12 +239,30 @@ fun FlowWalletCard(){
         sensor?.let{manager.registerListener(listener,it,33333)}
         onDispose{manager.unregisterListener(listener);job?.cancel()}
     }
-    val q=if(dragging)pose else Q.axis(1f,0f,0f,tiltX)*Q.axis(0f,1f,0f,tiltY)*pose
-    val (rx,ry,rz)=q.angles()
+    fun settle(goal:Float) {
+        dragging=false
+        job?.cancel()
+        job=scope.launch {
+            val start=yaw
+            repeat(22) { i ->
+                val t=(i+1)/22f
+                yaw=start+(goal-start)*(1f-(1-t)*(1-t)*(1-t))
+                delay(16)
+            }
+            yaw=goal%360f
+        }
+    }
+    val ry=yaw+if(dragging) 0f else tiltY*35f
+    val rx=if(dragging) 0f else tiltX*35f
+    val front=cos(ry*PI/180)>=0.0
     Box(Modifier.fillMaxWidth().height(195.dp).pointerInput(uid){
-        detectDragGestures(onDragStart={job?.cancel();dragging=true},onDragCancel={dragging=false;job=scope.launch{delay(700);val start=pose;repeat(28){i->pose=start.lerp(Q.I,(i+1)/28f);delay(16)}}},onDragEnd={dragging=false;job=scope.launch{delay(700);val start=pose;repeat(32){i->val t=(i+1)/32f;pose=start.lerp(Q.I,t*t*(3-2*t));delay(16)}}}){change,d->change.consume();pose=Q.axis(-d.y,d.x,0f,sqrt(d.x*d.x+d.y*d.y)*.014f)*pose}
-    }.graphicsLayer{rotationX=rx;rotationY=ry;rotationZ=rz;cameraDistance=18f*density}.clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF514DE3),Color(0xFF7759E9),Color(0xFF9388FF)))).border(1.dp,Color.White.copy(alpha=.36f),RoundedCornerShape(28.dp)).padding(20.dp)){
-        if(q.front()) {
+        detectHorizontalDragGestures(
+            onDragStart={job?.cancel();dragging=true},
+            onDragCancel={settle(round(yaw/180)*180)},
+            onDragEnd={settle(round(yaw/180)*180)}
+        ){change,dx->change.consume();yaw+=dx*240f/size.width.coerceAtLeast(1)}
+    }.clickable{settle(round(yaw/180)*180+180f)}.graphicsLayer{rotationX=rx;rotationY=ry;cameraDistance=18f*density}.clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF514DE3),Color(0xFF7759E9),Color(0xFF9388FF)))).border(1.dp,Color.White.copy(alpha=.36f),RoundedCornerShape(28.dp)).padding(20.dp)){
+        if(front) {
             Column(Modifier.fillMaxSize()){
                 Row(verticalAlignment=Alignment.CenterVertically){Text("Lumo Wallet",color=Color.White,fontWeight=FontWeight.SemiBold,fontSize=16.sp);Spacer(Modifier.weight(1f));Icon(Icons.Filled.AutoAwesome,null,tint=Color.White)}
                 Spacer(Modifier.weight(1f));Text("Доступно сейчас",color=Color.White.copy(alpha=.75f),fontSize=12.sp)

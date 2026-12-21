@@ -114,7 +114,26 @@ object ProfileStyleKt {
                     rotationZ = 7f * k; val s = 1.01f + 0.04f * k; scaleX = s; scaleY = s
                     transformOrigin = TransformOrigin(0.5f, (centerY / h).coerceIn(0f, 1f))
                 }) {
-                    dots.forEach { d ->
+                    val field = remember(w,h,centerY) {
+                        buildList {
+                            addAll(dots)
+                            val reach = w.value / 2 + 60f
+                            val height = maxOf(centerY.value, h.value - centerY.value) + reach * .14f
+                            var radius = 240f
+                            while (radius <= Math.hypot(reach.toDouble(),height / .82) + 32) {
+                                val count = (radius / 10).toInt()
+                                repeat(count) { i ->
+                                    val angle = i * 2 * Math.PI / count + radius * .013
+                                    val x = cos(angle).toFloat() * radius
+                                    val y = sin(angle).toFloat() * radius * .82f
+                                    if (kotlin.math.abs(x) <= reach && kotlin.math.abs(y) <= height)
+                                        add(Dot(x,y,16f,.21f))
+                                }
+                                radius += 54f
+                            }
+                        }
+                    }
+                    field.forEach { d ->
                         val a = if (useStatus) d.alpha * 0.9f else if (bg == null) d.alpha * 0.6f else d.alpha * 0.8f
                         Box(Modifier.offset(x = w / 2 + d.dx.dp - (d.size / 2).dp, y = centerY + d.dy.dp - (d.size / 2).dp).size(d.size.dp).graphicsLayer { alpha = a },
                             contentAlignment = Alignment.Center) {
