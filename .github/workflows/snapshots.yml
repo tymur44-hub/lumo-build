@@ -105,7 +105,9 @@ jobs:
             xcrun simctl install "$UDID" build/Build/Products/Release-iphonesimulator/Lumo.app
             TAG=$(echo "$DEV" | tr -d ' -' | tr 'A-Z' 'a-z')
             for mode in chat bot; do
-              LAUNCH=$(SIMCTL_CHILD_LUMO_SNAPSHOT=$mode xcrun simctl launch "$UDID" ru.volshebnymir.lumo.native)
+              # Test the chat, not the first-launch permissions sheet. Arguments apply only to this simulator process.
+              START=$(date '+%Y-%m-%d %H:%M:%S')
+              LAUNCH=$(SIMCTL_CHILD_LUMO_SNAPSHOT=$mode xcrun simctl launch "$UDID" ru.volshebnymir.lumo.native -lm_perms_done YES)
               echo "$LAUNCH"
               PID=$(echo "$LAUNCH" | awk '{print $NF}')
               sleep 3
@@ -114,7 +116,7 @@ jobs:
               xcrun simctl io "$UDID" screenshot "shots/$TAG-$mode-b.png"
               sleep 4
               xcrun simctl io "$UDID" screenshot "shots/$TAG-$mode.png"
-              xcrun simctl spawn "$UDID" log show --last 2m --style compact --predicate 'process == "Lumo"' 2>&1 | grep -E "LUMODBG|Fatal|fatal|terminat|Crash|crash" | cut -c1-1800 > "shots/$TAG-$mode.log" || true
+              xcrun simctl spawn "$UDID" log show --start "$START" --style compact --predicate 'process == "Lumo"' 2>&1 | grep -E "LUMODBG|Fatal|fatal|terminat|Crash|crash" | cut -c1-1800 > "shots/$TAG-$mode.log" || true
               ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i lumo | head -3 || true
               for f in $(ls -t ~/Library/Logs/DiagnosticReports/*Lumo* 2>/dev/null | head -1); do python3 "$GITHUB_WORKSPACE/scripts/crash.py" "$f" > "shots/$TAG-$mode.crash.txt"; done
               if ! kill -0 "$PID" 2>/dev/null || ! grep -q "chat smoke row rendered: $mode" "shots/$TAG-$mode.log"; then
