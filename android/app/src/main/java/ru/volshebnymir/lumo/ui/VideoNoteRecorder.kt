@@ -226,10 +226,10 @@ fun VideoNoteRecorder(chatId: String, session: NoteSession, replyTo: () -> Int?,
                 }
             }
             Spacer(Modifier.height(28.dp))
-            if (!session.locked) Text("Отпустите — отправить · влево — отмена · вверх — без удержания", color = fg.copy(alpha = 0.8f), fontSize = 14.sp,
+            if (!session.locked) Text("Влево — отмена · вверх — начать запись", color = fg.copy(alpha = 0.8f), fontSize = 14.sp,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = 30.dp))
             else Row(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundIcon(Icons.Filled.Delete, 56.dp, tint = Color.White, bg = Color.White.copy(alpha = 0.18f)) { send = false; recording?.stop() ?: onClose() }
+                RoundIcon(Icons.Filled.Delete, 56.dp, tint = p.danger, bg = Color.White) { send = false; recording?.stop() ?: onClose() }
                 Box(Modifier.size(72.dp).clip(CircleShape).background(p.accent).bouncy {
                     send = true
                     if (sec < 1f) { AppModel.say("Слишком коротко"); return@bouncy }

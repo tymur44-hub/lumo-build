@@ -50,6 +50,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -392,6 +394,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     BackHandler(selecting) { selected.clear() }
 
     Box(Modifier.fillMaxSize().background(p.chatBg)) {
+        Box(Modifier.fillMaxSize().then(if (note == null) Modifier else if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp) else Modifier.alpha(0.055f))) {
         ChatWallBackground(chatId)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.a1.copy(alpha = 0.07f), Color.Transparent, p.a2.copy(alpha = 0.06f)))))
         Column(Modifier.fillMaxSize().then(if (preview) Modifier else Modifier.statusBarsPadding()).imePadding()) {
@@ -421,6 +424,12 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
             PinnedBar(chat, chatId) { scrollTo(it) }
             PaidBar(chat, chatId)
             Box(Modifier.weight(1f)) {
+                val deviceConfig = androidx.compose.ui.platform.LocalViewConfiguration.current
+                val chatConfig = remember(deviceConfig) {
+                    object : androidx.compose.ui.platform.ViewConfiguration by deviceConfig {
+                        override val longPressTimeoutMillis: Long = minOf(deviceConfig.longPressTimeoutMillis, 250L)
+                    }
+                }
                 LazyColumn(Modifier.fillMaxSize().then(if (preview) Modifier.pointerInput(chatId) {
                     detectTapGestures(onTap = { expandPreview() })
                 } else Modifier), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
@@ -432,7 +441,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                                 Box(Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null,
                                     placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f))
                                     .flowMessageDrop(r.m.senderId == AppModel.myId, r.m.id, animateArrival)) {
-                                CompositionLocalProvider(FlowSearchTerm provides (if (searching) searchText else ""), FlowBotCommand provides insertBotCommand) { MessageRow(
+                                CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides chatConfig, FlowSearchTerm provides (if (searching) searchText else ""), FlowBotCommand provides insertBotCommand) { MessageRow(
                                 m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, allowQuickReaction = !preview, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
                                     if (preview) expandPreview()
@@ -603,6 +612,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
             }
         }
 
+        }
         if (showScheduled) ScheduledDialog(chatId) { showScheduled = false }
         var fxPlay by remember { mutableStateOf<String?>(null) }
         var fxSeen by remember { mutableStateOf(0) }
@@ -1422,6 +1432,7 @@ private fun Reactions(m: Message, mine: Boolean, channel:Boolean=false, onLumen:
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MessageMenu(
     m: Message, chat: ChatItem?, onClose: () -> Unit, onReact: (String) -> Unit, onReply: () -> Unit, onCopy: () -> Unit, onEdit: () -> Unit,
@@ -1435,12 +1446,12 @@ private fun MessageMenu(
     LaunchedEffect(Unit) { shown = true }
     // нажатие на пустое место закрывает меню
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(remember { MutableInteractionSource() }, null) { onClose() }, contentAlignment = Alignment.Center) {
-        AnimatedVisibility(shown, enter = scaleIn(initialScale = 0.85f) + fadeIn(), exit = fadeOut()) {
-            Column(Modifier.padding(24.dp).widthIn(max = 340.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        AnimatedVisibility(shown, enter = scaleIn(tween(145), initialScale = 0.92f) + fadeIn(tween(110)), exit = fadeOut()) {
+            Column(Modifier.padding(12.dp).widthIn(max = 352.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 val allowedRx = Lumens.allowed(chat?.id)
                 val rxList = if (allowedRx == null) QUICK else QUICK.filter { it in allowedRx } + allowedRx.filter { it !in QUICK }
-                if (m.id > 0 && !m.deleted && rxList.isNotEmpty()) Row(Modifier.clip(RoundedCornerShape(28.dp)).background(p.panel).horizontalScroll(rememberScrollState()).padding(6.dp)) {
-                    rxList.forEach { e -> Text(e, fontSize = 28.sp, modifier = Modifier.clip(CircleShape).bouncy { onReact(e) }.padding(6.dp)) }
+                if (m.id > 0 && !m.deleted && rxList.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(p.panel).padding(5.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    rxList.forEach { e -> Box(Modifier.size(39.dp).clip(CircleShape).bouncy { onReact(e) }, contentAlignment = Alignment.Center) { AnimatedEmoji(e, 22.dp, tappable = false) } }
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.clip(RoundedCornerShape(18.dp)).background(p.panel2).padding(12.dp).widthIn(max = 300.dp)) {
@@ -1448,14 +1459,14 @@ private fun MessageMenu(
                 }
                 Spacer(Modifier.height(10.dp))
                 // меню как в Telegram: время сверху, значки слева, «Выбрать» отдельно снизу
-                Column(Modifier.widthIn(min = 250.dp, max = 290.dp).clip(RoundedCornerShape(26.dp))
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
                     .background(Brush.linearGradient(listOf(p.panel.copy(alpha = 0.97f), p.panel2.copy(alpha = 0.97f), p.a2.copy(alpha = 0.10f).compositeOver(p.panel))))
                     .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)).padding(vertical = 4.dp)) {
                     @Composable fun item(icon: androidx.compose.ui.graphics.vector.ImageVector, t: String, danger: Boolean = false, f: () -> Unit) {
-                        Row(Modifier.fillMaxWidth().clickable(onClick = f).padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth(0.5f).heightIn(min = 46.dp).clickable(onClick = f).padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(icon, null, tint = if (danger) p.danger else p.text, modifier = Modifier.size(23.dp))
-                            Spacer(Modifier.width(18.dp))
-                            Text(t, color = if (danger) p.danger else p.text, fontSize = 17.sp)
+                            Spacer(Modifier.width(7.dp))
+                            Text(t, color = if (danger) p.danger else p.text, fontSize = 14.sp)
                         }
                     }
                     val read = mine && chat != null && chat.othersReadAt != null && !chat.othersReadAt.before(m.createdAt)
@@ -1466,6 +1477,7 @@ private fun MessageMenu(
                         Text((if (m.editedAt != null) "изм. · " else "") + whenText(m.createdAt), color = p.muted, fontSize = 15.sp)
                     }
                     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(p.line))
+                    FlowRow(Modifier.fillMaxWidth(), maxItemsInEachRow = 2) {
                     val ok = m.id > 0 && !m.deleted
                     if (ok && chat?.canPost != false) item(Icons.AutoMirrored.Filled.Reply, "Ответить", f = onReply)
                     val prot = chat?.isSystemLumo == true || ru.volshebnymir.lumo.core.Prot.on(chat?.id)
@@ -1482,8 +1494,8 @@ private fun MessageMenu(
                     if (!mine && ok) item(Icons.Filled.Flag, "Пожаловаться", f = onReport)
                     if (ok) item(Icons.Filled.DeleteOutline, "Удалить", danger = true, f = onDelete)
                     if (m.id > 0) {
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).height(1.dp).background(p.line))
                         item(Icons.Filled.CheckCircleOutline, "Выбрать", f = onSelect)
+                    }
                     }
                 }
             }
@@ -1743,12 +1755,16 @@ private fun Composer(
             } else {
                 // нажатие — переключить голосовое/кружок; удержание — запись (вверх — без удержания, влево — отмена)
                 // Keep the record control circular and inside the composer, even after a cancelled gesture.
-                Box(Modifier.size(48.dp).clip(CircleShape).background(if (recording) SolidColor(p.danger) else p.accent)
+                val pull by androidx.compose.animation.core.animateFloatAsState(
+                    if (recording) (-dragY / limit).coerceIn(0f, 1f) else 0f, tween(85), label = "lock")
+                val slide by androidx.compose.animation.core.animateFloatAsState(
+                    if (recording) (-dragX / limit).coerceIn(0f, 1f) else 0f, tween(85), label = "cancel")
+                Box(Modifier.size(48.dp)
                     .pointerInput(videoMode) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
                             dragX = 0f; dragY = 0f
-                            val quick = withTimeoutOrNull(220) { waitForUpOrCancellation() != null }
+                            val quick = withTimeoutOrNull(160) { waitForUpOrCancellation() != null }
                             if (quick != null) {
                                 if (quick) {
                                     videoMode = !videoMode
@@ -1789,7 +1805,14 @@ private fun Composer(
                                 }
                             }
                         }
-                    }, contentAlignment = Alignment.Center) {
+                    }.graphicsLayer {
+                        val pulse = if (recording) level * 0.14f else 0f
+                        scaleX = 1f + pulse + slide * 0.13f - pull * 0.06f
+                        scaleY = 1f + pulse + pull * 0.22f
+                        translationY = -limit * pull * 0.55f
+                        translationX = -limit * slide * 0.25f
+                    }.clip(CircleShape).background(if (recording) SolidColor(p.danger) else p.accent),
+                    contentAlignment = Alignment.Center) {
                     androidx.compose.animation.AnimatedContent(videoMode, label = "mode") { v ->
                         Icon(if (v) Icons.Filled.Videocam else Icons.Filled.Mic, null, tint = Color.White)
                     }
