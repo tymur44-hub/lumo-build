@@ -179,6 +179,7 @@ public sealed class MainWindow : Window
         Activated += (_, e) =>
         {
             Store.WindowActive = e.WindowActivationState != WindowActivationState.Deactivated;
+            if (Store.WindowActive) Store.RefreshPresence();
             if (!Store.WindowActive) inactiveAt ??= DateTimeOffset.UtcNow;
             else {
                 if (inactiveAt is { } t && DateTimeOffset.UtcNow - t > TimeSpan.FromMinutes(1) && loggedIn && HasAppLock && !Store.Demo) ShowPinScreen(true);

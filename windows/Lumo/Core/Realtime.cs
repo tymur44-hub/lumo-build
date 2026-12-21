@@ -77,7 +77,7 @@ public static class Realtime
 
     public static void Disconnect()
     {
-        wanted = false;
+        wanted = false; hb?.Cancel();
         cts?.Cancel();
         try { ws?.Abort(); } catch { }
         ws = null; IsOpen = false;
@@ -164,7 +164,7 @@ public static class Realtime
         var cfg = new JsonObject
         {
             ["broadcast"] = new JsonObject { ["self"] = false, ["ack"] = false },
-            ["presence"] = new JsonObject { ["key"] = c.PresenceKey },
+            ["presence"] = new JsonObject { ["key"] = c.PresenceKey, ["enabled"] = c.PresenceKey.Length != 0 },
             ["postgres_changes"] = c.Changes.DeepClone(),
             ["private"] = false,
         };

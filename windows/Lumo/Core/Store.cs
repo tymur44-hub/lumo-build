@@ -76,18 +76,36 @@ public static class Store
         var sch = Realtime.Get("lm-stories");
         sch.OnBroadcast = async (_, _) => { await Task.Delay(350); await LoadStories(); };
         var oc = Realtime.Get("lm-online", presenceKey: id);
-        oc.OnPresenceState = st => { Online.Clear(); foreach (var k in st) Online.Add(k.Key); OnlineChanged?.Invoke(); };
+        var sessions = new Dictionary<string,HashSet<string>>();
+        static HashSet<string> Refs(JsonNode? value) =>
+            (value?["metas"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+                .Select(m => m.Str("phx_ref")).OfType<string>().ToHashSet();
+        oc.OnPresenceState = state =>
+        {
+            sessions.Clear(); Online.Clear();
+            foreach (var (key,value) in state) { sessions[key] = Refs(value); Online.Add(key); }
+            OnlineChanged?.Invoke();
+        };
         oc.OnPresenceDiff = (joins, leaves) =>
         {
-            foreach (var k in joins) Online.Add(k.Key);
-            foreach (var k in leaves)
-                if (!joins.ContainsKey(k.Key))
-                {
-                    Online.Remove(k.Key);
-                    var i = Chats.FindIndex(c => c.PeerId == k.Key);
-                    if (i >= 0) Chats[i] = Chats[i] with { PeerLastSeen = DateTimeOffset.UtcNow };
-                    if (Profiles.TryGetValue(k.Key, out var p)) Profiles[k.Key] = p with { LastSeen = DateTimeOffset.UtcNow };
+            foreach (var (key,value) in leaves)
+            {
+                var gone = Refs(value);
+                if (sessions.TryGetValue(key,out var refs)) {
+                    refs.ExceptWith(gone);
+                    if (gone.Count > 0 && refs.Count > 0) continue;
+                    sessions.Remove(key);
                 }
+                if (joins.ContainsKey(key)) continue;
+                Online.Remove(key);
+                var i = Chats.FindIndex(c => c.PeerId == key);
+                if (i >= 0) Chats[i] = Chats[i] with { PeerLastSeen = DateTimeOffset.UtcNow };
+                if (Profiles.TryGetValue(key,out var p)) Profiles[key] = p with { LastSeen = DateTimeOffset.UtcNow };
+            }
+            foreach (var (key,value) in joins) {
+                if (!sessions.TryGetValue(key,out var refs)) sessions[key] = refs = new HashSet<string>();
+                refs.UnionWith(Refs(value)); Online.Add(key);
+            }
             OnlineChanged?.Invoke();
         };
         Realtime.Track(oc, J.O(("at", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())));
@@ -103,7 +121,9 @@ public static class Store
         while (!t.IsCancellationRequested)
         {
             try { await Task.Delay(45000, t); } catch { return; }
-            if (WindowActive) { Presence(true); _ = TouchSession(); await Lumo.UI.Vice.Refresh(); }
+            if (t.IsCancellationRequested || !Started) return;
+            RefreshPresence();
+            if (WindowActive) { _ = TouchSession(); await Lumo.UI.Vice.Refresh(); }
         }
     }
 
@@ -111,11 +131,21 @@ public static class Store
     {
         loops?.Cancel();
         Lumo.UI.LocationCard.Halt();
+        onlineChannel = null;
         Realtime.Disconnect();
         Started = false; Me = null;
         Chats = new(); Stories = new(); ChatPreview.Clear(); Messages.Clear(); Reactions.Clear(); ReplyCache.Clear(); Profiles.Clear(); Online.Clear(); Typing.Clear();
         HasMore.Clear(); hidden.Clear(); cleared.Clear(); notified.Clear(); typingChannels.Clear(); OpenChatId = null; contacts = null;
         E2E.Forget();
+    }
+
+    public static void RefreshPresence()
+    {
+        if (Demo || !Started || onlineChannel == null || MyId == null) return;
+        Realtime.Ensure();
+        Presence(true);
+        if (!Online.Contains(MyId))
+            Realtime.Track(onlineChannel,J.O(("at",DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())));
     }
 
     public static async void Presence(bool on) { try { await Api.Rpc("lm_presence", J.O(("p_active", on))); } catch { } }
