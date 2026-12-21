@@ -2,6 +2,28 @@ import SwiftUI
 import Combine
 import UIKit
 
+// A single inline attachment cannot collapse at the end of a wrapped line.
+// Reuse four transparent images across the feed. Keep their height below the text baseline.
+private enum ReceiptSlot {
+    private static let images: [UIImage] = (0..<4).map { flags in
+        let clockFont = UIFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .regular)
+        let clock = ("00:00" as NSString).size(withAttributes: [.font: clockFont]).width
+        let editFont = UIFont.systemFont(ofSize: 11)
+        let edit = ("изм." as NSString).size(withAttributes: [.font: editFont]).width
+        let checks: CGFloat = flags & 1 == 0 ? 0 : 19
+        let prefix: CGFloat = flags & 2 == 0 ? 0 : ceil(edit) + 3
+        let width = ceil(clock) + checks + prefix + 7
+        let size = CGSize(width: width, height: 12)
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            ctx.cgContext.clear(CGRect(origin: .zero, size: size))
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    static func image(outgoing: Bool, edited: Bool) -> UIImage {
+        images[(outgoing ? 1 : 0) + (edited ? 2 : 0)]
+    }
+}
+
 private struct ChatSearchTermKey: EnvironmentKey { static let defaultValue = "" }
 extension EnvironmentValues {
     var chatSearchTerm: String {
@@ -823,13 +845,14 @@ struct MessageRow: View {
                             if timeInReacts {
                                 styled.tint(mine ? .white : Theme.a2).fixedSize(horizontal: false, vertical: true)
                             } else if chat?.isChannel != true {
-                                // Nonbreaking figure spaces reserve just the trailing part of the last line.
-                                let slots = (mine ? 9 : 6) + (m.editedAt == nil ? 0 : 4)
-                                let tail = Text(String(repeating: "\u{2007}", count: slots))
-                                    .font(.system(size: 12, design: .monospaced)).foregroundColor(.clear)
-                                (styled + tail).tint(mine ? .white : Theme.a2)
+                                let slot = ReceiptSlot.image(outgoing: mine, edited: m.editedAt != nil)
+                                (styled + Text(Image(uiImage: slot)))
+                                    .tint(mine ? .white : Theme.a2)
                                     .fixedSize(horizontal: false, vertical: true)
-                                    .overlay(alignment: .bottomTrailing) { timeLine(onMedia: false).offset(x: 3) }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        timeLine(onMedia: false).offset(x: 2)
+                                    }
                             } else {
                                 ViewThatFits(in: .horizontal) {
                                     HStack(alignment: .lastTextBaseline, spacing: 7) {
@@ -983,7 +1006,7 @@ struct MessageRow: View {
                 Image(systemName: "eye").font(.system(size: 11))
                 Text(viewsText(v)).font(.system(size: 11.5)).padding(.trailing, 4)
             }
-            Text(Fmt.clock(m.createdAt)).font(.system(size: 11.5))
+            Text(Fmt.clock(m.createdAt)).font(.system(size: 11.5)).monospacedDigit()
             if mine {
                 if m.pending { Image(systemName: "clock").font(.system(size: 10)) }
                 else {

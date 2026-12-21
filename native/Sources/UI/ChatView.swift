@@ -814,6 +814,7 @@ struct ChatView: View {
                         }
                         .rotationEffect(.degrees(180))
                         .scaleEffect(x: -1, y: 1)
+                        .modifier(MessageEdgeMotion(reduced: reducedMotion))
                         .id(f.id)
                         .background(GeometryReader { g in Color.clear.preference(key: ChatRowFrames.self, value: [f.id: g.frame(in: .named("chatViewport"))]) })
                         .onAppear { scrollInfo.appear(f.id, f.message.createdAt) }
@@ -2264,5 +2265,26 @@ private struct ChatScrollEdges: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if #available(iOS 17, *) { content.scrollClipDisabled() }
         else { content }
+    }
+}
+
+// Use the visible portion in points, so even very tall messages reach full opacity.
+// Geometry stays in the rendering pass and does not invalidate the feed while scrolling.
+private struct MessageEdgeMotion: ViewModifier {
+    let reduced: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 17.0, *), !reduced {
+            content.visualEffect { effect, proxy in
+                let h = proxy.size.height
+                let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) ?? CGRect(origin: .zero, size: proxy.size)
+                let depth = min(viewport.maxY, h - viewport.minY)
+                let t = min(CGFloat(1), max(CGFloat(0), depth / min(46, max(1, h))))
+                let ease = t * t * (3 - 2 * t)
+                return effect.opacity(Double(ease))
+                    .scaleEffect(0.975 + 0.025 * ease)
+            }
+        } else {
+            content
+        }
     }
 }
