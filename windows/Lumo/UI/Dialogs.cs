@@ -303,6 +303,56 @@ public static class Dialogs
         await Show(Make(w, links ? "Ссылки" : "Файлы", panel));
     }
 
+    public static async Task ContactBook(MainWindow w)
+    {
+        var query = new TextBox { PlaceholderText = "Имя или @юзернейм", CornerRadius = new CornerRadius(18) };
+        var rows = new ListView { Height = 358, SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true };
+        var content = new StackPanel { Width = 342, Spacing = 12 };
+        content.Children.Add(query);
+        content.Children.Add(rows);
+        var sheet = Make(w, "Контакты", content);
+        rows.Items.Add(new ProgressRing { IsActive = true, Width = 26, Height = 26 });
+        var visible = Show(sheet);
+        try
+        {
+            var ids = await Store.ContactIds(true);
+            await Store.LoadProfiles(ids);
+            if (visible.IsCompleted) return;
+            void Filter()
+            {
+                rows.Items.Clear();
+                var term = query.Text.Trim().TrimStart('@');
+                foreach (var id in ids.Distinct().OrderBy(id => Store.DisplayName(id), StringComparer.CurrentCultureIgnoreCase))
+                {
+                    if (id == Store.MyId || !Store.Profiles.TryGetValue(id, out var person)) continue;
+                    var title = Store.DisplayName(id);
+                    if (!title.Contains(term, StringComparison.CurrentCultureIgnoreCase) && !person.Username.Contains(term, StringComparison.OrdinalIgnoreCase)) continue;
+                    var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Tag = id, Padding = new Thickness(2, 6, 2, 6) };
+                    var avatar = new AvatarView(42);
+                    avatar.Set(title, person.AvatarUrl, person.Color, Store.Online.Contains(id));
+                    row.Children.Add(avatar);
+                    var labels = new StackPanel { Width = 226, VerticalAlignment = VerticalAlignment.Center };
+                    labels.Children.Add(T.Txt(title, 15, bold: true, lines: 1));
+                    labels.Children.Add(T.Txt(Store.Online.Contains(id) ? "в сети" : "@" + person.Username, 12, T.Muted, lines: 1));
+                    row.Children.Add(labels);
+                    rows.Items.Add(row);
+                }
+                if (rows.Items.Count == 0) rows.Items.Add(T.Txt(term.Length > 0 ? "Совпадений нет" : "Нет сохранённых контактов", 14, T.Muted));
+            }
+            query.TextChanged += (_, _) => Filter();
+            rows.ItemClick += async (_, e) =>
+            {
+                if (e.ClickedItem is not FrameworkElement item || item.Tag is not string id) return;
+                sheet.Hide();
+                var cid = await Store.OpenDm(id);
+                if (cid != null) w.OpenChat(cid);
+            };
+            Filter();
+        }
+        catch (Exception ex) { rows.Items.Clear(); rows.Items.Add(T.Txt(ex.Message, 13, T.Danger)); }
+        await visible;
+    }
+
     public static async Task ChatInfo(MainWindow w, ChatItem c)
     {
         var sp = new StackPanel { Spacing = 8, Width = 380, HorizontalAlignment = HorizontalAlignment.Center };
@@ -339,10 +389,13 @@ public static class Dialogs
             };
             Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += tick;
         };
-        sp.Children.Add(avHost); sp.Children.Add(nameRow); sp.Children.Add(stat);
+        var hero = new StackPanel { Spacing = 7 };
+        name.MaxWidth = 290;
+        hero.Children.Add(avHost); hero.Children.Add(nameRow); hero.Children.Add(stat);
+        sp.Children.Add(new Border { Child = hero, Background = T.Panel2, CornerRadius = new CornerRadius(26), Padding = new Thickness(12, 16, 12, 12) });
         av.Set(c.DisplayName, c.DisplayAvatar, c.DisplayColor);
         var details = new StackPanel { Spacing = 10, Margin = new Thickness(0, 12, 0, 0) };
-        sp.Children.Add(details);
+        sp.Children.Add(new Border { Child = details, Background = T.Panel2, CornerRadius = new CornerRadius(20), Padding = new Thickness(16, 2, 16, 12) });
         void Row(string label, string value)
         {
             var r = new StackPanel { Spacing = 1 };
@@ -376,7 +429,28 @@ public static class Dialogs
         details.Children.Add(mute);
         Sheet? sheet = null;
 
-        // действия
+        var quick = new Grid { ColumnSpacing = 6, Margin = new Thickness(0, 6, 0, 0) };
+        hero.Children.Add(quick);
+        void Shortcut(string glyph, string title, Action run)
+        {
+            var column = quick.ColumnDefinitions.Count;
+            quick.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var icon = new StackPanel { Spacing = 4 };
+            icon.Children.Add(T.Icon(glyph, 19, T.A2));
+            icon.Children.Add(T.Txt(title, 12, T.Text));
+            var button = new Button { Content = icon, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(0), Padding = new Thickness(2, 10, 2, 10) };
+            T.Fill(button, T.Panel, T.Selected);
+            button.Click += (_, _) => { sheet?.Hide(); run(); };
+            Grid.SetColumn(button, column);
+            quick.Children.Add(button);
+        }
+        Shortcut("\uE8BD", "Чат", () => w.OpenChat(c.Id));
+        if (c.IsPrivate && c.PeerId != null && c.PeerId != Store.MyId && !c.PeerBot)
+        {
+            Shortcut("\uE717", "Звонок", () => CallHost.I?.Start(c, false));
+            Shortcut("\uE714", "Видео", () => CallHost.I?.Start(c, true));
+        }
+        Shortcut("\uE8A5", "Файлы", () => _ = SharedItems(w, c.Id, false));
         var acts = new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 0) };
         void Act(string text, string glyph, Func<Task> fn, bool danger = false)
         {
@@ -388,7 +462,7 @@ public static class Dialogs
             b.Click += async (_, _) => await fn();
             acts.Children.Add(b);
         }
-        Act("Файлы", "\uE8A5", async () => { sheet?.Hide(); await Task.Delay(200); await SharedItems(w, c.Id, false); });
+        Act(c.Pinned ? "Открепить чат" : "Закрепить чат", "\uE718", async () => { sheet?.Hide(); await Store.SetPinned(c.Id, !c.Pinned); });
         Act("Ссылки", "\uE71B", async () => { sheet?.Hide(); await Task.Delay(200); await SharedItems(w, c.Id, true); });
         if (c.IsPrivate && c.PeerId != null && c.PeerId != Store.MyId)
         {

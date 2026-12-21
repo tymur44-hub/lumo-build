@@ -20,7 +20,7 @@ public sealed class SettingsPage : Grid
     readonly TextBlock pageTitle = T.Txt("", 22, bold: true);
 
     readonly Dictionary<string, Grid> rows = new();
-    readonly AvatarView heroAv = new(76);
+    readonly AvatarView heroAv = new(88);
     readonly TextBlock heroName = T.Txt("", 18, bold: true, lines: 1), heroUser = T.Txt("", 13, T.Muted, lines: 1);
     readonly StackPanel heroNameRow = new() { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
     readonly ContentControl heroEmoji = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -68,7 +68,7 @@ public sealed class SettingsPage : Grid
         heroBtns.Children.Add(Pill("\uE70F", "Изменить", () => Select("profile")));
         heroBtns.Children.Add(Pill("\uED14", "QR-код", () => Select("qr")));
         hero.Children.Add(heroBtns);
-        menu.Children.Add(hero);
+        menu.Children.Add(new Border { Background = T.Panel2, CornerRadius = new CornerRadius(24), Padding = new Thickness(4, 14, 4, 10), Child = hero });
 
         var groups = new List<Item[]>
         {
@@ -141,7 +141,7 @@ public sealed class SettingsPage : Grid
     {
         animating = true;
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        const double dur = 300;
+        const double dur = 205;
         EventHandler<object>? tick = null;
         tick = (_, _) =>
         {
@@ -156,9 +156,9 @@ public sealed class SettingsPage : Grid
     void Fade(UIElement el, bool show, double dx)
     {
         var sb = new Storyboard();
-        var o = new DoubleAnimation { To = show ? 1 : 0, Duration = TimeSpan.FromMilliseconds(show ? 300 : 200), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        var o = new DoubleAnimation { To = show ? 1 : 0, Duration = TimeSpan.FromMilliseconds(show ? 210 : 160), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
         Storyboard.SetTarget(o, el); Storyboard.SetTargetProperty(o, "Opacity"); sb.Children.Add(o);
-        var x = new DoubleAnimation { From = show ? dx : 0, To = show ? 0 : dx, Duration = TimeSpan.FromMilliseconds(300), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+        var x = new DoubleAnimation { From = show ? dx : 0, To = show ? 0 : dx, Duration = TimeSpan.FromMilliseconds(210), EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
         Storyboard.SetTarget(x, el.RenderTransform); Storyboard.SetTargetProperty(x, "X"); sb.Children.Add(x);
         sb.Begin();
     }
@@ -167,13 +167,14 @@ public sealed class SettingsPage : Grid
     {
         if (detailOpen) return;
         detailOpen = true;
-        var total = Math.Max(ActualWidth, 800);
+        Grid.SetColumnSpan(this, 2);
+        var total = Math.Max(shell.ActualWidth, 680);
         menuW = Math.Clamp(menuW, 300, Math.Max(300, total - 380));
-        menuCol.Width = new GridLength(total);
+        menuCol.Width = new GridLength(ActualWidth);
         splitCol.Width = new GridLength(6); detailCol.Width = new GridLength(1, GridUnitType.Star);
         split.Visibility = Visibility.Visible; detail.Visibility = Visibility.Visible;
         Fade(detail, true, 60);
-        AnimateMenu(total, menuW, null);
+        AnimateMenu(ActualWidth, menuW, null);
     }
 
     /// <summary>Esc: сначала закрываем раздел, потом сами настройки</summary>
@@ -185,9 +186,10 @@ public sealed class SettingsPage : Grid
         detailOpen = false; current = null;
         foreach (var r in rows.Values) r.Background = T.Transparent;
         Fade(detail, false, 60);
-        AnimateMenu(menuCol.ActualWidth, ActualWidth, () =>
+        AnimateMenu(menuCol.ActualWidth, shell.ColumnDefinitions[0].ActualWidth, () =>
         {
             if (detailOpen) return;
+            Grid.SetColumnSpan(this, 1);
             menuCol.Width = new GridLength(1, GridUnitType.Star);
             splitCol.Width = new GridLength(0); detailCol.Width = new GridLength(0);
             split.Visibility = Visibility.Collapsed; detail.Visibility = Visibility.Collapsed;

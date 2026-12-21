@@ -39,6 +39,7 @@ public sealed class ShellView : Grid
         left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         left.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
+        left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var head = new Grid { Padding = new Thickness(14, 4, 10, 8) };
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -109,8 +110,7 @@ public sealed class ShellView : Grid
         var newBtn = T.IconButton("\uE710", "Новый чат, группа или канал", () => { });
         newBtn.Click += (_, _) => NewMenu().ShowAt(newBtn);
         tools.Children.Add(newBtn);
-        tools.Children.Add(T.IconButton("\uE717", "Звонки", async () => await CallsSheet.Show(Open)));
-        tools.Children.Add(T.IconButton("\uE713", "Настройки", () => ShowSettings()));
+
         Grid.SetColumn(tools, 2); head.Children.Add(tools);
         left.Children.Add(head);
 
@@ -132,6 +132,25 @@ public sealed class ShellView : Grid
         loading.HorizontalAlignment = HorizontalAlignment.Center; loading.VerticalAlignment = VerticalAlignment.Top;
         listHost.Children.Add(loading);
         Grid.SetRow(listHost, 4); left.Children.Add(listHost);
+        var dock = new Grid { Background = T.Panel2, CornerRadius = new CornerRadius(26), Padding = new Thickness(4), Margin = new Thickness(9, 6, 9, 10) };
+        void TabButton(string label, string glyph, Action action, bool selected = false)
+        {
+            var index = dock.ColumnDefinitions.Count;
+            dock.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var stack = new StackPanel { Spacing = 3 };
+            stack.Children.Add(T.Icon(glyph, 18, selected ? T.A2 : T.Text));
+            stack.Children.Add(T.Txt(label, 11, selected ? T.A2 : T.Muted));
+            var btn = new Button { Content = stack, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(23), BorderThickness = new Thickness(0), Padding = new Thickness(0, 7, 0, 7) };
+            T.Fill(btn, selected ? T.Selected : T.Transparent, T.B(0x14FFFFFF));
+            btn.Click += (_, _) => action();
+            Grid.SetColumn(btn, index);
+            dock.Children.Add(btn);
+        }
+        TabButton("Контакты", "\uE716", () => _ = Dialogs.ContactBook(win));
+        TabButton("Звонки", "\uE717", () => _ = CallsSheet.Show(Open));
+        TabButton("Чаты", "\uE8BD", CloseSearch, true);
+        TabButton("Профиль", "\uE77B", () => ShowSettings());
+        Grid.SetRow(dock, 5); left.Children.Add(dock);
         Children.Add(left);
 
         // ----- правая колонка -----
@@ -310,10 +329,10 @@ public sealed class ShellView : Grid
         if (settings == null)
         {
             settings = new SettingsPage(win, this) { Opacity = 0, RenderTransform = new ScaleTransform { CenterX = 0, CenterY = 0 } };
-            Grid.SetColumnSpan(settings, 2);
+            Grid.SetColumn(settings, 0);
             Children.Add(settings);
             var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
-            var o = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(220), EasingFunction = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut } };
+            var o = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation { To = 1, Duration = TimeSpan.FromMilliseconds(175), EasingFunction = new Microsoft.UI.Xaml.Media.Animation.CubicEase { EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut } };
             Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(o, settings); Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(o, "Opacity");
             sb.Children.Add(o); sb.Begin();
         }
