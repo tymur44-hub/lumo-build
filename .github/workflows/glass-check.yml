@@ -1,0 +1,30 @@
+name: Lumo Web glass
+on:
+  push:
+    paths:
+      - 'web/glass/**'
+      - '.github/workflows/glass-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: web/glass
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL --retry 3 "https://foniukmpiukuwpcdvdhp.supabase.co/functions/v1/lumo?t=$(date +%s)" -o live.js
+          python apply-glass.py live.js new.js
+          node --check new.js
+          pip install playwright reportlab
+          python -u smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: glass-views
+          path: web/glass/*.png
+          if-no-files-found: ignore

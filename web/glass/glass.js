@@ -1,0 +1,306 @@
+// Lumo Web • glass and shared mobile actions, loaded inside the application closure.
+const lmGlass = (() => {
+ const node=(tag,cls='',text)=>{const x=document.createElement(tag);x.className=cls;if(text!=null)x.textContent=text;return x};
+ const button=(label,fn,icon)=>{const b=node('button','gl-action');b.type='button';b.title=label;b.setAttribute('aria-label',label);if(icon)b.innerHTML=ic(icon);if(!b.innerHTML)b.textContent=label;b.onclick=fn;return b};
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ const css=node('style');css.textContent=`
+ :is(#tabs,#chathead #who,#chathead .ib,#composer .ib,#tghead .gb,#lmsrch-close,.lmqrGlass,.lmqrGlassGroup,.lmpf-nav button,.lmsglass,.gl-action,.gl-banner,#cmenu .rx,#cmenu .drop,.gl-picker,.gl-batch){
+ --gl-base:color-mix(in srgb,var(--panel) 64%,transparent);
+ background:radial-gradient(120% 90% at var(--gl-x,14%) 0%,#ffffff32,transparent 58%),linear-gradient(155deg,#ffffff10,transparent 55%,#ffffff14),var(--gl-base)!important;
+ -webkit-backdrop-filter:blur(19px) saturate(170%)!important;backdrop-filter:blur(19px) saturate(170%)!important;
+ box-shadow:inset 0 1px 1px #ffffff76,inset 0 -1px 1px #ffffff29,0 4px 18px #13133b17!important;border:1px solid #ffffff30!important;
+ }
+ .lmqrGlass,.lmqrGlassGroup,.gl-view .gl-action{--gl-base:#14153166!important;color:#fff!important}
+ :is(.gl-action,.gl-pick,.gl-chip,#chathead button,#tabs button,#tghead button,#lmsrch-close,#cmenu button){touch-action:manipulation;cursor:pointer;transition:scale .16s ease}
+ :is(.gl-action,.gl-pick,.gl-chip,#chathead button,#tabs button,#tghead button,#cmenu button):active{scale:.93}
+ #lmsrch-close{position:relative!important;z-index:9;pointer-events:auto!important;flex:0 0 46px;min-height:46px}
+ #side.lmsrch-active #qbox{position:relative;z-index:10;pointer-events:auto}
+ #cmenu{width:min(360px,calc(100vw - 16px));max-height:calc(100dvh - 16px);overflow:auto;border-radius:22px;animation:gl-in .14s ease-out}
+ #cmenu .drop{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%!important;max-height:none!important;position:static!important;border-radius:22px}
+ #cmenu .drop button{white-space:normal!important;text-align:left;min-height:44px;font-size:14px;padding:7px;line-height:1.16;gap:7px}
+ #cmenu .rx{display:flex;flex-wrap:wrap;justify-content:space-evenly;width:100%;margin-bottom:5px}
+ #cmenu .rx button{min-width:0;width:clamp(31px,10vw,40px);padding:0;animation:gl-in .2s ease-out}
+ #cmenu .rx button:hover{scale:1.14}
+ #msgs{mask-image:linear-gradient(transparent,#000 13px,#000 calc(100% - 17px),transparent);padding-block:16px}
+ #vnrec{backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px);background:#10112377!important}
+ #vnrec .vbtns{z-index:3;pointer-events:auto}
+ #sendbtn.rec{translate:0 var(--gl-drag,0px);scale:var(--gl-zoom,1);transition:translate .09s,scale .1s}
+ #recbar:not(.hidden){animation:gl-in .18s ease-out}
+ .gl-view,.gl-sheet{position:fixed;inset:0;z-index:2147483600;background:#08091aef;color:white;display:flex;flex-direction:column;align-items:center;padding:max(12px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));gap:14px;animation:gl-in .19s ease-out}
+ .gl-view>img,.gl-view>iframe{width:100%;min-height:0;flex:1;object-fit:contain;display:block;border:0;border-radius:18px}
+ .gl-view>img{touch-action:pinch-zoom}
+ .gl-view>iframe{background:white}
+ .gl-bar,.gl-batch{display:flex;gap:10px;align-items:center;justify-content:center;width:100%}
+ .gl-bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+ .gl-action{border-radius:24px;min-width:44px;height:44px;padding:0 12px;color:inherit;display:inline-flex;align-items:center;justify-content:center;font:inherit}
+ .gl-action svg{width:21px;height:21px}
+ .gl-sheet{z-index:2147483602;background:#06061573;justify-content:center;padding-inline:8px}
+ .gl-picker{display:flex;flex-direction:column;width:min(460px,100%);height:min(76dvh,670px);border-radius:28px;padding:15px;gap:12px;color:var(--text);--gl-base:color-mix(in srgb,var(--panel) 91%,transparent)!important}
+ .gl-find,.gl-chip,.gl-pick{background:var(--panel2);border:0;color:var(--text);border-radius:22px;display:flex;align-items:center;gap:6px;min-width:0}
+ .gl-find{padding:5px 10px;flex-wrap:wrap;overflow:auto;max-height:128px;flex-shrink:0}
+ .gl-find input{flex:1;min-width:100px;width:100%;border:0;background:none;color:inherit;font:inherit;font-size:16px;padding:8px}
+ .gl-chip{background:var(--act,var(--hover));padding:3px 9px 3px 3px}
+ .gl-chip .av{width:27px!important;height:27px!important;font-size:12px!important}
+ .gl-options{flex:1;overflow:auto;overscroll-behavior:contain}
+ .gl-pick{width:100%;padding:8px;background:transparent;gap:12px;min-height:52px;font:inherit}
+ .gl-pick:hover,.gl-pick[aria-pressed=true]{background:var(--hover)}
+ .gl-pick span,.gl-chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+ .gl-pick:after,#side.gl-edit #list [data-chat]:before{content:'';border:1.5px solid var(--muted);border-radius:100%;width:21px;height:21px;flex:none;margin-left:auto;display:grid;place-items:center}
+ .gl-pick[aria-pressed=true]:after,#side.gl-edit #list [aria-selected=true]:before{content:'✓';background:var(--accent);border-color:transparent;color:white}
+ .gl-send{background:var(--accent);color:white;border:0;padding:13px;border-radius:24px;font-size:16px;font-weight:650;cursor:pointer}
+ .gl-send:disabled,.gl-action:disabled{opacity:.55}
+ .gl-batch{flex-wrap:wrap;gap:5px;border-radius:22px;padding:6px;color:var(--text);font-size:13px}
+ .gl-batch button{padding:0 8px;min-width:0}
+ #side.gl-edit :is(#tabs,#qbox){display:none!important}
+ .lmqrCode{position:relative}
+ .lmqrCode .gl-logo{position:absolute;inset:41%;width:18%;height:18%;border:3px solid white;border-radius:32%;background:var(--gl-logo);animation:gl-pulse 2.4s ease-in-out infinite}
+ .lmqrCode .gl-logo:before{content:'';position:absolute;inset:19% 23% 22% 25%;border:solid white;border-width:0 0 5px 5px;border-radius:0 0 0 45%}
+ @keyframes gl-pulse{50%{scale:.91;rotate:-6deg}}
+ @keyframes gl-in{from{opacity:0;translate:0 9px;scale:.98}}
+ .lmw-card{animation:none!important;transform-origin:center;will-change:transform}
+ .lmw-card.is-reverse>*{transform:rotateY(180deg)}
+ .gl-stack{position:fixed;right:16px;bottom:18px;width:min(340px,90vw);display:grid;gap:8px;z-index:99810;max-height:78dvh;overflow:auto;border-radius:24px}
+ .gl-stack>.gl-action{justify-self:end}
+ .gl-banner{color:var(--text);padding:14px;text-align:left;display:grid;gap:6px;border-radius:22px;animation:gl-in .32s ease;cursor:pointer}
+ .gl-banner span,.gl-banner b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .gl-meter{display:flex;gap:3px;height:26px;align-items:center;justify-content:center}
+ .gl-meter i{width:3px;border-radius:4px;background:currentColor;height:4px;transition:height .09s}
+ @media(prefers-reduced-motion:reduce){.gl-view,.gl-sheet,.gl-banner,.gl-logo,#cmenu,#cmenu button,#recbar{animation:none!important;transition:none!important}}
+ @media(prefers-reduced-transparency:reduce),(forced-colors:active){:is(#tabs,#chathead #who,.gl-action,.gl-picker,.gl-banner,#cmenu .drop,#cmenu .rx){background:var(--panel)!important;color:var(--text)!important;backdrop-filter:none!important}}
+ `;
+ document.head.append(css);
+ // Project reference https://github.com/prabinpebam/liquid-glass-for-web
+ // Refract the edge of a circular lens only, never the glyph or text.
+ if(!reduced.matches&&!matchMedia('(prefers-reduced-transparency: reduce)').matches&&window.chrome&&CSS.supports('backdrop-filter','url(#gl-lens)')){
+  const canvas=node('canvas');canvas.width=canvas.height=64;const ctx=canvas.getContext('2d');
+  if(ctx){
+   const image=ctx.createImageData(64,64);
+   for(let i=0;i<4096;i++){
+    const x=(i%64-31.5)/32,y=(Math.floor(i/64)-31.5)/32,r=Math.hypot(x,y);
+    const k=108*Math.exp(-((r-.85)**2)/.013);
+    image.data.set([128-x*k,128-y*k,128,255],i*4);
+   }
+   ctx.putImageData(image,0,0);
+   const defs=node('div');defs.innerHTML='<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="gl-lens" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB"><feImage href="'+canvas.toDataURL()+'" width="100%" height="100%" preserveAspectRatio="none" result="map"/><feDisplacementMap in="SourceGraphic" in2="map" scale="8" xChannelSelector="R" yChannelSelector="G"/></filter></svg>';document.body.append(defs);
+   css.sheet.insertRule('body :is(#chathead .ib,.lmqrRound,.gl-view .gl-action,#lmsrch-close,.lmscircle){backdrop-filter:blur(10px) saturate(165%) url(#gl-lens)!important}',css.sheet.cssRules.length);
+  }
+ }
+ document.addEventListener('pointermove',e=>{
+  if(reduced.matches||e.pointerType!=='mouse')return;
+  const b=e.target.closest?.('.gl-action,#tabs,#chathead .ib,#tghead .gb,.lmqrGlass');
+  if(b){const r=b.getBoundingClientRect();b.style.setProperty('--gl-x',100*(e.clientX-r.left)/r.width+'%')}
+ },{passive:true});
+ function download(blob,name){
+  const a=node('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ }
+ function contact(name,number,username){
+  const safe=String(name).replace(/[\r\n]/g,' ').replace(/[\\,;]/g,c=>'\\'+c);
+  const fields=['BEGIN:VCARD','VERSION:3.0','FN:'+safe,'N:;'+safe+';;;','TEL;TYPE=CELL:'+number];
+  if(/^[a-z0-9_]+$/i.test(username||''))fields.push('URL:https://lumomess.ru/#@'+username);
+  download(new Blob([fields.concat('END:VCARD','').join('\r\n')],{type:'text/vcard'}),'Lumo.vcf')
+ }
+ async function allowed(c){
+  if(!c||lmWebSystemOfficial(c)||c.protected)return false;
+  if(c.type==='private')return true;
+  try{const r=await sb.from('lm_chats').select('protected').eq('id',c.chat_id).single();return !r.error&&r.data?.protected===false}catch{return false}
+ }
+ function picker(messages,link,src=cur()){
+  if(!link&&(!src||lmWebSystemOfficial(src)||messages.some(m=>m.deleted||m.id<=0)))return;
+  const owner=S.me?.id;if(!owner||$('.gl-sheet'))return;
+  const overlay=node('div','gl-sheet'),box=node('section','gl-picker'),head=node('div','gl-bar'),chips=node('div','gl-find'),q=node('input'),options=node('div','gl-options'),go=node('button','gl-send');
+  box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');
+  q.placeholder='Имя или чат';q.setAttribute('aria-label','Поиск получателей');
+  let busy=false;const picked=new Set(),hide=node('input');hide.type='checkbox';
+  const close=()=>{if(!busy)overlay.remove()};
+  overlay.onclick=e=>{if(e.target===overlay)close()};overlay.dismiss=close;
+  head.append(node('b','',link?'Отправить ссылку':'Кому переслать'),button('Закрыть',close,'x'));
+  const eligible=c=>c&&!lmWebSystemOfficial(c)&&(c.type!=='channel'||['owner','admin'].includes(c.role));
+  const recipient=(c,chip)=>{
+   const id=c.chat_id,name=chatName(c),b=node('button',chip?'gl-chip':'gl-pick');
+   b.innerHTML=chatAv(c,'s');b.append(node('span','',name));b.setAttribute('aria-pressed',String(picked.has(id)));
+   if(chip){b.append('×');b.setAttribute('aria-label','Убрать '+name)}
+   b.onclick=()=>{if(busy)return;if(!picked.delete(id))picked.add(id);q.value='';draw();q.scrollIntoView({block:'nearest'})};return b
+  };
+  function draw(){
+   chips.querySelectorAll('button').forEach(b=>b.remove());
+   const query=q.value.trim().toLowerCase().replace(/^@/,'');options.replaceChildren();
+   for(const id of picked){const c=S.chatMap.get(id);if(c)chips.insertBefore(recipient(c,true),q)}
+   for(const c of S.chats)if(eligible(c)&&[chatName(c),c.peer_username||''].some(s=>s.toLowerCase().includes(query)))options.append(recipient(c,false));
+   if(!options.childElementCount)options.textContent='Ничего не найдено';
+   go.textContent=picked.size?'Отправить · '+picked.size:'Выберите получателей';go.disabled=!picked.size||busy
+  }
+  chips.append(q);q.oninput=draw;box.append(head,chips,options);
+  if(!link){const l=node('label');l.append(hide,' Скрыть автора');box.append(l)}
+  box.append(go);overlay.append(box);document.body.append(overlay);draw();
+  go.onclick=async()=>{
+   if(busy||!picked.size||S.me?.id!==owner)return;
+   busy=true;go.disabled=true;go.textContent='Отправляем…';
+   try{
+    if(!link&&!await allowed(src))throw Error('Пересылка недоступна');
+    const rows=link?[{kind:'text',body:link}]:messages.map(m=>({kind:m.kind,body:m.body,media_url:m.media_url,meta:m.meta,forwarded_from:hide.checked?null:m.forwarded_from||(src.type==='channel'?src.title:profName(m.sender_id))}));
+    for(const id of picked)for(const row of rows){
+     if(S.me?.id!==owner||!eligible(S.chatMap.get(id)))throw Error('Чат недоступен');
+     if(!await insertMsg({...row},id))throw Error('Не всё отправлено. Проверьте переписки')
+    }
+    toast('Отправлено')
+   }catch(e){toast(e.message)}finally{busy=false;close()}
+  }
+ }
+ function view(url,m,web=false,source=cur()){
+  const wrap=node('section','gl-view'),bar=node('div','gl-bar'),foot=node('div','gl-bar'),content=node(web?'iframe':'img');
+  const close=()=>wrap.remove();wrap.dismiss=close;wrap.setAttribute('role','dialog');wrap.setAttribute('aria-modal','true');
+  bar.append(button('Закрыть',close,'x'),node('b','',web?new URL(url).hostname:'Фото'));
+  wrap.append(bar,content,foot);document.body.append(wrap);wrap.onclick=e=>{if(e.target===wrap)close()};
+  if(web){
+   content.setAttribute('sandbox','allow-forms allow-scripts allow-popups');content.referrerPolicy='no-referrer';content.title='Веб-страница';
+   const external=button('Открыть в браузере',()=>window.open(url,'_blank','noopener,noreferrer'));
+   external.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="10"/><path d="M17 7l-3.5 6.5L7 17l3.5-6.5Z"/></svg>';
+   foot.append(button('Обновить',()=>{content.src=url},'refresh'),button('Отправить ссылку в Люмо',()=>picker([],url),'fwd'),button('Поделиться ссылкой',async()=>{
+    try{if(navigator.share)await navigator.share({url});else{await navigator.clipboard.writeText(url);toast('Ссылка скопирована')}}catch(e){if(e.name!=='AbortError')toast('Не удалось поделиться')}
+   },'share'),external);
+   bar.append(button('Скопировать ссылку',async()=>{try{await navigator.clipboard.writeText(url);toast('Ссылка скопирована')}catch{toast('Копирование недоступно')}},'copy'));
+   wrap.append(node('small','','Если сайт не открылся, нажмите на компас'));content.src=url;return
+  }
+  content.alt='Фото';content.src=url;const owner=S.me?.id;
+  const permission=m?allowed(source):Promise.resolve(!source||!lmWebSystemOfficial(source));
+  permission.then(ok=>{
+   if(!wrap.isConnected||!ok||S.me?.id!==owner)return;
+   let file;
+   async function load(){
+    if(file)return file;
+    const r=await fetch(url);if(!r.ok)throw Error();
+    const blob=await r.blob();const type=blob.type.split(';')[0];
+    if(!/^image\/(png|jpeg|webp|gif|avif|heic)$/i.test(type))throw Error();
+    return file=new File([blob],'Lumo.'+type.split('/')[1].replace('jpeg','jpg'),{type})
+   }
+   const save=async()=>{try{const f=await load();download(f,f.name)}catch{toast('Не удалось сохранить снимок')}};
+   bar.append(button('Сохранить',save,'dl'));
+   if(m&&m.id>0&&!m.deleted)foot.append(button('Переслать в Люмо',()=>picker([m],null,source),'fwd'));
+   foot.append(button('Поделиться фото',async()=>{
+    try{
+     const f=await load();
+     if(navigator.canShare?.({files:[f]}))await navigator.share({files:[f]});
+     else if(window.ClipboardItem&&navigator.clipboard?.write){
+      const cv=node('canvas');cv.width=content.naturalWidth;cv.height=content.naturalHeight;
+      const bitmap=await createImageBitmap(f);cv.getContext('2d').drawImage(bitmap,0,0);bitmap.close();
+      const png=await new Promise(r=>cv.toBlob(r));await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);toast('Фото скопировано')
+     }else await save()
+    }catch(e){if(e.name!=='AbortError')toast('Не удалось поделиться. Попробуйте сохранить фото')}
+   },'share'))
+  })
+ }
+ document.addEventListener('keydown',e=>{const d=$('.gl-sheet')||$('.gl-view');if(d&&e.key==='Escape'){e.stopImmediatePropagation();d.dismiss()}},true);
+ function browser(url){try{const u=new URL(url);if(/^https?:$/.test(u.protocol)&&!u.username&&!u.password)view(u.href,null,true)}catch{toast('Неверная ссылка')}}
+ document.addEventListener('click',e=>{
+  const a=e.target.closest?.('#mw .txt a[href],#mw .cap a[href]');
+  if(!a||e.defaultPrevented||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button||S.sel||a.download||!/^https?:$/.test(a.protocol)||a.origin===location.origin||/(^|\.)yoomoney\.ru$/i.test(a.hostname))return;
+  e.preventDefault();e.stopImmediatePropagation();browser(a.href)
+ },true);
+ function rotate(card,jewel){
+  let start,angle=0,frame,skip=false;
+  const draw=a=>{
+   angle=a;const back=Math.cos(a*Math.PI/180)<0;
+   card.classList.toggle('is-reverse',back);card.setAttribute('aria-pressed',String(back));jewel.hidden=back;
+   const tr='perspective(950px) rotateY('+a+'deg)';card.style.transform=tr;
+   if(!back){jewel.style.transformOrigin=(card.clientWidth/2-jewel.offsetLeft)+'px center';jewel.style.transform=tr}
+  };
+  function settle(goal){
+   cancelAnimationFrame(frame);const t=performance.now(),from=angle;
+   function step(now){const f=reduced.matches?1:Math.min(1,Math.max(0,(now-t)/375));draw(goal+(from-goal)*(1-f)**3);if(f<1)frame=requestAnimationFrame(step);else draw(goal%360)}
+   frame=requestAnimationFrame(step)
+  }
+  card.onpointerdown=e=>{if(!e.isPrimary||e.button)return;cancelAnimationFrame(frame);skip=false;start={x:e.clientX,a:angle,id:e.pointerId};card.setPointerCapture?.(e.pointerId)};
+  card.onpointermove=e=>{if(start?.id!==e.pointerId)return;const dx=e.clientX-start.x;if(Math.abs(dx)>6)skip=true;if(skip)draw(start.a+dx*245/card.clientWidth)};
+  card.onpointerup=card.onpointercancel=card.onlostpointercapture=e=>{if(start?.id!==e.pointerId)return;start=null;if(skip||e.type!=='pointerup')settle(Math.round(angle/180)*180)};
+  card.onclick=e=>{if(!skip||!e.detail)settle(Math.round(angle/180)*180+180);skip=false};
+ }
+ function edit(){
+  if(S.tab!=='chats'||!S.me)return;
+  const side=$('#side'),list=$('#list'),owner=S.me.id,chosen=new Set(),bar=node('div','gl-batch');
+  if(side.classList.contains('gl-edit'))return;
+  const events=new AbortController(),signal=events.signal;
+  let busy=false;
+  const done=()=>{events.abort();observer.disconnect();bar.remove();side.classList.remove('gl-edit');list.querySelectorAll('[aria-selected]').forEach(x=>x.removeAttribute('aria-selected'))};
+  function render(){
+   if(S.me?.id!==owner||S.tab!=='chats')return done();
+   for(const r of list.querySelectorAll('[data-chat]'))r.setAttribute('aria-selected',String(chosen.has(r.dataset.chat)));
+   bar.replaceChildren(button('Готово',done),node('b','',String(chosen.size)));
+   for(const label of ['Прочитать',S.folder==='archive'?'Вернуть':'В архив','Удалить']){
+    const b=button(label,()=>{
+     if(label==='Удалить')confirmBox('Удалить выбранные личные чаты у себя и покинуть выбранные группы и каналы? Созданные вами группы и каналы останутся.','Удалить',()=>apply(label));
+     else apply(label)
+    });
+    b.disabled=busy||!chosen.size;bar.append(b)
+   }
+  }
+  async function apply(action){
+   if(busy||signal.aborted||S.me?.id!==owner)return;busy=true;render();
+   try{
+    if(action==='В архив'||action==='Вернуть'){
+     const key='lm_web_org_v1:'+owner,o=JSON.parse(localStorage.getItem(key)||'{}'),ids=new Set(o.archived||[]);
+     for(const id of chosen)action==='В архив'?ids.add(id):ids.delete(id);
+     o.archived=[...ids];localStorage.setItem(key,JSON.stringify(o))
+    }else for(const id of chosen){
+     if(S.me?.id!==owner||signal.aborted)return;
+     const c=S.chatMap.get(id);if(!c||lmWebSystemOfficial(c))continue;
+     if(action==='Прочитать'){
+      if(!c.last_at||!c.unread)continue;
+      const at=new Date(+new Date(c.last_at)+1).toISOString();
+      const {error}=await sb.from('lm_members').update({last_read_at:at}).eq('chat_id',id).eq('user_id',owner);
+      if(error)throw error;c.unread=0;c.last_read_at=at
+     }else if(c.type==='private'||c.role!=='owner')await delChat(c,false)
+    }
+    if(S.me?.id===owner){renderList();updateTitle()}
+   }catch{toast('Не удалось применить действие ко всем чатам')}finally{done()}
+  }
+  const observer=new MutationObserver(render);observer.observe(list,{childList:true});
+  side.classList.add('gl-edit');list.before(bar);render();
+  window.addEventListener('click',e=>{
+   const row=e.target.closest?.('#list [data-chat]');
+   if(!row){if(!busy&&!bar.contains(e.target)&&!e.target.closest?.('.ov'))done();return}
+   e.stopImmediatePropagation();e.preventDefault();if(busy)return;
+   const id=row.dataset.chat;if(lmWebSystemOfficial(S.chatMap.get(id)))return;
+   if(!chosen.delete(id))chosen.add(id);render()
+  },{capture:true,signal});
+  for(const name of ['pointerdown','touchstart','contextmenu'])window.addEventListener(name,e=>{if(e.target.closest?.('#list [data-chat]'))e.stopImmediatePropagation()},{capture:true,signal});
+  window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!busy)done()},{signal})
+ }
+ let meterStop;
+ function meter(){
+  meterStop?.();meterStop=null;
+  const host=$('#cui .cinfo');if(C.st!=='active'||C.video||C.muted||!host||!C.local)return;
+  try{
+   const ctx=new (window.AudioContext||window.webkitAudioContext)();
+   let timer;meterStop=()=>{clearInterval(timer);ctx.close().catch(()=>{})};
+   const src=ctx.createMediaStreamSource(C.local),an=ctx.createAnalyser();an.fftSize=256;src.connect(an);ctx.resume().catch(()=>{});
+   const data=new Uint8Array(an.frequencyBinCount),bar=node('div','gl-meter');host.append(bar);
+   for(let i=0;i<9;i++)bar.append(node('i'));
+   timer=setInterval(()=>{if(!bar.isConnected||C.st!=='active'||C.muted){meterStop?.();bar.remove();return}
+    an.getByteFrequencyData(data);[...bar.children].forEach((el,i)=>el.style.height=4+data[1+Math.abs(4-i)*2+i%2]/12+'px')
+   },85)
+  }catch{meterStop?.()}
+ }
+ let stack,lastMove=0;
+ function dismiss(b){
+  clearTimeout(b.timer);b.disabled=true;
+  const finish=()=>{b.remove();if(!stack)return;const n=stack.childElementCount-1;if(!n){stack.remove();stack=null}else stack.firstChild.textContent=n>1?'Закрыть все':'Закрыть'};
+  if(!reduced.matches&&b.animate)b.animate([{opacity:1},{opacity:0,translate:'12px 0'}],{duration:280}).finished.then(finish,finish);else finish()
+ }
+ function arm(b){if(!b.timer)b.timer=setTimeout(()=>dismiss(b),10000)}
+ addEventListener('pointermove',()=>{lastMove=Date.now();stack?.querySelectorAll('.gl-banner').forEach(arm)},{passive:true});
+ function notify(title,text,click){
+  if(!stack){stack=node('aside','gl-stack');document.body.append(stack);stack.append(button('Закрыть',()=>stack?.querySelectorAll('.gl-banner').forEach(dismiss)))}
+  const owner=S.me?.id,b=node('button','gl-banner');b.append(node('b','',title),node('span','',text));
+  b.onclick=()=>{dismiss(b);if(owner===S.me?.id)click()};stack.append(b);
+  if(stack.childElementCount>2)stack.firstChild.textContent='Закрыть все';
+  if(Date.now()-lastMove<10000)arm(b);stack.scrollTop=stack.scrollHeight
+ }
+ function resetDrag(){btn.style.removeProperty('--gl-drag');btn.style.removeProperty('--gl-zoom')}
+ function cancel(){
+  clearTimeout(holdT);holdT=null;pressed=false;touchId=null;downXY=null;resetDrag();
+  if(R.on&&!R.locked)stopRec(false)
+ }
+ window.addEventListener('blur',()=>{if(pressed)cancel()});
+ btn.addEventListener('lostpointercapture',e=>{if(e.pointerType!=='touch'&&pressed)cancel()});
+ return {picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
+})();

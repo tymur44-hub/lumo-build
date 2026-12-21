@@ -1,0 +1,48 @@
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+import json
+from io import BytesIO
+s=Path("new.js").read_text().replace("boot().catch(e=>console.error('Lumo boot',e));","""window.test={S,lmGlass,forwardMsg,showMyQr,showUserQr,lightbox,msgMenu,renderList,headStatus,callUI};window.sent=[];insertMsg=async(...args)=>{sent.push(args);return true}; sb={from:()=>({select(){return this},eq(){return this},limit:async()=>({data:[]})})};""")
+with sync_playwright() as pw:
+ b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
+ for w,h in [(375,740),(820,1024),(1366,800)]:
+  p=b.new_page(viewport=dict(width=w,height=h),has_touch=w<900)
+  errors=[]
+  p.on('pageerror',lambda e: errors.append(str(e)[:170]))
+  p.route('**/*',lambda r:r.fulfill(body='<html><head><meta charset="utf-8"></head><body></body></html>',content_type='text/html'))
+  p.goto('https://lumomess.ru')
+  p.add_script_tag(content=s)
+  print(w,errors,p.evaluate("typeof test"))
+  p.evaluate("""()=>{const {S}=test;S.me={id:'me',name:'Александр',username:'alex'};S.tab='chats';S.cur='a';S.chats=['a','b','c'].map((id,i)=>({chat_id:id,type:'private',peer_id:'user'+id,peer_name:['Аника','Инна','Дмитрий'][i],peer_color:1,unread:0}));S.chatMap=new Map(S.chats.map(c=>[c.chat_id,c]));S.chats.forEach(c=>S.profiles.set(c.peer_id,{id:c.peer_id,name:c.peer_name}));S.msgs.set('a',[{id:13,chat_id:'a',kind:'image',sender_id:'usera',body:'Привет!',media_url:'https://example.org/a.jpg'}]); for(const i of ['splash','auth'])document.getElementById(i).remove();document.getElementById('app').classList.remove('hidden');test.renderList();test.forwardMsg(S.msgs.get('a')[0])}""")
+  p.set_default_timeout(3000)
+  p.locator('.gl-pick').first.click();p.locator('.gl-find input').fill('инн');p.locator('.gl-pick').first.click()
+  assert p.locator('.gl-chip').count()==2
+  p.screenshot(path=f'pick{w}.png')
+  p.locator('.gl-chip').first.click();p.locator('.gl-send').click()
+  assert p.evaluate("sent.length===1 && sent[0][1]==='b'")
+  p.evaluate("test.lightbox('https://example.org/a.jpg',false)")
+  p.locator('.gl-view [aria-label="Переслать в Люмо"]').click()
+  p.keyboard.press('Escape');p.keyboard.press('Escape')
+  p.evaluate("test.lmGlass.browser('https://example.org')")
+  p.locator('.gl-view [aria-label="Отправить ссылку в Люмо"]').click()
+  p.locator('.gl-pick').first.click();p.locator('.gl-send').click()
+  assert p.evaluate("sent[1][0].body==='https://example.org/'")
+  p.keyboard.press('Escape')
+  p.evaluate("test.msgMenu(13,300,700)")
+  print(p.locator('#cmenu').bounding_box(),errors)
+  p.keyboard.press('Escape')
+  p.evaluate("test.lmGlass.edit()")
+  p.locator('#list [data-chat]').first.click()
+  assert p.locator('[aria-selected=true]').count()>=1
+  p.locator('.gl-batch button').first.click()
+  p.locator('#q').focus()
+  p.locator('#lmsrch-close').click()
+  assert not p.locator('#lmsrch-close').is_visible()
+  from reportlab.graphics.barcode import qrencoder as q
+  qr=q.QRCode(4,q.QRErrorCorrectLevel.H);qr.addData('https://lumomess.ru/#@ann');qr.make()
+  p.evaluate("""matrix=>{window.qrcode=()=>({addData(){},make(){},getModuleCount:()=>matrix.length,isDark:(r,c)=>matrix[r][c]});test.showUserQr({id:'ann',name:'Анна',username:'ann'})}""",qr.modules)
+  p.wait_for_timeout(650)
+  print('QR',p.locator('.gl-logo').count(),errors)
+  assert p.locator('.gl-logo').count() and not p.locator('.lmqrGlassGroup').count()
+  p.screenshot(path=f'qr{w}.png')
+  p.close()
