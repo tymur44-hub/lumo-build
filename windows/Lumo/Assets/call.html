@@ -20,6 +20,8 @@ html,body{height:100%;background:transparent;color:var(--text);font-family:"Sego
 #av.pulse{animation:pulse 1.8s ease-out infinite}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(124,92,255,.55)}100%{box-shadow:0 0 0 38px rgba(124,92,255,0)}}
 #name{font-size:28px;font-weight:600}
+#speech:not([hidden]){display:flex;align-items:center;justify-content:center;gap:3px;height:20px;margin-top:5px}
+#speech i{display:block;width:3px;height:3px;border-radius:4px;background:var(--a2);transition:height .115s ease-out}
 #status{font-size:15px;color:var(--muted)}
 #call.vid #who{top:24px;left:24px;right:auto;text-align:left;align-items:flex-start;gap:4px;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 #call.vid #av{display:none}
@@ -88,7 +90,7 @@ html,body{height:100%;background:transparent;color:var(--text);font-family:"Sego
   <video id="lv" autoplay playsinline muted></video>
   <button class="b" id="min" title="Свернуть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button>
   <div id="code"></div>
-  <div id="who"><div id="av"></div><div id="name"></div><div id="status"></div></div>
+  <div id="who"><div id="av"></div><div id="name"></div><div id="status"></div><div id="speech" aria-hidden="true" hidden><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
   <div id="gtitle"></div>
   <div id="grid"></div>
   <div id="bar"></div>
@@ -249,8 +251,27 @@ async function makePC(){
 async function code(){ try{ const s=C.pc.localDescription.sdp+'\n'+C.pc.remoteDescription.sdp; const set=new Set(); for(const m of s.matchAll(/a=fingerprint:(\S+) (\S+)/gi)) set.add(m[1].toLowerCase()+' '+m[2].toUpperCase());
   if(set.size<2) return; $('#code').textContent='Звонок зашифрован'; $('#code').style.display='block'; }catch{} }
 
+async function sampleSpeech(id){
+  if(C.st!=='active'||C.callId!==id) return;
+  const el=$('#speech'), pc=C.pc;
+  el.hidden=!pc||C.muted;
+  if(!el.hidden) {
+    let peak=0;
+    try {
+      const stats=await pc.getStats();
+      stats.forEach(s=>{ if(s.type==='media-source' && s.kind==='audio') peak=Math.max(peak,s.audioLevel||0); });
+    } catch {}
+    if(C.st!=='active'||C.callId!==id) return;
+    if(!C.muted && C.pc===pc){
+      const bars=el.children;
+      for(let i=0;i<bars.length-1;i++) bars[i].style.height=bars[i+1].style.height;
+      bars[bars.length-1].style.height=(3+16*Math.min(1,Math.sqrt(peak)*1.65))+'px';
+    }
+  }
+  C.speechTimer=setTimeout(()=>sampleSpeech(id),135);
+}
 function startActive(){
-  if(!C.st||C.t0) return; C.t0=Date.now(); C.st='active'; C.lastPeer=Date.now(); callUI();
+  if(!C.st||C.t0) return; C.t0=Date.now(); C.st='active'; C.lastPeer=Date.now(); callUI(); sampleSpeech(C.callId);
   clearInterval(C.timer); C.timer=setInterval(()=>{ const t=$('#status'); if(t&&C.st==='active'&&!C.reconn) t.textContent=fmtDur((Date.now()-C.t0)/1000); post({op:'state',st:C.st,t:Math.round((Date.now()-C.t0)/1000),name:C.peerName}); },1000);
   clearInterval(C.hb); C.hb=setInterval(()=>{ if(C.st==='active') sig(C.peer,{t:'hb'}); },4000);
   clearInterval(C.watch); C.watch=setInterval(()=>{ if(C.st!=='active') return; if(!C.everUp&&Date.now()-C.t0>30000){ toast('Не удалось соединиться'); hangup(); return; } if(Date.now()-(C.lastPeer||0)>45000){ toast('Связь с собеседником потеряна'); hangup(); } },3000);
@@ -289,6 +310,7 @@ addEventListener('resize',fitVideo);
 function endCall(status,remote=false){
   if(!C.st) return;
   const wasCaller=C.role==='caller', dur=C.t0?Math.round((Date.now()-C.t0)/1000):0, chatId=C.chatId, video=C.video;
+  clearTimeout(C.speechTimer); $('#speech').hidden=true;
   stopRing(); if(C.callId) doneCalls.add(C.callId);
   clearInterval(C.reRing); clearTimeout(C.timeoutT); clearTimeout(C.inT); clearInterval(C.timer); clearInterval(C.hb); clearInterval(C.watch); clearTimeout(C.rT);
   try{ C.pc&&C.pc.getSenders().forEach(x=>{ try{ x.track&&x.track.stop(); }catch{} }); }catch{}
@@ -303,7 +325,7 @@ function endCall(status,remote=false){
 }
 
 // ---------- кнопки ----------
-function toggleMute(){ if(!C.local) return; C.muted=!C.muted; C.local.getAudioTracks().forEach(t=>t.enabled=!C.muted); callUI(); }
+function toggleMute(){ if(!C.local) return; C.muted=!C.muted; if(C.muted){ $('#speech').hidden=true; for(const b of $('#speech').children) b.style.height='3px'; } C.local.getAudioTracks().forEach(t=>t.enabled=!C.muted); callUI(); }
 async function toggleCam(){
   if(!C.local) return;
   const vt=C.local.getVideoTracks()[0];

@@ -48,12 +48,14 @@ public sealed class QrWeb : Grid, IFillPage
                 var me = Store.Me;
                 using var gen = new QRCodeGenerator();
                 using var data = gen.CreateQrCode(Link, QRCodeGenerator.ECCLevel.H);
+                var logoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "logo.png");
                 var svg = new SvgQRCode(data).GetGraphic(10, "#14143A", "#FFFFFF", false);
                 var j = new JsonObject
                 {
                     ["name"] = me?.Name ?? "", ["user"] = me?.Username ?? "", ["link"] = Link.Replace("https://", ""),
                     ["avatar"] = me?.AvatarUrl != null ? Net.Px(me.AvatarUrl) : null,
                     ["initials"] = Fmt.Initials(me?.Name ?? "?"),
+                    ["logo"] = File.Exists(logoPath) ? "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(logoPath)) : null,
                     ["qr"] = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg)),
                     ["style"] = Prefs.Get("qr_style"),
                 };
@@ -85,7 +87,7 @@ body{display:flex;gap:28px;padding:6px 28px 28px;align-items:flex-start;flex-wra
 .av img{width:100%;height:100%;object-fit:cover}
 .nm{font-weight:900;font-size:21px}.un{color:#7276a0;font-size:15px;margin-top:2px}
 .qr{position:relative;width:250px;height:250px;margin:16px auto 6px}.qr img{width:100%;height:100%}
-.logo{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:15px;background:linear-gradient(135deg,#7c5cff,#22c1ff);border:4px solid #fff;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:24px;font-style:italic}
+.logo{position:absolute;left:50%;top:50%;width:40px;height:40px;margin:-20px;overflow:hidden;border-radius:15px;background:linear-gradient(135deg,#7c5cff,#22c1ff);border:4px solid #fff;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:24px;font-style:italic}
 .lk{font-size:12.5px;color:#7276a0;margin-top:6px}
 .drop{position:absolute;top:-30px;right:-26px;width:84px;height:84px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:42px;
  background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.95),rgba(255,255,255,.35) 45%,rgba(255,255,255,.12) 70%);
@@ -137,6 +139,10 @@ document.getElementById('copy').onclick=()=>{post('copy');const t=document.getEl
 function render(d){
  document.getElementById('nm').textContent=d.name;document.getElementById('un').textContent='@'+d.user;document.getElementById('lk').textContent=d.link;
  document.getElementById('qr').src=d.qr;
+ const logo=document.querySelector('.logo');
+ if(d.logo){const img=new Image();img.src=d.logo;logo.replaceChildren(img);}
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+   logo.animate([{transform:'scale(.91)'},{transform:'scale(1)'}],{duration:1100,direction:'alternate',iterations:Infinity,easing:'ease-in-out'});
  const av=document.getElementById('av');av.textContent=d.initials;if(d.avatar){const i=new Image();i.onload=()=>{av.textContent='';av.appendChild(i)};i.src=d.avatar}
  try{if(d.style)st=Object.assign(st,JSON.parse(d.style))}catch(e){}
  setBg(st.bg,true);setEmoji(st.emoji)}

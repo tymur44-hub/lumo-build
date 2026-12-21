@@ -17,7 +17,7 @@ public sealed class BubbleView : Grid
     public string Sig { get; }
     readonly ChatView owner;
     readonly bool mine;
-    readonly StackPanel reacts = new() { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
+    readonly ReactionPanel reacts = new() { Margin = new Thickness(0, 4, 0, 0) };
     readonly CheckMark check = new(11);
     readonly Border? box;
 
@@ -595,10 +595,13 @@ public sealed class BubbleView : Grid
         check.Set(st, fg);
     }
 
+    Dictionary<string,int>? previousCounts;
     public void UpdateReactions()
     {
         reacts.Children.Clear();
         var list = Store.Reactions.GetValueOrDefault(M.Id);
+        var old = previousCounts;
+        previousCounts = new();
         if (list == null || list.Count == 0) { reacts.Visibility = Visibility.Collapsed; return; }
         reacts.Visibility = Visibility.Visible;
         foreach (var g in list.GroupBy(r => r.Emoji))
@@ -619,6 +622,25 @@ public sealed class BubbleView : Grid
             var emoji = g.Key;
             b.Click += async (_, _) => await Store.React(M, emoji);
             reacts.Children.Add(b);
+            previousCounts[emoji] = g.Count();
+            if (old != null && previousCounts[emoji] > old.GetValueOrDefault(emoji))
+            {
+                var scale = new ScaleTransform();
+                b.RenderTransform = scale;
+                b.RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5);
+                var sb = new Microsoft.UI.Xaml.Media.Animation.Storyboard();
+                foreach (var axis in new[] { "ScaleX", "ScaleY" })
+                {
+                    var pulse = new Microsoft.UI.Xaml.Media.Animation.DoubleAnimation {
+                        From = 0.74, To = 1, Duration = TimeSpan.FromMilliseconds(270),
+                        EasingFunction = new Microsoft.UI.Xaml.Media.Animation.BackEase { Amplitude = 0.7, EasingMode = Microsoft.UI.Xaml.Media.Animation.EasingMode.EaseOut }
+                    };
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTarget(pulse, scale);
+                    Microsoft.UI.Xaml.Media.Animation.Storyboard.SetTargetProperty(pulse, axis);
+                    sb.Children.Add(pulse);
+                }
+                sb.Begin();
+            }
         }
     }
 }
@@ -745,3 +767,29 @@ public static class VideoPreview
     }
 }
 
+
+internal sealed class ReactionPanel : Panel
+{
+    protected override Windows.Foundation.Size MeasureOverride(Windows.Foundation.Size available) =>
+        LayoutChips(Math.Min(520, available.Width), false);
+    protected override Windows.Foundation.Size ArrangeOverride(Windows.Foundation.Size size)
+    {
+        LayoutChips(size.Width, true);
+        return size;
+    }
+    Windows.Foundation.Size LayoutChips(double width, bool arrange)
+    {
+        double x = 0, y = 0, line = 0, used = 0;
+        foreach (var child in Children)
+        {
+            if (!arrange) child.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+            var d = child.DesiredSize;
+            if (x > 0 && x + d.Width > width + 0.01) { y += line + 4; x = line = 0; }
+            if (arrange) child.Arrange(new Windows.Foundation.Rect(x, y, d.Width, d.Height));
+            used = Math.Max(used, x + d.Width);
+            line = Math.Max(line, d.Height);
+            x += d.Width + 4;
+        }
+        return new Windows.Foundation.Size(used, y + line);
+    }
+}

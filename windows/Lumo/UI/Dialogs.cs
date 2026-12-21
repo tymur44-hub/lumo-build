@@ -353,7 +353,7 @@ public static class Dialogs
         await visible;
     }
 
-    public static async Task ChatInfo(MainWindow w, ChatItem c)
+    public static async Task ChatInfo(MainWindow w, ChatItem c, ChatView? source = null)
     {
         var sp = new StackPanel { Spacing = 8, Width = 380, HorizontalAlignment = HorizontalAlignment.Center };
         var av = new AvatarView(96) { HorizontalAlignment = HorizontalAlignment.Center };
@@ -462,11 +462,13 @@ public static class Dialogs
             b.Click += async (_, _) => await fn();
             acts.Children.Add(b);
         }
+        if (source != null) Act("Поиск по переписке", "\uE721", async () => { sheet?.Hide(); await Task.Delay(180); await SearchInChat(w, source); });
         Act(c.Pinned ? "Открепить чат" : "Закрепить чат", "\uE718", async () => { sheet?.Hide(); await Store.SetPinned(c.Id, !c.Pinned); });
         Act("Ссылки", "\uE71B", async () => { sheet?.Hide(); await Task.Delay(200); await SharedItems(w, c.Id, true); });
         if (c.IsPrivate && c.PeerId != null && c.PeerId != Store.MyId)
         {
             var peer = c.PeerId;
+            if (!c.PeerBot) Act("Подарить подарок", "\uF133", async () => { sheet?.Hide(); await Task.Delay(180); await Gifts.ShowShop(peer); });
             var contacts = await Store.ContactIds();
             if (!contacts.Contains(peer))
                 Act("Добавить в контакты", "\uE8FA", async () => { try { await Api.InsertQuiet("lm_contacts", J.O(("contact_id", peer))); await Store.ContactIds(true); Store.Say("Добавлено в контакты"); } catch (Exception e2) { Store.Say(e2.Message); } });

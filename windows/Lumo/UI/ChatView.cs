@@ -722,7 +722,7 @@ public sealed class ChatView : Grid
         return fl;
     }
 
-    void ShowInfo() { var c = Store.Chat(ChatId); if (c != null) _ = Dialogs.ChatInfo(win, c); }
+    void ShowInfo() { var c = Store.Chat(ChatId); if (c != null) _ = Dialogs.ChatInfo(win, c, this); }
 
     async Task SaveMedia(Message m)
     {
