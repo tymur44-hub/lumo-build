@@ -394,7 +394,11 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
     BackHandler(selecting) { selected.clear() }
 
     Box(Modifier.fillMaxSize().background(p.chatBg)) {
-        Box(Modifier.fillMaxSize().then(if (note == null) Modifier else if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp) else Modifier.alpha(0.055f))) {
+        Box(Modifier.fillMaxSize().then(when {
+            note != null -> if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.blur(22.dp) else Modifier.alpha(0.055f)
+            menuFor != null && android.os.Build.VERSION.SDK_INT >= 31 -> Modifier.blur(10.dp)
+            else -> Modifier
+        })) {
         ChatWallBackground(chatId)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(p.a1.copy(alpha = 0.07f), Color.Transparent, p.a2.copy(alpha = 0.06f)))))
         Column(Modifier.fillMaxSize().then(if (preview) Modifier else Modifier.statusBarsPadding()).imePadding()) {
@@ -1444,18 +1448,18 @@ private fun MessageMenu(
     val mine = m.senderId == AppModel.myId
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    // нажатие на пустое место закрывает меню
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f)).clickable(remember { MutableInteractionSource() }, null) { onClose() }, contentAlignment = Alignment.Center) {
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 690
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.36f)).systemBarsPadding().clickable(remember { MutableInteractionSource() }, null) { onClose() }, contentAlignment = Alignment.Center) {
         AnimatedVisibility(shown, enter = scaleIn(tween(145), initialScale = 0.92f) + fadeIn(tween(110)), exit = fadeOut()) {
-            Column(Modifier.padding(12.dp).widthIn(max = 352.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.padding(10.dp).widthIn(max = 370.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 val allowedRx = Lumens.allowed(chat?.id)
                 val rxList = if (allowedRx == null) QUICK else QUICK.filter { it in allowedRx } + allowedRx.filter { it !in QUICK }
                 if (m.id > 0 && !m.deleted && rxList.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(p.panel).padding(5.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    rxList.forEach { e -> Box(Modifier.size(39.dp).clip(CircleShape).bouncy { onReact(e) }, contentAlignment = Alignment.Center) { AnimatedEmoji(e, 22.dp, tappable = false) } }
+                    rxList.forEach { e -> Box(Modifier.size(if (compact) 35.dp else 38.dp).clip(CircleShape).bouncy { onReact(e) }, contentAlignment = Alignment.Center) { AnimatedEmoji(e, 22.dp, tappable = false) } }
                 }
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.clip(RoundedCornerShape(18.dp)).background(p.panel2).padding(12.dp).widthIn(max = 300.dp)) {
-                    Text(m.preview, color = p.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    Text(m.preview, color = p.text, maxLines = if (compact) 1 else 3, overflow = TextOverflow.Ellipsis)
                 }
                 Spacer(Modifier.height(10.dp))
                 // меню как в Telegram: время сверху, значки слева, «Выбрать» отдельно снизу
@@ -1463,7 +1467,7 @@ private fun MessageMenu(
                     .background(Brush.linearGradient(listOf(p.panel.copy(alpha = 0.97f), p.panel2.copy(alpha = 0.97f), p.a2.copy(alpha = 0.10f).compositeOver(p.panel))))
                     .border(0.8.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp)).padding(vertical = 4.dp)) {
                     @Composable fun item(icon: androidx.compose.ui.graphics.vector.ImageVector, t: String, danger: Boolean = false, f: () -> Unit) {
-                        Row(Modifier.fillMaxWidth(0.5f).heightIn(min = 46.dp).clickable(onClick = f).padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth(0.5f).heightIn(min = if (compact) 42.dp else 46.dp).clickable(onClick = f).padding(horizontal = 9.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(icon, null, tint = if (danger) p.danger else p.text, modifier = Modifier.size(23.dp))
                             Spacer(Modifier.width(7.dp))
                             Text(t, color = if (danger) p.danger else p.text, fontSize = 14.sp)
@@ -1519,8 +1523,9 @@ internal fun ForwardPicker(linkOnly: Boolean = false, onClose: () -> Unit, onPic
     var q by remember { mutableStateOf("") }
     val picked = remember { mutableStateListOf<String>() }
     var hide by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(remember { MutableInteractionSource() }, null) { onClose() }, contentAlignment = Alignment.BottomCenter) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(0.8f).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(p.bg)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).imePadding().clickable(remember { MutableInteractionSource() }, null) { onClose() }, contentAlignment = Alignment.BottomCenter) {
+        val short = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+        Column(Modifier.fillMaxWidth().fillMaxHeight(if(short) 1f else .86f).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)).background(p.bg)
             .clickable(remember { MutableInteractionSource() }, null) {}.navigationBarsPadding()) {
             Text(if (picked.isEmpty()) "Переслать в…" else "Выбрано: ${picked.size}", color = p.text, fontWeight = FontWeight.Black, fontSize = 20.sp, modifier = Modifier.padding(18.dp))
             if (picked.isNotEmpty()) {
@@ -1558,7 +1563,7 @@ internal fun ForwardPicker(linkOnly: Boolean = false, onClose: () -> Unit, onPic
                         androidx.compose.material3.Switch(hide, { hide = it })
                     }
                     Box(Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(16.dp)).background(p.accent).bouncy { onPick(picked.toList(), hide) }, contentAlignment = Alignment.Center) {
-                        Text(if (picked.size == 1) "Переслать" else "Переслать в ${picked.size} чата", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                        Text(if(linkOnly) "Отправить ссылку" else if (picked.size == 1) "Переслать" else "Переслать (${picked.size})", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                     }
                 }
             }

@@ -579,7 +579,7 @@ fun VoiceFlowBar(inFolders: Boolean = false, excludingChat: String? = null) {
     }
 }
 
-/** Просмотр фото/видео на весь экран — по центру, с масштабом */
+/** Масштабирование фотографии внутри рамки между панелями */
 @Composable
 fun MediaViewer(m: Message, allowExport: Boolean = !ru.volshebnymir.lumo.core.Prot.on(m.chatId) && AppModel.chat(m.chatId)?.isSystemLumo != true, onForward: (() -> Unit)? = null, onClose: () -> Unit) {
     val ctx = LocalContext.current
@@ -590,7 +590,7 @@ fun MediaViewer(m: Message, allowExport: Boolean = !ru.volshebnymir.lumo.core.Pr
     val src = m.localPath ?: m.mediaUrl
     Box(Modifier.fillMaxSize().background(Color.Black).clickable(enabled = false) {}) {
         if (m.kind == "video" && src != null) {
-            LumoVideoPlayer(ru.volshebnymir.lumo.core.Net.px(src) ?: src, onClose, onSave = { MediaUtil.save(ctx, m.mediaUrl, m.kind) })
+            LumoVideoPlayer(ru.volshebnymir.lumo.core.Net.px(src) ?: src, onClose, onSave = if (allowExport) ({ MediaUtil.save(ctx, m.mediaUrl, m.kind) }) else null)
         } else {
             AsyncImage(src, null, Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal=14.dp,vertical=78.dp).clipToBounds().transformable(tr)
                 .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (scale > 1f) { scale = 1f; off = Offset.Zero } else scale = 2.5f }) }

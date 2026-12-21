@@ -140,7 +140,7 @@ private fun VpCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, size
 
 /** Собственный видеоплеер: перемотка, скорость, ±10 секунд двойным касанием, свайп вниз — закрыть */
 @Composable
-fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
+fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: (() -> Unit)?) {
     val ctx = LocalContext.current
     val player = remember { ru.volshebnymir.lumo.core.LumoPlayer.build(ctx).apply { setMediaItem(MediaItem.fromUri(src)); prepare(); playWhenReady = true } }
 
@@ -301,7 +301,7 @@ fun LumoVideoPlayer(src: String, onClose: () -> Unit, onSave: () -> Unit) {
                             LumoMenuItem(text={Text(if(fill)"Исходные пропорции" else "Заполнить экран")},onClick={fill=!fill;more=false})
                             LumoMenuItem(text={Text(if(loop)"Выключить повтор" else "Повтор видео")},onClick={loop=!loop;player.repeatMode=if(loop)Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF;more=false})
                             LumoMenuItem(text={Text("Заблокировать управление")},onClick={locked=true;visible=false;more=false})
-                            LumoMenuItem(text={Text("Сохранить видео")},onClick={more=false;onSave()})
+                            if (onSave != null) LumoMenuItem(text={Text("Сохранить видео")},onClick={more=false;onSave()})
                         }
                     }
                 }

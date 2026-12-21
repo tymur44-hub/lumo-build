@@ -207,15 +207,6 @@ private fun RecipientRow(id:String,name:String,url:String?,color:Int,selected:St
     }
 }
 
-// Unit quaternion; rotation stays normalized and can be accumulated in all directions.
-private data class Q(val w:Float,val x:Float,val y:Float,val z:Float){
-    operator fun times(b:Q)=Q(w*b.w-x*b.x-y*b.y-z*b.z,w*b.x+x*b.w+y*b.z-z*b.y,w*b.y-x*b.z+y*b.w+z*b.x,w*b.z+x*b.y-y*b.x+z*b.w).norm()
-    fun norm():Q {val n=sqrt(w*w+x*x+y*y+z*z).coerceAtLeast(.0001f);return Q(w/n,x/n,y/n,z/n)}
-    fun lerp(b:Q,t:Float):Q {val dot=w*b.w+x*b.x+y*b.y+z*b.z;val sign=if(dot<0)-1 else 1;return Q(w+(b.w*sign-w)*t,x+(b.x*sign-x)*t,y+(b.y*sign-y)*t,z+(b.z*sign-z)*t).norm()}
-    fun angles():Triple<Float,Float,Float> {val k=180f/PI.toFloat();return Triple(atan2(2*(w*x+y*z),1-2*(x*x+y*y))*k,asin((2*(w*y-z*x)).coerceIn(-1f,1f))*k,atan2(2*(w*z+x*y),1-2*(y*y+z*z))*k)}
-    fun front()=1-2*(x*x+y*y)>=0
-    companion object {val I=Q(1f,0f,0f,0f);fun axis(x:Float,y:Float,z:Float,a:Float):Q{val n=sqrt(x*x+y*y+z*z);if(n<.0001f)return I;val s=sin(a/2)/n;return Q(cos(a/2),x*s,y*s,z*s)}}
-}
 @Composable
 fun FlowWalletCard(){
     val ctx=LocalContext.current

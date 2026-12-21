@@ -353,6 +353,25 @@ fun PersonScreen(userId: String) {
                                             .onFailure { AppModel.say("Телефонные звонки недоступны") }
                                     })
                                 LumoMenuItem(
+                                    text = { Text("Сохранить контакт и ссылку Люмо") },
+                                    leadingIcon = { Icon(Icons.Filled.PersonAdd,null) },
+                                    onClick = {
+                                        phoneMenu = false
+                                        val site = android.content.ContentValues().apply {
+                                            put(android.provider.ContactsContract.Data.MIMETYPE, android.provider.ContactsContract.CommonDataKinds.Website.CONTENT_ITEM_TYPE)
+                                            put(android.provider.ContactsContract.CommonDataKinds.Website.URL, "lumo://profile/$userId")
+                                            put(android.provider.ContactsContract.CommonDataKinds.Website.TYPE, android.provider.ContactsContract.CommonDataKinds.Website.TYPE_CUSTOM)
+                                            put(android.provider.ContactsContract.CommonDataKinds.Website.LABEL, "Люмо")
+                                        }
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_INSERT_OR_EDIT).apply {
+                                            type = android.provider.ContactsContract.Contacts.CONTENT_ITEM_TYPE
+                                            putExtra(android.provider.ContactsContract.Intents.Insert.NAME, AppModel.displayName(userId))
+                                            putExtra(android.provider.ContactsContract.Intents.Insert.PHONE, number)
+                                            putParcelableArrayListExtra(android.provider.ContactsContract.Intents.Insert.DATA, arrayListOf(site))
+                                        }
+                                        runCatching { ctx.startActivity(intent) }.onFailure { AppModel.say("Не удалось открыть контакты") }
+                                    })
+                                LumoMenuItem(
                                     text = { Text("Копировать номер") },
                                     leadingIcon = { Icon(Icons.Filled.ContentCopy, null) },
                                     onClick = { phoneMenu = false; copy(ctx, number) })

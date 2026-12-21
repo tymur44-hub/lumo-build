@@ -1288,7 +1288,7 @@ class LumoPhoneService : ConnectionService() {
         val owner = AppModel.myId ?: return failed()
         val address = request.address ?: return failed()
         val phone = PhoneStore.normalize(address.schemeSpecificPart) ?: return failed()
-        fun ready() = AppModel.loggedIn && AppModel.myId == owner && Calls.state == Calls.State.Idle &&
+        fun ready() = AppModel.loggedIn && AppModel.myBan == null && AppModel.myId == owner && Calls.state == Calls.State.Idle &&
             !(Extra.hasLock && (Extra.locked || (Extra.lastStop > 0 && System.currentTimeMillis()-Extra.lastStop > 60_000)))
         if (current != null || !ready() || request.accountHandle != handle(this) || address.scheme != "tel" ||
             !address.schemeSpecificPart.matches(Regex("""\+?[0-9 ()-]+""")) || !Calls.has(android.Manifest.permission.RECORD_AUDIO)) return failed()
