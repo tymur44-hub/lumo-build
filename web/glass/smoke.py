@@ -41,6 +41,7 @@ with sync_playwright() as pw:
   assert not p.locator('#lmsrch-close').is_visible()
   p.evaluate("""()=>{const {S}=test;S.cur='news';S.chatMap.set('news',{chat_id:'news',type:'channel',title:'Казань',username:'city',is_public:true});const m={id:88,chat_id:'news',kind:'text',sender_id:'u',body:'Зима',meta:{},created_at:new Date().toISOString()};m.meta.album='trip';m.kind='image';m.media_url='https://example.org/a.jpg';S.msgs.set('news',[{...m,id:87,body:null},m]);document.querySelector('#mw').innerHTML=test.msgHtml(m);document.querySelector('.gl-post').click()}""")
   p.locator('.gl-grid').wait_for()
+  assert p.locator('.gl-bar [aria-label="Поделиться ссылкой"] svg path').count()==1
   assert p.locator('.gl-send').inner_text()=='Скопировать ссылку'
   assert p.locator('.gl-grid').get_by_text('Репост в истории').count()==1 and p.locator('.gl-grid').get_by_text('Избранное').count()==1
   p.locator('.gl-grid .gl-pick[aria-pressed]').nth(0).click()
@@ -63,5 +64,6 @@ with sync_playwright() as pw:
   print('QR',p.locator('.gl-logo').count(),errors)
   assert p.locator('.gl-logo').count() and not p.locator('.lmqrGlassGroup').count()
   p.screenshot(path=f'qr{w}.png')
+  assert p.locator('[aria-label="Поделиться QR-кодом"] svg path').count()==1
   assert not errors,errors
   p.close()

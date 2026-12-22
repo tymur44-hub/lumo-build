@@ -1,5 +1,7 @@
 // Lumo Web • glass and shared mobile actions, loaded inside the application closure.
 const lmGlass = (() => {
+ P.share ||= '<path d="M12 15V2m-4 4 4-4 4 4M8 10H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2"/>';
+ P.refresh ||= '<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/>';
  const node=(tag,cls='',text)=>{const x=document.createElement(tag);x.className=cls;if(text!=null)x.textContent=text;return x};
  const button=(label,fn,icon)=>{const b=node('button','gl-action');b.type='button';b.title=label;b.setAttribute('aria-label',label);if(icon)b.innerHTML=ic(icon);if(!b.innerHTML)b.textContent=label;b.onclick=fn;return b};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -60,7 +62,23 @@ const lmGlass = (() => {
  .gl-grid .gl-pick{position:relative;flex-direction:column;padding:2px;gap:6px;min-height:0;border-radius:15px;transition:transform .16s}
  .gl-grid .gl-pick span:last-child{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;font-size:12px;line-height:14px}
  .gl-grid .av,.gl-story-icon{height:clamp(43px,13vw,60px)!important;width:clamp(43px,13vw,60px)!important;border-radius:50%;display:grid;place-items:center}
- .gl-story-icon{background:linear-gradient(145deg,#11b68b,#2b98ef);color:white;font-size:28px}
+ .gl-story-icon{background:linear-gradient(145deg,#65caff,#1982ee);color:white;font-size:28px}
+ .gl-repost{background:linear-gradient(145deg,#00cb94,#2697cd)}
+ .gl-grid .gl-pick{padding-inline:0}
+ .gl-grid .gl-pick span:last-child{font-size:clamp(10px,2.95vw,12px);letter-spacing:-.22px}
+ .gl-bottom .gl-bar{position:relative}
+ .gl-bottom .gl-bar b{font-size:17px}
+ .gl-bottom .gl-bar small{display:block;color:var(--muted);font-size:12px;margin-top:3px;font-weight:450;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .gl-bottom .gl-picker{gap:10px}
+ .gl-bottom .gl-find{border-radius:24px;padding:4px 10px}
+ .gl-bottom .gl-find input{min-width:72px}
+ .gl-bottom .gl-find .gl-chip{max-width:145px}
+ .gl-grid .gl-pick[aria-pressed=true]{background:none;color:var(--a1)}
+ .gl-grid .gl-pick span:last-child{padding-block:1px}
+ .gl-grid .gl-pick:not([aria-pressed]) span{white-space:normal;overflow-wrap:normal}
+ .gl-grid .gl-pick:not([aria-pressed]) .gl-story-icon{font-size:24px}
+ #toast{z-index:2147483605!important;pointer-events:none}
+
  .gl-grid .gl-pick:after{display:none}
  .gl-grid .gl-pick[aria-pressed=true]:after{display:grid;position:absolute;top:clamp(28px,9vw,42px);right:6%;border:2px solid var(--panel);width:18px;height:18px}
  .gl-grid .gl-pick[aria-pressed=true] .av{outline:2px solid var(--accent);outline-offset:2px}
@@ -217,7 +235,7 @@ const lmGlass = (() => {
    let start;box.ontouchstart=e=>{start=e.touches[0].clientY};
    box.ontouchmove=e=>{const dy=e.touches[0].clientY-start;if(dy<-22)expand();if(dy>50&&!options.scrollTop)box.classList.remove('gl-expanded')};
   }
-  const saved=node('button','gl-pick');saved.append(node('b','gl-story-icon','★'),node('span','','Избранное'));
+  const saved=node('button','gl-pick'),bookmark=node('b','gl-story-icon');bookmark.innerHTML='<svg width="23" height="25" viewBox="0 0 24 24" fill="white"><path d="M5 4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v18l-7-5-7 5z"/></svg>';saved.append(bookmark,node('span','','Избранное'));
   saved.onclick=async()=>{
    if(busy)return;busy=true;
    try{
@@ -226,7 +244,7 @@ const lmGlass = (() => {
     ranked.unshift(S.chatMap.get(id));picked.add(id);draw()
    }catch{toast('Не удалось открыть Избранное')}finally{busy=false;go.disabled=!picked.size&&!post}
   };
-  const story=node('button','gl-pick');story.append(node('b','gl-story-icon','↻'),node('span','','Репост в истории'));
+  const story=node('button','gl-pick');story.append(node('b','gl-story-icon gl-repost','⇄'),node('span','','Репост в истории'));
   story.onclick=async()=>{
    if(busy)return;busy=true;
    try{
@@ -250,7 +268,7 @@ const lmGlass = (() => {
    for(const c of ranked)if([chatName(c),c.peer_username||''].some(s=>s.toLowerCase().includes(query)))options.append(recipient(c,false));
    if(!options.childElementCount)options.textContent='Ничего не найдено';
    go.textContent=picked.size?'Отправить · '+picked.size:'Выберите получателей';go.disabled=(!picked.size&&!post)||busy;
-   if(post){note.hidden=!picked.size;title.textContent=picked.size?'Выбрано · '+picked.size:'Поделиться';if(!picked.size)go.textContent='Скопировать ссылку'}
+   if(post){note.hidden=!picked.size;q.placeholder='Поиск';title.replaceChildren('Поделиться',node('small','',picked.size?[...picked].map(id=>chatName(S.chatMap.get(id))).join(', '):'Выберите чаты'));if(!picked.size)go.textContent='Скопировать ссылку'}
   }
   chips.append(q);q.oninput=draw;box.append(head,chips,options);
   if(post)box.append(note);else if(!link){const l=node('label');l.append(hide,' Скрыть автора');box.append(l)}
