@@ -37,6 +37,7 @@ final class AppModel: ObservableObject {
     /// открыть чат на сообщении и сразу ответить на него («Ответить позже»)
     @Published var pendingReply: PendingReply?
     /// перейти к сообщению после открытия чата (шкатулка капсул)
+    @Published var storyTarget:StorySource?
     @Published var pendingJump: Int?
     /// Строка сверху, как в Telegram: «Соединение…» / «Обновление…»; nil — всё в порядке
     @Published var netStatus: String?

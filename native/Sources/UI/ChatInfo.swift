@@ -1079,7 +1079,9 @@ struct ForwardView: View {
     @State private var sentParts: [String:Int] = [:]
     @State private var albumIDs: [String:String] = [:]
     @State private var onlySelected = false
-    @State private var repost: UIImage?
+    @EnvironmentObject private var appearance: Appearance
+    @Environment(\.colorScheme) private var scheme
+    @State private var repost: StoryPostDraft?
     @State private var showingStory = false
     @State private var busy = false
     @State private var failure = ""
@@ -1114,20 +1116,43 @@ struct ForwardView: View {
     @MainActor private func prepareStory(_ m: Message) async {
         busy = true
         defer { busy = false }
-        var photo: UIImage?
-        if let raw = postItems(m).first(where: { $0.kind == "image" })?.mediaURL, let url = URL(string:raw) {
-            photo = await ImageCache.shared.load(url)
+        guard let c=model.chat(m.chatId), c.isPublic, c.isChannel, !m.deleted else {return}
+        let items=postItems(m)
+        let media=items.filter { ["video_note","image","video"].contains($0.kind) }
+        var pictures:[UIImage]=[]
+        for row in media.prefix(4) {
+            guard let url=row.mediaURL.flatMap(URL.init(string:)) else {continue}
+            let picture:UIImage?
+            if row.kind == "image" { picture=await ImageCache.shared.load(url) }
+            else { picture=await Media.thumbnail(url.px) }
+            guard let picture else { failure="Не удалось загрузить медиа. Попробуйте ещё раз";return }
+            pictures.append(picture)
         }
-        let card = VStack(spacing:18) {
-            Text(model.chat(m.chatId)?.displayName ?? "Lumo").font(.title2.bold())
-            if let photo { Image(uiImage:photo).resizable().scaledToFit().frame(maxHeight:430) }
-            Text(m.body ?? "Пост в Люмо").font(.body).lineLimit(9)
-        }.padding(24).frame(width:330).foregroundColor(.white).background(.white.opacity(0.18),in:RoundedRectangle(cornerRadius:28))
-            .frame(width:390,height:694).background(LinearGradient(colors:[.indigo,.blue], startPoint:.topLeading,endPoint:.bottomTrailing))
-        let renderer = ImageRenderer(content:card)
-        renderer.scale = 3
-        repost = renderer.uiImage
-        showingStory = repost != nil
+        var avatar:UIImage?
+        if let u=c.displayAvatar.flatMap(URL.init(string:)){avatar=await ImageCache.shared.load(u)}
+        let custom=model.chatWalls[m.chatId]
+        var background:UIImage?
+        if let u=custom?.url.flatMap(URL.init(string:)),let wall=custom {
+            if let im=await ImageCache.shared.load(u) {
+                let bg=Image(uiImage:im).resizable().scaledToFill().frame(width:360,height:640).clipped().blur(radius:wall.blur ? 14:0).overlay(Color.black.opacity(Double(wall.dim)/100))
+                let wr=ImageRenderer(content:bg);wr.scale=3;background=wr.uiImage
+            }
+        } else {
+            let wr=ImageRenderer(content:ChatWallpaper(index:appearance.wall,custom:custom).frame(width:360,height:640).environment(\.colorScheme,scheme))
+            wr.scale=3;background=wr.uiImage
+        }
+        let text=items.compactMap{$0.body}.filter{!$0.isEmpty}.joined(separator:"\n")
+        let card=StoryPostCard(title:c.displayName,avatar:avatar,pictures:pictures,rows:media,bodyText:text,time:Fmt.clock(m.createdAt)).environment(\.colorScheme,scheme)
+        let cr=ImageRenderer(content:card);cr.scale=3
+        guard let im=cr.uiImage,let background else {failure="Не удалось создать предпросмотр";return}
+        let scale=min(1,490/im.size.height)
+        let w=im.size.width*scale,h=im.size.height*scale
+        let fmt=UIGraphicsImageRendererFormat();fmt.scale=3
+        let layer=UIGraphicsImageRenderer(size:CGSize(width:360,height:640),format:fmt).image{ _ in
+            im.draw(in:CGRect(x:(360-w)/2,y:(640-h)/2,width:w,height:h))
+        }
+        repost=StoryPostDraft(layer:layer,wall:background,chat:c.id,message:m.id,width:w/360,height:h/640)
+        showingStory=true
     }
     private func cell(_ c: ChatItem) -> some View {
         let chosen = picked.contains(c.id)
@@ -1156,7 +1181,7 @@ struct ForwardView: View {
                     Text(picked.isEmpty ? "Выберите чаты" : picked.compactMap { model.chat($0)?.displayName }.joined(separator:", "))
                         .font(.caption).foregroundColor(.secondary).lineLimit(1)
                 }.frame(maxWidth:.infinity)
-                ShareLink(item:url) { Image(systemName:"square.and.arrow.up").frame(width:42,height:42).background(.thinMaterial,in:Circle()) }
+                ShareLink(item:url,subject:Text("Публикация в Люмо"),message:Text((model.chat(m.chatId)?.displayName ?? "Канал")+" · Люмо"),preview:SharePreview(Text((model.chat(m.chatId)?.displayName ?? "Канал")+" · Люмо"),image:Image(systemName:"bubble.left.fill"))) { Image(systemName:"square.and.arrow.up").frame(width:42,height:42).background(.thinMaterial,in:Circle()) }
             }
             HStack {
                 Image(systemName:"magnifyingglass")
@@ -1168,7 +1193,7 @@ struct ForwardView: View {
                     if q.isEmpty && !onlySelected && model.chat(m.chatId)?.isPublic == true {
                         Button { Task { await prepareStory(m) } } label: {
                             VStack(spacing:5) {
-                                Image(systemName:"arrow.triangle.2.circlepath").font(.title2).foregroundColor(.white).frame(width:54,height:54).background(Color.teal,in:Circle())
+                                Image(systemName:"arrow.triangle.2.circlepath").font(.title2).foregroundColor(.white).frame(width:54,height:54).background(Theme.accent,in:Circle())
                                 Text("Репост в истории").font(.system(size:11)).frame(height:29)
                             }
                         }
@@ -1190,12 +1215,12 @@ struct ForwardView: View {
                 if picked.isEmpty { UIPasteboard.general.url = url; dismiss(); model.say("Ссылка скопирована") }
                 else { Task { await sendPost(m) } }
             } label: {
-                Text(picked.isEmpty ? "Скопировать ссылку" : "Отправить  \\(picked.count)").bold().foregroundColor(.white)
-                    .frame(maxWidth:.infinity).padding(.vertical,14).background(Color.blue,in:Capsule())
+                Label(picked.isEmpty ? "Скопировать ссылку" : "Отправить  \(picked.count)",systemImage:picked.isEmpty ? "link":"paperplane.fill").font(.headline).foregroundColor(.white)
+                    .frame(maxWidth:.infinity).padding(.vertical,14).background(Theme.accent,in:Capsule()).overlay(Capsule().stroke(.white.opacity(0.28)))
             }
         }.disabled(busy).overlay { if busy { ProgressView() } }.padding(14).interactiveDismissDisabled(busy)
         .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
-        .fullScreenCover(isPresented:$showingStory) { AddStoryView(repost:repost,link:url.absoluteString).environmentObject(model) }
+        .fullScreenCover(isPresented:$showingStory) { AddStoryView(repost:repost).environmentObject(model) }
     }
     @MainActor private func pickSaved() async {
         guard let uid = model.myId, !busy else { return }
@@ -2288,5 +2313,51 @@ struct MembersPage<Content: View>: View {
         ScrollView { VStack(spacing: 12) { content() }.padding(.vertical, 12) }
             .background(Theme.bg.ignoresSafeArea())
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+struct StoryPostDraft {
+    let layer,wall:UIImage
+    let chat:String
+    let message:Int
+    let width,height:CGFloat
+}
+private struct StoryPostCard:View {
+    let title:String
+    let avatar:UIImage?
+    let pictures:[UIImage]
+    let rows:[Message]
+    let bodyText,time:String
+    var body:some View {
+        VStack(alignment:.leading,spacing:7){
+            HStack(spacing:6){
+                if let avatar {Image(uiImage:avatar).resizable().scaledToFill().frame(width:27,height:27).clipShape(Circle())}
+                else {Text(String(title.prefix(1))).font(.headline).foregroundColor(.white).frame(width:27,height:27).background(Theme.accent,in:Circle())}
+                Text(title).font(.system(size:14,weight:.bold)).foregroundColor(Theme.a1).lineLimit(1)
+            }
+            if !pictures.isEmpty {
+                VStack(spacing:2){
+                    ForEach(0..<((pictures.count+1)/2),id:\.self){ line in
+                        HStack(spacing:2){
+                            ForEach((line*2)..<min(pictures.count,line*2+2),id:\.self){i in photo(i)}
+                        }
+                    }
+                }.clipShape(RoundedRectangle(cornerRadius:12))
+            }
+            if !bodyText.isEmpty {Text(bodyText).font(.system(size:15)).lineLimit(pictures.isEmpty ? 21:8).fixedSize(horizontal:false,vertical:true)}
+            HStack{if rows.count>4 {Text("+\(rows.count-4) фото и видео")};Spacer();Text(time)}.font(.system(size:11)).foregroundColor(Theme.muted)
+        }.padding(11).frame(width:278).foregroundColor(Theme.text).background(Theme.panel2,in:RoundedRectangle(cornerRadius:19))
+    }
+    private func photo(_ i:Int)->some View {
+        let single=pictures.count==1
+        let width:CGFloat=single || (pictures.count==3 && i==2) ? 256:127
+        let height:CGFloat=single ? 256:127
+        return ZStack{
+            Image(uiImage:pictures[i]).resizable().scaledToFill().frame(width:width,height:height).clipped().clipShape(RoundedRectangle(cornerRadius:rows[i].kind=="video_note" ? height/2:8))
+            if rows[i].kind != "image" {
+                Image(systemName:"play.fill").foregroundColor(.white).padding(10).background(.black.opacity(0.4),in:Circle())
+                Text(Fmt.duration(rows[i].duration)).font(.caption2).foregroundColor(.white).padding(4).background(.black.opacity(0.5),in:Capsule()).frame(width:width,height:height,alignment:.topLeading)
+            }
+        }
     }
 }

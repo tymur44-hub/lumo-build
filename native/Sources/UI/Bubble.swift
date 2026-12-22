@@ -417,6 +417,7 @@ struct MessageRow: View {
     }
     private var mine: Bool { m.senderId == model.myId }
     private var isGroup: Bool { chat?.type == "group" }
+    private func showSender(){if let id=m.senderId {Task{await model.openProfile(id)}}}
     private var senderName: String { model.displayName(m.senderId) }
     private var senderColor: Color { Theme.nameColor(m.senderId.flatMap { model.profiles[$0]?.color } ?? 0) }
     static let quick = ["❤️", "👍", "😂", "😮", "😢", "🔥", "👏", "🎉"]
@@ -462,10 +463,10 @@ struct MessageRow: View {
                 if mine { Spacer(minLength: 44) }
                 if isGroup && !mine {
                     AvatarView(name: senderName, url: m.senderId.flatMap { model.profiles[$0]?.avatarURL },
-                               color: m.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 34)
+                               color: m.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 34).onTapGesture{showSender()}
                 }
                 VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                    if isGroup && !mine { Text(senderName).font(.system(size: 13, weight: .bold)).foregroundColor(senderColor).padding(.leading, 6) }
+                    if isGroup && !mine { Text(senderName).font(.system(size: 13, weight: .bold)).foregroundColor(senderColor).onTapGesture{showSender()}.padding(.leading, 6) }
                     CapsuleBubble(m: m, mine: mine, isGroup: chat?.type != "private")
                         .onLongPressGesture(minimumDuration: 0.165) {
                             guard !selecting, m.id > 0 else { return }
@@ -482,10 +483,10 @@ struct MessageRow: View {
                 if mine { Spacer(minLength: 44) }
                 if isGroup && !mine {
                     AvatarView(name: senderName, url: m.senderId.flatMap { model.profiles[$0]?.avatarURL },
-                               color: m.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 34)
+                               color: m.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 34).onTapGesture{showSender()}
                 }
                 VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                    if isGroup && !mine { Text(senderName).font(.system(size: 13, weight: .bold)).foregroundColor(senderColor).padding(.leading, 6) }
+                    if isGroup && !mine { Text(senderName).font(.system(size: 13, weight: .bold)).foregroundColor(senderColor).onTapGesture{showSender()}.padding(.leading, 6) }
                     Group {
                         if m.kind == "dice" {
                             // нажатие на брошенный кубик / мяч / монетку — бросить такой же от себя (как в Telegram)
@@ -546,7 +547,7 @@ struct MessageRow: View {
                 if isGroup && !mine {
                     if last {
                         AvatarView(name: senderName, url: m.senderId.flatMap { model.profiles[$0]?.avatarURL },
-                                   color: m.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 34)
+                                   color: m.senderId.flatMap { model.profiles[$0]?.color } ?? 0, size: 34).onTapGesture{showSender()}
                     } else {
                         Color.clear.frame(width: 34, height: 1)
                     }
@@ -810,7 +811,7 @@ struct MessageRow: View {
             bubble {
                 VStack(alignment: .leading, spacing: 4) {
                     if first && !mine && isGroup {
-                        Text(senderName).font(.system(size: 13.5, weight: .heavy)).foregroundColor(senderColor)
+                        Text(senderName).font(.system(size: 13.5, weight: .heavy)).foregroundColor(senderColor).onTapGesture{showSender()}
                     }
                     if let f = m.forwardedFrom, !f.isEmpty {
                         let uid = m.meta.str("forward_author_id")

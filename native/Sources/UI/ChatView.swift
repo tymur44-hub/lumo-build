@@ -355,6 +355,18 @@ struct ChatView: View {
         .sheet(isPresented: $streakOpen) { StreakSheet(chatId: chatId) }
         .task(id: chatId) { if chat?.isPrivate == true { await Streaks.shared.load(force: false) } }
         .onChange(of: model.pendingReply) { _ in applyPending() }
+        .task(id:model.storyTarget) {
+            guard !peek,let target=model.storyTarget,target.chat==chatId else{return}
+            while !initialHistoryReady && !Task.isCancelled {try? await Task.sleep(nanoseconds:50_000_000)}
+            while !Task.isCancelled {
+                let rows=model.messages[chatId] ?? []
+                if rows.contains(where:{$0.id==target.message && !$0.deleted}) {highlight=target.message;break}
+                guard model.hasMore[chatId]==true,let first=rows.first(where:{$0.id>0}),first.id>target.message else {model.say("Публикация недоступна");break}
+                await model.loadMessages(chatId,older:true)
+                if model.messages[chatId]?.count==rows.count {model.say("Не удалось загрузить публикацию");break}
+            }
+            if !Task.isCancelled && model.storyTarget==target {model.storyTarget=nil}
+        }
         .onChange(of: model.pendingJump) { _ in applyPending() }
         .sheet(item: $tipping) { m in
             if chat?.isChannel == true { LumenReactSheet(message: m, channelName: chat?.displayName ?? "канала").environmentObject(model) }

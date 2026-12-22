@@ -109,7 +109,9 @@ struct StoryViewer: View {
     private var group: StoryGroup? { groups.indices.contains(gi) ? groups[gi] : nil }
     private var item: StoryItem? { group.flatMap { $0.items.indices.contains(ii) ? $0.items[ii] : nil } }
     private var mine: Bool { group?.userId == model.myId }
-    private var isPaused: Bool { paused || manualPause || replyFocused || viewers != nil || confirmDelete || closing || shareItem != nil || sendingReply || addingStory || ownArchive || ownMenu }
+    @State private var postMenu=false
+    @State private var joinSource:StorySource?
+    private var isPaused: Bool { postMenu || joinSource != nil || paused || manualPause || replyFocused || viewers != nil || confirmDelete || closing || shareItem != nil || sendingReply || addingStory || ownArchive || ownMenu }
 
     var body: some View {
         ZStack {
@@ -118,30 +120,8 @@ struct StoryViewer: View {
                 VStack(spacing: 0) {
                 ZStack {
                 Color(white: 0.075)
-                Group {
-                    if s.noShot && !mine { ScreenShield { media(s) } } else { media(s) }
-                }
-                    .id(s.id)
-                    .transition(.opacity)
-                    .animation(reducedMotion ? nil : .easeInOut(duration: 0.18), value: s.id)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { v in
-                            paused = true
-                            if v.translation.height > 0 && v.translation.height > abs(v.translation.width) { dragY = v.translation.height }
-                        }
-                        .onEnded { v in
-                            paused = false
-                            if mine && v.translation.height < -65 && abs(v.translation.height)>abs(v.translation.width) { Task { viewers=ViewersList(rows:await model.storyViewers(s)) }; return }
-                            if dragY > 0 && (v.translation.height > 90 || v.predictedEndTranslation.height > 280) { closeFlow(); return }
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { dragY = 0 }
-                            if abs(v.translation.width) > 70 && abs(v.translation.width) > abs(v.translation.height) {
-                                v.translation.width < 0 ? nextGroup() : prevGroup()
-                            } else if abs(v.translation.width) < 12 && abs(v.translation.height) < 12 {
-                                if v.location.x < UIScreen.main.bounds.width / 3 { prev() } else { next() }
-                            }
-                        })
+                GeometryReader { geo in storyContent(s,geo) }
+                postButton(s)
                 VStack(spacing: 10) {
                     HStack(spacing: 4) {
                         ForEach(Array((group?.items ?? []).enumerated()), id: \.offset) { k, _ in
@@ -156,11 +136,13 @@ struct StoryViewer: View {
                         }
                     }
                     HStack(spacing: 10) {
+                        Group {
                         AvatarView(name: group?.name ?? "", url: group?.avatarURL, color: group?.color ?? 0, size: 38)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(mine ? "Моя история" : (group?.name ?? "")).font(.subheadline.weight(.bold)).foregroundColor(.white)
                             Text(ago(s.createdAt)).font(.caption).foregroundColor(.white.opacity(0.85))
                         }
+                        }.contentShape(Rectangle()).onTapGesture{profile(s.userId)}
                         Spacer()
                         Button { manualPause.toggle() } label: {
                             Image(systemName: manualPause ? "play.fill" : "pause.fill").font(.system(size: 15, weight: .semibold)).foregroundColor(.white).frame(width: 40, height: 40).background(Circle().fill(.white.opacity(0.13)))
@@ -207,6 +189,10 @@ struct StoryViewer: View {
             } else if let g = group, g.userId != model.myId { ii = g.items.firstIndex { !$0.seen } ?? 0 }
             show()
         }
+        .alert("Открыть публикацию?",isPresented:Binding(get:{joinSource != nil},set:{if !$0 {joinSource=nil}}),presenting:joinSource){ src in
+            Button("Подписаться и перейти"){Task{await model.join(src.chat);if model.chat(src.chat) != nil {go(src)}}}
+            Button("Отмена",role:.cancel){}
+        }message:{_ in Text("Для перехода нужно подписаться на канал.")}
         .onReceive(tick) { _ in step() }
         .onChange(of: isPaused) { value in if value { player?.pause() } else { player?.play() } }
         .onDisappear { loadTask?.cancel(); loadTask = nil; player?.pause(); player = nil }
@@ -214,7 +200,7 @@ struct StoryViewer: View {
         .fullScreenCover(isPresented:$addingStory){AddStoryView().environmentObject(model)}
         .sheet(isPresented:$ownArchive){StoryArchiveView(postsOnly:false).environmentObject(model)}
         .sheet(item: $viewers, onDismiss: { paused = false }) { v in
-            ViewersSheet(rows: v.rows)
+            ViewersSheet(profile:profile,rows:v.rows)
         }
         .confirmationDialog("Удалить эту историю?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Удалить", role: .destructive) {
@@ -225,6 +211,63 @@ struct StoryViewer: View {
         .preferredColorScheme(.dark)
     }
 
+    private func storyContent(_ s:StoryItem,_ geo:GeometryProxy)->some View {
+                Group {
+                    if s.noShot && !mine { ScreenShield { media(s) } } else { media(s) }
+                }
+                    .id(s.id)
+                    .transition(.opacity)
+                    .animation(reducedMotion ? nil : .easeInOut(duration: 0.18), value: s.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { v in
+                            paused = true
+                            if v.translation.height > 0 && v.translation.height > abs(v.translation.width) { dragY = v.translation.height }
+                        }
+                        .onEnded { v in
+                            paused = false
+                            if mine && v.translation.height < -65 && abs(v.translation.height)>abs(v.translation.width) { Task { viewers=ViewersList(rows:await model.storyViewers(s)) }; return }
+                            if dragY > 0 && (v.translation.height > 90 || v.predictedEndTranslation.height > 280) { closeFlow(); return }
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { dragY = 0 }
+                            if abs(v.translation.width) > 70 && abs(v.translation.width) > abs(v.translation.height) {
+                                v.translation.width < 0 ? nextGroup() : prevGroup()
+                            } else if abs(v.translation.width) < 12 && abs(v.translation.height) < 12 {
+                                if postMenu {postMenu=false;return}
+                                if let src=s.repost {
+                                    let w=min(geo.size.width,geo.size.height*9/16),h=w*16/9
+                                    let dx=v.location.x-geo.size.width/2-(src.x-0.5)*w
+                                    let dy=v.location.y-geo.size.height/2-(src.y-0.5)*h
+                                    let a=src.angle * .pi / 180
+                                    if abs(dx*cos(a)+dy*sin(a))<=w*src.w/2 && abs(dy*cos(a)-dx*sin(a))<=h*src.h/2 {
+                                        withAnimation(.spring(response:0.24,dampingFraction:0.84)){postMenu=true};return
+                                    }
+                                }
+                                if v.location.x < UIScreen.main.bounds.width / 3 { prev() } else { next() }
+                            }
+                        })
+    }
+    @ViewBuilder private func postButton(_ s:StoryItem)->some View {
+                if postMenu,let src=s.repost {
+                    Button {
+                        postMenu=false
+                        if model.chat(src.chat) != nil { go(src) } else {joinSource=src}
+                    }label:{
+                        Label("Перейти к сообщению",systemImage:"arrow.up.right.circle.fill").font(.headline).padding().foregroundColor(Theme.text).background(.regularMaterial,in:Capsule())
+                    }.transition(.scale.combined(with:.opacity)).zIndex(2)
+                }
+    }
+    private func go(_ src:StorySource){
+        guard model.chat(src.chat)?.isChannel == true else {model.say("Пост недоступен");return}
+        dismiss()
+        model.storyTarget=src
+        model.open(src.chat)
+    }
+    private func profile(_ uid:String){
+        viewers=nil;dismiss()
+        if uid == model.myId {model.tab = .settings}
+        else {Task{await model.openProfile(uid)}}
+    }
     private func closeFlow() {
         guard !closing else { return }
         closing = true; loadTask?.cancel(); player?.pause()
@@ -312,6 +355,7 @@ struct StoryViewer: View {
     }
 
     private func show() {
+        postMenu=false
         progress = 0
         loaded = false
         loadTask?.cancel(); loadTask = nil
@@ -382,6 +426,7 @@ struct ViewersList: Identifiable {
 }
 
 struct ViewersSheet: View {
+    var profile: (String)->Void = {_ in}
     let rows: [JSON]
     var body: some View {
         NavigationStack {
@@ -398,7 +443,7 @@ struct ViewersSheet: View {
                         }
                         Spacer()
                         if let r = v.str("reaction") { Text(r).font(.title3) }
-                    }
+                    }.contentShape(Rectangle()).onTapGesture{if let uid=v.str("user_id") ?? v.str("viewer_id") ?? v.str("id"){profile(uid)}}
                     .listRowBackground(Theme.panel2)
                 }
             }
@@ -413,10 +458,14 @@ struct ViewersSheet: View {
 
 /// Новая история: фото или видео до 60 секунд, подпись
 struct AddStoryView: View {
-    init(repost:UIImage? = nil, link:String = "") {
-        _image = State(initialValue:repost)
-        _data = State(initialValue:repost?.jpegData(compressionQuality:0.92))
-        _caption = State(initialValue:link)
+    @State private var draftPost:StoryPostDraft?
+    init(repost:StoryPostDraft? = nil) {
+        _image=State(initialValue:repost?.layer)
+        _data=State(initialValue:repost?.layer.pngData())
+        _draftPost=State(initialValue:repost)
+        var initial=StoryPhotoDesign()
+        initial.wall=repost?.wall
+        _design=State(initialValue:initial)
     }
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -831,6 +880,7 @@ struct AddStoryView: View {
     }
 
     private func resetEditor() {
+        if draftPost != nil { dismiss();return }
         design = StoryPhotoDesign(); layers=[];selectedLayer=nil;editingLayer=nil;drawing = false; tool = nil; cameraOpen = false; videoOptions=StoryVideoOptions(); videoPanel=false
         editPlayer?.pause(); editPlayer = nil
         data = nil; image = nil; videoURL = nil; pick = nil; isVideo = false; caption = ""; muted = false
@@ -868,6 +918,11 @@ struct AddStoryView: View {
             }
         }()
         var meta: JSON = isVideo ? ["dur": duration] : [:]
+        if let post=draftPost {
+            guard abs(design.offset.x)<0.5,abs(design.offset.y)<0.5 else {model.say("Переместите пост ближе к центру");busy=false;return}
+            let source:JSON=["chat":post.chat,"message":post.message,"x":0.5+design.offset.x,"y":0.5+design.offset.y,"w":post.width*design.zoom,"h":post.height*design.zoom,"angle":design.angle]
+            meta["repost"]=source
+        }
         if !shots { meta["noshot"] = true }
         var photoDesign = design
         photoDesign.layers=layers
@@ -1049,6 +1104,7 @@ struct StoryClearBackground: UIViewRepresentable {
 /// Photo composition is flattened to a standard 9:16 JPEG at publication.
 /// Only the current editor preview uses live layers; no server or playback renderer is required.
 private struct StoryPhotoDesign {
+    var wall:UIImage?
     var text = ""
     var sticker = ""
     var textSize: Double = 0.065
@@ -1091,6 +1147,7 @@ private struct StoryPhotoDesign {
             let bw=source.size.width*bgScale,bh=source.size.height*bgScale
             let soft=UIGraphicsImageRenderer(size:CGSize(width:18,height:32),format:fmt).image{_ in source.draw(in:CGRect(x:(18-bw/40)/2,y:(32-bh/40)/2,width:bw/40,height:bh/40))}
             soft.draw(in:CGRect(origin:.zero,size:size));UIColor.black.withAlphaComponent(0.28).setFill();r.fill(CGRect(origin:.zero,size:size))
+            wall?.draw(in:CGRect(origin:.zero,size:size))
             let sx=size.width/max(source.size.width,1),sy=size.height/max(source.size.height,1)
             let k=(fillFrame ? max(sx,sy):min(sx,sy))*zoom
             let w=source.size.width*k,h=source.size.height*k
@@ -1133,6 +1190,7 @@ private struct StoryPhotoCanvas: View {
             ZStack {
                 Color.black
                 Image(uiImage:image).resizable().scaledToFill().frame(width:size.width,height:size.height).clipped().blur(radius:22).overlay(.black.opacity(0.28)).saturation(StoryPhotoDesign.saturation(design.filter))
+                if let wall=design.wall {Image(uiImage:wall).resizable()}
                 Image(uiImage:image).resizable().aspectRatio(contentMode:design.fillFrame ? .fill:.fit).saturation(StoryPhotoDesign.saturation(design.filter))
                     .frame(width:size.width,height:size.height).scaleEffect(max(0.35,min(5,design.zoom*design.gestureZoom))).rotationEffect(.degrees(design.angle+design.gestureAngle)).offset(x:(design.offset.x+design.gestureOffset.x)*size.width,y:(design.offset.y+design.gestureOffset.y)*size.height)
                 Canvas { ctx,_ in

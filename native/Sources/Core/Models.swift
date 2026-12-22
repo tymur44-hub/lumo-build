@@ -457,11 +457,13 @@ struct StoryItem: Identifiable, Equatable {
     /// я поставил сердечко
     var liked = false
     /// автор запретил снимки экрана
+    var repost: StorySource?
     var noShot = false
 
     init(json j: JSON) {
         id = j.int("id") ?? 0
         liked = j.bool("liked")
+        repost = StorySource(j.dict("meta").dict("repost"))
         noShot = j.dict("meta").bool("noshot")
         userId = j.str("user_id") ?? ""
         name = j.str("name") ?? ""
@@ -506,5 +508,18 @@ enum ReportReason: String, CaseIterable, Identifiable {
         case .adult: return "Неприемлемый контент"
         case .other: return "Другое"
         }
+    }
+}
+
+struct StorySource: Equatable {
+    let chat:String
+    let message:Int
+    let x,y,w,h,angle:Double
+    init?(_ j:JSON) {
+        guard let id=j.str("chat"), UUID(uuidString:id) != nil, let mid=j.int("message"), mid>0 else {return nil}
+        chat=id;message=mid
+        x=max(0,min(1,j.double("x") ?? 0.5));y=max(0,min(1,j.double("y") ?? 0.5))
+        w=max(0.01,min(5,j.double("w") ?? 0.76)); h=max(0.01,min(5,j.double("h") ?? 0.5))
+        angle=(j.double("angle") ?? 0).truncatingRemainder(dividingBy:360)
     }
 }
