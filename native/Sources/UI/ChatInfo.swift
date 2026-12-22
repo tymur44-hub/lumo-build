@@ -1076,11 +1076,24 @@ struct ForwardView: View {
     }
 
     @State private var note = ""
+    @State private var sentParts: [String:Int] = [:]
+    @State private var albumIDs: [String:String] = [:]
     @State private var onlySelected = false
     @State private var repost: UIImage?
     @State private var showingStory = false
     @State private var busy = false
     @State private var failure = ""
+    private func postItems(_ m: Message) -> [Message] {
+        guard let key = m.meta["album"] as? String, !key.isEmpty,
+              let rows = model.messages[m.chatId], let pos = rows.firstIndex(where: { $0.id == m.id }) else { return [m] }
+        let same: (Message) -> Bool = {
+            ($0.meta["album"] as? String) == key && $0.senderId == m.senderId && ["image","video"].contains($0.kind)
+        }
+        var lo = pos, hi = pos
+        while lo > 0 && same(rows[lo-1]) { lo -= 1 }
+        while hi+1 < rows.count && same(rows[hi+1]) { hi += 1 }
+        return rows[lo...hi].filter { !$0.deleted && $0.id > 0 }
+    }
     private var postURL: URL? {
         guard let m = messages.first, let c = model.chat(m.chatId) else { return nil }
         if c.isPublic, let name = c.username, !name.isEmpty {
@@ -1102,7 +1115,7 @@ struct ForwardView: View {
         busy = true
         defer { busy = false }
         var photo: UIImage?
-        if m.kind == "image", let raw = m.mediaURL, let url = URL(string:raw) {
+        if let raw = postItems(m).first(where: { $0.kind == "image" })?.mediaURL, let url = URL(string:raw) {
             photo = await ImageCache.shared.load(url)
         }
         let card = VStack(spacing:18) {
@@ -1160,6 +1173,14 @@ struct ForwardView: View {
                             }
                         }
                     }
+                    if q.isEmpty && !onlySelected && !model.chats.contains(where: { $0.isPrivate && $0.peerId == model.myId }) {
+                        Button { Task { await pickSaved() } } label: {
+                            VStack(spacing:5) {
+                                Image(systemName:"bookmark.fill").foregroundColor(.white).frame(width:54,height:54).background(Color.blue,in:Circle())
+                                Text("Избранное").font(.system(size:11)).frame(height:29)
+                            }
+                        }
+                    }
                     ForEach(recipients) { c in cell(c) }
                 }
             }.scrollDismissesKeyboard(.interactively)
@@ -1176,6 +1197,15 @@ struct ForwardView: View {
         .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
         .fullScreenCover(isPresented:$showingStory) { AddStoryView(repost:repost,link:url.absoluteString).environmentObject(model) }
     }
+    @MainActor private func pickSaved() async {
+        guard let uid = model.myId, !busy else { return }
+        busy = true
+        defer { busy = false }
+        let result = try? await API.shared.rpc("lm_open_dm", ["p_other":uid])
+        await model.loadChats()
+        if let id = result as? String, model.chat(id) != nil { picked.append(id) }
+        else { failure = "Не удалось открыть Избранное" }
+    }
     @MainActor private func sendPost(_ m: Message) async {
         guard !busy else { return }
         busy = true
@@ -1184,8 +1214,17 @@ struct ForwardView: View {
         guard ProtStore.shared.map[m.chatId] == false else { failure = "Пересылка недоступна"; return }
         let caption = note.trimmingCharacters(in:.whitespacesAndNewlines)
         var lostNote = false
+        let items = postItems(m)
+        guard !items.isEmpty else { failure = "Пост недоступен"; return }
         for id in picked {
-            if await model.forward(m,to:id,quiet:true) {
+            let album = albumIDs[id] ?? UUID().uuidString
+            albumIDs[id] = album
+            for var part in items.dropFirst(sentParts[id] ?? 0) {
+                if items.count > 1 { part.meta["album"] = album }
+                guard await model.forward(part,to:id,quiet:true) else { break }
+                sentParts[id,default:0] += 1
+            }
+            if sentParts[id] == items.count {
                 picked.removeAll { $0 == id }
                 if !caption.isEmpty {
                     let ok = await model.send(chatId:id,kind:"text",body:caption)

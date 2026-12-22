@@ -446,7 +446,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                                     placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f))
                                     .flowMessageDrop(r.m.senderId == AppModel.myId, r.m.id, animateArrival)) {
                                 CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides chatConfig, FlowSearchTerm provides (if (searching) searchText else ""), FlowBotCommand provides insertBotCommand) { MessageRow(
-                                onPost = { forwarding = listOf(it) }, m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, allowQuickReaction = !preview, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
+                                onPost = { forwarding = r.album.ifEmpty { listOf(it) } }, m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, allowQuickReaction = !preview, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
                                     if (preview) expandPreview()
                                     else if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }
@@ -657,11 +657,20 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         }
         note?.let { ns -> VideoNoteRecorder(chatId, ns, { val r = reply?.id; reply = null; r }) { if (note === ns) note = null } }
         forwarding?.let { f ->
-            if(chat?.isChannel==true && f.size==1 && !prot) SharePostSheet(chat,f.first(),{ forwarding=null }) { targets,caption ->
+            val albumKey=f.firstOrNull()?.meta?.optString("album").orEmpty()
+            val onePost=f.size==1 || (albumKey.isNotEmpty() && f.all { it.meta.optString("album")==albumKey && it.senderId==f.first().senderId })
+            if(chat?.isChannel==true && onePost && !prot) SharePostSheet(chat,f.last(),{ forwarding=null }) { targets,caption ->
                 forwarding=null;selected.clear()
                 scope.launch {
                     var sent=0
-                    for(id in targets) if(AppModel.forward(f.first(),id) && (caption.isBlank() || AppModel.send(id,"text",caption))) sent++
+                    for(id in targets) {
+                        val album=java.util.UUID.randomUUID().toString()
+                        val ok=f.all { part ->
+                            val item=if(f.size==1) part else part.copy(meta=org.json.JSONObject(part.meta.toString()).put("album",album))
+                            !item.deleted && item.id>0 && AppModel.forward(item,id)
+                        }
+                        if(ok && (caption.isBlank() || AppModel.send(id,"text",caption))) sent++
+                    }
                     AppModel.say(if(sent==targets.size) "Пост отправлен" else "Отправлено в $sent из ${targets.size} чатов")
                 }
             } else if(!prot) ForwardPicker(onClose = { forwarding = null }) { targets, hide ->
