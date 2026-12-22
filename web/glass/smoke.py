@@ -79,6 +79,12 @@ with sync_playwright() as pw:
   p.emulate_media(reduced_motion='reduce')
   press(toggle)
   assert p.evaluate("getComputedStyle(document.querySelector('.gl-batch')).transitionDuration==='0s'")
+  row.focus();p.keyboard.press('Space')
+  assert row.get_attribute('aria-checked')=='true'
+  p.evaluate('test.renderList()')
+  assert row.get_attribute('aria-checked')=='true'
+  row.focus();p.keyboard.press('Enter')
+  assert row.get_attribute('aria-checked')=='false'
   p.keyboard.press('Escape')
   assert not p.locator('#side.gl-edit').count()
   p.emulate_media(reduced_motion='no-preference')
