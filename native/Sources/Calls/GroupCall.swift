@@ -1,6 +1,7 @@
 import SwiftUI
 import WebKit
 import AVFoundation
+import AudioToolbox
 
 /// Групповой звонок через LiveKit: доступ выдаёт сервер (функция lumo-lk), сам звонок — встроенная страница
 struct GroupCallInfo: Identifiable {
@@ -45,43 +46,57 @@ final class GroupCalls: ObservableObject {
         current = room
     }
 
-    func expand(_ ids: [String], session: String) async -> String? {
-        let app = AppModel.shared
+    private func request(_ body: JSON) async throws -> JSON {
+        try await API.shared.raw("POST", "/functions/v1/lumo-lk", body: body) as? JSON ?? [:]
+    }
+
+    func decline(_ id: String) {
+        invite = nil
+        guard id.hasPrefix("tmp:") else { return }
+        Task { _ = try? await request(["action":"decline","chat_id":id]) }
+    }
+
+    func expand(_ ids: [String], session: String, bridge: String? = nil) async -> String? {
         let call = CallManager.shared
-        guard !occupied, !converting, let peer = call.peerId, let me = app.myId else { return "Звонок недоступен" }
+        guard !occupied, !converting, let peer = call.peerId, let me = AppModel.shared.myId,
+              call.state == .active, call.callId == session, !call.onHold, !call.peerHold else { return "Звонок недоступен" }
         let targets = Set(ids).subtracting([peer, me])
-        guard !targets.isEmpty, targets.count < 50 else { return "Выберите от 1 до 49 человек" }
+        if bridge == nil && !(1...20).contains(targets.count) { return "Выберите от 1 до 20 человек" }
         converting = true
         defer { converting = false }
-        let valid = {
-            call.callId == session && call.state == .active && !call.onHold && !call.peerHold &&
-            app.myId == me && call.showUI && !self.occupied
-        }
-        await app.loadProfiles(Array(targets))
-        guard valid() else { return "Звонок завершён или на удержании" }
-        guard targets.allSatisfy({ app.profiles[$0] != nil && !app.isBotUser($0) }) else {
-            return "Проверьте выбранные контакты. Ботов пригласить нельзя."
-        }
-        let users = [peer] + Array(targets)
-        guard let chat = await app.createChat(type: "group", title: "Групповой звонок", description: "",
-                                              members: users, username: nil, openAfterCreate: false)
-        else { return "Не удалось создать группу. Личный звонок продолжается." }
-        let failure = "Группа создана, но перейти в неё не удалось. Начать звонок можно из чата группы."
-        guard valid(), var room = await app.groupCall(chat, video: false), valid() else { return failure }
         do {
-            let response = try await API.shared.raw("POST", "/functions/v1/lumo-lk",
-                body: ["action": "invite", "chat_id": chat, "user_ids": users]) as? JSON
-            guard response?.bool("ok") == true, response?.int("sent") == users.count else {
-                return "Не все приглашения отправлены. Личный звонок сохранён. Группа доступна в чатах."
+            let auth = try await API.shared.validToken()
+            let result = try await request(["action":bridge == nil ? "convert" : "bridge", "chat_id":bridge ?? "",
+                                            "session":session, "peer":peer, "user_ids":Array(targets)])
+            guard let url = result.str("url"), let token = result.str("token"), let id = result.str("chat_id") else {
+                return result.str("error") ?? "Не удалось подключиться"
             }
-        } catch { return failure }
-        guard valid() else { return failure }
-        room.video = call.video && !call.camOff
-        room.startMuted = call.muted
-        pendingRoom = room
-        invite = nil
-        call.hangup()
-        return nil
+            guard call.callId == session, call.state == .active, !occupied, AppModel.shared.myId == me else { return "Разговор завершён" }
+            let room = GroupCallInfo(url:url, token:token, title:"Групповой звонок", video:call.video && !call.camOff && !call.onHold,
+                                     chatId:id, auth:auth, startMuted:call.muted || call.onHold)
+            let presented = call.showUI
+            pendingRoom = room
+            invite = nil
+            call.end("ended", why:"conference")
+            if !presented { directScreenClosed() }
+            return nil
+        } catch { return "Не удалось перейти в групповой звонок. Проверьте соединение." }
+    }
+
+    private func incoming(_ packet: JSON) async {
+        guard let id = packet.str("chat_id"), !occupied else { return }
+        var p = packet
+        if id.hasPrefix("tmp:") {
+            guard let checked = try? await request(["action":"preview","chat_id":id]), checked.str("chat_id") == id else { return }
+            p = checked
+            if CallManager.shared.state != .idle || invite != nil || occupied {
+                if invite?.chatId != id { _ = try? await request(["action":"decline","chat_id":id]) }
+                return
+            }
+        }
+        invite = GroupCallInvite(chatId:id, title:p.str("title") ?? "Группа", avatar:p.str("avatar"), color:p.int("color") ?? 0,
+                                  from:p.str("from") ?? "Участник", names:p["names"] as? [String] ?? [])
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
     }
 
     func attach(_ id: String) {
@@ -99,12 +114,12 @@ final class GroupCalls: ObservableObject {
                 }
                 return
             }
-            guard event == "invite" else { return }
             Task { @MainActor in
-                guard let self, !self.occupied, let chat = p.str("chat_id") else { return }
-                self.invite = GroupCallInvite(chatId: chat, title: p.str("title") ?? "Группа", avatar: p.str("avatar"), color: p.int("color") ?? 0,
-                                              from: p.str("from") ?? "Участник", names: (p["names"] as? [String]) ?? [])
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                guard let self, self.uid == id else { return }
+                if event == "bridge", let ticket = p.str("chat_id"), ticket.hasPrefix("tmp:"),
+                   p.str("from_id") == CallManager.shared.peerId, let session = CallManager.shared.callId {
+                    _ = await self.expand([], session: session, bridge: ticket)
+                } else if event == "invite" { await self.incoming(p) }
             }
         }
     }
@@ -302,7 +317,7 @@ struct IncomingGroupCallView: View {
                 Spacer()
                 HStack(spacing: 70) {
                     VStack(spacing: 8) {
-                        Button { gc.invite = nil } label: {
+                        Button { gc.decline(inv.chatId) } label: {
                             Image(systemName: "phone.down.fill").font(.system(size: 28)).foregroundColor(.white)
                                 .frame(width: 74, height: 74).background(Circle().fill(Color(hex: 0xff3b30)))
                         }.buttonStyle(BouncyButtonStyle())
@@ -317,7 +332,7 @@ struct IncomingGroupCallView: View {
                             Image(systemName: "phone.fill").font(.system(size: 28)).foregroundColor(.white)
                                 .frame(width: 74, height: 74).background(Circle().fill(Color(hex: 0x34c759)))
                         }.buttonStyle(BouncyButtonStyle())
-                        Text("Присоединиться").font(.system(size: 14)).foregroundColor(.white.opacity(0.85))
+                        Text("Принять").font(.system(size: 14)).foregroundColor(.white.opacity(0.85))
                     }
                 }
                 .padding(.bottom, 50)
@@ -326,6 +341,14 @@ struct IncomingGroupCallView: View {
         .onAppear {
             withAnimation(.easeOut(duration: 1.6).repeatForever(autoreverses: false)) { pulse = true }
             let id = inv.id
+            if inv.chatId.hasPrefix("tmp:") {
+                Task { @MainActor in
+                    while gc.invite?.id == id && CallManager.shared.state == .idle {
+                        AudioServicesPlayAlertSound(SystemSoundID(1005))
+                        try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    }
+                }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 45) { if gc.invite?.id == id { gc.invite = nil } }
         }
     }

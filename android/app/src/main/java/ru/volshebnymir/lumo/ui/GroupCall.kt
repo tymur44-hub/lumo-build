@@ -1,6 +1,12 @@
 package ru.volshebnymir.lumo.ui
 
 import android.Manifest
+import ru.volshebnymir.lumo.core.Calls
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import org.json.JSONArray
+import kotlinx.coroutines.MainScope
 import android.annotation.SuppressLint
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -45,13 +51,55 @@ import ru.volshebnymir.lumo.core.isPremium
 import ru.volshebnymir.lumo.core.jsonOf
 
 /** Групповой звонок через LiveKit: доступ выдаёт сервер (lumo-lk), сам звонок — встроенная страница */
-data class GroupCallInfo(val url: String, val token: String, val title: String, val video: Boolean, val chatId: String = "", val auth: String = "")
+data class GroupCallInfo(val url: String, val token: String, val title: String, val video: Boolean, val chatId: String = "", val auth: String = "", val startMuted: Boolean = false)
 data class GroupCallInvite(val chatId: String, val title: String, val avatar: String?, val color: Int, val from: String, val names: List<String>, val at: Long = System.currentTimeMillis())
 
 object GroupCalls {
     var current by mutableStateOf<GroupCallInfo?>(null)
     var invite by mutableStateOf<GroupCallInvite?>(null)
     private var uid: String? = null
+    private val work = MainScope()
+    var converting by mutableStateOf(false)
+        private set
+    suspend fun api(action: String, key: String = "", extra: JSONObject = JSONObject()): JSONObject {
+        return Api.raw("POST","/functions/v1/lumo-lk",body=extra.put("action",action).put("chat_id",key)) as JSONObject
+    }
+    fun decline(i: GroupCallInvite) {
+        invite = null
+        if(i.chatId.startsWith("tmp:")) work.launch { runCatching { api("decline",i.chatId) } }
+    }
+    fun expand(ids: List<String>, ticket: String? = null) {
+        val session = Calls.callId ?: return
+        val peer = Calls.peerId ?: return
+        if(converting || current != null || Calls.state != Calls.State.Active || Calls.onHold || Calls.peerHold) return
+        converting = true
+        work.launch {
+            try {
+                val auth = Api.token()
+                val r = api(if(ticket==null) "convert" else "bridge",ticket ?: "",
+                    jsonOf("session" to session,"peer" to peer,"user_ids" to JSONArray(ids)))
+                if(Calls.callId != session || Calls.state != Calls.State.Active || current != null) return@launch
+                if(!r.has("token")) { if(ticket == null) AppModel.say(r.optString("error","Нет соединения")); return@launch }
+                val info = GroupCallInfo(r.getString("url"),r.getString("token"),"Групповой звонок",
+                    Calls.video && !Calls.camOff && !Calls.onHold,r.getString("chat_id"),auth,Calls.muted || Calls.onHold)
+                Calls.end("ended",why="conference")
+                current = info
+            } catch(_: Exception) { if(ticket==null) AppModel.say("Не удалось подключиться") }
+            finally { converting=false }
+        }
+    }
+    private suspend fun incoming(p: JSONObject) {
+        val key=p.optString("chat_id")
+        if(key.startsWith("tmp:") && (Calls.state!=Calls.State.Idle || current!=null || invite!=null)){
+            if(invite?.chatId!=key) runCatching { api("decline",key) }
+            return
+        }
+        val checked=if(key.startsWith("tmp:")) runCatching { api("preview",key) }.getOrNull() ?: return else p
+        if(checked.optString("chat_id")!=key || current!=null || invite!=null) return
+        val names=checked.optJSONArray("names") ?: JSONArray()
+        invite=GroupCallInvite(key,checked.optString("title","Групповой звонок"),checked.optString("avatar").takeIf { it.isNotBlank() && it!="null" },
+            checked.optInt("color"),checked.optString("from"),List(names.length()){ names.optString(it) })
+    }
 
     /** приглашения в групповой звонок приходят по каналу lm-gc-<мой id> */
     fun attach(id: String) {
@@ -66,12 +114,10 @@ object GroupCalls {
                 runCatching { AppModel.loadMe() }
                 if (!was && AppModel.isPremium) AppModel.say("Lumo Premium активирован")
             }
-            if (ev == "invite") android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (current == null) {
-                    val names = p.optJSONArray("names")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-                    invite = GroupCallInvite(p.optString("chat_id"), p.optString("title", "Группа"), p.optString("avatar").takeIf { it.isNotEmpty() && it != "null" },
-                        p.optInt("color"), p.optString("from", "Участник"), names)
-                }
+            work.launch {
+                if(uid==id && ev=="bridge" && p.optString("from_id")==Calls.peerId && p.optString("chat_id").startsWith("tmp:"))
+                    expand(emptyList(),p.optString("chat_id"))
+                if(uid==id && ev=="invite") incoming(p)
             }
         }
     }
@@ -169,7 +215,7 @@ fun GroupCallOverlay() {
                     override fun onPermissionRequest(request: PermissionRequest) { post { request.grant(request.resources) } }
                 }
                 val conf = JSONObject().put("url", info.url).put("token", info.token).put("title", info.title).put("video", info.video)
-                    .put("chat_id", info.chatId).put("auth", info.auth).put("apikey", ru.volshebnymir.lumo.core.Config.ANON)
+                    .put("startMuted",info.startMuted).put("chat_id", info.chatId).put("auth", info.auth).put("apikey", ru.volshebnymir.lumo.core.Config.ANON)
                     .put("fn", ru.volshebnymir.lumo.core.Net.base + "/functions/v1/lumo-lk")
                 val html = c.assets.open("gcall.html").bufferedReader().use { it.readText() }.replace("/*CFG*/", "window.LUMO_CALL=$conf;")
                 loadDataWithBaseURL("https://lumomess.ru/", html, "text/html", "utf-8", null)
@@ -184,6 +230,16 @@ fun GroupCallOverlay() {
 @Composable
 fun IncomingGroupCallOverlay() {
     val inv = GroupCalls.invite
+    val context = LocalContext.current
+    DisposableEffect(inv) {
+        val ring = runCatching {
+            val am = context.getSystemService(android.media.AudioManager::class.java)
+            if(inv?.chatId?.startsWith("tmp:")==true && am.ringerMode==android.media.AudioManager.RINGER_MODE_NORMAL)
+                android.media.RingtoneManager.getRingtone(context,android.provider.Settings.System.DEFAULT_RINGTONE_URI)?.also { it.play() }
+            else null
+        }.getOrNull()
+        onDispose { runCatching { ring?.stop() }; Unit }
+    }
     val scope = rememberCoroutineScope()
     var joinVideo by remember { mutableStateOf(false) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -197,7 +253,7 @@ fun IncomingGroupCallOverlay() {
         val i = inv ?: return@AnimatedVisibility
         val pulse = rememberInfiniteTransition(label = "gp")
         val k by pulse.animateFloat(0.95f, 1.25f, infiniteRepeatable(tween(1600), RepeatMode.Restart), label = "k")
-        BackHandler { GroupCalls.invite = null }
+        BackHandler { GroupCalls.decline(i) }
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF1B2A4A), Color(0xFF0B0B10))))
             .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}) {
             Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -219,7 +275,7 @@ fun IncomingGroupCallOverlay() {
                 Spacer(Modifier.weight(1f))
                 Row(horizontalArrangement = Arrangement.spacedBy(70.dp), modifier = Modifier.padding(bottom = 30.dp)) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(74.dp).clip(CircleShape).background(Color(0xFFFF3B30)).bouncy { GroupCalls.invite = null }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(74.dp).clip(CircleShape).background(Color(0xFFFF3B30)).bouncy { GroupCalls.decline(i) }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.CallEnd, null, tint = Color.White, modifier = Modifier.size(32.dp))
                         }
                         Text("Отклонить", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
@@ -228,7 +284,7 @@ fun IncomingGroupCallOverlay() {
                         Box(Modifier.size(74.dp).clip(CircleShape).background(Color(0xFF34C759)).bouncy { joinVideo = false; perm.launch(arrayOf(Manifest.permission.RECORD_AUDIO)) }, contentAlignment = Alignment.Center) {
                             Icon(Icons.Filled.Call, null, tint = Color.White, modifier = Modifier.size(32.dp))
                         }
-                        Text("Присоединиться", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text("Принять", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                 }
             }
@@ -282,4 +338,33 @@ fun GroupCallSettingsDialog(chatId: String, onClose: () -> Unit) {
             GroupCallModeSection(chatId)
         }
     }
+}
+
+@Composable
+fun AddCallPeople(onClose: () -> Unit) {
+    var people by remember { mutableStateOf<List<Pair<String,String>>?>(null) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val list = runCatching { GroupCalls.api("directory").optJSONArray("members") }.getOrNull() ?: JSONArray()
+        people = List(list.length()) { list.getJSONObject(it).let { p -> p.getString("id") to p.optString("name") } }.filter { it.first != Calls.peerId }
+    }
+    AlertDialog(onDismissRequest=onClose,title={ Text("Добавить в звонок") },text={
+        Column {
+            Text("Разовый звонок без создания чата")
+            OutlinedTextField(value=query,onValueChange={query=it},singleLine=true,placeholder={Text("Поиск контактов")})
+            if(people==null) CircularProgressIndicator() else if(people.isNullOrEmpty()) Text("Нет доступных контактов")
+            LazyColumn(Modifier.heightIn(max=320.dp)) {
+                items(people.orEmpty().filter { it.second.contains(query,true) },key={it.first}) { (id,name) ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        if(id in selected) selected=selected-id else if(selected.size<20) selected=selected+id
+                    }.padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
+                        Checkbox(checked=id in selected,onCheckedChange=null)
+                        Text(name,modifier=Modifier.padding(start=10.dp))
+                    }
+                }
+            }
+        }
+    },confirmButton={TextButton(enabled=selected.isNotEmpty(),onClick={GroupCalls.expand(selected.toList());onClose()}){Text("Пригласить")}},
+    dismissButton={TextButton(onClick=onClose){Text("Отмена")}})
 }

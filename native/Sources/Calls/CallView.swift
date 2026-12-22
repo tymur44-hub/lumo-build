@@ -471,7 +471,7 @@ private struct ExpandCallButton: View {
                 Task { problem = await groups.expand(targets, session: session) }
             }
         } message: {
-            Text("Создадим отдельную группу. Она останется в чатах. Личный звонок завершится после отправки приглашений. Ваш собеседник и выбранные участники (\(selection.count)) смогут принять или отклонить приглашение.")
+            Text("Вы с собеседником перейдёте в разовый звонок. Приглашённые увидят, кто участвует, и смогут ответить. Чат не создаётся.")
         }
         .alert("Групповой звонок", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("Понятно") { problem = nil }

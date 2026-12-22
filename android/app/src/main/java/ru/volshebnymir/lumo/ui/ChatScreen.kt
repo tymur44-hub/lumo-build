@@ -32,6 +32,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -440,7 +441,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                         override val longPressTimeoutMillis: Long = minOf(deviceConfig.longPressTimeoutMillis, 170L)
                     }
                 }
-                LazyColumn(Modifier.fillMaxSize().then(if (preview) Modifier.pointerInput(chatId) {
+                LazyColumn(Modifier.fillMaxSize().clipToBounds().then(if (preview) Modifier.pointerInput(chatId) {
                     detectTapGestures(onTap = { expandPreview() })
                 } else Modifier), state = list, reverseLayout = true, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
                     items(rows, key = { it.key }) { r ->
@@ -502,7 +503,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                 LaunchedEffect(list.isScrollInProgress) {
                     if (list.isScrollInProgress) dayShown = true else { delay(1200); dayShown = false }
                 }
-                androidx.compose.animation.AnimatedVisibility(dayShown && topDay != null && list.firstVisibleItemIndex > 2, Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
+                androidx.compose.animation.AnimatedVisibility(androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp > 420 && dayShown && topDay != null && list.firstVisibleItemIndex > 2, Modifier.align(Alignment.TopCenter).padding(top = 6.dp),
                     enter = fadeIn() + scaleIn(initialScale = 0.9f), exit = fadeOut()) {
                     if (Vice.on) VicePlaque(topDay ?: "")
                     else Text(topDay ?: "", color = p.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,

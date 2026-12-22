@@ -303,6 +303,14 @@ object CallsUi {
                 .size(44.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.3f)).bouncy { minimized = true }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(28.dp))
             }
+            if(active && !pip && !Calls.onHold && !Calls.peerHold) {
+                var choose by remember { mutableStateOf(false) }
+                Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp).size(44.dp).clip(CircleShape)
+                    .background(Color.Black.copy(alpha=0.4f)).bouncy { if(!GroupCalls.converting) choose=true },contentAlignment=Alignment.Center) {
+                    Text(if(GroupCalls.converting) "…" else "+",fontSize=26.sp,color=Color.White)
+                }
+                if(choose) AddCallPeople { choose=false }
+            }
             AnimatedVisibility(Calls.reconnecting && !pip, Modifier.align(Alignment.Center),
                 enter = scaleIn(initialScale = 0.85f) + fadeIn(), exit = scaleOut(targetScale = 0.85f) + fadeOut()) {
                 Row(Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 18.dp, vertical = 11.dp),

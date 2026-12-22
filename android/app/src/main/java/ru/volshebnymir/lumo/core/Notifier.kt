@@ -204,6 +204,23 @@ object Notifier {
 
     private var lastBeep = 0L
     /** Короткий звук нового сообщения, когда Lumo открыт (в беззвучном режиме не звучит) */
+    fun soft(link: Boolean) {
+        runCatching {
+            val pcm=ShortArray(if(link) 7560 else 3840) { i ->
+                val j=if(link && i>=3840) i-3840 else i
+                val freq=if(!link) 349.23 else if(i<3840) 330.0 else 440.0
+                val gain=if(link) 0.18*minOf(1.0,j/432.0,(3400-j).coerceAtLeast(0)/432.0)
+                    else 0.42*minOf(1.0,j/432.0)*(1.0-j/3840.0)*(1.0-j/3840.0)
+                (32767*gain*kotlin.math.sin(2*Math.PI*freq*j/24000)).toInt().toShort()
+            }
+            @Suppress("DEPRECATION")
+            val t=android.media.AudioTrack(if(link) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_NOTIFICATION,
+                24000,android.media.AudioFormat.CHANNEL_OUT_MONO,android.media.AudioFormat.ENCODING_PCM_16BIT,
+                pcm.size*2,android.media.AudioTrack.MODE_STATIC)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({t.release()},500)
+            t.write(pcm,0,pcm.size); t.play()
+        }
+    }
     fun beep() {
         val now = System.currentTimeMillis()
         if (now - lastBeep < 800) return
@@ -211,9 +228,8 @@ object Notifier {
         val am = AppModel.ctx.getSystemService(AudioManager::class.java)
         if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
         runCatching {
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 55)
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 140)
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tg.release() }, 400)
+            soft(false)
+
         }
     }
 }

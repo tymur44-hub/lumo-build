@@ -1279,7 +1279,7 @@ final class AppModel: ObservableObject {
     }
 
     func createChat(type: String, title: String, description: String, members: [String], username: String?,
-                    protected: Bool = false, requests: Bool = false, invite: String? = nil, avatar: UIImage? = nil, openAfterCreate: Bool = true) async -> String? {
+                    protected: Bool = false, requests: Bool = false, invite: String? = nil, avatar: UIImage? = nil) async -> String? {
         do {
             var p: JSON = ["p_type": type, "p_title": title, "p_members": members, "p_description": description,
                            "p_protected": protected, "p_requests": requests]
@@ -1288,7 +1288,7 @@ final class AppModel: ObservableObject {
             guard let cid = try await API.shared.rpc("lm_create_chat_v3", p) as? String else { return nil }
             if let img = avatar { await setChatAvatar(cid, img) }
             await loadChats()
-            if openAfterCreate { open(cid) }
+            open(cid)
             return cid
         } catch { say(error.localizedDescription); return nil }
     }

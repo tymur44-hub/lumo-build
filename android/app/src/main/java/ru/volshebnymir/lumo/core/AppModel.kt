@@ -1318,7 +1318,7 @@ object AppModel {
         scope.launch { m.senderId?.let { loadProfiles(listOf(it)) } }
         val visible = isActive && openChatId == m.chatId && peekChatId != m.chatId
         val c = chat(m.chatId)
-        if (isActive && m.kind != "call" && c?.muted != true && !quiet) { Notifier.beep(); if (urgent) Notifier.urgentBuzz(ctx) }
+        if (isActive && m.kind != "call" && c?.muted != true && !quiet && !m.meta.bool("silent") && Calls.state==Calls.State.Idle && ru.volshebnymir.lumo.ui.GroupCalls.current==null) { Notifier.beep(); if (urgent) Notifier.urgentBuzz(ctx) }
         if (visible) {
             scope.launch { delay(300); markRead(m.chatId) }
             if (m.kind !in listOf("gift","premium_gift","lumen_transfer") || quiet) return

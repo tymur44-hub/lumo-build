@@ -148,7 +148,7 @@ object Calls {
     init {
         scope.launch {
             androidx.compose.runtime.snapshotFlow { state to statusText }.collect { (st, txt) ->
-                val k = if (st != State.Calling) "" else if (txt == "Вызов…") "ring" else "conn"
+                val k = if (st == State.Connecting) "link" else if (st != State.Calling) "" else if (txt == "Вызов…") "ring" else "conn"
                 if (k != toneKind) { toneKind = k; playTone(k) }
             }
         }
@@ -160,7 +160,7 @@ object Calls {
             val tg = runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_VOICE_CALL, if (k == "ring") 75 else 60) }.getOrNull() ?: return@launch
             try {
                 while (true) {
-                    if (k == "ring") { tg.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE, 1000); kotlinx.coroutines.delay(5000) }
+                    if (k == "link") { Notifier.soft(true); delay(2000) } else if (k == "ring") { tg.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE, 1000); kotlinx.coroutines.delay(5000) }
                     else {
                         tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 90); kotlinx.coroutines.delay(170)
                         tg.startTone(android.media.ToneGenerator.TONE_PROP_ACK, 110); kotlinx.coroutines.delay(1430)
@@ -172,7 +172,7 @@ object Calls {
     private val bg = Executors.newSingleThreadExecutor()
 
     var peerId: String? = null; private set
-    private var callId: String? = null
+    var callId: String? = null; private set
     private var role = ""
     private var chatId: String? = null
     private var secChat: String? = null
@@ -305,7 +305,7 @@ object Calls {
 
     /** Разрешения (микрофон, камера) запрашивает экран перед вызовом */
     fun startCall(chat: ChatItem, v: Boolean) {
-        if (state != State.Idle) { AppModel.say("Вы уже в звонке"); return }
+        if (state != State.Idle || ru.volshebnymir.lumo.ui.GroupCalls.current != null) { AppModel.say("Вы уже в звонке"); return }
         val peer = chat.peerId ?: return
         val me = AppModel.me ?: return
         if (peer == me.id || !chat.isPrivate || chat.peerBot || AppModel.isBotUser(peer)) return
@@ -352,6 +352,7 @@ object Calls {
         if (t == "rm") { if (useRelay) onRelay(p, from, cid); return }
         if (t == "ring") {
             if (cid in doneCalls) return
+            if (ru.volshebnymir.lumo.ui.GroupCalls.current != null) { sig(from,jsonOf("t" to "busy","callId" to cid));return }
             if (state != State.Idle) {
                 if (cid != callId) sig(from, jsonOf("t" to "busy", "callId" to cid))
                 else if (state == State.Incoming) sig(from, jsonOf("t" to "ringing"))

@@ -131,8 +131,45 @@ window.GCall = {
       $('gcv').classList.toggle('off', !lp.isCameraEnabled); $('gcv').innerHTML = svg(lp.isCameraEnabled ? 'cam' : 'camOff');
       $('gcf').parentElement.style.display = lp.isCameraEnabled ? '' : 'none';
     };
+    const temporary = String(o.chat_id||'').startsWith('tmp:');
+    let readyTimer, feedbackTimer, pendingFeedback=false;
+    const cards=document.createElement('div');
+    cards.style.cssText='position:absolute;top:calc(76px + env(safe-area-inset-top));left:12px;right:12px;z-index:3;max-height:28%;overflow:auto;pointer-events:none';
+    const feedback=async()=>{
+      if(closed||pendingFeedback)return;
+      pendingFeedback=true;
+      try{
+        const r=await api('feedback'); if(closed||!r.members)return;
+        cards.replaceChildren();
+        for(const m of r.members){
+          if(!['declined','missed','waiting'].includes(m.state))continue;
+          const row=document.createElement('div');
+          row.style.cssText='display:flex;align-items:center;gap:8px;max-width:410px;margin:4px auto;padding:10px 14px;background:#17192be6;color:#fff;border-radius:20px;font:14px system-ui;pointer-events:auto';
+          const title=document.createElement('span');title.style.flex='1';title.style.overflowWrap='anywhere';
+          title.textContent=m.name+' · '+({declined:'Вызов отклонён',missed:'Нет ответа',waiting:'Вызов…'})[m.state];
+          row.append(title);
+          if(m.state!=='waiting'){
+            const again=document.createElement('button');again.textContent='Пригласить ещё раз';
+            again.style.cssText='border:0;border-radius:15px;padding:10px;background:#6955ec;color:white;font:600 13px system-ui';
+            again.onclick=async()=>{again.disabled=true;const res=await api('invite',{user_ids:[m.id]}).catch(()=>null);
+              if(res?.sent){row.remove();toast('Приглашение отправлено')}else{again.disabled=false;toast(res?.error||'Не удалось пригласить')}};
+            row.append(again);
+          }
+          cards.append(row);
+        }
+      }catch{}finally{pendingFeedback=false}
+    };
+    const activate=async(attempt=0)=>{
+      if(closed)return;
+      const r=await api('ready').catch(()=>null);
+      if(closed)return;
+      if((!r||r.pending||r.error)&&attempt<12){readyTimer=setTimeout(()=>activate(attempt+1),1100);return}
+      if(r?.sent)toast('Приглашения отправлены');
+      if(!r||r.error||r.pending)toast('Проверьте участников через «Добавить»');
+      feedback();feedbackTimer=setInterval(feedback,4200);
+    };
     const leave = async () => {
-      if (closed) return; closed = true; clearInterval(timer);
+      if (closed) return; closed = true; clearInterval(timer); clearTimeout(readyTimer);clearInterval(feedbackTimer); if(temporary)api("leave").catch(()=>{});
       try { await room.disconnect(); } catch (e) {}
       w.classList.add('out'); setTimeout(() => { w.remove(); }, 260);
       GCall.active = false; o.onLeave && o.onLeave();
@@ -166,13 +203,13 @@ window.GCall = {
       sh.querySelector('[data-x]').onclick = close;
       const r = await api('members').catch(() => ({}));
       const inRoom = new Set([room.localParticipant.identity, ...room.remoteParticipants.keys()]);
-      const L = (r.members || []).filter(m => !inRoom.has(m.id));
+      const L = (r.members || []).filter(m => !inRoom.has(m.id) && m.state !== 'waiting');
       const sel = new Set();
       const ls = sh.querySelector('.ls'), go = sh.querySelector('.go');
       ls.innerHTML = L.length ? L.map(m => `<div class="r" data-u="${esc(m.id)}">${avatarHtml(m.name, JSON.stringify({ avatar: m.avatar, color: m.color }))}<b>${esc(m.name || 'Участник')}</b>${m.in_call ? '<small>в звонке</small>' : ''}<span class="ck">${svg('ok')}</span></div>`).join('')
-        : '<div style="padding:20px;text-align:center;opacity:.6">Все участники группы уже в звонке</div>';
+        : '<div style="padding:20px;text-align:center;opacity:.6">Нет доступных участников</div>';
       ls.querySelectorAll('[data-u]').forEach(el => el.onclick = () => { const u = el.dataset.u; sel.has(u) ? sel.delete(u) : sel.add(u); el.classList.toggle('on', sel.has(u)); go.disabled = !sel.size; go.textContent = sel.size ? 'Пригласить (' + sel.size + ')' : 'Пригласить'; });
-      go.onclick = async () => { go.disabled = true; const res = await api('invite', { user_ids: [...sel] }).catch(() => ({})); close(); toast(res && res.sent ? 'Приглашение отправлено' : (res.error || 'Не удалось пригласить')); };
+      go.onclick = async () => { go.disabled = true; const res = await api('invite', { user_ids: [...sel] }).catch(() => ({})); close(); if(temporary) feedback(); toast(res && res.sent ? 'Приглашение отправлено' : (res.error || 'Не удалось пригласить')); };
     };
     $('gcm').onclick = async () => { await room.localParticipant.setMicrophoneEnabled(!room.localParticipant.isMicrophoneEnabled).catch(() => {}); syncBtns(); layout(); };
     $('gcv').onclick = async () => { await room.localParticipant.setCameraEnabled(!room.localParticipant.isCameraEnabled, { facingMode: front ? 'user' : 'environment' }).catch(() => {}); syncBtns(); layout(); };
@@ -187,6 +224,7 @@ window.GCall = {
     this.leave = leave;
     try {
       await room.connect(o.url, o.token);
+      if(temporary&&!closed){w.append(cards);activate()}
       t0 = Date.now(); timer = setInterval(status, 1000);
       if (!o.startMuted) await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
       if (o.video) await room.localParticipant.setCameraEnabled(true).catch(() => {});
