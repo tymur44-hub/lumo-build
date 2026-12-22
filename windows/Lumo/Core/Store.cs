@@ -875,6 +875,8 @@ public static class Store
         ScheduleReload();
         if (m.SenderId == MyId || m.Kind == "system") return;
         _ = LoadProfiles(m.SenderId == null ? Array.Empty<string>() : new[] { m.SenderId });
+        if (WindowActive && m.Kind != "call" && !m.Deleted && !m.Meta.Bool("silent") && Chat(m.ChatId)?.Muted == false)
+            Lumo.UI.CallHost.I?.MessageTone();
         var visible = WindowActive && OpenChatId == m.ChatId;
         if (visible) { _ = Task.Delay(300).ContinueWith(_ => Realtime.Post(() => MarkRead(m.ChatId))); return; }
         if (m.Kind == "call" && (m.MetaStatus == null || m.MetaStatus is "ended" or "rejected")) return;

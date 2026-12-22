@@ -26,6 +26,8 @@
     <NoWarn>$(NoWarn);CS1998;CS8618;CS8602;CS8604;CS8600;CS8601;CS8603;CS8625;CS4014;CA1416</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="..\..\web\gcall.js" Link="Assets\gcall.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\web\once-call.js" Link="Assets\once-call.js" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\web\games.html" Link="Assets\games.html" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

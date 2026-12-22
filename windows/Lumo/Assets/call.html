@@ -95,6 +95,7 @@ html,body{height:100%;background:transparent;color:var(--text);font-family:"Sego
   <div id="grid"></div>
   <div id="bar"></div>
 </div>
+<script src="gcall.js"></script><script src="once-call.js"></script>
 <script>
 'use strict';
 const I={
@@ -117,7 +118,7 @@ const uid8=()=>Math.random().toString(36).slice(2,10);
 const host=window.chrome&&window.chrome.webview;
 let reqN=0; const reqs=new Map();
 function post(o){ try{ host.postMessage(o); }catch(e){ console.warn(e); } }
-function ask(op,data){ return new Promise(r=>{ const id=++reqN; reqs.set(id,r); post({op,id,...data}); setTimeout(()=>{ if(reqs.has(id)){ reqs.delete(id); r(null); } },8000); }); }
+function ask(op,data){ return new Promise(r=>{ const id=++reqN; reqs.set(id,r); post({op,id,...data}); setTimeout(()=>{ if(reqs.has(id)){ reqs.delete(id); r(null); } },op==="conference"?20000:8000); }); }
 const toast=t=>post({op:'toast',text:t});
 const E2E={ encStr:(cid,text)=>ask('enc',{cid,text}), decStr:(cid,text)=>ask('dec',{cid,text}), callKey:peer=>ask('sec',{peer}) };
 
@@ -129,7 +130,7 @@ const LIVE=new Set();
 (function(){ const md=navigator.mediaDevices; if(!md||!md.getUserMedia) return; const orig=md.getUserMedia.bind(md);
   md.getUserMedia=async c=>{ const s=await orig(c); s.getTracks().forEach(t=>{ LIVE.add(t); t.addEventListener('ended',()=>LIVE.delete(t)); }); return s; }; })();
 function releaseDevices(){ LIVE.forEach(t=>{ try{ t.stop(); }catch{} }); LIVE.clear(); }
-setInterval(()=>{ if(!C.st && (typeof G==='undefined'||!G) && LIVE.size) releaseDevices(); },4000);
+setInterval(()=>{ if(!C.st && !window.GCall?.active && (typeof G==='undefined'||!G) && LIVE.size) releaseDevices(); },4000);
 
 let eventTheme=null;
 function applyEventTheme(box){
@@ -151,6 +152,9 @@ window.LC={cmd(m){
     case 'accept': acceptCall(); break;
     case 'reject': rejectCall(); break;
     case 'hangup': if(G) gend(); else hangup(); break;
+    case 'onceInvite': conference.receive(m.payload); break;
+    case 'onceBridge': conference.bridge(m.payload); break;
+    case 'softMessage': if(!C.st&&!G&&!conference.occupied()&&Date.now()-lastMessage>800){lastMessage=Date.now();beep(349.23,.16,.17)} break;
     case 'gstart': gstart(m); break;
   }
 }};
@@ -177,7 +181,7 @@ function stopRing(){ clearInterval(C.ring); C.ring=null; }
 const AUD_C={echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1};
 const VID_C={width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30,max:30}};
 async function startCall(m){
-  if(C.st) return toast('Вы уже в звонке');
+  if(C.st||conference.occupied()) return toast('Вы уже в звонке');
   let local;
   try{ local=await navigator.mediaDevices.getUserMedia({audio:AUD_C,video:m.video?VID_C:false}); }
   catch{ try{ local=await navigator.mediaDevices.getUserMedia({audio:true}); m.video=false; }catch{ return toast('Нет доступа к микрофону'); } }
@@ -199,7 +203,7 @@ async function onSig(p){
   if(p.t==='ring'){
     if(doneCalls.has(p.callId)) return;
     if((CFG.blocked||[]).includes(p.from)){ doneCalls.add(p.callId); sig(p.from,{t:'nocall',callId:p.callId}); return; }
-    if(C.st){ if(p.callId!==C.callId) sig(p.from,{t:'busy',callId:p.callId}); else if(C.st==='incoming') sig(p.from,{t:'ringing',callId:p.callId}); return; }
+    if(conference.occupied()&&!C.st){sig(p.from,{t:'busy',callId:p.callId});return} if(C.st){ if(p.callId!==C.callId) sig(p.from,{t:'busy',callId:p.callId}); else if(C.st==='incoming') sig(p.from,{t:'ringing',callId:p.callId}); return; }
     const cf=CFG.callsFrom||'all'; if(cf==='none'||(cf==='contacts'&&!(CFG.contacts||[]).includes(p.from))){ doneCalls.add(p.callId); sig(p.from,{t:'nocall',callId:p.callId}); return; }
     Object.assign(C,{st:'incoming',peer:p.from,video:!!p.video,callId:p.callId,role:'callee',iceQ:[],chatId:p.chatId,peerName:p.name,peerAvatar:p.avatar,peerColor:p.color,
       muted:false,camOff:false,pendingOffer:null,secCid:null,t0:0,everUp:false,local:null});
@@ -272,7 +276,7 @@ async function sampleSpeech(id){
 }
 function startActive(){
   if(!C.st||C.t0) return; C.t0=Date.now(); C.st='active'; C.lastPeer=Date.now(); callUI(); sampleSpeech(C.callId);
-  clearInterval(C.timer); C.timer=setInterval(()=>{ const t=$('#status'); if(t&&C.st==='active'&&!C.reconn) t.textContent=fmtDur((Date.now()-C.t0)/1000); post({op:'state',st:C.st,t:Math.round((Date.now()-C.t0)/1000),name:C.peerName}); },1000);
+  clearInterval(C.timer); C.timer=setInterval(()=>{ const t=$('#status'); if(t&&C.st==='active'&&C.everUp&&!C.reconn) t.textContent=fmtDur((Date.now()-C.t0)/1000); post({op:'state',st:C.st,t:Math.round((Date.now()-C.t0)/1000),name:C.peerName}); },1000);
   clearInterval(C.hb); C.hb=setInterval(()=>{ if(C.st==='active') sig(C.peer,{t:'hb'}); },4000);
   clearInterval(C.watch); C.watch=setInterval(()=>{ if(C.st!=='active') return; if(!C.everUp&&Date.now()-C.t0>30000){ toast('Не удалось соединиться'); hangup(); return; } if(Date.now()-(C.lastPeer||0)>45000){ toast('Связь с собеседником потеряна'); hangup(); } },3000);
 }
@@ -338,7 +342,7 @@ async function toggleCam(){
 }
 
 function btn(id,cls,icon,label,fn){ return `<div class="bw"><button class="b ${cls}" id="${id}" title="${esc(label)}">${icon}</button><div class="lab">${esc(label)}</div></div>`; }
-function callUI(){
+function callUI(){ queueMicrotask(()=>conference.update());
   const box=$('#call');
   if(!C.st){ if(G){ gUI(); return; } box.className=''; post({op:'hide'}); return; }
   box.className='on'+((eventTheme?eventTheme.legacy:location.hash.includes('vice'))?' vice':'')+(C.st==='incoming'?' inc':'')+(C.st==='active'&&C.everUp&&!C.reconn?' good':'');
@@ -453,6 +457,13 @@ $('#call').addEventListener('click',e=>{
   }
 },true);
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') minimizeCall(); });
+let lastMessage=0;
+const conference=installOnceCall({
+  call:()=>C,finish:()=>endCall('ended'),load:loadLK,tone:beep,notice:toast,busy:()=>!!G,
+  api:async(chat_id,action,extra)=>JSON.parse(await ask('conference',{body:{chat_id,action,...extra}})||'{}'),
+  show:(incoming,name)=>{post({op:'show',incoming,name:name||'Групповой звонок'});post({op:'state',st:incoming?'incoming':'active',name:'Групповой звонок'})},
+  hide:()=>post({op:'hide'})
+});
 post({op:'ready'});
 </script>
 </body>

@@ -136,6 +136,11 @@ public sealed class CallHost
         var ch = Realtime.Get("lm-gc-" + id);
         ch.OnBroadcast = async (ev, p) =>
         {
+            if ((ev == "invite" || ev == "bridge") && p.Str("chat_id")?.StartsWith("tmp:") == true)
+            {
+                Send(new JsonObject { ["op"] = ev == "invite" ? "onceInvite" : "onceBridge", ["payload"] = p.DeepClone() });
+                return;
+            }
             if (ev != "invite") return;
             var chatId = p.Str("chat_id"); if (chatId == null || State != null) return;
             var title = p.Str("title") ?? "Группа";
@@ -154,6 +159,15 @@ public sealed class CallHost
         if (m == null) return;
         switch (m.Str("op"))
         {
+            case "conference":
+                try
+                {
+                    if (m["body"] is not JsonObject body) { Reply(m, null); break; }
+                    var result = await Api.Raw("POST", "/functions/v1/lumo-lk", body: body.DeepClone());
+                    Reply(m, result?.ToJsonString());
+                }
+                catch { Reply(m, null); }
+                break;
             case "ready":
                 ready = true;
                 SyncTheme();
@@ -225,6 +239,11 @@ public sealed class CallHost
                 break;
             }
         }
+    }
+
+    public void MessageTone()
+    {
+        if (ready && State == null) Send(new JsonObject { ["op"] = "softMessage" });
     }
 
     void Reply(JsonObject m, string? value) => Send(new JsonObject { ["op"] = "res", ["id"] = m.Int("id") ?? 0, ["value"] = value });
