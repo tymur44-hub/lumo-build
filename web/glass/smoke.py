@@ -57,6 +57,17 @@ with sync_playwright() as pw:
   p.locator('.gl-send').click()
   p.wait_for_function('sent.length===8')
   assert p.evaluate("sent[2][0].forwarded_from==='Казань'&&sent[2][0].meta.album===sent[3][0].meta.album&&sent[2][0].meta.album!=='trip'&&sent[4][0].body==='Посмотри'&&sent[4][1]!==sent[7][1]")
+  p.evaluate("""()=>{const {S}=test,c=S.chatMap.get('news'),m=S.msgs.get('news')[1];c.protected=true;
+    if(test.msgHtml(m).includes('gl-post')) throw Error('protected');
+    c.protected=false;
+    if(test.msgHtml({...m,deleted:true}).includes('gl-post')) throw Error('deleted');
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async value=>{window.copied=value}},configurable:true});
+    localStorage.setItem('lm_web_org_v1:me',JSON.stringify({visits:{c:12,b:1}}));
+    document.querySelector('.gl-post').click()}""")
+  p.locator('.gl-grid').wait_for()
+  assert 'Дмитрий' in p.locator('.gl-grid .gl-pick[aria-pressed]').first.inner_text()
+  p.locator('.gl-send').click()
+  assert p.evaluate("window.copied==='https://lumomess.ru/#@city/88'&&sent.length===8")
   from reportlab.graphics.barcode import qrencoder as q
   qr=q.QRCode(4,q.QRErrorCorrectLevel.H);qr.addData('https://lumomess.ru/#@ann');qr.make()
   p.evaluate("""matrix=>{window.qrcode=()=>({addData(){},make(){},getModuleCount:()=>matrix.length,isDark:(r,c)=>matrix[r][c]});test.showUserQr({id:'ann',name:'Анна',username:'ann'})}""",qr.modules)
