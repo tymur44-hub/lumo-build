@@ -171,7 +171,7 @@ struct CallView: View {
                     .padding(.horizontal, 10).padding(.vertical, 10)
                     .lumoGlass(Capsule())
                     .environment(\.colorScheme, .dark)
-                    .padding(.leading, 65).padding(.trailing, 14).padding(.top, 10)
+                    .padding(.leading, 65).padding(.trailing, calls.state == .active ? 66 : 14).padding(.top, 10)
                     .opacity(hideUI ? 0 : 1)
                 }
                 Spacer()
@@ -209,6 +209,11 @@ struct CallView: View {
                         .buttonStyle(BouncyButtonStyle())
                         .padding(.leading, 16).padding(.top, 6)
                         Spacer()
+                        if calls.state == .active, let session = calls.callId, let peer = calls.peerId {
+                            ExpandCallButton(session: session, peer: peer)
+                                .id(session)
+                                .padding(.trailing, 16).padding(.top, 6)
+                        }
                     }
                     Spacer()
                 }
@@ -429,5 +434,47 @@ private struct SpeechBars: View {
                 try? await Task.sleep(nanoseconds: 135_000_000)
             }
         }
+    }
+}
+
+private struct ExpandCallButton: View {
+    let session: String
+    let peer: String
+    @EnvironmentObject private var calls: CallManager
+    @ObservedObject private var groups = GroupCalls.shared
+    @State private var choosing = false
+    @State private var selection: [String] = []
+    @State private var confirm = false
+    @State private var problem: String?
+    var body: some View {
+        Button { choosing = true } label: {
+            ZStack {
+                if groups.converting { ProgressView().tint(.white) }
+                else { Image(systemName: "person.badge.plus").font(.system(size: 18, weight: .semibold)) }
+            }
+            .foregroundColor(.white).frame(width: 44, height: 44)
+            .lumoGlass(Circle(), interactive: true).environment(\.colorScheme, .dark)
+        }
+        .buttonStyle(BouncyButtonStyle(drop: true))
+        .accessibilityLabel("Добавить участников")
+        .disabled(groups.converting || calls.onHold || calls.peerHold)
+        .sheet(isPresented: $choosing, onDismiss: { confirm = !selection.isEmpty }) {
+            PeoplePicker(title: "В звонок", exclude: [peer], buttonTitle: "Далее", callsOnly: true) {
+                selection = $0
+            }.environmentObject(AppModel.shared)
+        }
+        .alert("Перейти в групповой звонок?", isPresented: $confirm) {
+            Button("Отмена", role: .cancel) { selection = [] }
+            Button("Пригласить") {
+                let targets = selection
+                selection = []
+                Task { problem = await groups.expand(targets, session: session) }
+            }
+        } message: {
+            Text("Создадим отдельную группу. Она останется в чатах. Личный звонок завершится после отправки приглашений. Ваш собеседник и выбранные участники (\(selection.count)) смогут принять или отклонить приглашение.")
+        }
+        .alert("Групповой звонок", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("Понятно") { problem = nil }
+        } message: { Text(problem ?? "") }
     }
 }

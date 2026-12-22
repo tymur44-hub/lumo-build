@@ -8,9 +8,10 @@ struct GroupCallInfo: Identifiable {
     let url: String
     let token: String
     let title: String
-    let video: Bool
+    var video: Bool
     var chatId = ""
     var auth = ""
+    var startMuted = false
 }
 
 /// Приглашение в групповой звонок
@@ -32,6 +33,56 @@ final class GroupCalls: ObservableObject {
     @Published var current: GroupCallInfo?
     @Published var invite: GroupCallInvite?
     private var uid: String?
+    private var pendingRoom: GroupCallInfo?
+    private var opening = false
+    @Published private(set) var converting = false
+    var occupied: Bool { current != nil || pendingRoom != nil || opening }
+
+    // Present only after SwiftUI has dismissed the one-to-one call.
+    func directScreenClosed() {
+        guard let room = pendingRoom else { return }
+        pendingRoom = nil
+        current = room
+    }
+
+    func expand(_ ids: [String], session: String) async -> String? {
+        let app = AppModel.shared
+        let call = CallManager.shared
+        guard !occupied, !converting, let peer = call.peerId, let me = app.myId else { return "Звонок недоступен" }
+        let targets = Set(ids).subtracting([peer, me])
+        guard !targets.isEmpty, targets.count < 50 else { return "Выберите от 1 до 49 человек" }
+        converting = true
+        defer { converting = false }
+        let valid = {
+            call.callId == session && call.state == .active && !call.onHold && !call.peerHold &&
+            app.myId == me && call.showUI && !self.occupied
+        }
+        await app.loadProfiles(Array(targets))
+        guard valid() else { return "Звонок завершён или на удержании" }
+        guard targets.allSatisfy({ app.profiles[$0] != nil && !app.isBotUser($0) }) else {
+            return "Проверьте выбранные контакты. Ботов пригласить нельзя."
+        }
+        let users = [peer] + Array(targets)
+        guard let chat = await app.createChat(type: "group", title: "Групповой звонок", description: "",
+                                              members: users, username: nil, openAfterCreate: false)
+        else { return "Не удалось создать группу. Личный звонок продолжается." }
+        let failure = "Группа создана, но перейти в неё не удалось. Начать звонок можно из чата группы."
+        guard valid(), var room = await app.groupCall(chat, video: false), valid() else { return failure }
+        do {
+            let response = try await API.shared.raw("POST", "/functions/v1/lumo-lk",
+                body: ["action": "invite", "chat_id": chat, "user_ids": users]) as? JSON
+            guard response?.bool("ok") == true, response?.int("sent") == users.count else {
+                return "Не все приглашения отправлены. Личный звонок сохранён. Группа доступна в чатах."
+            }
+        } catch { return failure }
+        guard valid() else { return failure }
+        room.video = call.video && !call.camOff
+        room.startMuted = call.muted
+        pendingRoom = room
+        invite = nil
+        call.hangup()
+        return nil
+    }
 
     func attach(_ id: String) {
         guard uid != id else { return }
@@ -50,7 +101,7 @@ final class GroupCalls: ObservableObject {
             }
             guard event == "invite" else { return }
             Task { @MainActor in
-                guard let self, self.current == nil, let chat = p.str("chat_id") else { return }
+                guard let self, !self.occupied, let chat = p.str("chat_id") else { return }
                 self.invite = GroupCallInvite(chatId: chat, title: p.str("title") ?? "Группа", avatar: p.str("avatar"), color: p.int("color") ?? 0,
                                               from: p.str("from") ?? "Участник", names: (p["names"] as? [String]) ?? [])
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -59,7 +110,12 @@ final class GroupCalls: ObservableObject {
     }
 
     func start(_ chatId: String, video: Bool, join: Bool = false) async {
-        guard current == nil else { return }
+        guard !occupied, !converting, CallManager.shared.state == .idle else {
+            AppModel.shared.say("Сначала завершите текущий звонок")
+            return
+        }
+        opening = true
+        defer { opening = false }
         let ok = await AVAudioApplicationPermission.ask(video: video)
         guard ok, let info = await AppModel.shared.groupCall(chatId, video: video, join: join) else { return }
         current = info
@@ -156,7 +212,7 @@ struct GroupCallWeb: UIViewRepresentable {
         w.isOpaque = false
         w.backgroundColor = UIColor(red: 0.04, green: 0.04, blue: 0.06, alpha: 1)
         w.scrollView.isScrollEnabled = false
-        let conf: [String: Any] = ["url": info.url, "token": info.token, "title": info.title, "video": info.video,
+        let conf: [String: Any] = ["url": info.url, "token": info.token, "title": info.title, "video": info.video, "startMuted": info.startMuted,
                                    "chat_id": info.chatId, "auth": info.auth, "apikey": Config.anonKey,
                                    "fn": Net.base + "/functions/v1/lumo-lk"]
         let js = (try? JSONSerialization.data(withJSONObject: conf)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"

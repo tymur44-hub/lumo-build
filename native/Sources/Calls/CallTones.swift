@@ -1,4 +1,5 @@
 import AVFoundation
+import AudioToolbox
 
 /// Звуки исходящего звонка (синтезируются в приложении, без файлов):
 /// «Звонок…» — мягкие двойные «пип-пип» (вызов ещё идёт до собеседника);
@@ -6,7 +7,32 @@ import AVFoundation
 @MainActor
 final class CallTones {
     static let shared = CallTones()
-    enum Kind { case connecting, ringback }
+    enum Kind { case connecting, ringback, linking }
+    private lazy var linkData: Data = {
+        var samples = [Float](repeating: 0, count: CallTones.rate * 2)
+        CallTones.tone(&samples, at: 0, dur: 0.125, f: 330, amp: 0.18)
+        CallTones.tone(&samples, at: 0.16, dur: 0.155, f: 440, amp: 0.15)
+        return CallTones.wav(samples)
+    }()
+
+    // System Sound Services follows the ringer switch without changing the media session.
+    private lazy var messageID: SystemSoundID? = {
+        var samples = [Float](repeating: 0, count: CallTones.rate * 16 / 100)
+        CallTones.tone(&samples, at: 0, dur: 0.16, f: 349.23, amp: 0.42, harmonic: 0.035)
+        for i in samples.indices {
+            let gain = 1 - Float(i) / Float(samples.count)
+            samples[i] *= gain * gain
+        }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("lumo-incoming-v1.wav")
+        var id: SystemSoundID = 0
+        do { try CallTones.wav(samples).write(to: url, options: .atomic) } catch { return nil }
+        guard AudioServicesCreateSystemSoundID(url as CFURL, &id) == 0 else { return nil }
+        return id
+    }()
+
+    func message() {
+        if let id = messageID { AudioServicesPlaySystemSound(id) }
+    }
     private var player: AVAudioPlayer?
     private var kind: Kind?
     private lazy var connectingData = CallTones.connectingWAV()
@@ -19,7 +45,7 @@ final class CallTones {
         guard kind != k else { return }
         stop()
         kind = k
-        guard let p = try? AVAudioPlayer(data: k == .connecting ? connectingData : ringbackData) else { return }
+        guard let p = try? AVAudioPlayer(data: k == .linking ? linkData : (k == .connecting ? connectingData : ringbackData)) else { return }
         p.numberOfLoops = -1
         p.volume = 1
         p.prepareToPlay()
@@ -36,12 +62,12 @@ final class CallTones {
         guard !p.isPlaying || tries == 0 else { return }
         retry = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] t in
             Task { @MainActor in
-                guard let self = self, let p = self.player else { t.invalidate(); return }
+                guard let self = self, self.retry === t, let p = self.player else { t.invalidate(); return }
                 self.tries += 1
                 if p.isPlaying && self.tries > 2 { t.invalidate(); return }
                 if !p.isPlaying {
                     // через 1,5 с без системного звука звонка (звонок без экрана iOS) — включаем звук сами
-                    if self.tries == 4 {
+                    if self.tries == 4 && self.kind != .linking {
                         let s = AVAudioSession.sharedInstance()
                         try? s.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetooth, .allowBluetoothA2DP])
                         try? s.setActive(true)

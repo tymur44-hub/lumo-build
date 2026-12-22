@@ -31,8 +31,9 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     @Published var showUI = false
     @Published var statusText = "" { didSet { if state == .calling { updateTone() } } }
 
-    /// звук исходящего звонка: «Звонок…» — двойной «пип», «Вызов…» — длинные гудки; иначе — тишина
     private func updateTone() {
+        if onHold || peerHold { CallTones.shared.stop(); return }
+        if state == .connecting { CallTones.shared.play(.linking); return }
         guard state == .calling else { CallTones.shared.stop(); return }
         CallTones.shared.play(statusText == "Вызов…" ? .ringback : .connecting)
     }
@@ -48,8 +49,8 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     /// у меня нет интернета
     @Published var offline = false
     /// звонок на удержании у меня (обычный звонок, Siri, будильник) / у собеседника
-    @Published var onHold = false
-    @Published var peerHold = false
+    @Published var onHold = false { didSet { updateTone() } }
+    @Published var peerHold = false { didSet { updateTone() } }
     private var statsTimer: Timer?
     private var lastRecv = -1, lastLost = 0
     private var badRuns = 0, goodRuns = 0
@@ -61,7 +62,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     private let useRelay = false
 
     private(set) var peerId: String?
-    private var callId: String?
+    private(set) var callId: String?
     private var role = ""
     private var chatId: String?
     private var secChat: String?
@@ -386,7 +387,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
     }
 
     func startCall(chat: ChatItem, video v: Bool) {
-        guard state == .idle else { AppModel.shared.say("Вы уже в звонке"); return }
+        guard state == .idle, !GroupCalls.shared.occupied else { AppModel.shared.say("Вы уже в звонке"); return }
         guard let peer = chat.peerId, let me = AppModel.shared.me, peer != me.id else { return }
         guard chat.isPrivate, !chat.peerBot, !AppModel.shared.isBotUser(peer) else { return }
         guard !preparingCall else { return }
@@ -484,6 +485,7 @@ final class CallManager: NSObject, ObservableObject, RTCPeerConnectionDelegate, 
         if t == "kf" { return }
         if t == "rm" { if useRelay { onRelay(p, from: from, cid: cid) }; return }
         if t == "ring" {
+            if GroupCalls.shared.occupied { sig(from, ["t": "busy", "callId": cid]); return }
             if doneCalls.contains(cid) { return }
             if cid != callId { log("ring_in", ["cid": cid, "from": from, "cur": callId ?? ""]) }
             if state != .idle {

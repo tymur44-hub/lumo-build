@@ -21,6 +21,7 @@ private final class ChatFeedCache {
 }
 
 struct ChatView: View {
+    @Environment(\.verticalSizeClass) private var chatHeightClass
     @EnvironmentObject var model: AppModel
     @ObservedObject private var e2e = E2E.shared
     @EnvironmentObject var calls: CallManager
@@ -857,7 +858,7 @@ struct ChatView: View {
             .onPreferenceChange(ChatRowFrames.self) { frames in if !peek || !peekExpanding { scrollInfo.capture(frames) } }
             .rotationEffect(.degrees(180))
             .scaleEffect(x: -1, y: 1)
-            .modifier(ChatScrollEdges())
+            .clipped()
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
@@ -880,7 +881,11 @@ struct ChatView: View {
                 }
             }
             // плавающая дата сверху — видна, пока листаешь
-            .overlay(alignment: .top) { FloatingDayPill(info: scrollInfo).padding(.top, 6) }
+            .overlay(alignment: .top) {
+                if chatHeightClass != .compact {
+                    FloatingDayPill(info: scrollInfo).padding(.top, 6).allowsHitTesting(false)
+                }
+            }
             // пролистали вверх — кнопка «вниз», к последним сообщениям; над ней — «к упоминанию»
             .overlay(alignment: .bottomTrailing) {
                 MentionJumpButton(info: scrollInfo) { id in
@@ -2274,13 +2279,6 @@ private struct LumoSystemCodePanel: View {
         }.frame(maxWidth: .infinity).padding(14).background(Theme.panel)
             .onDisappear { clear() }
             .onChange(of: phase) { value in if value != .active { clear() } }
-    }
-}
-
-private struct ChatScrollEdges: ViewModifier {
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 17, *) { content.scrollClipDisabled() }
-        else { content }
     }
 }
 

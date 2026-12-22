@@ -1465,6 +1465,7 @@ struct PeoplePicker: View {
     let title: String
     var exclude: Set<String> = []
     var buttonTitle = "Добавить"
+    var callsOnly = false
     let done: ([String]) -> Void
 
     @State private var q = ""
@@ -1478,7 +1479,7 @@ struct PeoplePicker: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         let list = (q.isEmpty ? model.contacts : found.filter { $0.kind == "user" }.map { $0.id })
-                            .filter { !exclude.contains($0) && $0 != model.myId }
+                            .filter { !exclude.contains($0) && $0 != model.myId && (!callsOnly || !model.isBotUser($0)) }
                         if list.isEmpty {
                             Text(q.isEmpty ? "Контактов пока нет — найдите людей через поиск" : "Никого не найдено")
                                 .foregroundColor(Theme.muted).frame(maxWidth: .infinity).padding(24)

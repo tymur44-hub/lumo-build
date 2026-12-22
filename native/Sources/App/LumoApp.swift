@@ -167,7 +167,7 @@ struct RootView: View {
             while !Task.isCancelled { await rc.refresh(); try? await Task.sleep(nanoseconds: 60_000_000_000) }
         }
         .animation(.easeInOut(duration: 0.2), value: model.toast)
-        .fullScreenCover(isPresented: $calls.showUI) { CallView().environmentObject(calls) }
+        .fullScreenCover(isPresented: $calls.showUI, onDismiss: { GroupCalls.shared.directScreenClosed() }) { CallView().environmentObject(calls) }
         .modifier(MiniCallLayout())
         .modifier(E2ESheets())
         .modifier(DNDSummaryModifier())

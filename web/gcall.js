@@ -188,7 +188,7 @@ window.GCall = {
     try {
       await room.connect(o.url, o.token);
       t0 = Date.now(); timer = setInterval(status, 1000);
-      await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
+      if (!o.startMuted) await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
       if (o.video) await room.localParticipant.setCameraEnabled(true).catch(() => {});
       try { await room.startAudio(); } catch (e) {}
       layout(); syncBtns();
