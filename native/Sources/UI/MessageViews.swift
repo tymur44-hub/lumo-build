@@ -47,7 +47,7 @@ struct VoiceView: View {
                 Text(t).font(.system(size: 15)).foregroundColor(mine ? .white : Theme.text).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(width: 252, alignment: .leading)
+        .frame(minWidth:0,idealWidth:252,maxWidth:252,alignment:.leading)
     }
 }
 
@@ -138,7 +138,7 @@ struct WaveBars: View {
     var body: some View {
         let src = wave.isEmpty ? Array(repeating: 6, count: 40) : wave
         GeometryReader { g in
-            let n = max(8, Int(g.size.width / 4.5))
+            let n = max(1, Int(g.size.width / 4.5))
             HStack(alignment: .center, spacing: 2) {
                 ForEach(0..<n, id: \.self) { i in
                     let v = src[min(src.count - 1, i * src.count / n)]
@@ -185,7 +185,7 @@ struct VideoThumb: View {
                     .background(Circle().fill(Color.black.opacity(0.45)))
             }
         }
-        .frame(width: size.width, height: size.height)
+        .frame(minWidth:0,idealWidth:size.width,maxWidth:size.width).frame(height:size.height)
         .overlay(alignment: .topLeading) {
             if player != nil || dur > 0 {
                 HStack(spacing: 4) {
@@ -275,7 +275,7 @@ struct VideoNoteView: View {
                     .frame(width: 58, height: 58).background(Circle().fill(Color.black.opacity(0.4)))
             }
         }
-        .frame(width: side, height: side)
+        .aspectRatio(1,contentMode:.fit).frame(minWidth:0,idealWidth:side,maxWidth:side)
         .clipShape(Circle())
         .overlay(Circle().stroke(Theme.accent, lineWidth: 3).opacity(activePlayer == nil ? 1 : 0.35))
         .overlay(Circle().trim(from: 0, to: progress).stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 3.5, lineCap: .round)).rotationEffect(.degrees(-90)).padding(1.5))

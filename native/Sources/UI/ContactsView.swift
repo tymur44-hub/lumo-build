@@ -196,7 +196,13 @@ struct PersonSheet: View {
     @State private var giftTarget: GiftTarget?
     @State private var phone: String?
 
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if userId != model.myId,let c=model.chats.first(where:{$0.isPrivate && $0.peerId==userId}){
+            NavigationStack{ChatInfoView(chatId:c.id,onSearch:{model.open(c.id)},directProfile:true)}
+        }else{contactBody}
+    }
+
+    private var contactBody: some View {
         let p = model.profiles[userId]
         NavigationStack {
             ScrollView {

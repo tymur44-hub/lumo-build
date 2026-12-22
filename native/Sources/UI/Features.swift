@@ -1578,11 +1578,13 @@ struct ProfileTopHero<Top: View, Bottom: View>: View {
                     if !open { top().padding(.horizontal, 14).padding(.bottom, 8) }
                     Button(action: onAvatar) {
                         ProfileDrop(avatar: AvatarView(name: name, url: avatarURL, color: color,
-                                                       size: 112, storyUid: storyUid),
+                                                       size: 112, online: subtitleAccent && storyUid != nil, storyUid: storyUid),
                                     url: link, expanded: open, pull: pull, width: width)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Фото профиля")
+                    .background {if storyUid != nil && !open {ProfileOrbit(reduced:reduced)}}
+                    .overlay {if storyUid != nil && !open {Circle().stroke(Theme.accent,lineWidth:2).frame(width:120,height:120).allowsHitTesting(false)}}
                 }
                 if open {
                     GeometryReader { geo in
@@ -1613,10 +1615,13 @@ struct ProfileTopHero<Top: View, Bottom: View>: View {
             }
             if !open {
                 ZStack {
+                    if !styled,storyUid != nil {
+                        LinearGradient(colors:[Theme.a1.opacity(0.25),Theme.a2.opacity(0.19),Theme.bg],startPoint:.topLeading,endPoint:.bottomTrailing)
+                    }
                     if !styled, let link = link {
                         CachedImage(url: link) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
-                            .frame(width: 96, height: 96).clipped()
-                            .blur(radius: 14).scaleEffect(6).opacity(0.42)
+                            .frame(width: max(360,width+80), height: 540).clipped()
+                            .blur(radius: 24).opacity(0.36)
                             .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                             .overlay(LinearGradient(colors: [.clear, Theme.bg.opacity(0.6), Theme.bg], startPoint: .top, endPoint: .bottom))
                     }
@@ -1850,5 +1855,21 @@ extension View {
         } else {
             self.onPreferenceChange(ProfileScrollKey.self) { y in f(y) }
         }
+    }
+}
+
+private struct ProfileOrbit:View{
+    let reduced:Bool
+    @State private var spin=false
+    var body:some View {
+        ZStack{
+            Ellipse().stroke(.white.opacity(0.62),lineWidth:1).frame(width:266,height:77)
+            ForEach(0..<4,id:\.self){i in
+                Image(systemName:"sparkle").font(.system(size:i%2==0 ? 14:9))
+                    .offset(x:[-120,95,119,-82][i] as CGFloat,y:[18,-34,24,-47][i] as CGFloat)
+            }
+        }.foregroundColor(.white).frame(width:0,height:0).rotationEffect(.degrees(spin ? 7:-17))
+         .allowsHitTesting(false).accessibilityHidden(true)
+         .onAppear{if !reduced{withAnimation(.easeInOut(duration:7).repeatForever(autoreverses:true)){spin=true}}}
     }
 }

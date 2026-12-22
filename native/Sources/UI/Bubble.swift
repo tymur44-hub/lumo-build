@@ -187,8 +187,10 @@ private struct CompactChatBubbleLayout: Layout {
     private func measure(_ proposal: ProposedViewSize, _ subviews: Subviews) -> (CGFloat, [CGSize]) {
         let cap = max(1, min(proposal.width ?? 560, min(UIScreen.main.bounds.width * 0.78, 560)))
         let natural = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-        let width = max(1, min(cap, natural))
-        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        let proposed = max(1, min(cap, natural))
+        let measured = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposed,height:nil)) }
+        let width = min(cap,max(proposed,measured.map(\.width).max() ?? proposed))
+        let sizes = width == proposed ? measured : subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
         return (width, sizes)
     }
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -565,7 +567,7 @@ struct MessageRow: View {
                     if !reactionsInBubble { reactionsRow }
 
                     if chat?.isChannel != true { TipPill(id: m.id) }
-                }
+                }.layoutPriority(1)
                 if !mine { Spacer(minLength: 44).frame(height:44).overlay(alignment:.leading) { sharePost } }
             }
             // режим выбора не меняет размеры строк (иначе текст пересчитывается и всё мерцает):
@@ -820,7 +822,7 @@ struct MessageRow: View {
                             if let uid { Task { await model.openProfile(uid) } }
                         } label: {
                             HStack(spacing: 4) {
-                                Text("Переслано от").font(.system(size: 12,weight:.medium))
+                                Text("Переслано от").font(.system(size: 12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.72).layoutPriority(1)
                                 AvatarView(name:person?.name ?? f,url:person?.avatarURL,color:person?.color ?? 0,size:20)
                                 Text(person?.name ?? f).font(.system(size:13,weight:.semibold)).lineLimit(1)
                             }.foregroundColor(mine ? .white.opacity(0.8) : Theme.a2)
@@ -846,7 +848,8 @@ struct MessageRow: View {
                         }
                     } else if m.kind == "call" {
                         callRecord
-                    } else if let b = m.body, !b.isEmpty {
+                    } else if let original = m.body, !original.isEmpty {
+                        let b = storyBody(original)
                         media
                         // время — в одной строке с концом текста (как на сайте), без лишней строки снизу
                         let isBot = (model.chat(m.chatId)?.peerBot == true) || (m.senderId.flatMap { model.profiles[$0]?.isBot } ?? false) || (model.chat(m.chatId)?.peerId.flatMap { model.profiles[$0]?.isBot } ?? false)
@@ -864,7 +867,7 @@ struct MessageRow: View {
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .overlay(alignment: .bottomTrailing) {
-                                        timeLine(onMedia: false).offset(x: 2)
+                                        timeLine(onMedia: false).fixedSize()
                                     }
                             } else {
                                 ViewThatFits(in: .horizontal) {
@@ -1055,6 +1058,13 @@ struct MessageRow: View {
         .onTapGesture { onJump(id) }
     }
 
+    private func storyBody(_ text:String)->String{
+        guard let st=m.meta["story"] as? JSON,st.int("id") != nil,st.str("mode") != "share" else{return text}
+        for prefix in ["↩️ Ответ на историю:","↩ Ответ на историю:","↩︎ Ответ на историю:"] where text.hasPrefix(prefix){
+            return String(text.dropFirst(prefix.count)).trimmingCharacters(in:.whitespacesAndNewlines)
+        }
+        return text
+    }
     @ViewBuilder private var media: some View {
         if album.count > 1 {
             AlbumGrid(items: album, onImage: onImage, onVideo: onVideo)
@@ -1074,7 +1084,7 @@ struct MessageRow: View {
                 let ratio = (m.width ?? 1) > 0 ? CGFloat((m.height ?? 1) / (m.width ?? 1)) : 1
                 let h = min(340, max(120, w * ratio))
                 AutoPhoto(url: u, size: m.fileSize) { onImage(u) }
-                .frame(width: w, height: h)
+                .frame(idealWidth:w,maxWidth:w).frame(height:h)
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
             } else {
                 UploadMediaBox(id: m.id, w: 250, h: 180)
@@ -1219,7 +1229,7 @@ private struct StoryReplyQuote: View {
                 else { Image(systemName:"chevron.right").font(.system(size: 15)).frame(width: 15) }
             }.foregroundColor(mine ? .white : Theme.a1).padding(7)
                 .background((mine ? Color.white : Theme.a1).opacity(0.13),in:RoundedRectangle(cornerRadius:10))
-                .fixedSize(horizontal: true, vertical: true).padding(.vertical, 3)
+                .fixedSize(horizontal: false, vertical: true).padding(.vertical, 3)
         }.buttonStyle(.plain)
         .accessibilityLabel("Открыть историю")
         .fullScreenCover(item:$selected) { s in StoryViewer(startUser:s.userId,startId:s.id).environmentObject(model) }

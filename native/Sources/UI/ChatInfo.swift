@@ -15,6 +15,8 @@ struct ChatInfoView: View {
     @Environment(\.dismiss) private var dismiss
     let chatId: String
     var onSearch: () -> Void = {}
+    var directProfile = false
+    private var person:Bool {chat?.isPrivate == true && !saved && chat?.peerBot != true}
 
     @State private var members: [Member] = []
     /// жест «потянуть ещё» уже сработал (сброс — когда отпустили)
@@ -148,7 +150,17 @@ struct ChatInfoView: View {
                     .foregroundColor(Theme.text).frame(width: 46, height: 46).lumoGlass(Circle(), interactive: true)
             }.buttonStyle(BouncyButtonStyle(glass: false)).accessibilityLabel("Назад")
             Spacer()
-            if let c = chat, canEdit(c) {
+            if let c=chat, person {
+                HStack(spacing:14){
+                    if c.peerUsername?.isEmpty == false {
+                        Button {showQR=true} label:{Image(systemName:"qrcode").frame(width:38,height:44)}.accessibilityLabel("QR-код")
+                    }
+                    Menu{
+                        if canEdit(c){Button {aliasEdit=true}label:{Label("Изменить контакт",systemImage:"pencil")}}
+                        moreMenu(c)
+                    }label:{Image(systemName:"ellipsis").frame(width:38,height:44)}.accessibilityLabel("Ещё")
+                }.font(.system(size:20,weight:.semibold)).foregroundColor(Theme.text).padding(.horizontal,6).lumoGlass(Capsule(),interactive:true)
+            } else if let c = chat, canEdit(c) {
                 Button { if c.isPrivate { aliasEdit = true } else { editChat = true } } label: {
                     Image(systemName: "pencil").font(.system(size: 18, weight: .semibold))
                         .foregroundColor(Theme.text).frame(width: 46, height: 46).lumoGlass(Circle(), interactive: true)
@@ -310,18 +322,18 @@ struct ChatInfoView: View {
         HStack(spacing: 8) {
             if let c = chat {
                 if c.isPrivate && !saved {
-                    actionButton("bubble.left.fill", "чат") { dismiss() }
+                    actionButton("bubble.left", "Написать") { dismiss();if directProfile {model.open(c.id)} }
                 }
                 if c.isPrivate, !saved, !(c.peerBot || (c.peerId.flatMap { model.profiles[$0]?.isBot } ?? false)), model.peerBlockText(c.peerId) == nil {
-                    actionButton("phone.fill", "звонок") { calls.startCall(chat: c, video: false) }
-                    actionButton("video.fill", "видео") { calls.startCall(chat: c, video: true) }
+                    actionButton("phone", "Звонок") { calls.startCall(chat: c, video: false) }
+                    actionButton("video", "Видео") { calls.startCall(chat: c, video: true) }
                 }
                 if c.isPrivate, !saved, let pid = c.peerId, pid != model.myId,
                    !(c.peerBot || (model.profiles[pid]?.isBot ?? false)), model.peerBlockText(pid) == nil {
-                    actionButton("gift", "подарок") { giftTarget = GiftTarget(id: pid) }
+                    actionButton("gift", "Подарок") { giftTarget = GiftTarget(id: pid) }
                 }
                 if saved { actionButton("magnifyingglass", "поиск") { dismiss(); onSearch() } }
-                moreAction(c)
+                if !person {moreAction(c)}
             }
         }
         .padding(.horizontal, 14)
@@ -420,14 +432,28 @@ struct ChatInfoView: View {
     }
 
     private func actionButton(_ icon: String, _ title: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { actionLabel(icon, title) }.buttonStyle(BouncyButtonStyle(drop: true, glass: false))
+        Button(action:action){
+            if person {
+                let primary=icon=="bubble.left"
+                let shape=RoundedRectangle(cornerRadius:22,style:.continuous)
+                VStack(spacing:6){
+                    Image(systemName:icon).font(.system(size:23,weight:.medium))
+                    Text(title).font(.system(size:13,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                }.frame(maxWidth:.infinity).frame(height:72)
+                    .foregroundColor(primary || (styled && !heroExpanded) ? .white:Theme.text)
+                    .background { if primary {shape.fill(Theme.accent)} }
+                    .lumoGlass(shape,interactive:true,tint:primary ? Theme.a1.opacity(0.35):Color.white.opacity(0.12))
+                    .overlay(shape.stroke(Color.white.opacity(0.42),lineWidth:0.8).allowsHitTesting(false))
+                    .contentShape(shape)
+            } else {actionLabel(icon,title)}
+        }.buttonStyle(BouncyButtonStyle(drop:true,glass:false))
     }
 
     private func infoRow(_ title: String, _ value: String, accent: Bool = false, trailing: String? = nil, tap: (() -> Void)? = nil) -> some View {
         Button { tap?() } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 14)).foregroundColor(Theme.text)
+                    Text(title).font(.system(size: 13)).foregroundColor(Theme.muted)
                     Text(value).font(.system(size: 17)).foregroundColor(accent ? Theme.a1 : Theme.text)
                         .multilineTextAlignment(.leading)
                 }
@@ -444,7 +470,23 @@ struct ChatInfoView: View {
     @ViewBuilder private func privateSections(_ c: ChatItem) -> some View {
         if !saved {
             SettingsGroup {
+                if let bio=peer?.bio,!bio.isEmpty {infoRow("О себе",bio)}
+                if let u = c.peerUsername, !u.isEmpty {
+                    if peer?.bio.isEmpty == false {Divider().overlay(Theme.line)}
+                    HStack(spacing: 0) {
+                        infoRow("Имя пользователя", "@" + u, accent: true) {
+                            UIPasteboard.general.string = "@" + u
+                            model.say("Юзернейм скопирован")
+                        }
+                        Button { UIPasteboard.general.string="@"+u;model.say("Имя скопировано") } label: {
+                            Image(systemName: "doc.on.doc").font(.system(size: 20, weight: .medium)).foregroundColor(Theme.a1)
+                                .frame(width: 48, height: 48).contentShape(Rectangle())
+                        }
+                        .buttonStyle(BouncyButtonStyle())
+                    }
+                }
                 if let ph = peerPhone, let number = dialablePhone(ph) {
+                    if peer?.bio.isEmpty == false || c.peerUsername?.isEmpty == false {Divider().overlay(Theme.line)}
                     Menu {
                         Button {
                             if let url = URL(string: "tel:" + number) {
@@ -468,38 +510,26 @@ struct ChatInfoView: View {
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("мобильный").font(.system(size: 14)).foregroundColor(Theme.text)
+                                Text("Телефон").font(.system(size: 14)).foregroundColor(Theme.text)
                                 Text(number.hasPrefix("+7") && number.count == 12 ? PhoneStore.pretty(String(number.dropFirst())) : number)
                                     .font(.system(size: 17)).foregroundColor(Theme.a1)
                             }
-                            Spacer()
+                            Spacer();Image(systemName:"phone").foregroundColor(Theme.text)
                         }
                         .padding(.vertical, 10).padding(.horizontal, 4)
                         .contentShape(Rectangle())
                     }
-                    Divider().overlay(Theme.line)
-                }
-                if let u = c.peerUsername, !u.isEmpty {
-                    HStack(spacing: 0) {
-                        infoRow("имя пользователя", "@" + u, accent: true) {
-                            UIPasteboard.general.string = "@" + u
-                            model.say("Юзернейм скопирован")
-                        }
-                        Button { showQR = true } label: {
-                            Image(systemName: "qrcode").font(.system(size: 26, weight: .medium)).foregroundColor(Theme.a1)
-                                .frame(width: 48, height: 48).contentShape(Rectangle())
-                        }
-                        .buttonStyle(BouncyButtonStyle())
-                    }
-                }
-                if let bio = peer?.bio, !bio.isEmpty {
-                    Divider().overlay(Theme.line)
-                    infoRow("о себе", bio)
                 }
                 if let b = Birthday.text(peer?.birthday, age: true) {
                     Divider().overlay(Theme.line)
                     infoRow("день рождения", b)
                 }
+            }
+            if person {
+                Toggle(isOn:Binding(get:{!c.muted},set:{enabled in Task{await model.setMuted(c.id,!enabled)}})){
+                    Label("Уведомления",systemImage:"bell").font(.system(size:17,weight:.medium))
+                }.tint(Theme.a1).foregroundColor(Theme.text).padding(16)
+                 .lumoGlass(RoundedRectangle(cornerRadius:20),interactive:false).padding(.horizontal,14)
             }
             if let p = peer, p.premium, !p.isBot { ProfileLinksView(userId: p.id) }
             if let p = peer { ProfileChannelCard(p: p) }
@@ -1169,7 +1199,7 @@ struct ForwardView: View {
                 Text(c.isPrivate && c.peerId == model.myId ? "Избранное" : c.displayName)
                     .font(.system(size:11,weight:.medium)).lineLimit(2).frame(height:29,alignment:.top)
                     .foregroundColor(chosen ? Theme.a1 : .primary)
-                    .onTapGesture {dismiss();model.openInfoFor=c.id;model.open(c.id)}
+
             }.frame(maxWidth:.infinity)
         }.buttonStyle(.plain)
     }
@@ -1999,7 +2029,7 @@ struct SharedMediaSection: View {
     let chatId: String
     var profileUser: String? = nil
 
-    enum Tab: String, CaseIterable { case posts = "Публикации", gifts = "Подарки", media = "Медиа", files = "Файлы", voice = "Голосовые", links = "Ссылки" }
+    enum Tab: String, CaseIterable { case media = "Медиа", files = "Файлы", links = "Ссылки", voice = "Голосовые", posts = "Публикации", gifts = "Подарки" }
 
     @State private var tab: Tab = .media
     @State private var posts: [ProfilePost] = []
@@ -2050,7 +2080,7 @@ struct SharedMediaSection: View {
                         }
                     }
                     .padding(3)
-                    .background(Capsule().stroke(Theme.line, lineWidth: 1))
+                    .lumoGlass(Capsule(),interactive:false)
                     .padding(.horizontal, 2)
                 }
                 content
