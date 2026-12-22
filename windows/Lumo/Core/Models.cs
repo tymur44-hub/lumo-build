@@ -79,7 +79,7 @@ public record ChatItem(
     string? PeerId, string? PeerName, string? PeerUsername, string? PeerAvatar, int PeerColor, DateTimeOffset? PeerLastSeen,
     string? Role, bool Muted, bool Pinned, DateTimeOffset? LastReadAt, int MembersCount, int? LastId, string? LastKind, string? LastBody,
     string? LastSender, string? LastSenderName, DateTimeOffset? LastAt, bool LastDeleted, int Unread, DateTimeOffset? OthersReadAt,
-    int? PinnedMessageId, string? Description, string? Username, bool PeerBot, bool PeerPremium, bool PeerVerified)
+    int? PinnedMessageId, string? Description, string? Username, bool PeerBot, bool PeerPremium, bool PeerVerified, bool IsPublic=false)
 {
     public bool IsPrivate => Type == "private";
     public bool IsChannel => Type == "channel";
@@ -106,7 +106,7 @@ public record ChatItem(
         j.Str("role"), j.Bool("muted"), j.Bool("pinned"), j.Date("last_read_at"), j.Int("members_count") ?? 0, j.Int("last_id"), j.Str("last_kind"),
         j.Str("last_body"), j.Str("last_sender"), j.Str("last_sender_name"), j.Date("last_at"), j.Bool("last_deleted"), j.Int("unread") ?? 0,
         j.Date("others_read_at"), j.Int("pinned_message_id"), j.Str("description"), j.Str("username"),
-        j.Bool("peer_bot"), j.Bool("peer_premium"), j.Bool("peer_verified"));
+        j.Bool("peer_bot"), j.Bool("peer_premium"), j.Bool("peer_verified"),j.Bool("is_public"));
 }
 
 public record Message(
@@ -174,11 +174,11 @@ public record SearchResult(string Id, string Kind, string Name, string? Username
 }
 
 public record StoryItem(int Id, string UserId, string Name, string? AvatarUrl, int Color, string Kind, string MediaUrl, string Caption,
-    DateTimeOffset CreatedAt, bool Seen, int Views, string? Thumb)
+    DateTimeOffset CreatedAt, bool Seen, int Views, string? Thumb, JsonObject? Repost=null)
 {
     public static StoryItem From(JsonObject j) => new(j.Int("id") ?? 0, j.Str("user_id") ?? "", j.Str("name") ?? "", j.Str("avatar_url"), j.Int("color") ?? 0,
         j.Str("kind") ?? "image", j.Str("media_url") ?? "", j.Str("caption") ?? "", j.Date("created_at") ?? DateTimeOffset.UtcNow, j.Bool("seen"), j.Int("views") ?? 0,
-        j.Obj("meta").Str("thumb"));
+        j.Obj("meta").Str("thumb"), j.Obj("meta")["repost"] as JsonObject);
 }
 
 public record StoryGroup(string UserId, string Name, string? AvatarUrl, int Color, List<StoryItem> Items, bool Unseen, DateTimeOffset Last);

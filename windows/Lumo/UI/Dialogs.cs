@@ -653,6 +653,73 @@ public static class Dialogs
 
     // ---------- пересылка ----------
 
+    public static async Task PersonCard(MainWindow win,string id)
+    {
+        if(!Guid.TryParse(id,out _))return;
+        var cid=Store.Chats.FirstOrDefault(c=>c.IsPrivate && c.PeerId==id)?.Id ?? await Store.OpenDm(id);
+        if(cid!=null && Store.Chat(cid) is {} chat)await ChatInfo(win,chat);
+    }
+
+    public static async Task PostPreview(MainWindow win,ChatView owner,ChatItem chat,Message m)
+    {
+        var account=Store.MyId;
+        var page=new StackPanel{Width=324,Spacing=8};
+        var stage=new Grid{Width=288,Height=512,Background=T.ChatBg,CornerRadius=new CornerRadius(14)};
+        stage.Children.Add(new WallLayer());
+        var content=new StackPanel{MaxWidth=480,Spacing=6};
+        var title=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Margin=new Thickness(16,6,16,0)};
+        var av=new AvatarView(32);av.Set(chat.DisplayName,chat.DisplayAvatar,chat.DisplayColor);
+        title.Children.Add(av);title.Children.Add(T.Txt(chat.DisplayName,16,T.A2,bold:true,lines:1));
+        content.Children.Add(title);
+        content.Children.Add(new BubbleView(m,owner,false,true,true));
+        var tr=new CompositeTransform();
+        var card=new Viewbox{Child=content,MaxWidth=226,MaxHeight=390,Stretch=Stretch.Uniform,
+            IsHitTestVisible=false,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,
+            RenderTransform=tr,RenderTransformOrigin=new Windows.Foundation.Point(.5,.5)};
+        stage.Children.Add(card);page.Children.Add(stage);
+        Windows.Foundation.Point? last=null;
+        stage.PointerPressed+=(_,e)=>{last=e.GetCurrentPoint(stage).Position;stage.CapturePointer(e.Pointer);};
+        stage.PointerMoved+=(_,e)=>{
+            if(last is not {} prev)return;
+            var cur=e.GetCurrentPoint(stage).Position;last=cur;
+            tr.TranslateX=Math.Clamp(tr.TranslateX+cur.X-prev.X,-122,122);
+            tr.TranslateY=Math.Clamp(tr.TranslateY+cur.Y-prev.Y,-218,218);
+        };
+        stage.PointerReleased+=(_,e)=>{last=null;stage.ReleasePointerCapture(e.Pointer);};
+        stage.PointerCaptureLost+=(_,e)=>last=null;
+        stage.PointerWheelChanged+=(_,e)=>{e.Handled=true;tr.ScaleX=tr.ScaleY=Math.Clamp(tr.ScaleX+e.GetCurrentPoint(stage).Properties.MouseWheelDelta/1200d,.4,2);};
+        var tools=new StackPanel{Orientation=Orientation.Horizontal,Spacing=12,HorizontalAlignment=HorizontalAlignment.Center};
+        tools.Children.Add(T.IconButton("\uE7AD","Повернуть влево",()=>tr.Rotation-=10));
+        tools.Children.Add(T.IconButton("\uE72C","Сбросить",()=>{tr.Rotation=tr.TranslateX=tr.TranslateY=0;tr.ScaleX=tr.ScaleY=1;}));
+        tools.Children.Add(T.IconButton("\uE7AD","Повернуть вправо",()=>tr.Rotation+=10));page.Children.Add(tools);
+        var sheet=Make(win,"Репост в истории",page);
+        var publish=T.Primary("Опубликовать для всех · 24 ч",()=>{});
+        page.Children.Add(publish);
+        publish.Click+=async (_,_)=>{
+            if(Store.MyId!=account||!publish.IsEnabled||card.ActualWidth<=0)return;
+            publish.IsEnabled=false;stage.IsHitTestVisible=false;tools.IsHitTestVisible=false;
+            try{
+                var rt=new RenderTargetBitmap();
+                await rt.RenderAsync(stage,864,1536);
+                var pixels=await rt.GetPixelsAsync();
+                using var buf=new Windows.Storage.Streams.InMemoryRandomAccessStream();
+                var encoder=await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.JpegEncoderId,buf);
+                encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,Windows.Graphics.Imaging.BitmapAlphaMode.Ignore,(uint)rt.PixelWidth,(uint)rt.PixelHeight,96,96,System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(pixels));
+                await encoder.FlushAsync();buf.Seek(0);
+                using var reader=new Windows.Storage.Streams.DataReader(buf);
+                var bytes=new byte[(int)buf.Size];await reader.LoadAsync((uint)bytes.Length);reader.ReadBytes(bytes);
+                var src=J.O(("chat",chat.Id),("message",m.Id),("x",.5+tr.TranslateX/288),("y",.5+tr.TranslateY/512),("angle",tr.Rotation),("w",card.ActualWidth*tr.ScaleX/288),("h",card.ActualHeight*tr.ScaleY/512));
+                if(!stage.IsLoaded||account!=Store.MyId)return;
+                var url=await Api.Upload(bytes,"jpg","image/jpeg");
+                if(!stage.IsLoaded||account!=Store.MyId)return;
+                await Api.Rpc("lm_story_add3",J.O(("p_kind","image"),("p_url",url),("p_caption",""),("p_meta",J.O(("repost",src))),("p_hours",24),("p_aud","all"),("p_allow",Array.Empty<string>()),("p_pinned",false)));
+                sheet.Hide();Store.Say("История опубликована");await Store.LoadStories();
+            }catch(Exception e){Store.Say(e.Message);}
+            finally{publish.IsEnabled=true;stage.IsHitTestVisible=true;tools.IsHitTestVisible=true;}
+        };
+        await Show(sheet);
+    }
+
     public static async Task Forward(MainWindow w, List<Message> msgs)
     {
         var lv = new ListView { SelectionMode = ListViewSelectionMode.Multiple, Height = 380, Width = 380 };

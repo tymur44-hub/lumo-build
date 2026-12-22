@@ -266,7 +266,7 @@ public sealed class ShellView : Grid
         for (int i = 0; i < chats.Count; i++)
         {
             var c = chats[i]; seen.Add(c.Id);
-            if (!rows.TryGetValue(c.Id, out var r)) { r = new ChatRow(c.Id, Open); rows[c.Id] = r; }
+            if (!rows.TryGetValue(c.Id, out var r)) { r = new ChatRow(c.Id, Open,async id=>{if(Store.Chat(id) is {} item)await Dialogs.ChatInfo(win,item);}); rows[c.Id] = r; }
             r.Update(c);
             var cur = list.Items.IndexOf(r);
             if (cur != i)
@@ -286,6 +286,16 @@ public sealed class ShellView : Grid
         var v = new StoryViewer(Store.Stories.ToList(), Math.Clamp(i, 0, Store.Stories.Count - 1));
         Grid.SetColumnSpan(v, 2);
         v.Closed += () => Children.Remove(v);
+        v.Person+=async uid=>await Dialogs.PersonCard(win,uid);
+        v.Source+=async (id,mid)=>{
+            try{
+                if(Store.Chat(id)==null){
+                    if(!await Dialogs.Confirm(win,"Подписаться на канал и перейти к публикации?","Подписаться"))return;
+                    await Api.Rpc("lm_join",J.O(("p_chat",id)));await Store.LoadChats();
+                }
+                if(Store.Chat(id)?.IsChannel==true)await OpenChannelPost(id,mid);else Store.Say("Пост недоступен");
+            }catch(Exception e){Store.Say(e.Message);}
+        };
         Children.Add(v);
     }
 
@@ -356,11 +366,12 @@ public sealed class ShellView : Grid
         return ((int)(point.X * scale), (int)(point.Y * scale));
     }
 
-    public async void Open(string chatId)
+    public async void Open(string chatId) => await OpenChannelPost(chatId,null);
+    async Task OpenChannelPost(string chatId,int? post)
     {
         CloseSettings();
         CloseSearch();
-        if (openId == chatId && chat?.ChatId == chatId && right.Children.Contains(chat)) return;
+        if (openId == chatId && chat?.ChatId == chatId && right.Children.Contains(chat)) {if(post.HasValue)await chat.JumpToLoading(post.Value);return;}
         ChatView? next = null;
         try
         {
@@ -376,6 +387,7 @@ public sealed class ShellView : Grid
                 Prefs.Set(FrequencyKey, string.Join("|", Visits.Prepend(chatId).Take(100)));
             Notifications.ClearChat(chatId);
             await next.Load();
+            if(post.HasValue && chat==next)await next.JumpToLoading(post.Value);
         }
         catch (Exception e)
         {
@@ -574,7 +586,7 @@ public sealed class ChatRow : ListViewItem
         lockIc = T.Icon("\uE72E", 11, T.Muted);
     readonly CheckMark check = new();
 
-    public ChatRow(string id, Action<string> open)
+    public ChatRow(string id, Action<string> open,Action<string>? profile=null)
     {
         Id = id;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -583,6 +595,7 @@ public sealed class ChatRow : ListViewItem
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.Children.Add(av);
+        av.Tapped+=(_,e)=>{e.Handled=true;profile?.Invoke(Id);};
         var mid = new Grid { VerticalAlignment = VerticalAlignment.Center, RowSpacing = 3, ColumnSpacing = 5 };
         mid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         mid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -617,6 +630,7 @@ public sealed class ChatRow : ListViewItem
         openChat = open;
         AddHandler(UIElement.TappedEvent, new Microsoft.UI.Xaml.Input.TappedEventHandler((_, e) =>
         {
+            if(e.Handled)return;
             e.Handled = true;
             openChat(Id);
         }), true);

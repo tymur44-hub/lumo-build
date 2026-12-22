@@ -481,14 +481,37 @@ public sealed class ChatView : Grid
     }
 
     /// <summary>Догрузить историю до нужного сообщения и показать его</summary>
+    public async void PersonCard(string id)=>await Dialogs.PersonCard(win,id);
+    public async void SharePost(Message m){
+        if(Store.Chat(ChatId) is not {IsPublic:true,IsChannel:true} c || m.Deleted)return;
+        try{
+            var flags=(await Api.Select("lm_chats",Api.Q(("select","protected,is_public"),("id","eq."+ChatId)))).FirstOrDefault();
+            if(flags==null || flags.Bool("protected") || !flags.Bool("is_public")){Store.Say("Пересылка недоступна");return;}
+            var link="https://lumomess.ru/#"+(string.IsNullOrEmpty(c.Username)?"c="+c.Id:"@"+c.Username)+"/"+m.Id;
+            var panel=new StackPanel{Spacing=10,Width=312};
+            var sheet=new Sheet{Title="Поделиться",Content=panel,CloseButtonText="Закрыть"};
+            panel.Children.Add(T.Primary("Репост в истории",()=>sheet.Hide2(ContentDialogResult.Primary)));
+            panel.Children.Add(T.Primary("Переслать в чат",()=>sheet.Hide2(ContentDialogResult.Secondary)));
+            panel.Children.Add(T.Primary("Скопировать ссылку",()=>{
+                var d=new DataPackage();d.SetText(link);Clipboard.SetContent(d);sheet.Hide();Store.Say("Ссылка скопирована");
+            }));
+            var choice=await sheet.ShowAsync();
+            if(choice==ContentDialogResult.Secondary){await Dialogs.Forward(win,Albums.TryGetValue(m.Id,out var set)?set.ToList():new List<Message>{m});return;}
+            if(choice==ContentDialogResult.Primary)await Dialogs.PostPreview(win,this,c,m);
+        }catch(Exception e){Store.Say(e.Message);}
+    }
     public async Task JumpToLoading(int id)
     {
-        for (int i = 0; i < 20 && !bubbles.ContainsKey(id) && Store.HasMore.GetValueOrDefault(ChatId); i++)
+        while (!detached && !bubbles.ContainsKey(id) && Store.HasMore.GetValueOrDefault(ChatId) && !Albums.Values.Any(group=>group.Any(m=>m.Id==id)))
         {
+            var count=bubbles.Count;
             loadingOlder = true;
             await Store.LoadMessages(ChatId, older: true);
             loadingOlder = false;
+            if(count==bubbles.Count)break;
         }
+        if(detached)return;
+        foreach(var group in Albums)if(group.Value.Any(m=>m.Id==id)){id=group.Key;break;}
         sv.UpdateLayout();
         JumpTo(id);
     }

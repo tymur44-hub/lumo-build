@@ -23,7 +23,7 @@ public sealed class BubbleView : Grid
 
     public static string Signature(Message m) => $"{m.Id}|{m.Body}|{m.EditedAt?.Ticks}|{m.Pending}|{m.MediaUrl}|{m.Meta.ToJsonString().GetHashCode()}";
 
-    public BubbleView(Message m, ChatView owner, bool showName, bool tail)
+    public BubbleView(Message m, ChatView owner, bool showName, bool tail, bool preview=false)
     {
         M = m; this.owner = owner; Sig = Signature(m) + "|" + showName + tail + "|a" + (owner.Albums.TryGetValue(m.Id, out var alb) ? string.Join(",", alb.Select(x => x.Id.ToString() + x.Pending)) : "");
         mine = m.SenderId == Store.MyId && m.SenderId != null;
@@ -114,10 +114,15 @@ public sealed class BubbleView : Grid
         if (showName && !mine && chat != null && !chat.IsPrivate && !chat.IsChannel && m.SenderId != null)
         {
             var color = Store.Profiles.GetValueOrDefault(m.SenderId)?.Color ?? m.SenderId.GetHashCode();
-            inner.Children.Add(T.Txt(Store.DisplayName(m.SenderId), 13, T.NameBrush(color), bold: true, lines: 1));
+            var sender=T.Txt(Store.DisplayName(m.SenderId), 13, T.NameBrush(color), bold: true, lines: 1);
+            sender.Tapped+=(_,e)=>{e.Handled=true;owner.PersonCard(m.SenderId);};inner.Children.Add(sender);
         }
         if (!string.IsNullOrEmpty(m.ForwardedFrom))
-            inner.Children.Add(T.Txt("Переслано от " + m.ForwardedFrom, 12.5, mine ? T.OutMuted : T.A2, lines: 1));
+        {
+            var forwarded=T.Txt("Переслано от " + m.ForwardedFrom, 12.5, mine ? T.OutMuted : T.A2, lines: 1);
+            if(m.Meta.Str("forward_author_id") is string uid)forwarded.Tapped+=(_,e)=>{e.Handled=true;owner.PersonCard(uid);};
+            inner.Children.Add(forwarded);
+        }
         if (m.ReplyTo is int rid) inner.Children.Add(ReplyQuote(rid));
 
         var messageBody = Content(m, big);
@@ -174,7 +179,13 @@ public sealed class BubbleView : Grid
         }
         reacts.HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         col.Children.Add(reacts);
-        Children.Add(col);
+        if(!preview && chat?.IsChannel==true && chat.IsPublic && !m.Deleted && m.Id>0){
+            var pair=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,HorizontalAlignment=mine?HorizontalAlignment.Right:HorizontalAlignment.Left};
+            var share=T.IconButton("\uE72D","Поделиться",()=>owner.SharePost(m),36,16,T.A2);
+            share.VerticalAlignment=VerticalAlignment.Bottom;
+            if(mine)pair.Children.Add(share);pair.Children.Add(col);if(!mine)pair.Children.Add(share);
+            Children.Add(pair);
+        }else Children.Add(col);
         UpdateStatus();
         UpdateReactions();
 

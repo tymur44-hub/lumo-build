@@ -133,6 +133,26 @@ public sealed class StoryViewer : Grid
     DateTime started; double duration = 6;
     MediaPlayerElement? player;
     public event Action? Closed;
+    public event Action<string,int>? Source;
+    public event Action<string>? Person;
+    Button? sourceButton;
+    DateTime frozen;
+    bool TapPost(TappedRoutedEventArgs e)
+    {
+        if(sourceButton!=null){
+            stage.Children.Remove(sourceButton);sourceButton=null;
+            started+=DateTime.UtcNow-frozen;timer.Start();return true;
+        }
+        var r=groups[gi].Items[ii].Repost;
+        if(r==null || !Guid.TryParse(r.Str("chat"),out var channel) || r.Int("message") is not int id || id<=0)return false;
+        var pt=e.GetPosition(stage);var a=(r.Dbl("angle")??0)*Math.PI/180;
+        var x=pt.X-420*(r.Dbl("x")??.5);var y=pt.Y-746*(r.Dbl("y")??.5);
+        if(Math.Abs(x*Math.Cos(a)+y*Math.Sin(a))>210*(r.Dbl("w")??.76)||Math.Abs(y*Math.Cos(a)-x*Math.Sin(a))>373*(r.Dbl("h")??.5))return false;
+        timer.Stop();frozen=DateTime.UtcNow;
+        sourceButton=T.Primary("Перейти к сообщению",()=>{Close();Source?.Invoke(channel.ToString(),id);});
+        sourceButton.HorizontalAlignment=HorizontalAlignment.Center;sourceButton.VerticalAlignment=VerticalAlignment.Center;
+        stage.Children.Add(sourceButton);return true;
+    }
 
     public StoryViewer(List<StoryGroup> groups, int start)
     {
@@ -150,14 +170,15 @@ public sealed class StoryViewer : Grid
         var hs = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; hs.Children.Add(name); hs.Children.Add(when);
         head.Children.Add(hs);
         stage.Children.Add(head);
+        head.Tapped+=(_,e)=>{e.Handled=true;Close();Person?.Invoke(groups[gi].UserId);};
         caption.Margin = new Thickness(16, 0, 16, 20); caption.VerticalAlignment = VerticalAlignment.Bottom; caption.TextAlignment = TextAlignment.Center;
         stage.Children.Add(caption);
         // края — назад / вперёд
         var nav = new Grid();
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
-        var l = new Border { Background = T.Transparent }; l.Tapped += (_, e) => { e.Handled = true; Prev(); };
-        var r = new Border { Background = T.Transparent }; r.Tapped += (_, e) => { e.Handled = true; Next(); };
+        var l = new Border { Background = T.Transparent }; l.Tapped += (_, e) => { e.Handled = true; if(!TapPost(e)) Prev(); };
+        var r = new Border { Background = T.Transparent }; r.Tapped += (_, e) => { e.Handled = true; if(!TapPost(e)) Next(); };
         Grid.SetColumn(r, 1); nav.Children.Add(l); nav.Children.Add(r);
         nav.Margin = new Thickness(0, 70, 0, 0);
         stage.Children.Add(nav);
@@ -177,6 +198,7 @@ public sealed class StoryViewer : Grid
 
     void Show()
     {
+        if(sourceButton!=null){stage.Children.Remove(sourceButton);sourceButton=null;}
         var g = groups[gi]; var s = g.Items[ii];
         av.Set(g.Name, g.AvatarUrl, g.Color);
         name.Text = g.UserId == Store.MyId ? "Моя история" : g.Name;
