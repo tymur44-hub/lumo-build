@@ -45,6 +45,12 @@ with sync_playwright() as pw:
   assert p.locator('.gl-story-icon').count()==1
   p.locator('.gl-grid .gl-pick').nth(1).click()
   p.locator('.gl-grid .gl-pick').nth(2).click()
+  p.locator('.gl-grid .gl-pick').nth(1).click()
+  p.locator('.gl-grid .gl-pick').nth(2).click()
+  assert p.locator('.gl-send').inner_text()=='Скопировать ссылку'
+  assert not p.locator('.gl-caption').is_visible()
+  p.locator('.gl-grid .gl-pick').nth(1).click()
+  p.locator('.gl-grid .gl-pick').nth(2).click()
   p.locator('.gl-caption').fill('Посмотри')
   p.screenshot(path=f'post{w}.png')
   p.locator('.gl-send').click()

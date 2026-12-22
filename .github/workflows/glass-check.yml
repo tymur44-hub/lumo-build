@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           curl -fsSL --retry 3 "https://foniukmpiukuwpcdvdhp.supabase.co/functions/v1/lumo?t=$(date +%s)" -o live.js
+          python -c "import hashlib,pathlib; s=pathlib.Path('live.js').read_bytes(); print('app13',hashlib.md5(s[s.index(b'(function(){if(window.__lumo)return;'):]).hexdigest(), 'published',b'const lmGlass =' in s)"
           python apply-glass.py live.js new.js
           node --check new.js
           pip install playwright reportlab
