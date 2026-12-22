@@ -97,7 +97,7 @@ with sync_playwright() as pw:
   press(story)
   p.wait_for_timeout(410)
   assert story.get_attribute('aria-expanded')=='true'
-  assert p.locator('#lmStories .stit').first.inner_text()=='Мои истории'
+  assert p.locator('#lmStories .stit .stnm').first.inner_text()=='Мои истории'
   assert p.locator('#list .stbar').count()==0
   assert p.evaluate('''()=>{const box=s=>document.querySelector(s).getBoundingClientRect();return box('#tghead').bottom<=box('#lmStories').top+1&&box('#lmStories').bottom<=box('#qbox').top+1&&box('#tghead').right<=box('#side').right+1}''')
   p.screenshot(path=f'stories{w}.png')
