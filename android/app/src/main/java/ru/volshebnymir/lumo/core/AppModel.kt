@@ -1083,14 +1083,14 @@ object AppModel {
         finally { bigProgress.remove(m.id) }
     }
 
-    suspend fun forward(m: Message, to: String, hideAuthor: Boolean = false) {
+    suspend fun forward(m: Message, to: String, hideAuthor: Boolean = false): Boolean {
         // без подписи «Переслано от…» — как своё сообщение
         val forwardMeta = JSONObject(m.meta.toString()).apply { remove("forward_author_id") }
-        if (hideAuthor) { send(to, m.kind, m.body, m.mediaUrl, forwardMeta); return }
+        if (hideAuthor) return send(to, m.kind, m.body, m.mediaUrl, forwardMeta)
         val from = m.forwardedFrom?.takeIf { it.isNotEmpty() } ?: chat(m.chatId)?.takeIf { it.isChannel }?.displayName ?: displayName(m.senderId)
         val author = if (!m.forwardedFrom.isNullOrEmpty()) m.meta.optString("forward_author_id").takeIf { it.isNotBlank() } else if (chat(m.chatId)?.isChannel != true) m.senderId else null
         author?.let { forwardMeta.put("forward_author_id",it) }
-        send(to, m.kind, m.body, m.mediaUrl, forwardMeta, forwardedFrom = from)
+        return send(to, m.kind, m.body, m.mediaUrl, forwardMeta, forwardedFrom = from)
     }
 
     private val hidden = mutableSetOf<Int>()

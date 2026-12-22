@@ -446,7 +446,7 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
                                     placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 420f))
                                     .flowMessageDrop(r.m.senderId == AppModel.myId, r.m.id, animateArrival)) {
                                 CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides chatConfig, FlowSearchTerm provides (if (searching) searchText else ""), FlowBotCommand provides insertBotCommand) { MessageRow(
-                                m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, allowQuickReaction = !preview, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
+                                onPost = { forwarding = listOf(it) }, m = r.m, chat = chat, first = r.first, last = r.last, album = r.album, allowQuickReaction = !preview, onOpen = { if (preview) expandPreview() else if (!selecting) viewer = it }, selecting = selecting, isSelected = r.m.id in selected, flash = flash == r.m.id || (searching && searchHits.any { it.id == r.m.id }),
                                 onTap = { m ->
                                     if (preview) expandPreview()
                                     else if (selecting) { if (m.id in selected) selected.remove(m.id) else if (m.id > 0) selected.add(m.id) }
@@ -657,7 +657,14 @@ fun ChatScreen(chatId: String, preview: Boolean = false, onPreviewClose: () -> U
         }
         note?.let { ns -> VideoNoteRecorder(chatId, ns, { val r = reply?.id; reply = null; r }) { if (note === ns) note = null } }
         forwarding?.let { f ->
-            ForwardPicker(onClose = { forwarding = null }) { targets, hide ->
+            if(chat?.isChannel==true && f.size==1 && !prot) SharePostSheet(chat,f.first(),{ forwarding=null }) { targets,caption ->
+                forwarding=null;selected.clear()
+                scope.launch {
+                    var sent=0
+                    for(id in targets) if(AppModel.forward(f.first(),id) && (caption.isBlank() || AppModel.send(id,"text",caption))) sent++
+                    AppModel.say(if(sent==targets.size) "Пост отправлен" else "Отправлено в $sent из ${targets.size} чатов")
+                }
+            } else if(!prot) ForwardPicker(onClose = { forwarding = null }) { targets, hide ->
                 forwarding = null; selected.clear()
                 scope.launch {
                     for (t in targets) for (m in f) AppModel.forward(m, t, hide)
@@ -935,7 +942,7 @@ private fun DayChip(d: Date) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageRow(
-    m: Message, chat: ChatItem?, first: Boolean, last: Boolean, selecting: Boolean, isSelected: Boolean, flash: Boolean,
+    onPost: (Message) -> Unit, m: Message, chat: ChatItem?, first: Boolean, last: Boolean, selecting: Boolean, isSelected: Boolean, flash: Boolean,
     album: List<Message> = emptyList(), onOpen: (Message) -> Unit = {},
     onTap: (Message) -> Unit, onLong: (Message) -> Unit, onReply: (Message) -> Unit, onReplyTap: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -954,6 +961,10 @@ private fun MessageRow(
     if (lumenDlg && chat != null) LumenReactDialog(m, chat.displayName) { lumenDlg = false }
     val mine = m.senderId == AppModel.myId
     val group = chat?.type == "group"
+    val canShare = chat?.isChannel==true && allowQuickReaction && !selecting && !m.deleted && m.id>0 && ru.volshebnymir.lumo.core.Prot.map[m.chatId]==false
+    val shareButton: @Composable () -> Unit = {
+        Icon(Icons.AutoMirrored.Filled.Forward,"Поделиться постом",modifier=Modifier.size(42.dp).padding(3.dp).clip(CircleShape).background(Color.Black.copy(alpha=.32f)).clickable { onPost(m) }.padding(7.dp),tint=Color.White)
+    }
     val dx = remember { Animatable(0f) }
     val limit = with(density) { 70.dp.toPx() }
     val bgTarget = when { isSelected -> p.a1.copy(alpha = 0.18f); flash -> p.a2.copy(alpha = 0.18f); else -> Color.Transparent }
@@ -1038,13 +1049,14 @@ private fun MessageRow(
             }
         }
         if (mine) Spacer(Modifier.weight(1f))
+        if (mine && canShare) shareButton()
         if (group && !mine) {
             Box(Modifier.size(34.dp)) {
                 if (last) { val pr = m.senderId?.let { AppModel.profiles[it] }; Avatar(AppModel.displayName(m.senderId), pr?.avatarUrl, pr?.color ?: 0, 34.dp) }
             }
             Spacer(Modifier.width(6.dp))
         }
-        Box(Modifier.offset { IntOffset(dx.value.roundToInt() + (if (selecting && !mine) 32.dp.roundToPx() else 0), 0) }.widthIn(max = 310.dp)) {
+        Box(Modifier.offset { IntOffset(dx.value.roundToInt() + (if (selecting && !mine) 32.dp.roundToPx() else 0), 0) }.widthIn(max = if(canShare) 270.dp else 310.dp)) {
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                 if (m.meta.bool("urgent")) UrgentTag()
                 Bubble(m, chat, mine, group && !mine && first, last, onReplyTap, album, onOpen, onLumen={lumenDlg=true})
@@ -1054,6 +1066,7 @@ private fun MessageRow(
                 }
             }
         }
+        if (!mine && canShare) shareButton()
         if (dx.value < -8f) {
             Icon(Icons.AutoMirrored.Filled.Reply, null, tint = p.a1, modifier = Modifier.align(Alignment.CenterVertically).alpha((-dx.value / limit).coerceIn(0f, 1f)).size(26.dp))
         }
@@ -1514,6 +1527,111 @@ fun whenText(d: java.util.Date): String {
     if (Fmt.isSameDay(d, now)) return "сегодня в $hm"
     if (Fmt.isSameDay(d, java.util.Date(now.time - 86_400_000))) return "вчера в $hm"
     return java.text.SimpleDateFormat("d MMM в HH:mm", java.util.Locale("ru")).format(d)
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun SharePostSheet(channel: ChatItem, post: Message, close: () -> Unit, send: (List<String>,String) -> Unit) {
+    val p = P
+    val context = LocalContext.current
+    val link = "https://lumomess.ru/#" + (channel.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "c=${channel.id}") + "/${post.id}"
+    var q by remember { mutableStateOf("") }
+    var caption by remember { mutableStateOf("") }
+    var story by remember { mutableStateOf<android.net.Uri?>(null) }
+    val chosen = remember { mutableStateListOf<String>() }
+    val scope=rememberCoroutineScope()
+    var preparing by remember { mutableStateOf(false) }
+    val makeStory: () -> Unit = {
+        if(!preparing){
+            preparing=true
+            scope.launch {
+                try { story=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { postCard(context,channel.displayName,post.body.orEmpty()) } }
+                catch(e:java.io.IOException) { AppModel.say("Не удалось создать историю") }
+                finally { preparing=false }
+            }
+        }
+    }
+    val targets = remember(AppModel.chats.toList()) {
+        AppModel.chats.filter { it.canPost }.sortedByDescending { c ->
+            if(c.isPrivate && c.peerId == AppModel.myId) 101 else AppModel.messages[c.id].orEmpty().takeLast(100).count { it.senderId == AppModel.myId && !it.deleted }
+        }
+    }.filter { q.isBlank() || it.displayName.contains(q,true) }
+    story?.let { uri ->
+        androidx.compose.ui.window.Dialog(onDismissRequest={story=null}, properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+            StoryEdit(uri,false,close,{story=null},initialCaption=link)
+        }
+        return
+    }
+    val state=androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded=true)
+    val scroll=androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(scroll) { androidx.compose.runtime.snapshotFlow { scroll.firstVisibleItemIndex>0 || scroll.firstVisibleItemScrollOffset>10 }.collect { if(it) expanded=true } }
+    val fraction by androidx.compose.animation.core.animateFloatAsState(if(expanded || q.isNotEmpty()) .92f else .68f,label="share")
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest=close,sheetState=state,containerColor=p.panel,shape=RoundedCornerShape(topStart=32.dp,topEnd=32.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(fraction).imePadding().padding(horizontal=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                RoundIcon(Icons.Filled.Close) { close() }
+                Text(if(chosen.isEmpty()) "Поделиться" else "Выбрано · ${chosen.size}",Modifier.weight(1f),fontWeight=FontWeight.Bold,color=p.text,textAlign=TextAlign.Center,fontSize=18.sp)
+                RoundIcon(Icons.Filled.Share) {
+                    val intent=android.content.Intent(android.content.Intent.ACTION_SEND).apply { type="text/plain";putExtra(android.content.Intent.EXTRA_TEXT,link) }
+                    context.startActivity(android.content.Intent.createChooser(intent,"Поделиться"))
+                }
+            }
+            SearchBox(q,{q=it},Modifier.fillMaxWidth())
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Adaptive(62.dp),Modifier.weight(1f),state=scroll,verticalArrangement=Arrangement.spacedBy(12.dp)) {
+                if(q.isBlank() && !channel.username.isNullOrBlank()) item {
+                    Column(Modifier.clickable(onClick=makeStory),horizontalAlignment=Alignment.CenterHorizontally) {
+                        RoundIcon(Icons.Filled.Repeat, tint=Color.White,bg=Color(0xFF1EAFAB),onClick=makeStory)
+                        Text("Репост в истории",color=p.text,fontSize=11.sp,textAlign=TextAlign.Center)
+                    }
+                }
+                items(targets.size,key={targets[it].id}) { i ->
+                    val c=targets[i]
+                    val selected=c.id in chosen
+                    Column(Modifier.clip(RoundedCornerShape(15.dp)).clickable {
+                        if(selected) chosen.remove(c.id) else { chosen.add(c.id);q="" }
+                    },horizontalAlignment=Alignment.CenterHorizontally) {
+                        Box {
+                            Avatar(c.displayName,c.displayAvatar,c.displayColor,52.dp)
+                            if(selected) Icon(Icons.Filled.CheckCircle,"Выбрано",Modifier.align(Alignment.BottomEnd).size(20.dp).background(Color.White,CircleShape),tint=p.a1)
+                        }
+                        Text(if(c.isPrivate&&c.peerId==AppModel.myId) "Избранное" else c.displayName,Modifier.padding(top=4.dp),fontSize=12.sp,lineHeight=14.sp,maxLines=2,color=if(selected)p.a1 else p.text,textAlign=TextAlign.Center)
+                    }
+                }
+            }
+            if(chosen.isNotEmpty()) Box(Modifier.fillMaxWidth().clip(CircleShape).background(p.bg).padding(13.dp)) {
+                if(caption.isEmpty()) Text("Подпись…",color=p.muted)
+                BasicTextField(caption,{caption=it},modifier=Modifier.fillMaxWidth(),textStyle=TextStyle(color=p.text,fontSize=16.sp),maxLines=3,cursorBrush=SolidColor(p.a1))
+            }
+            Box(Modifier.fillMaxWidth().height(50.dp).clip(CircleShape).background(p.accent).bouncy {
+                if(chosen.isEmpty()){
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("Lumo",link))
+                    close();AppModel.say("Ссылка скопирована")
+                } else send(chosen.toList(),caption.trim())
+            },contentAlignment=Alignment.Center) {
+                Text(if(chosen.isEmpty())"Скопировать ссылку" else "Отправить · ${chosen.size}",color=Color.White,fontWeight=FontWeight.Bold)
+            }
+            Spacer(Modifier.height(4.dp))
+        }
+    }
+}
+
+private fun postCard(context:android.content.Context,title:String,text:String):android.net.Uri {
+    val bitmap=android.graphics.Bitmap.createBitmap(720,1280,android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas=android.graphics.Canvas(bitmap)
+    val pen=android.graphics.Paint(1)
+    pen.shader=android.graphics.LinearGradient(0f,0f,720f,1280f,0xFF674ADF.toInt(),0xFF187FF3.toInt(),android.graphics.Shader.TileMode.CLAMP)
+    canvas.drawPaint(pen)
+    pen.shader=null;pen.color=android.graphics.Color.WHITE;pen.textSize=45f;pen.isFakeBoldText=true
+    canvas.drawText(title.take(pen.breakText(title,true,610f,null)),55f,220f,pen)
+    canvas.drawText("Lumo",55f,1110f,pen)
+    val tp=android.text.TextPaint(1).apply { textSize=36f;color=android.graphics.Color.WHITE }
+    val body=text.ifBlank { "Пост в Люмо" }.take(800)
+    canvas.translate(55f,305f)
+    android.text.StaticLayout.Builder.obtain(body,0,body.length,tp,610).setMaxLines(15).setEllipsize(android.text.TextUtils.TruncateAt.END).build().draw(canvas)
+    val file=java.io.File(context.cacheDir,"post-${System.currentTimeMillis()}.jpg")
+    file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it) };bitmap.recycle()
+    return android.net.Uri.fromFile(file)
 }
 
 @Composable

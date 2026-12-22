@@ -554,12 +554,12 @@ private fun storyAgo(d: java.util.Date): String {
 
 /** Подготовка истории как в Telegram: полноэкранный предпросмотр, подпись, «Далее» → «Поделиться историей» */
 @Composable
-private fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -> Unit, onRetake: () -> Unit, textOnly:Boolean=false, restoredDraft:StoryVideoDraft?=null) {
+internal fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -> Unit, onRetake: () -> Unit, textOnly:Boolean=false, restoredDraft:StoryVideoDraft?=null, initialCaption:String="") {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val uri = first
     val isVideo = firstVideo
-    var caption by remember { mutableStateOf(restoredDraft?.caption.orEmpty()) }
+    var caption by remember { mutableStateOf(restoredDraft?.caption ?: initialCaption) }
     var busy by remember { mutableStateOf(false) }
     var share by remember { mutableStateOf(false) }
     var muted by remember { mutableStateOf(restoredDraft?.muted ?: false) }
