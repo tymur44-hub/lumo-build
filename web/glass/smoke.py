@@ -42,7 +42,7 @@ with sync_playwright() as pw:
   p.evaluate("""()=>{const {S}=test;S.cur='news';S.chatMap.set('news',{chat_id:'news',type:'channel',title:'Казань',username:'city',is_public:true});const m={id:88,chat_id:'news',kind:'text',sender_id:'u',body:'Зима',meta:{},created_at:new Date().toISOString()};m.meta.album='trip';m.kind='image';m.media_url='https://example.org/a.jpg';S.msgs.set('news',[{...m,id:87,body:null},m]);document.querySelector('#mw').innerHTML=test.msgHtml(m);document.querySelector('.gl-post').click()}""")
   p.locator('.gl-grid').wait_for()
   assert p.locator('.gl-send').inner_text()=='Скопировать ссылку'
-  assert p.locator('.gl-story-icon').count()==1
+  assert p.locator('.gl-grid').get_by_text('Репост в истории').count()==1 and p.locator('.gl-grid').get_by_text('Избранное').count()==1
   p.locator('.gl-grid .gl-pick[aria-pressed]').nth(0).click()
   p.locator('.gl-grid .gl-pick[aria-pressed]').nth(1).click()
   p.locator('.gl-grid .gl-pick[aria-pressed]').nth(0).click()
