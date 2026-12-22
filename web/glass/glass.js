@@ -146,6 +146,18 @@ const lmGlass = (() => {
  @media(prefers-reduced-motion:reduce){
   #app #side .gl-batch,#app #side #tghead :is(.pair,.cmp),#app #side #tabs,#app #side #list :is(.row,.pinb)::before,#app #side #list .row[data-chat] :is(.nm,.pv,.av){transition:none!important}
  }
+ #app #side #list .ncard:not(.tgl){
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;padding:12px;
+ }
+ #app #side #list .ncard:not(.tgl) .nci{display:none}
+ #app #side #list .ncard:not(.tgl) .tx{overflow-wrap:anywhere}
+ #app #side #list .ncard:not(.tgl) .tx b{font-size:14px}
+ #app #side #list .ncard:not(.tgl) .ncon{font-size:13px;padding:10px 12px}
+ #app #side #qbox input{min-width:0;text-overflow:ellipsis}
+ @media(max-width:350px),(min-width:761px) and (max-width:1099px){
+  #app #side #list .ncard:not(.tgl){margin-inline:8px;gap:5px;padding:10px}
+  #app #side #list .ncard:not(.tgl) .ncon{padding-inline:9px}
+ }
  .lmqrCode{position:relative}
  .lmqrCode .gl-logo{position:absolute;inset:41%;width:18%;height:18%;border:3px solid white;border-radius:32%;background:var(--gl-logo);animation:gl-pulse 2.4s ease-in-out infinite}
  .lmqrCode .gl-logo:before{content:'';position:absolute;inset:16%;background:white;clip-path:polygon(0 100%,10% 70%,0 50%,3% 30%,18% 10%,50% 0,80% 10%,98% 30%,100% 52%,90% 72%,70% 88%,48% 91%,28% 86%);mask:radial-gradient(circle at 27% 46%,transparent 7%,black 8%),radial-gradient(circle at 50% 46%,transparent 7%,black 8%),radial-gradient(circle at 73% 46%,transparent 7%,black 8%);mask-composite:intersect}

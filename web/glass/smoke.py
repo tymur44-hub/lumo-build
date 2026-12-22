@@ -51,6 +51,8 @@ with sync_playwright() as pw:
   assert abs(before['y']-row.bounding_box()['y'])<2
   p.wait_for_timeout(330)
   p.screenshot(path=f'edit{w}.png')
+  assert p.evaluate('''()=>{const title=document.querySelector('#list .ncard:not(.tgl) .tx b');return !title||title.scrollWidth<=title.clientWidth}''')
+  assert p.evaluate('''()=>{const b=document.querySelector('.gl-batch');return b.scrollWidth<=b.clientWidth}''')
   assert dock.bounding_box()['y']>h*.7
   assert p.evaluate("document.querySelector('.gl-batch').getBoundingClientRect().right<=document.querySelector('#side').getBoundingClientRect().right-7")
   assert p.evaluate("getComputedStyle(document.querySelector('#list [data-chat] .av')).translate.startsWith('34px')")
