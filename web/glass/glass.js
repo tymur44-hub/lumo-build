@@ -36,6 +36,24 @@ const lmGlass = (() => {
  .gl-action svg{width:21px;height:21px}
  .gl-sheet{z-index:2147483602;background:#06061573;justify-content:center;padding-inline:8px}
  .gl-picker{display:flex;flex-direction:column;width:min(460px,100%);height:min(76dvh,670px);border-radius:28px;padding:15px;gap:12px;color:var(--text);--gl-base:color-mix(in srgb,var(--panel) 91%,transparent)!important}
+ .gl-post{display:grid;place-items:center;flex:0 0 38px;align-self:flex-end;height:38px;border:0;border-radius:50%;background:#20233863;backdrop-filter:blur(12px);color:white;cursor:pointer}
+ .gl-post svg{width:20px;height:20px}
+ .gl-post:active,.gl-grid .gl-pick:active{transform:scale(.91)}
+ .gl-sheet.gl-bottom{justify-content:flex-end;align-items:center;padding:0}
+ .gl-bottom .gl-picker{width:min(540px,100%);height:min(61dvh,590px);transition:height .25s ease;border-radius:32px 32px 0 0;padding:16px 12px max(14px,env(safe-area-inset-bottom))}
+ .gl-bottom .gl-picker.gl-expanded{height:min(93dvh,900px)}
+ .gl-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-content:start;gap:12px 3px;padding:4px 0}
+ .gl-grid .gl-pick{position:relative;flex-direction:column;padding:2px;gap:6px;min-height:0;border-radius:15px;transition:transform .16s}
+ .gl-grid .gl-pick span:last-child{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;font-size:12px;line-height:14px}
+ .gl-grid .av,.gl-story-icon{height:clamp(43px,13vw,60px)!important;width:clamp(43px,13vw,60px)!important;border-radius:50%;display:grid;place-items:center}
+ .gl-story-icon{background:linear-gradient(145deg,#11b68b,#2b98ef);color:white;font-size:28px}
+ .gl-grid .gl-pick:after{display:none}
+ .gl-grid .gl-pick[aria-pressed=true]:after{display:grid;position:absolute;top:clamp(28px,9vw,42px);right:6%;border:2px solid var(--panel);width:18px;height:18px}
+ .gl-grid .gl-pick[aria-pressed=true] .av{outline:2px solid var(--accent);outline-offset:2px}
+ .gl-caption{border:0;border-radius:24px;padding:12px 16px;font-size:16px;background:var(--panel2);color:var(--text)}
+ .gl-caption[hidden]{display:none}
+ @media(max-width:355px){.gl-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+ @media(prefers-reduced-motion:reduce){.gl-bottom .gl-picker{transition:none}}
  .gl-find,.gl-chip,.gl-pick{background:var(--panel2);border:0;color:var(--text);border-radius:22px;display:flex;align-items:center;gap:6px;min-width:0}
  .gl-find{padding:5px 10px;flex-wrap:wrap;overflow:auto;max-height:128px;flex-shrink:0}
  .gl-find input{flex:1;min-width:100px;width:100%;border:0;background:none;color:inherit;font:inherit;font-size:16px;padding:8px}
@@ -54,7 +72,7 @@ const lmGlass = (() => {
  #side.gl-edit :is(#tabs,#qbox){display:none!important}
  .lmqrCode{position:relative}
  .lmqrCode .gl-logo{position:absolute;inset:41%;width:18%;height:18%;border:3px solid white;border-radius:32%;background:var(--gl-logo);animation:gl-pulse 2.4s ease-in-out infinite}
- .lmqrCode .gl-logo:before{content:'';position:absolute;inset:19% 23% 22% 25%;border:solid white;border-width:0 0 5px 5px;border-radius:0 0 0 45%}
+ .lmqrCode .gl-logo:before{content:'';position:absolute;inset:16%;background:white;clip-path:polygon(0 100%,10% 70%,0 50%,3% 30%,18% 10%,50% 0,80% 10%,98% 30%,100% 52%,90% 72%,70% 88%,48% 91%,28% 86%);mask:radial-gradient(circle at 27% 46%,transparent 7%,black 8%),radial-gradient(circle at 50% 46%,transparent 7%,black 8%),radial-gradient(circle at 73% 46%,transparent 7%,black 8%);mask-composite:intersect}
  @keyframes gl-pulse{50%{scale:.91;rotate:-6deg}}
  @keyframes gl-in{from{opacity:0;translate:0 9px;scale:.98}}
  .lmw-card{animation:none!important;transform-origin:center;will-change:transform}
@@ -104,6 +122,39 @@ const lmGlass = (() => {
   if(c.type==='private')return true;
   try{const r=await sb.from('lm_chats').select('protected').eq('id',c.chat_id).single();return !r.error&&r.data?.protected===false}catch{return false}
  }
+ const postId=()=>Number(location.hash.match(/^#(?:@[\w]+|c=[\w-]+)\/(\d+)$/)?.[1])||0;
+ async function openPost(id,post){
+  await openChat(id);
+  if(post&&S.cur===id)await jumpTo(post)
+ }
+ document.addEventListener('click',async e=>{
+  const b=e.target.closest?.('.gl-post');if(!b)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  const c=cur(),m=findMsg(+b.closest('.m').dataset.id);
+  if(!m||S.sel||m.deleted)return;
+  if(!await allowed(c))return toast('Пересылка недоступна');
+  if(c===cur())picker([m],null,c)
+ },true);
+ async function repost(c,m,url){
+  const canvas=node('canvas');canvas.width=900;canvas.height=1600;
+  const g=canvas.getContext('2d'),gradient=g.createLinearGradient(0,0,900,1600);
+  gradient.addColorStop(0,'#7050df');gradient.addColorStop(1,'#117aff');
+  g.fillStyle=gradient;g.fillRect(0,0,900,1600);g.fillStyle='white';g.font='bold 54px system-ui';g.fillText(chatName(c),65,260,770);
+  let y=360;
+  if(m.kind==='image'&&m.media_url){
+   const img=new Image();img.crossOrigin='anonymous';img.src=m.media_url;
+   try{await img.decode();const k=Math.min(770/img.width,650/img.height);
+    g.drawImage(img,(900-img.width*k)/2,y,img.width*k,img.height*k);y+=img.height*k+68}catch{}
+  }
+  g.font='42px system-ui';let line='';
+  for(const ch of (m.body||'Пост в Люмо').slice(0,800)){
+   if(g.measureText(line+ch).width>765||ch==='\n'){g.fillText(line,65,y);line='';y+=58;if(y>1340)break}
+   if(ch!=='\n')line+=ch
+  }
+  if(line)g.fillText(line,65,y);g.font='bold 39px system-ui';g.fillText('Lumo',65,1450);
+  const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',.92));
+  return new File([blob],'post.jpg',{type:blob.type})
+ }
  function picker(messages,link,src=cur()){
   if(!link&&(!src||lmWebSystemOfficial(src)||messages.some(m=>m.deleted||m.id<=0)))return;
   const owner=S.me?.id;if(!owner||$('.gl-sheet'))return;
@@ -115,6 +166,33 @@ const lmGlass = (() => {
   overlay.onclick=e=>{if(e.target===overlay)close()};overlay.dismiss=close;
   head.append(node('b','',link?'Отправить ссылку':'Кому переслать'),button('Закрыть',close,'x'));
   const eligible=c=>c&&!lmWebSystemOfficial(c)&&(c.type!=='channel'||['owner','admin'].includes(c.role));
+  const post=!link&&messages.length===1&&src.type==='channel'?messages[0]:null;
+  const url=post?'https://lumomess.ru/#'+(src.is_public&&src.username?'@'+src.username:'c='+src.chat_id)+'/'+post.id:'';
+  const note=node('input','gl-caption');note.placeholder='Подпись…';note.hidden=true;
+  const title=node('b','','Поделиться');
+  let visits={};try{visits=JSON.parse(localStorage.getItem('lm_web_org_v1:'+owner)||'{}').visits||{}}catch{}
+  const score=c=>c.type==='private'&&c.peer_id===owner?Infinity:(+visits[c.chat_id]||0)+(S.msgs.get(c.chat_id)||[]).filter(m=>m.sender_id===owner&&!m.deleted).length;
+  const ranked=S.chats.filter(eligible).map(c=>[c,score(c)]).sort((a,b)=>b[1]-a[1]).map(x=>x[0]);
+  const copy=async()=>{try{await navigator.clipboard.writeText(url);close();toast('Ссылка скопирована')}catch{q.value=url;q.select()}};
+  if(post){
+   overlay.classList.add('gl-bottom');options.classList.add('gl-grid');
+   head.replaceChildren(button('Закрыть',close,'x'),title,button('Поделиться ссылкой',async()=>{
+    if(!navigator.share)return copy();try{await navigator.share({url})}catch(e){if(e.name!=='AbortError')await copy()}
+   },'share'));
+   const expand=()=>box.classList.add('gl-expanded');
+   options.onscroll=()=>{if(options.scrollTop>1)expand()};q.onfocus=expand;
+   let start;box.ontouchstart=e=>{start=e.touches[0].clientY};
+   box.ontouchmove=e=>{const dy=e.touches[0].clientY-start;if(dy<-22)expand();if(dy>50&&!options.scrollTop)box.classList.remove('gl-expanded')};
+  }
+  const story=node('button','gl-pick');story.append(node('b','gl-story-icon','↻'),node('span','','Репост в истории'));
+  story.onclick=async()=>{
+   if(busy)return;busy=true;
+   try{
+    if(!await allowed(src))throw Error();
+    const file=await repost(src,post,url);
+    if(owner===S.me?.id){overlay.remove();addStory(file,url)}
+   }catch{toast('Не удалось открыть редактор')}finally{busy=false}
+  };
   const recipient=(c,chip)=>{
    const id=c.chat_id,name=chatName(c),b=node('button',chip?'gl-chip':'gl-pick');
    b.innerHTML=chatAv(c,'s');b.append(node('span','',name));b.setAttribute('aria-pressed',String(picked.has(id)));
@@ -125,19 +203,23 @@ const lmGlass = (() => {
    chips.querySelectorAll('button').forEach(b=>b.remove());
    const query=q.value.trim().toLowerCase().replace(/^@/,'');options.replaceChildren();
    for(const id of picked){const c=S.chatMap.get(id);if(c)chips.insertBefore(recipient(c,true),q)}
-   for(const c of S.chats)if(eligible(c)&&[chatName(c),c.peer_username||''].some(s=>s.toLowerCase().includes(query)))options.append(recipient(c,false));
+   if(post&&src.is_public&&!query)options.append(story);
+   for(const c of ranked)if([chatName(c),c.peer_username||''].some(s=>s.toLowerCase().includes(query)))options.append(recipient(c,false));
    if(!options.childElementCount)options.textContent='Ничего не найдено';
-   go.textContent=picked.size?'Отправить · '+picked.size:'Выберите получателей';go.disabled=!picked.size||busy
+   go.textContent=picked.size?'Отправить · '+picked.size:'Выберите получателей';go.disabled=(!picked.size&&!post)||busy;
+   if(post){note.hidden=!picked.size;title.textContent=picked.size?'Выбрано · '+picked.size:'Поделиться';if(!picked.size)go.textContent='Скопировать ссылку'}
   }
   chips.append(q);q.oninput=draw;box.append(head,chips,options);
-  if(!link){const l=node('label');l.append(hide,' Скрыть автора');box.append(l)}
+  if(post)box.append(note);else if(!link){const l=node('label');l.append(hide,' Скрыть автора');box.append(l)}
   box.append(go);overlay.append(box);document.body.append(overlay);draw();
   go.onclick=async()=>{
-   if(busy||!picked.size||S.me?.id!==owner)return;
+   if(busy||S.me?.id!==owner)return;
+   if(!picked.size)return post?copy():undefined;
    busy=true;go.disabled=true;go.textContent='Отправляем…';
    try{
     if(!link&&!await allowed(src))throw Error('Пересылка недоступна');
     const rows=link?[{kind:'text',body:link}]:messages.map(m=>({kind:m.kind,body:m.body,media_url:m.media_url,meta:m.meta,forwarded_from:hide.checked?null:m.forwarded_from||(src.type==='channel'?src.title:profName(m.sender_id))}));
+    if(post&&note.value.trim())rows.push({kind:'text',body:note.value.trim()});
     for(const id of picked)for(const row of rows){
      if(S.me?.id!==owner||!eligible(S.chatMap.get(id)))throw Error('Чат недоступен');
      if(!await insertMsg({...row},id))throw Error('Не всё отправлено. Проверьте переписки')
@@ -302,5 +384,5 @@ const lmGlass = (() => {
  }
  window.addEventListener('blur',()=>{if(pressed)cancel()});
  btn.addEventListener('lostpointercapture',e=>{if(e.pointerType!=='touch'&&pressed)cancel()});
- return {picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
+ return {openPost,postId,picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
 })();

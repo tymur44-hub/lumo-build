@@ -67,7 +67,7 @@ edit("o.setAttribute('aria-label','Мой QR-код')","o.setAttribute('aria-lab
 edit("o.style.background=gradient(state.bg);","o.style.background=gradient(state.bg);code.style.setProperty('--gl-logo',gradient(state.bg));")
 edit("),group,glass('Скопировать ссылку'", "),...(other?[]:[group]),glass('Скопировать ссылку'")
 edit("</svg>'}catch{if(o.isConnected)code.textContent","</svg><span class=\"gl-logo\" aria-hidden=\"true\"></span>'}catch{if(o.isConnected)code.textContent")
-edit("g.textAlign='center';g.fillStyle='#14163a';","""g.save();g.translate(x+side/2,y+side/2);const size=side*.16;g.fillStyle='white';g.fillRect(-size*.56,-size*.56,size*1.12,size*1.12);g.fillStyle=gr;g.fillRect(-size/2,-size/2,size,size);g.strokeStyle='white';g.lineWidth=size*.12;g.beginPath();g.moveTo(-size*.2,-size*.29);g.lineTo(-size*.2,size*.2);g.lineTo(size*.25,size*.2);g.stroke();g.restore();
+edit("g.textAlign='center';g.fillStyle='#14163a';","""g.save();g.translate(x+side/2,y+side/2);const size=side*.16;g.fillStyle='white';g.fillRect(-size*.56,-size*.56,size*1.12,size*1.12);g.fillStyle=gr;g.fillRect(-size/2,-size/2,size,size);g.fillStyle='white';g.beginPath();g.ellipse(0,0,size*.35,size*.31,0,0,Math.PI*2);g.fill();g.beginPath();g.moveTo(-size*.22,0);g.lineTo(-size*.34,size*.34);g.lineTo(0,size*.23);g.fill();g.fillStyle=gr;for(let i=-1;i<=1;i++){g.beginPath();g.arc(i*size*.16,0,size*.046,0,Math.PI*2);g.fill()}g.restore();
         g.textAlign='center';g.fillStyle='#14163a';""","async function myQr(")
 edit("showMyQr=myQr;","showMyQr=()=>myQr();showUserQr=p=>p?.username?myQr(p):toast('Нет имени пользователя');")
 edit('return o; })();',"""for(let r=240;r<Math.min(1320,Math.max(screen.width,screen.height)*.58+65);r+=52){
@@ -87,6 +87,18 @@ edit("if(document.hidden||!document.hasFocus()){","""if(innerWidth>800&&!documen
  lmGlass.notify(title,text,()=>{setTab('chats');openChat(m.chat_id)});return
 }
 if(document.hidden||!document.hasFocus()){""","function notify(m){")
+edit('${channelPost?lmChannelFooterHtml(m):reactsHtml(m)}</div></div>', '''${channelPost?lmChannelFooterHtml(m):reactsHtml(m)}</div>${channelPost&&!m.deleted&&m.id>0&&!c.protected?'<button class="gl-post" aria-label="Поделиться постом">'+ic('fwd')+'</button>':''}</div>''')
+edit("function tgAddStory(selectedFile){","function tgAddStory(selectedFile,postLink=''){")
+edit("const ta=ed.querySelector('textarea'); ta.oninput","const ta=ed.querySelector('textarea');ta.value=postLink; ta.oninput","function tgAddStory")
+edit("const originalAdd=addStory;addStory=function(){","const originalAdd=addStory;addStory=function(file,link){if(file instanceof File)return originalAdd(file,link);")
+edit("if(h) openByUsername(h[1]);","if(h) openByUsername(h[1],lmGlass.postId());")
+edit("if(h&&S.me) openByUsername(h[1]);","if(h&&S.me) openByUsername(h[1],lmGlass.postId());else if(S.me&&location.hash.startsWith('#c='))lmGlass.openPost(location.hash.slice(3).split('/')[0],lmGlass.postId());")
+edit("if(hc){ try{","if(hc){ const post=lmGlass.postId();try{")
+edit("openChat(hc[1]);","lmGlass.openPost(hc[1],post);")
+edit("async function openByUsername(u){","async function openByUsername(u,post){")
+edit("if(c) return openChat(r.id); joinPrompt(r.id,r.kind,r.name);","if(c) return lmGlass.openPost(r.id,post); joinPrompt(r.id,r.kind,r.name,post);")
+edit("function joinPrompt(id,kind,name){","function joinPrompt(id,kind,name,post){")
+edit("await loadChats(); openChat(id);","await loadChats();lmGlass.openPost(id,post);","function joinPrompt")
 s=src;last=len(src)
 for a,b,new in sorted(changes,reverse=True):
  assert b<=last,(a,b,last,src[a:a+60])

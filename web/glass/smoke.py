@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json
 from io import BytesIO
-s=Path("new.js").read_text().replace("boot().catch(e=>console.error('Lumo boot',e));","""window.test={S,lmGlass,forwardMsg,showMyQr,showUserQr,lightbox,msgMenu,renderList,headStatus,callUI};window.sent=[];insertMsg=async(...args)=>{sent.push(args);return true}; sb={from:()=>({select(){return this},eq(){return this},limit:async()=>({data:[]})})};""")
+s=Path("new.js").read_text().replace("boot().catch(e=>console.error('Lumo boot',e));","""window.test={S,lmGlass,msgHtml,forwardMsg,showMyQr,showUserQr,lightbox,msgMenu,renderList,headStatus,callUI};window.sent=[];insertMsg=async(...args)=>{sent.push(args);return true}; sb={channel(){return {on(){return this},subscribe(){return this},track(){},send(){}}},removeChannel(){},rpc:async()=>({data:[]}),from:()=>({select(){return this},eq(){return this},order(){return this},single:async()=>({data:{protected:false}}),limit:async()=>({data:[]})})};""")
 with sync_playwright() as pw:
  b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
  for w,h in [(375,740),(820,1024),(1366,800)]:
@@ -39,6 +39,17 @@ with sync_playwright() as pw:
   p.locator('#q').focus()
   p.locator('#lmsrch-close').click()
   assert not p.locator('#lmsrch-close').is_visible()
+  p.evaluate("""()=>{const {S}=test;S.cur='news';S.chatMap.set('news',{chat_id:'news',type:'channel',title:'Казань',username:'city',is_public:true});const m={id:88,chat_id:'news',kind:'text',sender_id:'u',body:'Зима',meta:{},created_at:new Date().toISOString()};S.msgs.set('news',[m]);document.querySelector('#mw').innerHTML=test.msgHtml(m);document.querySelector('.gl-post').click()}""")
+  p.locator('.gl-grid').wait_for()
+  assert p.locator('.gl-send').inner_text()=='Скопировать ссылку'
+  assert p.locator('.gl-story-icon').count()==1
+  p.locator('.gl-grid .gl-pick').nth(1).click()
+  p.locator('.gl-grid .gl-pick').nth(2).click()
+  p.locator('.gl-caption').fill('Посмотри')
+  p.screenshot(path=f'post{w}.png')
+  p.locator('.gl-send').click()
+  p.wait_for_function('sent.length===6')
+  assert p.evaluate("sent[2][0].forwarded_from==='Казань'&&sent[3][0].body==='Посмотри'&&sent[3][1]!==sent[5][1]")
   from reportlab.graphics.barcode import qrencoder as q
   qr=q.QRCode(4,q.QRErrorCorrectLevel.H);qr.addData('https://lumomess.ru/#@ann');qr.make()
   p.evaluate("""matrix=>{window.qrcode=()=>({addData(){},make(){},getModuleCount:()=>matrix.length,isDark:(r,c)=>matrix[r][c]});test.showUserQr({id:'ann',name:'Анна',username:'ann'})}""",qr.modules)
@@ -46,4 +57,5 @@ with sync_playwright() as pw:
   print('QR',p.locator('.gl-logo').count(),errors)
   assert p.locator('.gl-logo').count() and not p.locator('.lmqrGlassGroup').count()
   p.screenshot(path=f'qr{w}.png')
+  assert not errors,errors
   p.close()
