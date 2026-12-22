@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json
 from io import BytesIO
-s=Path("new.js").read_text().replace("boot().catch(e=>console.error('Lumo boot',e));","""window.test={S,lmGlass,msgHtml,forwardMsg,showMyQr,showUserQr,lightbox,msgMenu,renderList,headStatus,callUI};window.sent=[];insertMsg=async(...args)=>{sent.push(args);return true}; sb={channel(){return {on(){return this},subscribe(){return this},track(){},send(){}}},removeChannel(){},rpc:async()=>({data:[]}),from:()=>({select(){return this},eq(){return this},order(){return this},single:async()=>({data:{protected:false}}),limit:async()=>({data:[]})})};""")
+s=Path("new.js").read_text().replace("boot().catch(e=>console.error('Lumo boot',e));","""window.test={S,lmGlass,msgHtml,forwardMsg,showMyQr,showUserQr,lightbox,msgMenu,renderList,headStatus,callUI};window.readWrites=0;window.sent=[];insertMsg=async(...args)=>{sent.push(args);return true}; sb={channel(){return {on(){return this},subscribe(){return this},track(){},send(){}}},removeChannel(){},rpc:async()=>({data:[]}),from:()=>({update(){window.readWrites++;return this},select(){return this},eq(){return this},order(){return this},single:async()=>({data:{protected:false}}),limit:async()=>({data:[]})})};""")
 with sync_playwright() as pw:
  b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
  for w,h in [(375,740),(820,1024),(1366,800)]:
@@ -32,10 +32,42 @@ with sync_playwright() as pw:
   p.evaluate("test.msgMenu(13,300,700)")
   print(p.locator('#cmenu').bounding_box(),errors)
   p.keyboard.press('Escape')
-  p.evaluate("test.lmGlass.edit()")
-  p.locator('#list [data-chat]').first.click()
-  assert p.locator('[aria-selected=true]').count()>=1
-  p.locator('.gl-batch button').first.click()
+  p.evaluate("""()=>{const {S}=test;S.chats[2].pinned=true;S.chats[1].unread=2;S.chats[1].last_at='2026-12-10T12:00:00Z';test.renderList()}""")
+  toggle=p.locator('#tghead [data-h="ed"]')
+  def press(x):
+   if w<900:x.tap()
+   else:x.click()
+  row=p.locator('#list [data-chat="b"]')
+  pinned=p.locator('#list [data-pin="c"]')
+  dock=p.locator('.gl-batch')
+  before=row.bounding_box()
+  press(toggle)
+  assert toggle.inner_text()=='Готово'
+  assert dock.locator('[data-action=read]').inner_text()=='Прочитать все'
+  assert dock.locator('[data-action=delete]').is_disabled()
+  press(row);press(pinned)
+  assert p.locator('#list [aria-checked=true]').count()==2
+  assert p.evaluate("test.S.cur==='a'")
+  assert abs(before['y']-row.bounding_box()['y'])<2
+  p.wait_for_timeout(330)
+  p.screenshot(path=f'edit{w}.png')
+  assert dock.bounding_box()['y']>h*.7
+  press(dock.locator('[data-action=delete]'))
+  press(p.locator('.ov [data-b="0"]'))
+  assert p.locator('#list [aria-checked=true]').count()==2
+  press(pinned);press(dock.locator('[data-action=archive]'))
+  assert p.evaluate("JSON.parse(localStorage.getItem('lm_web_org_v1:me')).archived.join()==='b'")
+  press(p.locator('#folders [data-f=archive]'))
+  press(toggle);press(row)
+  assert dock.locator('[data-action=archive]').inner_text()=='Вернуть'
+  press(dock.locator('[data-action=archive]'))
+  press(p.locator('#folders [data-f=all]'))
+  press(toggle);press(dock.locator('[data-action=read]'))
+  assert p.evaluate("test.S.chats[1].unread===0 && window.readWrites===1")
+  press(toggle);press(toggle)
+  assert toggle.inner_text()=='Изменить'
+  assert not p.locator('#side.gl-edit').count()
+  assert not p.locator('#list [aria-checked]').count()
   p.locator('#q').focus()
   p.locator('#lmsrch-close').click()
   assert not p.locator('#lmsrch-close').is_visible()
