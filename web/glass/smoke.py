@@ -2,7 +2,7 @@ from playwright.sync_api import sync_playwright
 from pathlib import Path
 import json
 from io import BytesIO
-s=Path("new.js").read_text().replace("boot().catch(e=>console.error('Lumo boot',e));","""window.test={S,lmGlass,msgHtml,forwardMsg,showMyQr,showUserQr,lightbox,msgMenu,renderList,headStatus,callUI};window.readWrites=0;window.sent=[];insertMsg=async(...args)=>{sent.push(args);return true}; sb={channel(){return {on(){return this},subscribe(){return this},track(){},send(){}}},removeChannel(){},rpc:async()=>({data:[]}),from:()=>({update(){window.readWrites++;return this},select(){return this},eq(){return this},order(){return this},single:async()=>({data:{protected:false}}),limit:async()=>({data:[]})})};""")
+s=Path("new.js").read_text().replace("boot().catch(e=>console.error('Lumo boot',e));","""window.test={ST,openStories,S,lmGlass,msgHtml,forwardMsg,showMyQr,showUserQr,lightbox,msgMenu,renderList,headStatus,callUI};window.readWrites=0;window.sent=[];window.tgUpP=async blob=>window.pictureURL=URL.createObjectURL(blob);const oldJump=jumpTo;jumpTo=async id=>{window.jumpResult=id;await oldJump(id)};insertMsg=async(...args)=>{sent.push(args);return true}; sb={channel(){return {on(){return this},subscribe(){return this},track(){},send(){}}},removeChannel(){},rpc:async(n,p)=>{if(n==="lm_story_add3")window.postData=p;return {data:[]}},from:()=>({update(){window.readWrites++;return this},select(){return this},eq(){return this},order(){return this},single:async()=>({data:{protected:false}}),limit:async()=>({data:[]})})};""")
 with sync_playwright() as pw:
  b=pw.chromium.launch(channel='chrome',args=['--no-sandbox'])
  for w,h in [(375,740),(820,1024),(1366,800)]:
@@ -120,6 +120,30 @@ with sync_playwright() as pw:
   assert 'Дмитрий' in p.locator('.gl-grid .gl-pick[aria-pressed]').first.inner_text()
   p.locator('.gl-send').click()
   assert p.evaluate("window.copied==='https://lumomess.ru/#@city/88'&&sent.length===8")
+  p.evaluate("""()=>{const {S}=test;const image=document.createElement('canvas');image.width=image.height=200;
+   const g=image.getContext('2d');g.fillStyle='#be5035';g.fillRect(0,0,200,200);
+   for(const m of S.msgs.get('news'))m.media_url=image.toDataURL();document.querySelector('.gl-post').click()}""")
+  p.locator('.gl-grid').get_by_text('Репост в истории').click()
+  p.locator('#tgst .gl-card').wait_for(timeout=4000)
+  assert p.locator('#tgst textarea').input_value()==''
+  p.wait_for_timeout(450)
+  box=p.locator('#tgst .gl-card').bounding_box()
+  x,y=box['x']+box['width']/2,box['y']+box['height']/2
+  p.mouse.move(x,y);p.mouse.down();p.mouse.move(x+18,y+28,steps=6);p.mouse.up()
+  p.mouse.wheel(0,-50);p.wait_for_timeout(200)
+  p.screenshot(path=f'repost{w}.png')
+  p.locator('#tgst [data-k=n]').click()
+  p.locator('#tgsh [data-k=p]').click()
+  p.wait_for_function('!!window.postData',timeout=4000)
+  assert p.evaluate("!postData.p_caption&&postData.p_meta.repost.message===88&&postData.p_meta.repost.chat==='news'&&postData.p_meta.repost.y>.5&&postData.p_meta.repost.w>.77")
+  p.wait_for_timeout(600)
+  p.evaluate("""()=>{test.ST.by.set('me',{uid:'me',name:'Александр',items:[{...postData,meta:postData.p_meta,media_url:window.pictureURL,id:4,kind:'image',created_at:new Date().toISOString()}]});test.openStories('me')}""")
+  p.wait_for_timeout(350)
+  rect=p.locator('#stv .stmedia img').bounding_box()
+  p.mouse.click(rect['x']+rect['width']/2,rect['y']+rect['height']/2)
+  p.locator('#stv .gl-source').click(timeout=2200)
+  p.wait_for_function('window.jumpResult===88',timeout=3000)
+  p.wait_for_timeout(350)
   from reportlab.graphics.barcode import qrencoder as q
   qr=q.QRCode(4,q.QRErrorCorrectLevel.H);qr.addData('https://lumomess.ru/#@ann');qr.make()
   p.evaluate("""matrix=>{window.qrcode=()=>({addData(){},make(){},getModuleCount:()=>matrix.length,isDark:(r,c)=>matrix[r][c]});test.showUserQr({id:'ann',name:'Анна',username:'ann'})}""",qr.modules)

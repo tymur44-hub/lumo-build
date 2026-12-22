@@ -6,6 +6,13 @@ preview_guards=[
  ("window.addEventListener('contextmenu',e=>{const row=rowOf(e.target);","window.addEventListener('contextmenu',e=>{if(document.querySelector('#side.gl-edit'))return;const row=rowOf(e.target);"),
  ("window.addEventListener('keydown',e=>{if(shown&&e.key==='Escape')","window.addEventListener('keydown',e=>{if(document.querySelector('#side.gl-edit'))return;if(shown&&e.key==='Escape')")
 ]
+story_edits=[('ta.value=postLink;', 'ta.value="";if(postLink)lmGlass.mountPost(ed,postLink);'), ('const m=Object.assign({},meta,payload._lmStoryMeta', 'const m=Object.assign({},meta,postLink?{repost:postLink.src}:{},payload._lmStoryMeta'), ('ctx.drawImage(im,(w-iw)/2,(h-ih)/2,iw,ih);ctx.filter=', "ctx.drawImage(pv.querySelector('.gl-card')||im,(w-iw)/2,(h-ih)/2,iw,ih);ctx.filter="), ('if(!im.naturalWidth)return blob;const w=1080,', 'if(!im.naturalWidth)await im.decode();const w=1080,'), ('if(!moved){ setPause(false); if(e.clientX<innerWidth/3)', 'if(!moved){if(lmGlass.hitPost(d,I(),e,setPause,close))return; setPause(false); if(e.clientX<innerWidth/3)'), ("vid=d.querySelector('.stmedia video');", "d.querySelectorAll('.sthead .av,.sthn').forEach(el=>{el.onclick=()=>{close();lmGlass.profile(g.uid)}});vid=d.querySelector('.stmedia video');"), ('const mo=new MutationObserver(()=>{ if(!document.body.contains(ov)){ mo.disconnect(); setPause(false);', "ov?.querySelectorAll('.bllist .row').forEach((el,i)=>el.onclick=()=>{cl();close();lmGlass.profile(L[i].user_id)});const mo=new MutationObserver(()=>{ if(!document.body.contains(ov)){ mo.disconnect(); setPause(false);")]
+def upgrade(s):
+ for a,b in story_edits:
+  if b in s: continue
+  assert s.count(a)==1,(a,s.count(a))
+  s=s.replace(a,b,1)
+ return s
 if 'const lmGlass =' in src:
  a=src.index('// Lumo Web • glass and shared mobile actions')
  b=src.index("boot().catch(e=>console.error('Lumo boot',e));",a)
@@ -13,7 +20,7 @@ if 'const lmGlass =' in src:
  if 'lmGlass.profileLink();' not in s:
   s=s.replace("const h=location.hash.match(/^#@", "lmGlass.profileLink();const h=location.hash.match(/^#@",1)
  for a,b in preview_guards:s=s.replace(a,b,1)
- Path(sys.argv[2]).write_text(s)
+ s=upgrade(s);Path(sys.argv[2]).write_text(s)
  sys.exit()
 changes=[]
 def edit(old,new,after='',end=None):
@@ -115,4 +122,4 @@ s=src;last=len(src)
 for a,b,new in sorted(changes,reverse=True):
  assert b<=last,(a,b,last,src[a:a+60])
  s=s[:a]+new+s[b:];last=a
-Path(sys.argv[2]).write_text(s)
+s=upgrade(s);Path(sys.argv[2]).write_text(s)
