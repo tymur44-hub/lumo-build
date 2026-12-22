@@ -91,6 +91,28 @@ with sync_playwright() as pw:
   p.keyboard.press('Escape')
   assert not p.locator('#side.gl-edit').count()
   p.emulate_media(reduced_motion='no-preference')
+  p.evaluate('''()=>{const {S,ST}=test;window.oldStories=new Map(ST.by);for(const uid of ['b','c'])ST.by.set(uid,{uid,name:uid,unseen:true,items:[]});const pad=document.createElement('div');pad.id='extraRows';pad.style.height='1800px';document.querySelector('#list').append(pad)}''')
+  p.wait_for_function("document.querySelectorAll('#tghead .stk>i').length===3")
+  story=p.locator('#tghead .toggle')
+  press(story)
+  p.wait_for_timeout(410)
+  assert story.get_attribute('aria-expanded')=='true'
+  assert p.locator('#lmStories .stit').first.inner_text()=='Мои истории'
+  assert p.locator('#list .stbar').count()==0
+  assert p.evaluate('''()=>{const box=s=>document.querySelector(s).getBoundingClientRect();return box('#tghead').bottom<=box('#lmStories').top+1&&box('#lmStories').bottom<=box('#qbox').top+1&&box('#tghead').right<=box('#side').right+1}''')
+  p.screenshot(path=f'stories{w}.png')
+  p.evaluate("document.querySelector('#list').scrollTop=31")
+  p.wait_for_function("Math.abs(document.querySelector('#qbox').getBoundingClientRect().height-31)<2")
+  p.evaluate("document.querySelector('#list').scrollTop=166")
+  p.wait_for_function("document.querySelector('#qbox').getBoundingClientRect().height===0")
+  assert story.get_attribute('aria-expanded')=='false'
+  p.evaluate("document.querySelector('#list').scrollTop=0")
+  p.wait_for_function("document.querySelector('#qbox').getBoundingClientRect().height>58")
+  p.evaluate('''()=>{const l=document.querySelector('#list');for(const [type,y] of [['touchstart',70],['touchmove',116],['touchend',0]]){const e=new Event(type);Object.defineProperty(e,'touches',{value:y?[{clientX:80,clientY:y}]:[]});l.dispatchEvent(e)}}''')
+  assert story.get_attribute('aria-expanded')=='true'
+  press(story)
+  p.evaluate('''()=>{test.ST.by.clear();for(const [k,v] of oldStories)test.ST.by.set(k,v);document.querySelector('#extraRows')?.remove()}''')
+  print('Stories and search passed',w)
   p.locator('#q').focus()
   p.locator('#lmsrch-close').click()
   assert not p.locator('#lmsrch-close').is_visible()
