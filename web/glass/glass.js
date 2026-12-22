@@ -6,6 +6,42 @@ const lmGlass = (() => {
  const button=(label,fn,icon)=>{const b=node('button','gl-action');b.type='button';b.title=label;b.setAttribute('aria-label',label);if(icon)b.innerHTML=ic(icon);if(!b.innerHTML)b.textContent=label;b.onclick=fn;return b};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const css=node('style');css.dataset.lumoOwn='1';css.textContent=`
+ .lmpf-profile-view.gl-peer .lmpf-hero:not(.tgsty){background:linear-gradient(152deg,color-mix(in srgb,var(--a1) 23%,var(--bg)),transparent 68%),linear-gradient(200deg,color-mix(in srgb,var(--a2) 28%,var(--bg)),transparent 80%)}
+ .gl-peer .gl-landscape{position:absolute;inset:-22px;background:center/cover;filter:blur(19px);opacity:.28;pointer-events:none;z-index:-1;mask-image:linear-gradient(black,transparent 90%)}
+ .gl-peer .lmpf-hero:not(.expanded):before{content:"";position:absolute;z-index:-1;width:min(78%,290px);height:84px;left:50%;top:calc(var(--lmpf-nav-h) + 24px);translate:-50% 0;rotate:-14deg;border:1px solid #ffffff9e;border-radius:100%;pointer-events:none}
+ .gl-peer .lmpf-hero:not(.expanded) .lmpf-portrait{box-shadow:0 0 0 3px #ffffffcc,0 0 0 6px var(--a1),0 12px 32px #32299433;margin-bottom:19px}
+ .gl-peer .lmpf-portrait{transition:width .42s cubic-bezier(.22,.91,.27,1.12),height .42s cubic-bezier(.22,.91,.27,1.12),border-radius .4s,box-shadow .3s}
+ .gl-peer .lmpf-hero h2{font-size:clamp(23px,6.8vw,30px);letter-spacing:-.7px;overflow-wrap:anywhere}
+ .gl-peer .lmpf-actions{gap:7px;margin-top:18px}
+ .gl-peer .lmpf-action,.gl-peer .gl-mute,.gl-peer .lmpf-tabs,.gl-peer .lmpf-card{background:linear-gradient(150deg,#ffffff21,transparent 64%),color-mix(in srgb,var(--panel) 70%,transparent);border:1px solid #ffffff4f;box-shadow:inset 0 1px 1px #ffffff40,0 5px 16px #2c21630b;backdrop-filter:blur(18px) saturate(155%);-webkit-backdrop-filter:blur(18px) saturate(155%);color:var(--text)}
+ .gl-peer .lmpf-actions .lmpf-action{padding:9px 0;border-radius:21px;min-height:70px;justify-content:center;transition:scale .28s cubic-bezier(.2,1.5,.4,1);font-size:clamp(11px,3.2vw,13px)}
+ .gl-peer .lmpf-actions .lmpf-action:active{scale:.91}
+ .gl-peer .lmpf-actions .lmpf-action:first-child{background:var(--out);color:white}
+ .gl-peer .lmpf-actions .lmpf-actionicon{height:27px;width:28px;border:none;box-shadow:none;background:none!important;color:inherit}
+ .gl-peer .lmpf-actionicon svg{width:24px;height:24px}
+ .gl-peer .lmpf-key{font-size:13px;color:var(--muted);text-transform:none}
+ .gl-peer .lmpf-value{font-size:16px;overflow-wrap:anywhere}
+ .gl-peer .gl-mute{width:min(calc(100% - 28px),652px);margin:0 auto;border-radius:22px;display:flex;align-items:center;gap:12px;padding:13px 16px;font-weight:550;cursor:pointer}
+ .gl-peer .gl-mute i{display:flex;margin-left:auto;padding:3px;width:47px;background:var(--muted);border-radius:24px}
+ .gl-peer .gl-mute i:after{content:"";background:white;border-radius:50%;width:23px;height:23px;transition:translate .26s cubic-bezier(.2,1.3,.4,1)}
+ .gl-peer .gl-mute[aria-checked=true] i{background:var(--a1)}
+ .gl-peer .gl-mute[aria-checked=true] i:after{translate:18px 0}
+ .gl-peer .lmpf-tabs-card{background:none;padding:0}
+ .gl-peer .lmpf-tabs button.on{background:var(--panel);color:var(--a1)}
+ @media(prefers-reduced-motion:no-preference){.gl-peer .lmpf-hero:before{animation:glOrbit 10s ease-in-out infinite alternate}}
+ @keyframes glOrbit{to{rotate:9deg}}
+ @media(prefers-reduced-motion:reduce){.gl-peer *{transition:none!important;animation:none!important}}
+ #mw .m>.b{box-sizing:border-box;min-width:0;max-width:min(80%,560px);overflow-wrap:anywhere}
+ #mw .m:has(.gl-post)>.b{max-width:min(80%,calc(100% - 50px),560px)}
+ #mw .m>.b :is(.ph,.file,.voice,.cap,.fw,.reply,.txt,.fn,.callm,.wave,.rxs,.vn){min-width:0;max-width:100%;box-sizing:border-box}
+ #mw .m>.b .ph{display:block;object-fit:contain}
+ #mw .m>.b .voice{width:min(252px,64cqw)}
+ #mw .voice .pp{flex:none}
+ #mw .b .fw{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ #mw .b .meta:not(.ov){display:inline-flex;align-items:center;flex:none;gap:3px;white-space:nowrap;max-width:100%}
+ #mw .b .gl-quote{display:flex;align-items:center;gap:8px;max-width:100%;box-sizing:border-box;margin-bottom:5px;border-left:3px solid currentColor;padding:8px;background:#8882e629;color:inherit;border-radius:10px;text-align:left;font-weight:600;cursor:pointer}
+ #mw .b .gl-quote svg{flex:none}
+
  :is(#tabs,#chathead #who,#chathead .ib,#composer .ib,#tghead .gb,#lmsrch-close,.lmqrGlass,.lmqrGlassGroup,.lmpf-nav button,.lmsglass,.gl-action,.gl-banner,#cmenu .rx,#cmenu .drop,.gl-picker,.gl-batch){
  --gl-base:color-mix(in srgb,var(--panel) 64%,transparent);
  background:radial-gradient(120% 90% at var(--gl-x,14%) 0%,#ffffff32,transparent 58%),linear-gradient(155deg,#ffffff10,transparent 55%,#ffffff14),var(--gl-base)!important;
@@ -363,9 +399,27 @@ const lmGlass = (() => {
   b.onclick=()=>{close();setTab('chats');if(S.chatMap.has(r.chat))openPost(r.chat,r.message);else joinPrompt(r.chat,'channel','Канал Люмо',r.message)};
   return true
  }
+ function storyLabel(meta){
+  const id=Number(meta.story?.id);
+  if(!Number.isSafeInteger(id)||id<1)return '';
+  return '<button class="gl-quote" data-story="'+id+'">'+ic('image')+'История</button>'
+ }
+ function storyText(m){
+  if(!m.meta?.story?.id||m.meta.story.mode)return m.body;
+  return (m.body||'').replace(/^↩[︎️]? Ответ на историю(?: «[^»]*»)?\s*:\s*/u,'')
+ }
  function profile(id){if(id)window.lumoNativeProfile.open(id,S.chats.find(c=>c.peer_id===id))}
  document.addEventListener('click',e=>{
-  const t=e.target,person=t.closest('#mw [data-user],#mw .fw'),row=t.closest('#side .row[data-chat] .av'),channel=t.closest('#mw .sn');
+  const t=e.target;
+  if(t.closest('.gl-picker'))return;
+  const quote=t.closest('#mw .gl-quote');
+  if(quote&&!S.sel){
+   e.stopImmediatePropagation();const mid=Number(quote.dataset.story);
+   const item=ST.list.find(x=>x.id===mid);
+   if(item&&ST.by.has(item.user_id))openStories(item.user_id,mid);else toast('История больше недоступна');
+   return
+  }
+  const person=t.closest('#mw [data-user],#mw .fw'),row=t.closest('#side .row[data-chat] .av'),channel=t.closest('#mw .sn');
   if(S.sel||document.querySelector('#side.gl-edit')||(!person&&!row&&!channel))return;
   const c=row?S.chatMap.get(row.closest('[data-chat]').dataset.chat):cur();
   const id=person?(person.dataset.user||findMsg(+t.closest('.m')?.dataset.id)?.meta?.forward_author_id):c?.peer_id;
@@ -706,5 +760,5 @@ const lmGlass = (() => {
  }
  window.addEventListener('blur',()=>{if(pressed)cancel()});
  btn.addEventListener('lostpointercapture',e=>{if(e.pointerType!=='touch'&&pressed)cancel()});
- return {mountPost,hitPost,profile,profileLink,openPost,postId,picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
+ return {storyLabel,storyText,mountPost,hitPost,profile,profileLink,openPost,postId,picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
 })();

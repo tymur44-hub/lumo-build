@@ -118,6 +118,11 @@ with sync_playwright() as pw:
     document.querySelector('.gl-post').click()}""")
   p.locator('.gl-grid').wait_for()
   assert 'Дмитрий' in p.locator('.gl-grid .gl-pick[aria-pressed]').first.inner_text()
+  target=p.locator('.gl-grid .gl-pick[aria-pressed]').first
+  target.locator('span').last.click()
+  assert target.get_attribute('aria-pressed')=='true' and not p.locator('#lmpf-profile').count()
+  target.locator('.av').click()
+  assert target.get_attribute('aria-pressed')=='false'
   p.locator('.gl-send').click()
   assert p.evaluate("window.copied==='https://lumomess.ru/#@city/88'&&sent.length===8")
   p.evaluate("""()=>{const {S}=test;const image=document.createElement('canvas');image.width=image.height=200;
@@ -144,6 +149,23 @@ with sync_playwright() as pw:
   p.locator('#stv .gl-source').click(timeout=2200)
   p.wait_for_function('window.jumpResult===88',timeout=3000)
   p.wait_for_timeout(350)
+  p.evaluate("""()=>{const {S}=test;S.cur='a';document.querySelector('#chat').classList.remove('hidden');
+   document.querySelector('#app').classList.add('inchat');
+   const m={kind:'text',body:'↩️ Ответ на историю: Привет',meta:{story:{id:4}},id:44,sender_id:'usera',chat_id:'a',created_at:new Date().toISOString()};
+   document.querySelector('#mw').innerHTML=[m,{...m,meta:{name:'Документ'.repeat(20)},id:45,kind:'file',body:null},{...m,id:46,meta:{},kind:'voice',body:null},{...m,id:47,kind:'video',body:null,meta:{},forwarded_from:'Александр'.repeat(8)}].map(x=>test.msgHtml(x)).join('');
+  }""")
+  p.wait_for_timeout(250)
+  assert p.locator('#mw .gl-quote').count()==1
+  assert 'Ответ на историю' not in p.locator('#mw').inner_text()
+  assert p.evaluate("""()=>[...document.querySelectorAll('#mw .b :is(.ph,.voice,.file,.gl-quote,.meta)')].every(x=>{const a=x.getBoundingClientRect(),b=x.closest('.b').getBoundingClientRect();return a.right<=b.right+1&&a.left>=b.left-1})""")
+  p.evaluate("""()=>{const {S}=test;Object.assign(S.profiles.get('usera'),{username:'anika',verified:true,bio:'Люблю горы и плёночные фото'});window.lumoNativeProfile.open('usera',S.chats[0])}""")
+  p.wait_for_timeout(440)
+  assert p.locator('.gl-peer .lmpf-actions button').all_inner_texts()==['Написать','Звонок','Видео','Подарок']
+  assert p.locator('.gl-peer .gl-mute').get_attribute('aria-checked')=='true'
+  assert p.locator('.gl-peer [aria-label="QR-код"]').count()==1
+  p.screenshot(path=f'peer{w}.png')
+  p.locator('.gl-peer [aria-label="Назад"]').first.click()
+  p.wait_for_timeout(380)
   from reportlab.graphics.barcode import qrencoder as q
   qr=q.QRCode(4,q.QRErrorCorrectLevel.H);qr.addData('https://lumomess.ru/#@ann');qr.make()
   p.evaluate("""matrix=>{window.qrcode=()=>({addData(){},make(){},getModuleCount:()=>matrix.length,isDark:(r,c)=>matrix[r][c]});test.showUserQr({id:'ann',name:'Анна',username:'ann'})}""",qr.modules)
