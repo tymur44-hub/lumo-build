@@ -107,6 +107,10 @@ public sealed class BubbleView : Grid
         }
 
         var col = new StackPanel { HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left, MaxWidth = 520 };
+        if(!preview)SizeChanged+=(_,e)=>{
+            var available=e.NewSize.Width-Padding.Left-Padding.Right-(chat?.IsChannel==true&&chat.IsPublic?42:0);
+            col.MaxWidth=Math.Max(1,Math.Min(520,available));
+        };
         var big = m.Kind == "text" && IsEmojiOnly(m.Body);
         var bare = m.Kind is "sticker" or "video_note" or "game" or "dice" || big;
         var inner = new StackPanel { Spacing = 4 };
@@ -246,14 +250,17 @@ public sealed class BubbleView : Grid
             case "text":
                 if (LocationCard.Make(m) is { } location) return location;
                 if (big) return T.Txt(m.Body ?? "", 44);
-                return RichText(m.Body ?? "", fg);
+                var text=m.Body??"";
+                if(m.Meta["story"] is System.Text.Json.Nodes.JsonObject story && story.Int("id")>0 && story.Str("mode")!="share")
+                    text=Regex.Replace(text,@"^↩[︎️]? Ответ на историю:\s*","История · ");
+                return RichText(text, fg);
             case "image":
             case "video":
             {
                 var sp = new StackPanel { Spacing = 6 };
                 if (owner.Albums.TryGetValue(m.Id, out var grp) && grp.Count > 1)
                 {
-                    sp.Children.Add(AlbumGrid(grp));
+                    sp.Children.Add(FitMedia(AlbumGrid(grp)));
                     var cap = grp.Select(x => x.Body).FirstOrDefault(b => !string.IsNullOrEmpty(b));
                     if (cap != null) sp.Children.Add(RichText(cap, fg));
                     return sp;
@@ -478,8 +485,10 @@ public sealed class BubbleView : Grid
             g.Tapped += (_, e) => { e.Handled = true; owner.ShowVideo(m, false); };
         }
         if (m.Pending) g.Children.Add(UploadBadge(m.Id));
-        return g;
+        return FitMedia(g);
     }
+
+    static Viewbox FitMedia(FrameworkElement child)=>new(){Child=child,Stretch=Stretch.Uniform,MaxWidth=child.Width};
 
     static int[] AlbumRows(int n) => n switch
     {
@@ -560,7 +569,7 @@ public sealed class BubbleView : Grid
 
     FrameworkElement FileView(Message m, Brush fg)
     {
-        var g = new Grid { ColumnSpacing = 12, MinWidth = 220 };
+        var g = new Grid { ColumnSpacing = 12, MaxWidth = 360 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var icBox = new Grid { Width = 44, Height = 44 };

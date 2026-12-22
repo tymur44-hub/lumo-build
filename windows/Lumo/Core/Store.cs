@@ -388,11 +388,11 @@ public static class Store
 
     // ---------- сообщения ----------
 
-    public static async Task<List<Message>> SharedItems(string chatId, bool links)
+    public static async Task<List<Message>> SharedItems(string chatId, bool links,string? kind=null)
     {
         if (links) await Prep(chatId);
         var rows = await Api.Select("lm_messages", Api.Q(("select", "*"), ("chat_id", "eq." + chatId),
-            ("kind", links ? "eq.text" : "eq.file"), ("deleted", "eq.false"),
+            ("kind", links ? "eq.text" : kind=="media"?"in.(image,video)":kind=="voice"?"eq.voice":"eq.file"), ("deleted", "eq.false"),
             ("order", "id.desc"), ("limit", links ? "300" : "60")));
         return rows.Select(Message.From).Where(m => !hidden.Contains(m.Id)).Select(Dec).ToList();
     }

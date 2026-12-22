@@ -262,7 +262,7 @@ public static class Dialogs
 
     // ---------- сведения о чате ----------
 
-    static async Task SharedItems(MainWindow w, string chatId, bool links)
+    static async Task SharedItems(MainWindow w, string chatId, bool links,string? kind=null)
     {
         var panel = new StackPanel { Width = 380, Spacing = 8 };
         var search = new TextBox { PlaceholderText = links ? "Поиск по ссылкам" : "Поиск по имени файла" };
@@ -272,7 +272,7 @@ public static class Dialogs
         var entries = new List<(string label, Uri url)>();
         try
         {
-            foreach (var msg in await Store.SharedItems(chatId, links))
+            foreach (var msg in await Store.SharedItems(chatId, links,kind))
             {
                 if (links)
                 {
@@ -284,7 +284,7 @@ public static class Dialogs
                     }
                 }
                 else if (Uri.TryCreate(msg.MediaUrl, UriKind.Absolute, out var file) && file.Scheme is "https" or "http")
-                    entries.Add((msg.FileName, file));
+                    entries.Add((kind=="voice"?"Голосовое · "+Fmt.ListTime(msg.CreatedAt):msg.FileName, file));
             }
         }
         catch { Store.Say("Не удалось загрузить вложения"); return; }
@@ -300,7 +300,7 @@ public static class Dialogs
         }
         search.TextChanged += (_, _) => Render();
         Render();
-        await Show(Make(w, links ? "Ссылки" : "Файлы", panel));
+        await Show(Make(w, kind=="voice"?"Голосовые":links ? "Ссылки" : "Файлы", panel));
     }
 
     public static FrameworkElement ContactBook(MainWindow w)
@@ -400,25 +400,32 @@ public static class Dialogs
     public static async Task ChatInfo(MainWindow w, ChatItem c, ChatView? source = null)
     {
         var sp = new StackPanel { Spacing = 8, Width = 380, HorizontalAlignment = HorizontalAlignment.Center };
-        var av = new AvatarView(96) { HorizontalAlignment = HorizontalAlignment.Center };
-        var name = T.Txt(c.DisplayName, 20, bold: true); name.TextAlignment = TextAlignment.Center;
+        bool person=c.IsPrivate && c.PeerId!=null && c.PeerId!=Store.MyId && !c.PeerBot;
+        double side=person?112:96;
+        var av = new AvatarView(side) { HorizontalAlignment = HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center };
+        var name = T.Txt(c.DisplayName, person?26:20, bold: true); name.TextAlignment = TextAlignment.Center;
         var nameRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
         nameRow.Children.Add(name);
         var stat = T.Txt(Store.Status(c), 13, T.Muted); stat.HorizontalAlignment = HorizontalAlignment.Center;
         // фото: по нажатию плавно увеличивается (не на весь экран), повторное нажатие — обратно
-        var avHost = new Grid { Width = 96, Height = 96, HorizontalAlignment = HorizontalAlignment.Center };
+        var avHost = new Grid { Width = side, Height = side, HorizontalAlignment = HorizontalAlignment.Center };
+        if(person)avHost.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse{Stroke=T.Accent,StrokeThickness=2,Margin=new Thickness(-5)});
         avHost.Children.Add(av);
         var bigImg = new Microsoft.UI.Xaml.Controls.Image { Stretch = Microsoft.UI.Xaml.Media.Stretch.UniformToFill, Opacity = 0 };
         var bigBox = new Border { CornerRadius = new CornerRadius(48), Child = bigImg, IsHitTestVisible = false };
         avHost.Children.Add(bigBox);
         string? photoUrl = c.DisplayAvatar;
         bool big = false;
+        EventHandler<object>? activeTick=null;
+        avHost.Unloaded+=(_,_)=>{if(activeTick!=null)Microsoft.UI.Xaml.Media.CompositionTarget.Rendering-=activeTick;};
         avHost.Tapped += (_, _) =>
         {
             if (photoUrl == null) return;
             big = !big;
             if (big && bigImg.Source == null) bigImg.Source = T.Bitmap(photoUrl, 720);
-            var from = avHost.ActualWidth; var to = big ? 300.0 : 96.0;
+            if(activeTick!=null)Microsoft.UI.Xaml.Media.CompositionTarget.Rendering-=activeTick;
+            var from = avHost.ActualWidth; var to = big ? 300.0 : side;
+            var startOpacity=bigImg.Opacity;
             var sw = System.Diagnostics.Stopwatch.StartNew();
             EventHandler<object>? tick = null;
             tick = (_, _) =>
@@ -426,17 +433,30 @@ public static class Dialogs
                 var t = Math.Min(1, sw.Elapsed.TotalMilliseconds / 320); var e = 1 - Math.Pow(1 - t, 3);
                 var v = from + (to - from) * e;
                 avHost.Width = v; avHost.Height = v;
-                bigBox.CornerRadius = new CornerRadius(big ? 48 - 26 * e : 22 + 26 * e);
-                bigImg.Opacity = big ? e : 1 - e;
-                av.Opacity = big ? 1 - e : e;
+                bigImg.Opacity=startOpacity+((big?1:0)-startOpacity)*e;
+                bigBox.CornerRadius=new CornerRadius(side/2+(22-side/2)*bigImg.Opacity);
+                av.Opacity=1-bigImg.Opacity;
                 if (t >= 1) Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= tick;
             };
-            Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += tick;
+            activeTick=tick;Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += tick;
         };
         var hero = new StackPanel { Spacing = 7 };
         name.MaxWidth = 290;
         hero.Children.Add(avHost); hero.Children.Add(nameRow); hero.Children.Add(stat);
-        sp.Children.Add(new Border { Child = hero, Background = T.Panel2, CornerRadius = new CornerRadius(26), Padding = new Thickness(12, 16, 12, 12) });
+        var sky=new Grid{CornerRadius=new CornerRadius(28),Background=T.Panel2};
+        if(person){
+            if(photoUrl!=null)sky.Background=new ImageBrush{ImageSource=T.Bitmap(photoUrl,160),Stretch=Stretch.UniformToFill};
+            sky.Children.Add(new Border{Background=new AcrylicBrush{TintColor=T.C(0xFF5548A0),TintOpacity=.64,FallbackColor=T.C(0xFF413969)}});
+            sky.Children.Add(new Border{Background=T.Grad(0x275D8FFF,0xF512132B)});
+            var orbit=new Microsoft.UI.Xaml.Shapes.Ellipse{Width=278,Height=84,Margin=new Thickness(0,51,0,0),VerticalAlignment=VerticalAlignment.Top,Stroke=T.B(0x88FFFFFF),StrokeThickness=1,RenderTransform=new RotateTransform{Angle=-15},RenderTransformOrigin=new Windows.Foundation.Point(.5,.5)};
+            sky.Children.Add(orbit);stat.Foreground=Store.Online.Contains(c.PeerId!)?T.A2:T.White;
+            var qr=T.IconButton("\uED14","QR-код",async()=>{await Show(Make(w,"QR-код",new QrWeb(c){Width=380,Height=532},close:""));},42,20,T.White);
+            qr.HorizontalAlignment=HorizontalAlignment.Right;qr.VerticalAlignment=VerticalAlignment.Top;
+            qr.Margin=new Thickness(8);qr.Background=T.B(0x26FFFFFF);qr.CornerRadius=new CornerRadius(21);
+            if(!string.IsNullOrEmpty(c.PeerUsername))sky.Children.Add(qr);qr.SetValue(Microsoft.UI.Xaml.Controls.Canvas.ZIndexProperty,1);
+        }
+        hero.Margin=new Thickness(12,24,12,12);
+        sky.Children.Add(hero);sp.Children.Add(sky);
         av.Set(c.DisplayName, c.DisplayAvatar, c.DisplayColor);
         var details = new StackPanel { Spacing = 10, Margin = new Thickness(0, 12, 0, 0) };
         sp.Children.Add(new Border { Child = details, Background = T.Panel2, CornerRadius = new CornerRadius(20), Padding = new Thickness(16, 2, 16, 12) });
@@ -444,7 +464,7 @@ public static class Dialogs
         {
             var r = new StackPanel { Spacing = 1 };
             var v = T.Txt(value, 14); v.IsTextSelectionEnabled = true;
-            r.Children.Add(v); r.Children.Add(T.Txt(label, 12, T.Muted));
+            r.Children.Add(T.Txt(label, 12, T.Muted));r.Children.Add(v);
             details.Children.Add(r);
         }
         if (c.IsPrivate && c.PeerId != null)
@@ -458,8 +478,12 @@ public static class Dialogs
                 if (!string.IsNullOrEmpty(p.EmojiStatus) && p.Premium) nameRow.Children.Add(new StatusEmoji(p.EmojiStatus, 24));
                 if (p.Verified || c.PeerVerified) nameRow.Children.Add(VerifiedMark.Make(c.PeerBot ? "бот" : "профиль", 18));
                 if (Store.Aliases.ContainsKey(p.Id) && p.Name.Length > 0 && p.Name != Store.DisplayName(p.Id)) Row("Имя в Lumo", p.Name);
-                if (p.Username.Length > 0) Row("Юзернейм", "@" + p.Username);
                 if (p.Bio.Length > 0) Row("О себе", p.Bio);
+                if (p.Username.Length > 0) Row("Имя пользователя", "@" + p.Username);
+                if(person)try{
+                    var number=(await Api.Rpc("lm_phone_of",J.O(("p_user",p.Id))))?.GetValue<string>();
+                    if(!string.IsNullOrWhiteSpace(number))Row("Телефон",number);
+                }catch{ }
                 if (p.Birthday is { Length: >= 10 } bd && DateTime.TryParse(bd[..10], out var b)) Row("День рождения", b.ToString("d MMMM yyyy", new System.Globalization.CultureInfo("ru-RU")));
             }
         }
@@ -471,7 +495,12 @@ public static class Dialogs
         }
         var mute = new ToggleSwitch { Header = "Уведомления", IsOn = !c.Muted, OnContent = "Включены", OffContent = "Выключены" };
         mute.Toggled += async (_, _) => await Store.SetMuted(c.Id, !mute.IsOn);
-        details.Children.Add(mute);
+        if(person){
+            mute.Header=null;mute.OffContent="";mute.OnContent="";mute.HorizontalAlignment=HorizontalAlignment.Right;
+            var switches=new Grid{Background=T.Panel2,CornerRadius=new CornerRadius(18),Padding=new Thickness(14,5,12,5)};
+            var label=T.Txt("Уведомления",16);label.VerticalAlignment=VerticalAlignment.Center;
+            switches.Children.Add(label);switches.Children.Add(mute);sp.Children.Add(switches);
+        }else details.Children.Add(mute);
         Sheet? sheet = null;
 
         var quick = new Grid { ColumnSpacing = 6, Margin = new Thickness(0, 6, 0, 0) };
@@ -484,19 +513,51 @@ public static class Dialogs
             icon.Children.Add(T.Icon(glyph, 19, T.A2));
             icon.Children.Add(T.Txt(title, 12, T.Text));
             var button = new Button { Content = icon, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(16), BorderThickness = new Thickness(0), Padding = new Thickness(2, 10, 2, 10) };
-            T.Fill(button, T.Panel, T.Selected);
+            button.Height=70;
+            T.Fill(button, person?(column==0?T.Out:T.B(0x27FFFFFF)):T.Panel, T.Selected);
+            if(person) {button.BorderBrush=T.B(0x40FFFFFF);button.BorderThickness=new Thickness(1);button.Padding=new Thickness(2);}
             button.Click += (_, _) => { sheet?.Hide(); run(); };
             Grid.SetColumn(button, column);
             quick.Children.Add(button);
         }
-        Shortcut("\uE8BD", "Чат", () => w.OpenChat(c.Id));
+        Shortcut("\uE8BD", person?"Написать":"Чат", () => w.OpenChat(c.Id));
         if (c.IsPrivate && c.PeerId != null && c.PeerId != Store.MyId && !c.PeerBot)
         {
             Shortcut("\uE717", "Звонок", () => CallHost.I?.Start(c, false));
             Shortcut("\uE714", "Видео", () => CallHost.I?.Start(c, true));
             Shortcut("\uF133", "Подарок", async () => { await Task.Delay(180); await Gifts.ShowShop(c.PeerId); });
         }
-        Shortcut("\uE8A5", "Файлы", () => _ = SharedItems(w, c.Id, false));
+        if(!person) Shortcut("\uE8A5", "Файлы", () => _ = SharedItems(w, c.Id, false));
+        else {
+            var tabs=new StackPanel{Spacing=8};
+            var choices=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,HorizontalAlignment=HorizontalAlignment.Center};
+            var gallery=new Grid{ColumnSpacing=4,RowSpacing=4,HorizontalAlignment=HorizontalAlignment.Center};
+            tabs.Children.Add(choices);tabs.Children.Add(gallery);sp.Children.Add(tabs);
+            foreach(var kind in new[]{"Медиа","Файлы","Ссылки","Голосовые"}){
+                var tab=new Button{Content=kind,CornerRadius=new CornerRadius(18),Padding=new Thickness(9,8,9,8)};
+                T.Fill(tab,kind=="Медиа"?T.Out:T.Panel2,T.Selected);
+                tab.Click+=async (_,_)=>{
+                    if(kind=="Медиа")gallery.Visibility=gallery.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
+                    else await SharedItems(w,c.Id,kind=="Ссылки",kind=="Голосовые"?"voice":null);
+                };choices.Children.Add(tab);
+            }
+            for(int i=0;i<3;i++)gallery.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(118)});
+            gallery.Loaded+=async (_,_)=>{
+                if(gallery.Children.Count!=0)return;
+                try{
+                    var items=await Store.SharedItems(c.Id,false,"media");
+                    foreach(var msg in items.Take(9)){
+                        int i=gallery.Children.Count;
+                        if(i%3==0)gallery.RowDefinitions.Add(new RowDefinition{Height=new GridLength(102)});
+                        var cell=new Grid{CornerRadius=new CornerRadius(12),Background=T.Panel2};
+                        if(msg.Kind=="image")cell.Children.Add(new Image{Source=T.Bitmap(msg.MediaUrl,260),Stretch=Stretch.UniformToFill});
+                        else {cell.Children.Add(VideoPreview.Make(msg,118));cell.Children.Add(T.Icon("\uE768",19,T.White));}
+                        cell.Tapped+=(_,_)=>{sheet?.Hide();if(source==null)w.OpenChat(c.Id);else if(msg.Kind=="image")source.ShowImage(msg);else source.ShowVideo(msg,false);};
+                        Grid.SetRow(cell,i/3);Grid.SetColumn(cell,i%3);gallery.Children.Add(cell);
+                    }
+                }catch{Store.Say("Не удалось загрузить медиа");}
+            };
+        }
         var acts = new StackPanel { Spacing = 2, Margin = new Thickness(0, 6, 0, 0) };
         void Act(string text, string glyph, Func<Task> fn, bool danger = false)
         {
