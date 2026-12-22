@@ -225,28 +225,30 @@ struct StoryViewer: View {
                             paused = true
                             if v.translation.height > 0 && v.translation.height > abs(v.translation.width) { dragY = v.translation.height }
                         }
-                        .onEnded { v in
-                            paused = false
-                            if mine && v.translation.height < -65 && abs(v.translation.height)>abs(v.translation.width) { Task { viewers=ViewersList(rows:await model.storyViewers(s)) }; return }
-                            if dragY > 0 && (v.translation.height > 90 || v.predictedEndTranslation.height > 280) { closeFlow(); return }
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.86)) { dragY = 0 }
-                            if abs(v.translation.width) > 70 && abs(v.translation.width) > abs(v.translation.height) {
-                                v.translation.width < 0 ? nextGroup() : prevGroup()
-                            } else if abs(v.translation.width) < 12 && abs(v.translation.height) < 12 {
-                                if postMenu {postMenu=false;return}
-                                if let src=s.repost {
-                                    let w=min(geo.size.width,geo.size.height*9/16),h=w*16/9
-                                    let dx=v.location.x-geo.size.width/2-(src.x-0.5)*w
-                                    let dy=v.location.y-geo.size.height/2-(src.y-0.5)*h
-                                    let a=src.angle * .pi / 180
-                                    if abs(dx*cos(a)+dy*sin(a))<=w*src.w/2 && abs(dy*cos(a)-dx*sin(a))<=h*src.h/2 {
-                                        withAnimation(.spring(response:0.24,dampingFraction:0.84)){postMenu=true};return
-                                    }
-                                }
-                                if v.location.x < UIScreen.main.bounds.width / 3 { prev() } else { next() }
-                            }
-                        })
+                        .onEnded { v in endStoryGesture(v,s,geo.size) })
     }
+
+    private func endStoryGesture(_ v:DragGesture.Value,_ s:StoryItem,_ size:CGSize) {
+        paused=false
+        let dx=v.translation.width
+        let dy=v.translation.height
+        if mine && dy < -65 && abs(dy)>abs(dx) {
+            Task { viewers=ViewersList(rows:await model.storyViewers(s)) }
+            return
+        }
+        if dragY>0 && (dy>90 || v.predictedEndTranslation.height>280) {closeFlow();return}
+        withAnimation(.spring(response:0.35,dampingFraction:0.86)){dragY=0}
+        if abs(dx)>70 && abs(dx)>abs(dy) {
+            if dx<0 {nextGroup()} else {prevGroup()}
+            return
+        }
+        guard abs(dx)<12 && abs(dy)<12 else{return}
+        if postMenu {postMenu=false;return}
+        if let source=s.repost,source.contains(v.location,in:size) {
+            withAnimation(.spring(response:0.24,dampingFraction:0.84)){postMenu=true}
+        } else if v.location.x<size.width/3 {prev()} else {next()}
+    }
+
     @ViewBuilder private func postButton(_ s:StoryItem)->some View {
                 if postMenu,let src=s.repost {
                     Button {
@@ -1298,5 +1300,20 @@ private struct StoryForwardSheet: View {
                 .toolbar { ToolbarItem(placement:.cancellationAction){ Button("Отмена"){dismiss()}.disabled(busy) } }
                 .interactiveDismissDisabled(busy)
         }
+    }
+}
+
+private extension StorySource {
+    func contains(_ point:CGPoint,in size:CGSize)->Bool{
+        let width=min(Double(size.width),Double(size.height)*0.5625)
+        let height=width/0.5625
+        let dx=Double(point.x)-Double(size.width)/2-(x-0.5)*width
+        let dy=Double(point.y)-Double(size.height)/2-(y-0.5)*height
+        let radians=angle*Double.pi/180
+        let sine=sin(radians)
+        let cosine=cos(radians)
+        let localX=dx*cosine+dy*sine
+        let localY=dy*cosine-dx*sine
+        return abs(localX)<=width*w/2 && abs(localY)<=height*h/2
     }
 }

@@ -681,7 +681,7 @@ struct ChatInfoView: View {
                     }
                 }
                 .padding(.vertical, 6)
-                .contentShape(Rectangle())
+                .lumoPerson(m.userId)
                 .contextMenu {
                     if m.userId != model.myId {
                         Button { dismiss(); Task { await model.openDM(m.userId) } } label: { Label("Написать", systemImage: "bubble.left") }
@@ -1168,7 +1168,8 @@ struct ForwardView: View {
                     .overlay(alignment:.bottomTrailing) { if chosen { Image(systemName:"checkmark.circle.fill").foregroundColor(.blue).background(.white,in:Circle()) } }
                 Text(c.isPrivate && c.peerId == model.myId ? "Избранное" : c.displayName)
                     .font(.system(size:11,weight:.medium)).lineLimit(2).frame(height:29,alignment:.top)
-                    .foregroundColor(chosen ? .blue : .primary)
+                    .foregroundColor(chosen ? Theme.a1 : .primary)
+                    .onTapGesture {dismiss();model.openInfoFor=c.id;model.open(c.id)}
             }.frame(maxWidth:.infinity)
         }.buttonStyle(.plain)
     }

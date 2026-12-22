@@ -301,3 +301,15 @@ struct PersonSheet: View {
         }
     }
 }
+
+private struct PersonLink: ViewModifier {
+    let uid:String?
+    @State private var visible=false
+    func body(content:Content)->some View {
+        content.contentShape(Rectangle()).onTapGesture {visible=uid != nil}
+            .sheet(isPresented:$visible){if let uid {PersonSheet(userId:uid)}}
+    }
+}
+extension View {
+    func lumoPerson(_ id:String?)->some View {modifier(PersonLink(uid:id))}
+}

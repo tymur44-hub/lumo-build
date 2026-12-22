@@ -678,7 +678,7 @@ struct CommentsView: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(own ? "Вы" : model.displayName(c.senderId)).font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(Theme.nameColor(c.senderId.flatMap { model.profiles[$0]?.color } ?? 0)).lineLimit(1)
+                    .foregroundColor(Theme.nameColor(c.senderId.flatMap { model.profiles[$0]?.color } ?? 0)).lineLimit(1).lumoPerson(c.senderId)
                 Text(c.body ?? c.preview).font(.system(size: 16)).foregroundColor(Theme.text).fixedSize(horizontal: false, vertical: true)
                 Text(Fmt.clock(c.createdAt)).font(.system(size: 11)).foregroundColor(Theme.muted).frame(maxWidth: .infinity, alignment: .trailing)
             }.padding(.horizontal, 12).padding(.vertical, 9)
@@ -884,7 +884,7 @@ struct ReadersSheet: View {
                             }
                             Spacer()
                             if let e = r.emoji { Text(e).font(.system(size: 26)) }
-                        }
+                        }.lumoPerson(r.id)
                         .padding(.horizontal, 18).padding(.vertical, 8)
                     }
                 }

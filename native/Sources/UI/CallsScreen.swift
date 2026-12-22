@@ -244,15 +244,15 @@ struct CallRowView: View {
                 Image(systemName: outgoing ? "phone.arrow.up.right" : "phone.arrow.down.left")
                     .font(.system(size: 13)).foregroundColor(outgoing ? Theme.muted : .clear).frame(width: 22)
             }
-            AvatarView(name: c.displayName, url: c.displayAvatar, color: c.displayColor, size: 56, online: model.isOnline(c.peerId))
+            AvatarView(name: c.displayName, url: c.displayAvatar, color: c.displayColor, size: 56, online: model.isOnline(c.peerId)).lumoPerson(c.peerId)
             VStack(alignment: .leading, spacing: 2) {
-                Text(c.displayName).font(.system(size: 19, weight: .semibold)).foregroundColor(missed ? Theme.danger : Theme.text).lineLimit(1)
+                Text(c.displayName).font(.system(size: 19, weight: .semibold)).foregroundColor(missed ? Theme.danger : Theme.text).lineLimit(1).lumoPerson(c.peerId)
                 Text(label).font(.system(size: 15)).foregroundColor(Theme.muted).lineLimit(1)
             }
             Spacer(minLength: 6)
             Text(Fmt.time(m.createdAt)).font(.system(size: 16)).foregroundColor(Theme.muted)
-            Button { model.open(c.id) } label: {
-                Image(systemName: "info.circle").font(.system(size: 24)).foregroundColor(Theme.a1)
+            Button { if !editing { calls.startCall(chat:c,video:m.isVideoCall) } } label: {
+                Image(systemName: m.isVideoCall ? "video.fill":"phone.fill").font(.system(size: 24)).foregroundColor(Theme.a1)
             }
             .buttonStyle(BouncyButtonStyle())
         }

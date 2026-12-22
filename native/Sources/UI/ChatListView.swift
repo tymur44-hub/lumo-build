@@ -731,6 +731,7 @@ struct ChatListView: View {
                     HStack(spacing: 12) {
                         AvatarView(name: chat.displayName, url: chat.displayAvatar, color: chat.displayColor, size: 42,
                                    icon: chat.isPrivate && chat.peerId == model.myId ? "bookmark.fill" : nil)
+                            .onTapGesture{model.openInfoFor=chat.id;choose(chat)}
                         VStack(alignment: .leading) {
                             Text(chat.isPrivate && chat.peerId == model.myId ? "Избранное" : chat.displayName).foregroundColor(Theme.text).lineLimit(1)
                             Text(category == "Посты" ? chat.lastBody ?? "" : chat.isPrivate ? model.lastSeenText(chat.peerId, fallback: chat.peerLastSeen) : "\(chat.membersCount) уч.")
@@ -796,7 +797,7 @@ struct ChatListView: View {
         rememberResult(r.id)
         endSearch()
         Task {
-            if r.kind == "user" { await model.openDM(r.id) }
+            if r.kind == "user" { await model.openProfile(r.id) }
             else if model.chat(r.id) != nil { model.open(r.id) }
             else { await model.join(r.id) }
         }
