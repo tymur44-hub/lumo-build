@@ -3,7 +3,12 @@ import sys,hashlib
 from pathlib import Path
 src=Path(sys.argv[1]).read_text()
 if 'const lmGlass =' in src:
- Path(sys.argv[2]).write_text(src)
+ a=src.index('// Lumo Web • glass and shared mobile actions')
+ b=src.index("boot().catch(e=>console.error('Lumo boot',e));",a)
+ s=src[:a]+Path(__file__).with_name('glass.js').read_text()+"\n"+src[b:]
+ if 'lmGlass.profileLink();' not in s:
+  s=s.replace("const h=location.hash.match(/^#@", "lmGlass.profileLink();const h=location.hash.match(/^#@",1)
+ Path(sys.argv[2]).write_text(s)
  sys.exit()
 changes=[]
 def edit(old,new,after='',end=None):
@@ -99,6 +104,7 @@ edit("async function openByUsername(u){","async function openByUsername(u,post){
 edit("if(c) return openChat(r.id); joinPrompt(r.id,r.kind,r.name);","if(c) return lmGlass.openPost(r.id,post); joinPrompt(r.id,r.kind,r.name,post);")
 edit("function joinPrompt(id,kind,name){","function joinPrompt(id,kind,name,post){")
 edit("await loadChats(); openChat(id);","await loadChats();lmGlass.openPost(id,post);","function joinPrompt")
+edit('const h=location.hash.match(/^#@','lmGlass.profileLink();const h=location.hash.match(/^#@')
 s=src;last=len(src)
 for a,b,new in sorted(changes,reverse=True):
  assert b<=last,(a,b,last,src[a:a+60])

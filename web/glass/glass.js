@@ -36,6 +36,20 @@ const lmGlass = (() => {
  .gl-action svg{width:21px;height:21px}
  .gl-sheet{z-index:2147483602;background:#06061573;justify-content:center;padding-inline:8px}
  .gl-picker{display:flex;flex-direction:column;width:min(460px,100%);height:min(76dvh,670px);border-radius:28px;padding:15px;gap:12px;color:var(--text);--gl-base:color-mix(in srgb,var(--panel) 91%,transparent)!important}
+ #mw .m:has(>.gl-post)>.b{max-width:calc(100% - 48px);min-width:0}
+ #mw .b .meta:not(.ov){white-space:nowrap;flex-shrink:0;font-variant-numeric:tabular-nums;line-height:15px}
+ #mw .b>.meta:not(.ov):not(.lm-channel-time){margin-right:-2px;margin-left:7px}
+ #mw .meta svg{flex:none;overflow:visible}
+ #mw .reacts{max-width:100%;box-sizing:border-box;overflow:visible;row-gap:5px}
+ #mw .reacts .rc{max-width:100%;box-sizing:border-box;overflow:visible;line-height:1.35}
+ #mw .reacts .rc .e{display:inline-flex;align-items:center;line-height:1.4}
+ @media(prefers-reduced-motion:no-preference){
+  #mw .rc .e,#mw .meta svg.rd{animation:gl-pop .28s ease-out}
+  @keyframes gl-pop{0%{transform:scale(.62)}65%{transform:scale(1.13)}100%{transform:scale(1)}}
+ }
+ .gl-sheet,.gl-sheet *,.gl-view,.gl-view *{box-sizing:border-box}
+ .gl-sheet,.gl-view{font-family:system-ui,sans-serif}
+ .gl-grid .gl-pick[aria-pressed=true]:after{color:white}
  .gl-post{display:grid;place-items:center;flex:0 0 38px;align-self:flex-end;height:38px;border:0;border-radius:50%;background:#20233863;backdrop-filter:blur(12px);color:white;cursor:pointer}
  .gl-post svg{width:20px;height:20px}
  .gl-post:active,.gl-grid .gl-pick:active{transform:scale(.91)}
@@ -114,7 +128,7 @@ const lmGlass = (() => {
  function contact(name,number,username){
   const safe=String(name).replace(/[\r\n]/g,' ').replace(/[\\,;]/g,c=>'\\'+c);
   const fields=['BEGIN:VCARD','VERSION:3.0','FN:'+safe,'N:;'+safe+';;;','TEL;TYPE=CELL:'+number];
-  if(/^[a-z0-9_]+$/i.test(username||''))fields.push('URL:https://lumomess.ru/#@'+username);
+  if(/^[a-z0-9_]+$/i.test(username||''))fields.push('URL:https://lumomess.ru/#profile='+username);
   download(new Blob([fields.concat('END:VCARD','').join('\r\n')],{type:'text/vcard'}),'Lumo.vcf')
  }
  async function allowed(c){
@@ -122,6 +136,17 @@ const lmGlass = (() => {
   if(c.type==='private')return true;
   try{const r=await sb.from('lm_chats').select('protected').eq('id',c.chat_id).single();return !r.error&&r.data?.protected===false}catch{return false}
  }
+ async function profileLink(){
+  const match=location.hash.match(/^#profile=([a-z0-9_]{3,32})$/i),owner=S.me?.id;
+  if(!match||!owner)return;
+  const username=match[1].toLowerCase();
+  const {data}=await sb.rpc('lm_search',{q:username});
+  if(owner!==S.me?.id||location.hash!==match[0])return;
+  const user=data?.find(u=>u.kind==='user'&&u.username?.toLowerCase()===username);
+  if(user)window.lumoNativeProfile.open(user.id,S.chats.find(c=>c.peer_id===user.id));
+  else toast('Профиль недоступен')
+ }
+ addEventListener('hashchange',profileLink);
  const postId=()=>Number(location.hash.match(/^#(?:@[\w]+|c=[\w-]+)\/(\d+)$/)?.[1])||0;
  async function openPost(id,post){
   await openChat(id);
@@ -131,7 +156,7 @@ const lmGlass = (() => {
   const b=e.target.closest?.('.gl-post');if(!b)return;
   e.preventDefault();e.stopImmediatePropagation();
   const c=cur(),m=findMsg(+b.closest('.m').dataset.id);
-  if(!m||S.sel||m.deleted)return;
+  if(!m||S.sel||m.deleted||m.chat_id!==c?.chat_id)return;
   if(!await allowed(c))return toast('Пересылка недоступна');
   if(c===cur())picker([m],null,c)
  },true);
@@ -165,8 +190,16 @@ const lmGlass = (() => {
   const close=()=>{if(!busy)overlay.remove()};
   overlay.onclick=e=>{if(e.target===overlay)close()};overlay.dismiss=close;
   head.append(node('b','',link?'Отправить ссылку':'Кому переслать'),button('Закрыть',close,'x'));
-  const eligible=c=>c&&!lmWebSystemOfficial(c)&&(c.type!=='channel'||['owner','admin'].includes(c.role));
+  const eligible=c=>c&&!lmWebSystemOfficial(c)&&(!post||c.chat_id!==src.chat_id)&&(c.type!=='channel'||['owner','admin'].includes(c.role));
   const post=!link&&messages.length===1&&src.type==='channel'?messages[0]:null;
+  if(post?.meta?.album){
+   const list=S.msgs.get(post.chat_id)||[],i=list.findIndex(m=>m.id===post.id);
+   const matches=m=>m&&!m.deleted&&m.id>0&&m.meta?.album===post.meta.album&&m.sender_id===post.sender_id&&['image','video'].includes(m.kind);
+   if(i>=0&&matches(post)){
+    let a=i,b=i;while(matches(list[a-1]))a--;while(matches(list[b+1]))b++;
+    messages=list.slice(a,b+1)
+   }
+  }
   const url=post?'https://lumomess.ru/#'+(src.is_public&&src.username?'@'+src.username:'c='+src.chat_id)+'/'+post.id:'';
   const note=node('input','gl-caption');note.placeholder='Подпись…';note.hidden=true;
   const title=node('b','','Поделиться');
@@ -184,6 +217,15 @@ const lmGlass = (() => {
    let start;box.ontouchstart=e=>{start=e.touches[0].clientY};
    box.ontouchmove=e=>{const dy=e.touches[0].clientY-start;if(dy<-22)expand();if(dy>50&&!options.scrollTop)box.classList.remove('gl-expanded')};
   }
+  const saved=node('button','gl-pick');saved.append(node('b','gl-story-icon','★'),node('span','','Избранное'));
+  saved.onclick=async()=>{
+   if(busy)return;busy=true;
+   try{
+    const {data:id,error}=await sb.rpc('lm_open_dm',{p_other:owner});if(error||!id)throw Error();
+    await loadChats();if(S.me?.id!==owner||!S.chatMap.has(id))throw Error();
+    ranked.unshift(S.chatMap.get(id));picked.add(id);draw()
+   }catch{toast('Не удалось открыть Избранное')}finally{busy=false;go.disabled=!picked.size&&!post}
+  };
   const story=node('button','gl-pick');story.append(node('b','gl-story-icon','↻'),node('span','','Репост в истории'));
   story.onclick=async()=>{
    if(busy)return;busy=true;
@@ -204,6 +246,7 @@ const lmGlass = (() => {
    const query=q.value.trim().toLowerCase().replace(/^@/,'');options.replaceChildren();
    for(const id of picked){const c=S.chatMap.get(id);if(c)chips.insertBefore(recipient(c,true),q)}
    if(post&&src.is_public&&!query)options.append(story);
+   if(post&&!query&&!ranked.some(c=>c.type==='private'&&c.peer_id===owner))options.append(saved);
    for(const c of ranked)if([chatName(c),c.peer_username||''].some(s=>s.toLowerCase().includes(query)))options.append(recipient(c,false));
    if(!options.childElementCount)options.textContent='Ничего не найдено';
    go.textContent=picked.size?'Отправить · '+picked.size:'Выберите получателей';go.disabled=(!picked.size&&!post)||busy;
@@ -219,6 +262,10 @@ const lmGlass = (() => {
    try{
     if(!link&&!await allowed(src))throw Error('Пересылка недоступна');
     const rows=link?[{kind:'text',body:link}]:messages.map(m=>({kind:m.kind,body:m.body,media_url:m.media_url,meta:m.meta,forwarded_from:hide.checked?null:m.forwarded_from||(src.type==='channel'?src.title:profName(m.sender_id))}));
+    if(post&&messages.length>1){
+     const album=crypto.randomUUID();
+     for(const row of rows)row.meta={...row.meta,album}
+    }
     if(post&&note.value.trim())rows.push({kind:'text',body:note.value.trim()});
     for(const id of picked)for(const row of rows){
      if(S.me?.id!==owner||!eligible(S.chatMap.get(id)))throw Error('Чат недоступен');
@@ -384,5 +431,5 @@ const lmGlass = (() => {
  }
  window.addEventListener('blur',()=>{if(pressed)cancel()});
  btn.addEventListener('lostpointercapture',e=>{if(e.pointerType!=='touch'&&pressed)cancel()});
- return {openPost,postId,picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
+ return {profileLink,openPost,postId,picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
 })();
