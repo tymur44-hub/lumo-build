@@ -204,7 +204,7 @@ struct PersonSheet: View {
 
     private var contactBody: some View {
         let p = model.profiles[userId]
-        NavigationStack {
+        return NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
                     VStack(spacing: 6) {
