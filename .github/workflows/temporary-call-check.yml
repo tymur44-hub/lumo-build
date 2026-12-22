@@ -1,0 +1,17 @@
+name: Temporary call UI
+on:
+  push:
+    paths:
+      - web/once-call*
+      - web/gcall.js
+      - .github/workflows/temporary-call-check.yml
+permissions:
+  contents: read
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save playwright
+      - run: CHROME=$(which google-chrome) node web/once-call.test.cjs
