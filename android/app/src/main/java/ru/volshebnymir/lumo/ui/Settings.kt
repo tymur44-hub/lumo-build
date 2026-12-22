@@ -215,7 +215,7 @@ fun CallsHistoryScreen(tab: Boolean = false, bottomPadding: androidx.compose.ui.
                     if (m.isVideoCall) label += " видео"
                     if (m.metaStatus == "ended" && m.duration > 0) label += " · " + Fmt.duration(m.duration)
                 }
-                Row(Modifier.fillMaxWidth().bouncy { if (editing) {} else call(c, m.isVideoCall) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().bouncy { if(!editing) AppModel.push(Screen.Info(c.id)) }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (editing) {
                         val sc = rememberCoroutineScope()
                         RoundIcon(Icons.Filled.RemoveCircle, 34.dp, tint = p.danger, bg = Color.Transparent) { sc.launch { runCatching { AppModel.delete(g.map { it.first }, false) }; AppModel.loadCalls() } }
@@ -230,7 +230,7 @@ fun CallsHistoryScreen(tab: Boolean = false, bottomPadding: androidx.compose.ui.
                     }
                     Text(Fmt.listTime(m.createdAt), color = p.muted, fontSize = 14.sp)
                     Spacer(Modifier.width(6.dp))
-                    RoundIcon(Icons.Outlined.Info, 38.dp, tint = p.a1, bg = Color.Transparent) { AppModel.push(Screen.Chat(c.id)) }
+                    RoundIcon(if(m.isVideoCall)Icons.Filled.Videocam else Icons.Filled.Call, 38.dp, tint = p.a1, bg = Color.Transparent) { if(!editing)call(c, m.isVideoCall) }
                 }
             }
         }

@@ -83,7 +83,7 @@ fun Discovery(query: String, results: List<SearchResult>, close: () -> Unit) {
             items(local) { chat ->
                 Row(Modifier.fillMaxWidth().bouncy { choose(chat) }.padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    RecipientAvatar(chat,42)
+                    Box(Modifier.bouncy{close();AppModel.push(Screen.Info(chat.id))}){RecipientAvatar(chat,42)}
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(if (chat.isPrivate && chat.peerId == owner) "Избранное" else chat.displayName, color = p.text, maxLines = 1)
                         Text(when {

@@ -1611,7 +1611,7 @@ private fun SharePostSheet(channel: ChatItem, posts: List<Message>, close: () ->
                             Avatar(c.displayName,c.displayAvatar,c.displayColor,52.dp)
                             if(selected) Icon(Icons.Filled.CheckCircle,"Выбрано",Modifier.align(Alignment.BottomEnd).size(20.dp).background(Color.White,CircleShape),tint=p.a1)
                         }
-                        Text(if(c.isPrivate&&c.peerId==AppModel.myId) "Избранное" else c.displayName,Modifier.padding(top=4.dp),fontSize=12.sp,lineHeight=14.sp,maxLines=2,color=if(selected)p.a1 else p.text,textAlign=TextAlign.Center)
+                        Text(if(c.isPrivate&&c.peerId==AppModel.myId) "Избранное" else c.displayName,Modifier.clickable{close();AppModel.push(Screen.Info(c.id))}.padding(top=4.dp),fontSize=12.sp,lineHeight=14.sp,maxLines=2,color=if(selected)p.a1 else p.text,textAlign=TextAlign.Center)
                     }
                 }
             }

@@ -717,7 +717,7 @@ fun ResultRow(r: SearchResult, onChosen: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     Row(Modifier.fillMaxWidth().bouncy {
         onChosen()
-        scope.launch { if (r.kind == "user") AppModel.openDM(r.id) else if (AppModel.chat(r.id) != null) AppModel.open(r.id) else AppModel.join(r.id) }
+        scope.launch { if (r.kind == "user") AppModel.push(Screen.Person(r.id)) else if (AppModel.chat(r.id) != null) AppModel.open(r.id) else AppModel.join(r.id) }
     }.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(r.name, r.avatarUrl, r.color, 52.dp)
         Spacer(Modifier.width(12.dp))

@@ -587,10 +587,10 @@ fun InfoScreen(chatId: String) {
                     val pr = AppModel.profiles[uid]
                     Box {
                         Row(Modifier.fillMaxWidth().bouncy { if (uid != AppModel.myId) memberMenu = uid to role }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(AppModel.displayName(uid), pr?.avatarUrl, pr?.color ?: 0, 42.dp, online = AppModel.isOnline(uid), storyUid = uid)
+                            Avatar(AppModel.displayName(uid), pr?.avatarUrl, pr?.color ?: 0, 42.dp, online = AppModel.isOnline(uid), modifier=Modifier.clickable{AppModel.push(Screen.Person(uid))})
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(AppModel.displayName(uid), color = p.text, fontWeight = FontWeight.SemiBold)
+                                Text(AppModel.displayName(uid), modifier=Modifier.clickable{AppModel.push(Screen.Person(uid))},color = p.text, fontWeight = FontWeight.SemiBold)
                                 Text(AppModel.lastSeenText(uid), color = p.muted, fontSize = 13.sp)
                             }
                             if (role == "owner" || role == "admin") Text(if (role == "owner") "владелец" else "админ", color = p.a1, fontSize = 13.sp)
@@ -1341,10 +1341,10 @@ fun EditChatScreen(chatId: String) {
                             if (i > 0) CardDivider(70)
                             Box {
                                 Row(Modifier.fillMaxWidth().bouncy { if (uid != AppModel.myId) memberMenu = uid }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Avatar(AppModel.displayName(uid), AppModel.profiles[uid]?.avatarUrl, AppModel.profiles[uid]?.color ?: 0, 42.dp)
+                                    Avatar(AppModel.displayName(uid), AppModel.profiles[uid]?.avatarUrl, AppModel.profiles[uid]?.color ?: 0, 42.dp,modifier=Modifier.clickable{AppModel.push(Screen.Person(uid))})
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(AppModel.displayName(uid), color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                                        Text(AppModel.displayName(uid), modifier=Modifier.clickable{AppModel.push(Screen.Person(uid))},color = p.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                                         Text(AppModel.lastSeenText(uid), color = p.muted, fontSize = 13.sp)
                                     }
                                     if (role == "owner" || role == "admin") Text(if (role == "owner") "владелец" else "админ", color = p.a1, fontSize = 13.sp)

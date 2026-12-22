@@ -536,11 +536,11 @@ fun CommentsScreen(chatId: String, postId: Int) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if(own) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
                     if (own) Spacer(Modifier.width(40.dp))
                     else {
-                        Avatar(AppModel.displayName(c.senderId), pr?.avatarUrl, pr?.color ?: 0, 34.dp)
+                        Avatar(AppModel.displayName(c.senderId), pr?.avatarUrl, pr?.color ?: 0, 34.dp,modifier=Modifier.clickable{c.senderId?.let{AppModel.push(Screen.Person(it))}})
                         Spacer(Modifier.width(8.dp))
                     }
                     Column(Modifier.weight(1f, fill = false).widthIn(max = 470.dp).clip(RoundedCornerShape(18.dp)).background(if(own) p.a1.copy(alpha=.14f) else p.panel).padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if(own) "Вы" else AppModel.displayName(c.senderId), color = p.nameColor(pr?.color ?: 0), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
+                        Text(if(own) "Вы" else AppModel.displayName(c.senderId),modifier=Modifier.clickable{c.senderId?.let{AppModel.push(Screen.Person(it))}}, color = p.nameColor(pr?.color ?: 0), fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1)
                         RichText(c.body ?: c.preview, p.text, false)
                         Text(Fmt.clock(c.createdAt), color = p.muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.End))
                     }
@@ -668,7 +668,7 @@ fun ReadersDialog(m: Message, onClose: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (loaded && rows.isEmpty()) Text("Пока никто не прочитал", color = p.muted)
                 rows.forEach { (u, d, e) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable{onClose();AppModel.push(Screen.Person(u))}.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         val pr = AppModel.profiles[u]
                         Avatar(AppModel.displayName(u), pr?.avatarUrl, pr?.color ?: 0, 42.dp)
                         Spacer(Modifier.width(12.dp))
