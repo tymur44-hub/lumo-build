@@ -403,6 +403,18 @@ struct MessageRow: View {
     @State private var reactionSnapshot: [Reaction]?
     private var messageReactions: [Reaction] { reactionSnapshot ?? model.reactions[m.id] ?? [] }
 
+    @ObservedObject private var postProtection = ProtStore.shared
+    private var sharePost: some View {
+        Group {
+            if chat?.isChannel == true && m.id > 0 && !m.deleted && !selecting && postProtection.map[m.chatId] == false {
+                Button { onForward(m) } label: {
+                    Image(systemName:"arrowshape.turn.up.right.fill").font(.system(size:16))
+                        .foregroundColor(.white).frame(width:33,height:33).background(.black.opacity(0.32),in:Circle())
+                        .frame(width:44,height:44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Поделиться постом")
+            }
+        }
+    }
     private var mine: Bool { m.senderId == model.myId }
     private var isGroup: Bool { chat?.type == "group" }
     private var senderName: String { model.displayName(m.senderId) }
@@ -530,7 +542,7 @@ struct MessageRow: View {
             .padding(.vertical, 4)
         } else {
             HStack(alignment: .bottom, spacing: 6) {
-                if mine { Spacer(minLength: 44) }
+                if mine { Spacer(minLength: 44).frame(height:44).overlay(alignment:.trailing) { sharePost } }
                 if isGroup && !mine {
                     if last {
                         AvatarView(name: senderName, url: m.senderId.flatMap { model.profiles[$0]?.avatarURL },
@@ -553,7 +565,7 @@ struct MessageRow: View {
 
                     if chat?.isChannel != true { TipPill(id: m.id) }
                 }
-                if !mine { Spacer(minLength: 44) }
+                if !mine { Spacer(minLength: 44).frame(height:44).overlay(alignment:.leading) { sharePost } }
             }
             // режим выбора не меняет размеры строк (иначе текст пересчитывается и всё мерцает):
             // чужие сообщения просто сдвигаются вправо, а кружок рисуется поверх слева

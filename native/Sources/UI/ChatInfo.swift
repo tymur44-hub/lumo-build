@@ -1075,7 +1075,133 @@ struct ForwardView: View {
         model.chats.filter { $0.canPost && (q.isEmpty || $0.displayName.lowercased().contains(q.lowercased())) }
     }
 
-    var body: some View {
+    @State private var note = ""
+    @State private var onlySelected = false
+    @State private var repost: UIImage?
+    @State private var showingStory = false
+    @State private var busy = false
+    @State private var failure = ""
+    private var postURL: URL? {
+        guard let m = messages.first, let c = model.chat(m.chatId) else { return nil }
+        if c.isPublic, let name = c.username, !name.isEmpty {
+            return URL(string:"https://lumomess.ru/#@" + name + "/" + String(m.id))
+        }
+        return URL(string:"https://lumomess.ru/#c=" + c.id + "/" + String(m.id))
+    }
+    private var recipients: [ChatItem] {
+        let own = model.myId
+        let counts = model.messages.mapValues { $0.suffix(100).filter { $0.senderId == own && !$0.deleted }.count }
+        return list.filter { !onlySelected || picked.contains($0.id) }.sorted {
+            let a = $0.isPrivate && $0.peerId == own ? 101 : counts[$0.id,default:0]
+            let b = $1.isPrivate && $1.peerId == own ? 101 : counts[$1.id,default:0]
+            return a > b
+        }
+    }
+
+    @MainActor private func prepareStory(_ m: Message) async {
+        busy = true
+        defer { busy = false }
+        var photo: UIImage?
+        if m.kind == "image", let raw = m.mediaURL, let url = URL(string:raw) {
+            photo = await ImageCache.shared.load(url)
+        }
+        let card = VStack(spacing:18) {
+            Text(model.chat(m.chatId)?.displayName ?? "Lumo").font(.title2.bold())
+            if let photo { Image(uiImage:photo).resizable().scaledToFit().frame(maxHeight:430) }
+            Text(m.body ?? "Пост в Люмо").font(.body).lineLimit(9)
+        }.padding(24).frame(width:330).foregroundColor(.white).background(.white.opacity(0.18),in:RoundedRectangle(cornerRadius:28))
+            .frame(width:390,height:694).background(LinearGradient(colors:[.indigo,.blue], startPoint:.topLeading,endPoint:.bottomTrailing))
+        let renderer = ImageRenderer(content:card)
+        renderer.scale = 3
+        repost = renderer.uiImage
+        showingStory = repost != nil
+    }
+    private func cell(_ c: ChatItem) -> some View {
+        let chosen = picked.contains(c.id)
+        return Button {
+            withAnimation(Motion.snappy) {
+                if chosen { picked.removeAll { $0 == c.id } } else { picked.append(c.id) }
+                if picked.isEmpty { onlySelected = false }
+            }
+        } label: {
+            VStack(spacing:5) {
+                AvatarView(name:c.displayName,url:c.displayAvatar,color:c.displayColor,size:52)
+                    .padding(3).overlay(Circle().stroke(Color.blue,lineWidth:chosen ? 2 : 0))
+                    .overlay(alignment:.bottomTrailing) { if chosen { Image(systemName:"checkmark.circle.fill").foregroundColor(.blue).background(.white,in:Circle()) } }
+                Text(c.isPrivate && c.peerId == model.myId ? "Избранное" : c.displayName)
+                    .font(.system(size:11,weight:.medium)).lineLimit(2).frame(height:29,alignment:.top)
+                    .foregroundColor(chosen ? .blue : .primary)
+            }.frame(maxWidth:.infinity)
+        }.buttonStyle(.plain)
+    }
+    private func postSheet(_ m: Message, _ url: URL) -> some View {
+        VStack(spacing:12) {
+            HStack {
+                Button { dismiss() } label: { Image(systemName:"xmark").frame(width:42,height:42).background(.thinMaterial,in:Circle()) }
+                VStack {
+                    Text("Поделиться").bold()
+                    Text(picked.isEmpty ? "Выберите чаты" : picked.compactMap { model.chat($0)?.displayName }.joined(separator:", "))
+                        .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                }.frame(maxWidth:.infinity)
+                ShareLink(item:url) { Image(systemName:"square.and.arrow.up").frame(width:42,height:42).background(.thinMaterial,in:Circle()) }
+            }
+            HStack {
+                Image(systemName:"magnifyingglass")
+                TextField("Поиск",text:$q)
+                Button { onlySelected.toggle() } label: { Image(systemName:onlySelected ? "person.2.fill" : "person.2.badge.plus").frame(width:44,height:44) }.disabled(picked.isEmpty)
+            }.padding(.horizontal,12).background(.thinMaterial,in:Capsule())
+            ScrollView {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:61),spacing:5)],spacing:10) {
+                    if q.isEmpty && !onlySelected && model.chat(m.chatId)?.isPublic == true {
+                        Button { Task { await prepareStory(m) } } label: {
+                            VStack(spacing:5) {
+                                Image(systemName:"arrow.triangle.2.circlepath").font(.title2).foregroundColor(.white).frame(width:54,height:54).background(Color.teal,in:Circle())
+                                Text("Репост в истории").font(.system(size:11)).frame(height:29)
+                            }
+                        }
+                    }
+                    ForEach(recipients) { c in cell(c) }
+                }
+            }.scrollDismissesKeyboard(.interactively)
+            if !failure.isEmpty { Text(failure).font(.caption).foregroundColor(.red) }
+            if !picked.isEmpty { TextField("Подпись…",text:$note,axis:.vertical).lineLimit(1...3).padding(12).background(.thinMaterial,in:Capsule()) }
+            Button {
+                if picked.isEmpty { UIPasteboard.general.url = url; dismiss(); model.say("Ссылка скопирована") }
+                else { Task { await sendPost(m) } }
+            } label: {
+                Text(picked.isEmpty ? "Скопировать ссылку" : "Отправить  \\(picked.count)").bold().foregroundColor(.white)
+                    .frame(maxWidth:.infinity).padding(.vertical,14).background(Color.blue,in:Capsule())
+            }
+        }.disabled(busy).overlay { if busy { ProgressView() } }.padding(14).interactiveDismissDisabled(busy)
+        .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+        .fullScreenCover(isPresented:$showingStory) { AddStoryView(repost:repost,link:url.absoluteString).environmentObject(model) }
+    }
+    @MainActor private func sendPost(_ m: Message) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        await ProtStore.shared.load(m.chatId)
+        guard ProtStore.shared.map[m.chatId] == false else { failure = "Пересылка недоступна"; return }
+        let caption = note.trimmingCharacters(in:.whitespacesAndNewlines)
+        var lostNote = false
+        for id in picked {
+            if await model.forward(m,to:id,quiet:true) {
+                picked.removeAll { $0 == id }
+                if !caption.isEmpty {
+                    let ok = await model.send(chatId:id,kind:"text",body:caption)
+                    if !ok { lostNote = true }
+                }
+            }
+        }
+        if picked.isEmpty { dismiss(); model.say(lostNote ? "Не все подписи отправлены" : "Пост отправлен") }
+        else { failure = "Не удалось отправить в оставшиеся чаты" }
+    }
+    @ViewBuilder var body: some View {
+        if messages.count == 1, let m = messages.first, model.chat(m.chatId)?.isChannel == true, let url = postURL {
+            postSheet(m,url)
+        } else { ordinarySheet }
+    }
+    private var ordinarySheet: some View {
         NavigationStack {
             VStack(spacing: 8) {
                 VStack(spacing:4) {

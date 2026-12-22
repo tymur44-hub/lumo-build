@@ -413,6 +413,11 @@ struct ViewersSheet: View {
 
 /// Новая история: фото или видео до 60 секунд, подпись
 struct AddStoryView: View {
+    init(repost:UIImage? = nil, link:String = "") {
+        _image = State(initialValue:repost)
+        _data = State(initialValue:repost?.jpegData(compressionQuality:0.92))
+        _caption = State(initialValue:link)
+    }
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @StateObject private var storyGallery = GalleryModel()

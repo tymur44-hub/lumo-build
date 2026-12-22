@@ -1,4 +1,5 @@
 import SwiftUI
+import Intents
 import UniformTypeIdentifiers
 import CryptoKit
 
@@ -15,6 +16,7 @@ final class ShareViewController: UIViewController {
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(host.view)
         host.didMove(toParent: self)
+        model.suggestion = (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         Task { await model.prepare(items.flatMap { $0.attachments ?? [] }) }
     }
@@ -59,6 +61,7 @@ private final class ShareModel: ObservableObject {
     @Published var account: ShareDirectory?
     @Published var busy = true
     private(set) var login: ShareLogin?
+    var suggestion: String?
     private var sources: [NSItemProvider] = []
 
     func connect(name: String = "", password: String = "") async {
@@ -75,6 +78,12 @@ private final class ShareModel: ObservableObject {
                 account = try await session.directory()
             }
         } catch { failure = error.localizedDescription; return }
+        if let account, let suggestion {
+            if let target = account.chats.first(where: { ("lumo:" + account.owner + ":" + $0.id).lowercased() == suggestion.lowercased() }) {
+                picked = [target.id]
+            }
+            self.suggestion = nil
+        }
         if !ready { await collect() }
     }
 

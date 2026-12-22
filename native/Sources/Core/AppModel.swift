@@ -2,6 +2,7 @@ import SwiftUI
 import Combine
 import Contacts
 import UIKit
+import Intents
 import AudioToolbox
 
 enum AppTab: Hashable { case contacts, chats, calls, settings }
@@ -390,6 +391,7 @@ final class AppModel: ObservableObject {
     }
 
     func logout() async {
+        INInteraction.deleteAll(completion: nil)
         await LumoLiveLocation.shared.stopAll()
         presence(false)
         AudioManager.shared.stop()
@@ -1204,6 +1206,7 @@ final class AppModel: ObservableObject {
                 try await API.shared.raw("DELETE", "/rest/v1/lm_members", query: [URLQueryItem(name: "chat_id", value: "eq." + chatId),
                                                                                 URLQueryItem(name: "user_id", value: "eq." + id)])
             }
+            INInteraction.delete(with: ("lumo:" + id + ":" + chatId).lowercased(), completion: nil)
             messages[chatId] = nil
             path = []
             await loadChats()
@@ -1805,6 +1808,19 @@ final class AppModel: ObservableObject {
             if !list.contains(where: { $0.id == m.id }) { list.append(m) }
             messages[chatId] = sorted(list)
             scheduleReload()
+            if myId == me, ["text","image","video","voice","file","video_note","album"].contains(kind),
+               let c = chat(chatId), c.isPrivate, let peer = c.peerId, peer != me, !c.peerBot,
+               ProtStore.shared.map[chatId] == false {
+                let key = ("lumo:" + me + ":" + chatId).lowercased()
+                let photo = c.displayAvatar.flatMap { URL(string:$0) }.flatMap { ImageCache.shared.get($0) }
+                let icon = photo?.preparingThumbnail(of: CGSize(width:128,height:128))?.pngData().map { INImage(imageData:$0) }
+                let person = INPerson(personHandle:INPersonHandle(value:peer,type:.unknown),nameComponents:nil,displayName:c.displayName,image:icon,contactIdentifier:nil,customIdentifier:peer)
+                let intent = INSendMessageIntent(recipients:[person],outgoingMessageType:.outgoingMessageText,content:nil,speakableGroupName:nil,conversationIdentifier:key,serviceName:"Lumo",sender:nil,attachments:nil)
+                let interaction = INInteraction(intent:intent,response:nil)
+                interaction.direction = .outgoing
+                interaction.groupIdentifier = key
+                interaction.donate(completion:nil)
+            }
             Reminders.shared.repliedIn(chatId)   // ответили — напоминания по этому чату сервер уже снял
             if chat(chatId)?.isPrivate == true { Task { try? await Task.sleep(nanoseconds: 600_000_000); await Streaks.shared.load() } }
             return true
@@ -1868,14 +1884,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func forward(_ m: Message, to chatId: String, quiet: Bool = false, hideAuthor: Bool = false) async {
+    @discardableResult func forward(_ m: Message, to chatId: String, quiet: Bool = false, hideAuthor: Bool = false) async -> Bool {
         var forwardMeta = m.meta
         forwardMeta.removeValue(forKey: "forward_author_id")
         if hideAuthor {
             // Анонимная пересылка не переносит идентификатор автора.
             let ok = await send(chatId: chatId, kind: m.kind, body: m.body, media: m.mediaURL, meta: forwardMeta)
             if ok && !quiet { say("Сообщение переслано") }
-            return
+            return ok
         }
         let from: String
         if let f = m.forwardedFrom, !f.isEmpty { from = f }
@@ -1888,6 +1904,7 @@ final class AppModel: ObservableObject {
         }
         let ok = await send(chatId: chatId, kind: m.kind, body: m.body, media: m.mediaURL, meta: forwardMeta, forwardedFrom: from)
         if ok && !quiet { say("Сообщение переслано") }
+        return ok
     }
 
     func delete(_ m: Message) async { await delete([m], everyone: true) }
