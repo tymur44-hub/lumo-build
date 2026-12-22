@@ -52,6 +52,12 @@ with sync_playwright() as pw:
   p.wait_for_timeout(330)
   p.screenshot(path=f'edit{w}.png')
   assert dock.bounding_box()['y']>h*.7
+  assert p.evaluate("document.querySelector('.gl-batch').getBoundingClientRect().right<=document.querySelector('#side').getBoundingClientRect().right-7")
+  assert p.evaluate("getComputedStyle(document.querySelector('#list [data-chat] .av')).translate.startsWith('34px')")
+  assert p.evaluate("getComputedStyle(document.querySelector('#list [data-chat] .nm')).translate.startsWith('34px')")
+  p.locator('#list [data-chat="a"]').click(button='right')
+  assert not p.locator('.lmpeekPress,.lmpeek').count()
+  assert p.locator('#side.gl-edit').count()==1
   press(dock.locator('[data-action=delete]'))
   press(p.locator('.ov [data-b="0"]'))
   assert p.locator('#list [aria-checked=true]').count()==2
@@ -68,6 +74,12 @@ with sync_playwright() as pw:
   assert toggle.inner_text()=='Изменить'
   assert not p.locator('#side.gl-edit').count()
   assert not p.locator('#list [aria-checked]').count()
+  p.emulate_media(reduced_motion='reduce')
+  press(toggle)
+  assert p.evaluate("getComputedStyle(document.querySelector('.gl-batch')).transitionDuration==='0s'")
+  p.keyboard.press('Escape')
+  assert not p.locator('#side.gl-edit').count()
+  p.emulate_media(reduced_motion='no-preference')
   p.locator('#q').focus()
   p.locator('#lmsrch-close').click()
   assert not p.locator('#lmsrch-close').is_visible()

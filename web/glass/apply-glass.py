@@ -2,12 +2,17 @@
 import sys,hashlib
 from pathlib import Path
 src=Path(sys.argv[1]).read_text()
+preview_guards=[
+ ("window.addEventListener('contextmenu',e=>{const row=rowOf(e.target);","window.addEventListener('contextmenu',e=>{if(document.querySelector('#side.gl-edit'))return;const row=rowOf(e.target);"),
+ ("window.addEventListener('keydown',e=>{if(shown&&e.key==='Escape')","window.addEventListener('keydown',e=>{if(document.querySelector('#side.gl-edit'))return;if(shown&&e.key==='Escape')")
+]
 if 'const lmGlass =' in src:
  a=src.index('// Lumo Web • glass and shared mobile actions')
  b=src.index("boot().catch(e=>console.error('Lumo boot',e));",a)
  s=src[:a]+Path(__file__).with_name('glass.js').read_text()+"\n"+src[b:]
  if 'lmGlass.profileLink();' not in s:
   s=s.replace("const h=location.hash.match(/^#@", "lmGlass.profileLink();const h=location.hash.match(/^#@",1)
+ for a,b in preview_guards:s=s.replace(a,b,1)
  Path(sys.argv[2]).write_text(s)
  sys.exit()
 changes=[]
@@ -105,6 +110,7 @@ edit("if(c) return openChat(r.id); joinPrompt(r.id,r.kind,r.name);","if(c) retur
 edit("function joinPrompt(id,kind,name){","function joinPrompt(id,kind,name,post){")
 edit("await loadChats(); openChat(id);","await loadChats();lmGlass.openPost(id,post);","function joinPrompt")
 edit('const h=location.hash.match(/^#@','lmGlass.profileLink();const h=location.hash.match(/^#@')
+for a,b in preview_guards:edit(a,b)
 s=src;last=len(src)
 for a,b,new in sorted(changes,reverse=True):
  assert b<=last,(a,b,last,src[a:a+60])

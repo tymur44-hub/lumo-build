@@ -100,7 +100,7 @@ const lmGlass = (() => {
  .gl-send{background:var(--accent);color:white;border:0;padding:13px;border-radius:24px;font-size:16px;font-weight:650;cursor:pointer}
  .gl-send:disabled,.gl-action:disabled{opacity:.55}
  #app #side .gl-batch{
-  position:absolute;z-index:28;bottom:calc(9px + env(safe-area-inset-bottom));left:calc(var(--lm-rail,0px) + 9px);right:9px;
+  position:absolute;width:auto;z-index:28;bottom:calc(9px + env(safe-area-inset-bottom));left:calc(var(--lm-rail,0px) + 9px);right:9px;
   min-height:54px;padding:4px 9px;box-sizing:border-box;border-radius:32px;gap:2px;justify-content:space-between;
   color:var(--text);--gl-base:color-mix(in srgb,var(--panel) 86%,transparent);
   opacity:0;translate:0 115%;scale:.93;pointer-events:none;
@@ -109,7 +109,7 @@ const lmGlass = (() => {
  #app #side.gl-edit .gl-batch{opacity:1;translate:0;scale:1;pointer-events:auto}
  #app #side .gl-batch button{
   background:none;border:0;border-radius:22px;padding:0 6px;min-height:44px;min-width:0;white-space:nowrap;
-  font:600 clamp(12px,3.55vw,14px)/1.1 system-ui;color:var(--a1);touch-action:manipulation;cursor:pointer;transition:opacity .15s,scale .14s
+  font:600 clamp(12px,3.55vw,14px)/1.1 system-ui;color:color-mix(in srgb,var(--a1) 76%,var(--text));touch-action:manipulation;cursor:pointer;transition:opacity .15s,scale .14s
  }
  #app #side .gl-batch button:last-child{color:var(--danger,#f04154)}
  #app #side .gl-batch button:disabled{opacity:.42;cursor:default}
@@ -124,10 +124,11 @@ const lmGlass = (() => {
   #app #side.gl-edit #tabs{opacity:0!important;translate:0 100%;scale:.93;pointer-events:none}
   #app #side .gl-batch{left:9px}
  }
+ @media(max-width:350px){#app #side .gl-batch{padding-inline:6px}#app #side .gl-batch button{padding-inline:3px}}
  #app #side #list .row[data-chat],#app #side #list .pinb[data-pin]{position:relative}
- #app #side #list .row[data-chat]>.av,#app #side #list .row[data-chat]>.mid{transition:translate .245s cubic-bezier(.2,.83,.26,1)}
- #app #side.gl-edit #list .row[data-chat]>.av,#app #side.gl-edit #list .row[data-chat]>.mid{translate:34px 0}
- #app #side.gl-edit #list .row[data-chat]>.mid{margin-right:34px}
+ #app #side #list .row[data-chat]>.av,#app #side #list .row[data-chat] :is(.nm,.pv){transition:translate .245s cubic-bezier(.2,.83,.26,1)}
+ #app #side.gl-edit #list .row[data-chat]>.av,#app #side.gl-edit #list .row[data-chat] :is(.nm,.pv){translate:34px 0}
+ #app #side.gl-edit #list .row[data-chat] :is(.nm,.pv){margin-right:34px}
  #app #side #list :is(.row[data-chat],.pinb[data-pin])::before{
   content:'';box-sizing:border-box;position:absolute;z-index:2;display:grid;place-items:center;
   left:11px;top:50%;width:23px;height:23px;border:1.6px solid color-mix(in srgb,var(--muted) 55%,transparent);
@@ -139,10 +140,11 @@ const lmGlass = (() => {
  #app #side.gl-edit #list [aria-checked=true]::before{
   background:var(--a1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='white' stroke-linejoin='round' stroke-linecap='round' stroke-width='3' d='m5 12 4 4 10-10'/%3E%3C/svg%3E") center/19px no-repeat;border-color:transparent;scale:1.06
  }
+ #app #side.gl-edit #list .row.on[aria-checked=false]{background:transparent}
  #app #side.gl-edit #list [aria-checked=true]{background:color-mix(in srgb,var(--a1) 11%,transparent)}
  #app #side.gl-edit #list [aria-checked]:active::before{scale:.82}
  @media(prefers-reduced-motion:reduce){
-  #app #side .gl-batch,#app #side #tghead :is(.pair,.cmp),#app #side #tabs,#app #side #list :is(.row,.pinb)::before,#app #side #list .row[data-chat]>*{transition:none!important}
+  #app #side .gl-batch,#app #side #tghead :is(.pair,.cmp),#app #side #tabs,#app #side #list :is(.row,.pinb)::before,#app #side #list .row[data-chat] :is(.nm,.pv,.av){transition:none!important}
  }
  .lmqrCode{position:relative}
  .lmqrCode .gl-logo{position:absolute;inset:41%;width:18%;height:18%;border:3px solid white;border-radius:32%;background:var(--gl-logo);animation:gl-pulse 2.4s ease-in-out infinite}
@@ -509,7 +511,7 @@ const lmGlass = (() => {
    }
   }
   const observer=new MutationObserver(sync);
-  observer.observe(list,{childList:true});
+  observer.observe(list,{childList:true,attributes:true,attributeFilter:['class']});
   editing={finish};toggle.textContent='Готово';toggle.setAttribute('aria-pressed','true');
   bar.inert=false;controls.forEach(el=>el.inert=true);navigation();
   wide.addEventListener('change',navigation,{signal});
@@ -531,7 +533,7 @@ const lmGlass = (() => {
   window.addEventListener('keydown',e=>{
    if(document.querySelector('.ov'))return;
    if(e.key==='Escape'){e.stopImmediatePropagation();finish()}
-   if(e.key===' '&&e.target.closest?.(selector)){e.preventDefault();e.target.click()}
+   if((e.key===' '||e.key==='Enter')&&e.target.closest?.(selector)){e.preventDefault();e.target.click()}
   },{capture:true,signal});
   $('#q').addEventListener('focus',()=>finish(),{signal})
  }
