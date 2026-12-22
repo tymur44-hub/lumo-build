@@ -15,3 +15,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: npm install --no-save playwright
       - run: CHROME=$(which google-chrome) node web/once-call.test.cjs
+      - name: Check published web client and existing chat interactions
+        working-directory: web/glass
+        run: |
+          curl --retry 2 -fsSL "https://foniukmpiukuwpcdvdhp.supabase.co/functions/v1/lumo?t=$(date +%s)" -o new.js
+          node --check new.js
+          grep -q 'window.liveOnce=liveOnce' new.js
+          pip install playwright reportlab
+          python -u smoke.py

@@ -12,6 +12,7 @@ with sync_playwright() as pw:
   p.route('**/*',lambda r:r.fulfill(body='<html><head><meta charset="utf-8"></head><body></body></html>',content_type='text/html'))
   p.goto('https://lumomess.ru')
   p.add_script_tag(content=s)
+  assert p.evaluate("typeof window.liveOnce?.bridge==='function' && typeof window.onceLoadLK==='function' && typeof window.tgLkApi==='function'")
   print(w,errors,p.evaluate("typeof test"))
   p.evaluate("""()=>{const {S}=test;S.me={id:'me',name:'Александр',username:'alex'};S.tab='chats';S.cur='a';S.chats=['a','b','c'].map((id,i)=>({chat_id:id,type:'private',peer_id:'user'+id,peer_name:['Аника','Инна','Дмитрий'][i],peer_color:1,unread:0}));S.chatMap=new Map(S.chats.map(c=>[c.chat_id,c]));S.chats.forEach(c=>S.profiles.set(c.peer_id,{id:c.peer_id,name:c.peer_name}));S.msgs.set('a',[{id:13,chat_id:'a',kind:'image',sender_id:'usera',body:'Привет!',media_url:'https://example.org/a.jpg'}]); for(const i of ['splash','auth'])document.getElementById(i).remove();document.getElementById('app').classList.remove('hidden');test.renderList();test.forwardMsg(S.msgs.get('a')[0])}""")
   p.set_default_timeout(3500)
