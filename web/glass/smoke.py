@@ -113,8 +113,14 @@ with sync_playwright() as pw:
   press(story)
   p.evaluate('''()=>{test.ST.by.clear();for(const [k,v] of oldStories)test.ST.by.set(k,v);document.querySelector('#extraRows')?.remove()}''')
   print('Stories and search passed',w)
+  p.evaluate("document.querySelector('#list').dispatchEvent(new WheelEvent('wheel',{deltaY:-85}))")
+  assert story.get_attribute('aria-expanded')=='true'
   p.locator('#q').focus()
+  p.locator('#lmsrch-close').wait_for(state='visible')
+  assert not p.locator('#lmStories').is_visible()
+  assert p.locator('#q').is_visible()
   p.locator('#lmsrch-close').click()
+  assert story.get_attribute('aria-expanded')=='false'
   assert not p.locator('#lmsrch-close').is_visible()
   p.evaluate("""()=>{const {S}=test;S.cur='news';S.chatMap.set('news',{chat_id:'news',type:'channel',title:'Казань',username:'city',is_public:true});const m={id:88,chat_id:'news',kind:'text',sender_id:'u',body:'Зима',meta:{},created_at:new Date().toISOString()};m.meta.album='trip';m.kind='image';m.media_url='https://example.org/a.jpg';S.msgs.set('news',[{...m,id:87,body:null},m]);document.querySelector('#mw').innerHTML=test.msgHtml(m);document.querySelector('.gl-post').click()}""")
   p.locator('.gl-grid').wait_for()
