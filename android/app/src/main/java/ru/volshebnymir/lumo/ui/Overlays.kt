@@ -82,6 +82,11 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import ru.volshebnymir.lumo.core.Screen
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.EncodeHintType
@@ -247,7 +252,15 @@ fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
     fun prev() { if (ii > 0) ii-- else if (gi > 0) gi--; progress = 0f }
     var videoDur by remember(s.id) { mutableLongStateOf(0L) }
     LaunchedEffect(s.id) { AppModel.viewStory(s); progress = 0f }
-    val isPaused = paused || manualPause || closing || reply.isNotEmpty() || viewers != null || confirmDelete || shareStory!=null || sendingReply
+    var postMenu by remember(s.id){mutableStateOf(false)}
+    var joining by remember(s.id){mutableStateOf(false)}
+    fun profile(id:String){onClose();AppModel.push(Screen.Person(id))}
+    fun go(src:JSONObject){
+        val id=src.optString("chat")
+        if(AppModel.chat(id)?.isChannel!=true){AppModel.say("Пост недоступен");return}
+        onClose();AppModel.open(id);AppModel.pendingJump=src.optInt("message")
+    }
+    val isPaused = postMenu || joining || paused || manualPause || closing || reply.isNotEmpty() || viewers != null || confirmDelete || shareStory!=null || sendingReply
     LaunchedEffect(s.id, isPaused) {
         if (isPaused || s.kind == "video") return@LaunchedEffect
         while (progress < 1f) { delay(50); progress += 50f / 5000f }
@@ -276,7 +289,18 @@ fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
         Box(Modifier.fillMaxSize().pointerInput(s.id) {
             detectTapGestures(
                 onPress = { paused = true; tryAwaitRelease(); paused = false },
-                onTap = { o -> if (o.x < size.width / 3) prev() else next() },
+                onTap = { o ->
+                    val r=s.repost
+                    if(postMenu)postMenu=false
+                    else if(r!=null && run {
+                        val w=minOf(size.width.toDouble(),size.height*9.0/16);val h=w*16/9
+                        val x=o.x-size.width/2.0-(r.optDouble("x",.5)-.5)*w
+                        val y=o.y-size.height/2.0-(r.optDouble("y",.5)-.5)*h
+                        val a=Math.toRadians(r.optDouble("angle",0.0))
+                        kotlin.math.abs(x*Math.cos(a)+y*Math.sin(a))<=w*r.optDouble("w",.76)/2 && kotlin.math.abs(y*Math.cos(a)-x*Math.sin(a))<=h*r.optDouble("h",.5)/2
+                    })postMenu=true
+                    else if(o.x<size.width/3)prev() else next()
+                },
             )
         }) {
             if (s.kind == "video") {
@@ -312,9 +336,9 @@ fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
                 }
             }
             Row(Modifier.padding(top = 10.dp).clip(RoundedCornerShape(22.dp)).background(Color.Black.copy(alpha=.28f)).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(g.name, g.avatarUrl, g.color, 36.dp)
+                Avatar(g.name, g.avatarUrl, g.color, 36.dp,modifier=Modifier.clickable{profile(g.userId)})
                 Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).clickable{profile(g.userId)}) {
                     Text(if (mine) "Моя история" else g.name, color = Color.White, fontWeight = FontWeight.Bold)
                     Text(storyAgo(s.createdAt), color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                 }
@@ -322,6 +346,14 @@ fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
                 Spacer(Modifier.width(6.dp))
                 RoundIcon(Icons.Filled.Close, size=40.dp, tint = Color.White,bg=Color.White.copy(alpha=.14f)) { closeFlow() }
             }
+        }
+        s.repost?.let{src->
+            if(postMenu) Row(Modifier.align(Alignment.Center).glassChip(CircleShape).background(P.panel.copy(alpha=.94f),CircleShape).clickable{
+                if(AppModel.chat(src.optString("chat"))==null)joining=true else go(src)
+            }.padding(16.dp),verticalAlignment=Alignment.CenterVertically){
+                Icon(Icons.Filled.ArrowForward,null,tint=P.a1);Text("Перейти к сообщению",color=P.text,fontWeight=FontWeight.Bold)
+            }
+            if(joining)LumoAlert(onDismissRequest={joining=false},title={Text("Подписаться и перейти?")},confirmButton={TextButton({scope.launch{AppModel.join(src.optString("chat"));joining=false;go(src)}}){Text("Подписаться")}},dismissButton={TextButton({joining=false}){Text("Отмена")}})
         }
         if (s.caption.isNotEmpty()) Text(s.caption, color = Color.White, fontSize = 16.sp, textAlign = TextAlign.Center,
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)).padding(10.dp))
@@ -360,7 +392,7 @@ fun StoryViewer(startUser: String, startId:Int?=null, onClose: () -> Unit) {
                 Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                     if (list.isEmpty()) Text("Пока никто не посмотрел")
                     list.forEach { v ->
-                        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.clickable{v.optString("user_id").ifBlank{v.optString("viewer_id")}.ifBlank{v.optString("id")}.takeIf{it.isNotBlank()}?.let{profile(it)}}.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Avatar(v.optString("name"), v.optString("avatar_url").ifEmpty { null }, v.optInt("color"), 40.dp)
                             Spacer(Modifier.width(10.dp))
                             Text(v.optString("name"), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -554,7 +586,7 @@ private fun storyAgo(d: java.util.Date): String {
 
 /** Подготовка истории как в Telegram: полноэкранный предпросмотр, подпись, «Далее» → «Поделиться историей» */
 @Composable
-internal fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -> Unit, onRetake: () -> Unit, textOnly:Boolean=false, restoredDraft:StoryVideoDraft?=null, initialCaption:String="") {
+internal fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () -> Unit, onRetake: () -> Unit, textOnly:Boolean=false, restoredDraft:StoryVideoDraft?=null, initialCaption:String="",post:PostDraft?=null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val uri = first
@@ -567,7 +599,9 @@ internal fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () 
     var duration by remember(uri){mutableFloatStateOf(0f)}
     LaunchedEffect(uri){if(isVideo){duration=withContext(Dispatchers.IO){storyDuration(ctx,uri).toFloat()};if(restoredDraft==null)videoOptions.end=minOf(duration,60f)}}
     val st = remember { StoryShareState() }
+    val wall=rememberGraphicsLayer()
     val design = remember(uri) { StoryPhotoDesign() }
+    DisposableEffect(post){onDispose{post?.uri?.path?.let{java.io.File(it).delete()}}}
     val layers=remember(uri){StoryLayerState(restoredDraft?.options?.resolvedLayers() ?: emptyList()).apply{if(textOnly)add("Мой момент")}}
     var tool by remember { mutableStateOf("") }
     var drawing by remember { mutableStateOf(false) }
@@ -594,7 +628,12 @@ internal fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () 
                         .pointerInput(uri){detectTransformGestures{_,pan,zoom,rotation->if(!isVideo&&layers.selected==null&&!drawing&&!cleanPreview&&!heldPreview){design.zoom=(design.zoom*zoom).coerceIn(.35f,5f);design.angle+=rotation;design.offset=Offset((design.offset.x+pan.x/size.width.coerceAtLeast(1)).coerceIn(-1f,1f),(design.offset.y+pan.y/size.height.coerceAtLeast(1)).coerceIn(-1f,1f))}}}
                         .pointerInput(uri,cleanPreview,drawing){detectTapGestures(onDoubleTap={if(layers.selected==null&&!drawing)toggleFrame()},onPress={if(layers.selected==null&&!drawing){val job=scope.launch{delay(450);heldPreview=true};try{tryAwaitRelease()}finally{job.cancel();heldPreview=false}}})}){
                         if(player!=null)AndroidView({ PlayerView(it).apply { useController=false;this.player=player;resizeMode=if(videoOptions.fillFrame)androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT } },Modifier.fillMaxSize(),update={it.resizeMode=if(videoOptions.fillFrame)androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM else androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT})
-                        else StoryPhotoCanvas(uri,design,drawing,Modifier.fillMaxSize())
+                        else {
+                            if(post!=null) Box(Modifier.fillMaxSize().drawWithContent{
+                                wall.record{this@drawWithContent.drawContent()};drawLayer(wall)
+                            }.background(P.chatBg)){ChatWallBackground(post.chat)}
+                            StoryPhotoCanvas(uri,design,drawing,Modifier.fillMaxSize(),post!=null)
+                        }
                         StoryLayerCanvas(layers,!drawing&&!cleanPreview&&!heldPreview,Modifier.fillMaxSize())
                     }
                 }
@@ -650,6 +689,10 @@ internal fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () 
         StoryShareScreen(st, busy, onBack = { share = false }) {
             busy = true
             scope.launch {
+                if(post!=null && (kotlin.math.abs(design.offset.x)>=.5f||kotlin.math.abs(design.offset.y)>=.5f)){
+                    AppModel.say("Переместите пост ближе к центру");busy=false;share=false;return@launch
+                }
+                val wallpaper=if(post==null)null else try{wall.toImageBitmap().asAndroidBitmap().copy(Bitmap.Config.ARGB_8888,false)}catch(e:Exception){AppModel.say("Не удалось подготовить фон");busy=false;return@launch}
                 var exported:java.io.File?=null
                 var thumb:ByteArray?=null
                 val ok = if(isVideo) {
@@ -668,14 +711,15 @@ internal fun StoryEdit(first: android.net.Uri, firstVideo: Boolean, onClose: () 
                     finally{exported?.delete()}
                 } else withContext(Dispatchers.IO){
                     val raw=MediaUtil.read(ctx,uri) ?: return@withContext null
-                    MediaUtil.jpeg(raw)?.let{
-                        val rendered=design.render(it.first,layers.layers.toList()) ?: return@withContext null
+                    (if(post!=null)raw else MediaUtil.jpeg(raw)?.first)?.let{
+                        val rendered=design.render(it,layers.layers.toList(),wallpaper) ?: return@withContext null
                         Triple(rendered,"jpg","image/jpeg") to jsonOf("w" to 720,"h" to 1280)
                     }
                 }
                 if(ok==null){AppModel.say("Не удалось открыть файл");busy=false;return@launch}
                 if(ok.first.first.size>50*1024*1024){AppModel.say("Файл больше 50 МБ");busy=false;return@launch}
                 val meta=ok.second
+                if(post!=null)meta.put("repost",jsonOf("chat" to post.chat,"message" to post.mid,"x" to .5f+design.offset.x,"y" to .5f+design.offset.y,"w" to (556f/720)*design.zoom,"h" to post.height*design.zoom,"angle" to design.angle))
                 if(!st.shots)meta.put("noshot",true)
                 val (aud, allow) = st.resolve()
                 val done = AppModel.addStory(if (isVideo) "video" else "image", ok.first.first, ok.first.second, ok.first.third, caption.trim(), meta, st.hours, aud, allow, st.pinned, thumb)
@@ -1088,7 +1132,7 @@ private class StoryPhotoDesign {
         val colors=listOf(Color.White,Color.Black,Color(0xFFE6ADFF),Color(0xFFFFCC8C),Color(0xFFA6FFE6))
         fun saturation(i:Int)=listOf(1f,1.45f,0f,.65f)[i.coerceIn(0,3)]
     }
-    fun render(data:ByteArray,layers:List<StoryLayer> = emptyList()):ByteArray? {
+    fun render(data:ByteArray,layers:List<StoryLayer> = emptyList(),wallpaper:Bitmap?=null):ByteArray? {
         val src=if(android.os.Build.VERSION.SDK_INT>=28)runCatching{android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(data))){decoder,_,_->decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE}}.getOrNull() ?: android.graphics.BitmapFactory.decodeByteArray(data,0,data.size) else android.graphics.BitmapFactory.decodeByteArray(data,0,data.size)
         if(src==null)return null
         val out=Bitmap.createBitmap(720,1280,Bitmap.Config.ARGB_8888)
@@ -1100,6 +1144,7 @@ private class StoryPhotoDesign {
             val soft=Bitmap.createBitmap(18,32,Bitmap.Config.ARGB_8888);val bg=android.graphics.Canvas(soft);val bk=maxOf(18f/src.width,32f/src.height);val bw=src.width*bk;val bh=src.height*bk
             bg.drawBitmap(src,null,android.graphics.RectF((18-bw)/2,(32-bh)/2,(18+bw)/2,(32+bh)/2),paint)
             paint.colorFilter=null;c.drawBitmap(soft,null,android.graphics.RectF(0f,0f,720f,1280f),paint);soft.recycle();c.drawColor(0x47000000)
+            wallpaper?.let{c.drawBitmap(it,null,android.graphics.RectF(0f,0f,720f,1280f),paint)}
             paint.colorFilter=android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply{setSaturation(saturation(filter))})
             c.save();c.translate(720*(.5f+offset.x),1280*(.5f+offset.y));c.rotate(angle);c.drawBitmap(src,null,android.graphics.RectF(-w/2,-h/2,w/2,h/2),paint);c.restore()
             paint.colorFilter=null;paint.color=AColor.WHITE;paint.style=android.graphics.Paint.Style.STROKE;paint.strokeWidth=7f;paint.strokeCap=android.graphics.Paint.Cap.ROUND;paint.strokeJoin=android.graphics.Paint.Join.ROUND
@@ -1121,12 +1166,12 @@ private class StoryPhotoDesign {
     }
 }
 @Composable
-private fun StoryPhotoCanvas(uri:android.net.Uri,design:StoryPhotoDesign,drawing:Boolean,modifier:Modifier) {
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(20.dp)).background(Color.Black)) {
+private fun StoryPhotoCanvas(uri:android.net.Uri,design:StoryPhotoDesign,drawing:Boolean,modifier:Modifier,repost:Boolean) {
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(20.dp)).background(if(repost)Color.Transparent else Color.Black)) {
         val w=maxWidth;val h=maxHeight
         val matrix=remember(design.filter){ColorMatrix().apply{setToSaturation(StoryPhotoDesign.saturation(design.filter))}}
-        AsyncImage(uri,null,Modifier.fillMaxSize().blur(24.dp),contentScale=ContentScale.Crop,colorFilter=ColorFilter.colorMatrix(matrix))
-        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.28f)))
+        if(!repost) AsyncImage(uri,null,Modifier.fillMaxSize().blur(24.dp),contentScale=ContentScale.Crop,colorFilter=ColorFilter.colorMatrix(matrix))
+        if(!repost) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.28f)))
         AsyncImage(uri,null,Modifier.fillMaxSize().graphicsLayer{scaleX=design.zoom;scaleY=design.zoom;rotationZ=design.angle;translationX=design.offset.x*size.width;translationY=design.offset.y*size.height},contentScale=if(design.fillFrame)ContentScale.Crop else ContentScale.Fit,colorFilter=ColorFilter.colorMatrix(matrix))
         Canvas(Modifier.fillMaxSize()){
             design.strokes.forEach{line->line.zipWithNext().forEach{(p,q)->drawLine(Color.White,Offset(p.x*size.width,p.y*size.height),Offset(q.x*size.width,q.y*size.height),strokeWidth=size.width*7/720,cap=StrokeCap.Round)}}

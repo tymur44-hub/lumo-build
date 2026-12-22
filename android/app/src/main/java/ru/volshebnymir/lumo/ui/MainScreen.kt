@@ -764,7 +764,7 @@ fun ChatRow(c: ChatItem, modifier: Modifier = Modifier, folder: String = "all", 
             }
             if (c.isSystemLumo) LumoSystemAvatar(56.dp)
             else if (saved) Box(Modifier.size(56.dp).clip(CircleShape).background(p.accent), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Bookmark, null, tint = Color.White) }
-            else Avatar(c.displayName, c.displayAvatar, c.displayColor, 56.dp, online = c.isPrivate && AppModel.isOnline(c.peerId), storyUid = if (selection == null && c.isPrivate) c.peerId else null)
+            else Avatar(c.displayName, c.displayAvatar, c.displayColor, 56.dp, online = c.isPrivate && AppModel.isOnline(c.peerId), storyUid = if (selection == null && c.isPrivate) c.peerId else null,modifier=if(selection==null)Modifier.clickable{AppModel.push(Screen.Info(c.id))} else Modifier)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

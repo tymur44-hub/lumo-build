@@ -146,7 +146,7 @@ data class ChatItem(
     val membersCount: Int, val lastId: Int?, val lastKind: String?, val lastBody: String?, val lastSender: String?,
     val lastSenderName: String?, val lastAt: Date?, val lastDeleted: Boolean, val unread: Int, val othersReadAt: Date?,
     val pinnedMessageId: Int?, val description: String?, val username: String?,
-    val peerBot: Boolean = false, val peerPremium: Boolean = false, val peerVerified: Boolean = false,
+    val peerBot: Boolean = false, val peerPremium: Boolean = false, val peerVerified: Boolean = false, val isPublic:Boolean=false,
 ) {
     val isSystemLumo get() = type == "channel" && title == "Lumo" && description == "Системное уведомление Lumo" && peerVerified
     val isPrivate get() = type == "private"
@@ -174,7 +174,7 @@ data class ChatItem(
             j.int("members_count") ?: 0, j.int("last_id"), j.str("last_kind"), j.str("last_body"), j.str("last_sender"),
             j.str("last_sender_name"), j.date("last_at"), j.bool("last_deleted"), j.int("unread") ?: 0, j.date("others_read_at"),
             j.int("pinned_message_id"), j.str("description"), j.str("username"),
-            j.bool("peer_bot"), j.bool("peer_premium"), j.bool("peer_verified"),
+            j.bool("peer_bot"), j.bool("peer_premium"), j.bool("peer_verified"),j.bool("is_public"),
         )
     }
 }
@@ -272,12 +272,14 @@ data class StoryItem(
     val kind: String, val mediaUrl: String, val caption: String, val createdAt: Date, val seen: Boolean, val views: Int,
     val liked: Boolean = false,
     val noShot: Boolean = false,
+    val repost:JSONObject?=null,
 ) {
     companion object {
         fun from(j: JSONObject) = StoryItem(
             j.int("id") ?: 0, j.str("user_id") ?: "", j.str("name") ?: "", j.str("username") ?: "", j.str("avatar_url"), j.int("color") ?: 0,
             j.str("kind") ?: "image", j.str("media_url") ?: "", j.str("caption") ?: "", j.date("created_at") ?: Date(), j.bool("seen"), j.int("views") ?: 0, j.bool("liked"),
             j.optJSONObject("meta")?.optBoolean("noshot") == true,
+            j.optJSONObject("meta")?.optJSONObject("repost")?.takeIf{it.optInt("message")>0 && runCatching{java.util.UUID.fromString(it.optString("chat"))}.isSuccess},
         )
     }
 }
