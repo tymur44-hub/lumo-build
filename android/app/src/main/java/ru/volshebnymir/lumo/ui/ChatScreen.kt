@@ -1053,6 +1053,9 @@ private fun MessageRow(
         }
         return
     }
+    BoxWithConstraints(Modifier.fillMaxWidth()){
+    val reserve=(if(canShare)42 else 0)+(if(group&&!mine)40 else 0)+(if(selecting&&!mine)32 else 0)
+    val limitWidth=minOf(560.dp,maxWidth*.80f,maxWidth-reserve.dp).coerceAtLeast(1.dp)
     Row(
         rowGestures
             .padding(top = if (first) 6.dp else 1.5.dp, bottom = 1.5.dp),
@@ -1071,7 +1074,7 @@ private fun MessageRow(
             }
             Spacer(Modifier.width(6.dp))
         }
-        Box(Modifier.offset { IntOffset(dx.value.roundToInt() + (if (selecting && !mine) 32.dp.roundToPx() else 0), 0) }.widthIn(max = if(canShare) 270.dp else 310.dp)) {
+        Box(Modifier.offset { IntOffset(dx.value.roundToInt() + (if (selecting && !mine) 32.dp.roundToPx() else 0), 0) }.widthIn(max=limitWidth)) {
             Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
                 if (m.meta.bool("urgent")) UrgentTag()
                 Bubble(m, chat, mine, group && !mine && first, last, onReplyTap, album, onOpen, onLumen={lumenDlg=true})
@@ -1086,6 +1089,7 @@ private fun MessageRow(
             Icon(Icons.AutoMirrored.Filled.Reply, null, tint = p.a1, modifier = Modifier.align(Alignment.CenterVertically).alpha((-dx.value / limit).coerceIn(0f, 1f)).size(26.dp))
         }
         if (!mine) Spacer(Modifier.weight(1f))
+    }
     }
 }
 
@@ -1115,7 +1119,7 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
             val pr=uid?.let { AppModel.profiles[it] }
             LaunchedEffect(uid) { if(uid!=null && pr==null) AppModel.loadProfiles(listOf(uid)) }
             Row(pad.then(if(uid!=null) Modifier.clickable { AppModel.push(Screen.Person(uid)) } else Modifier),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
-                Text("Переслано от",color=if(mine)Color.White.copy(alpha=.85f) else p.a1,fontSize=12.sp)
+                Text("Переслано от",color=if(mine)Color.White.copy(alpha=.85f) else p.a1,fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Avatar(pr?.name?:m.forwardedFrom.orEmpty(),pr?.avatarUrl,pr?.color?:0,20.dp)
                 Text(pr?.name?:m.forwardedFrom.orEmpty(),color=if(mine)Color.White else p.a1,fontSize=13.sp,fontWeight=FontWeight.SemiBold,maxLines=1,overflow=TextOverflow.Ellipsis)
             }
@@ -1207,7 +1211,13 @@ private fun Bubble(m: Message, chat: ChatItem?, mine: Boolean, showName: Boolean
             val special = if (m.kind == "text") SpecialMsg.parse(m.body) else null
             if (m.kind == "text" && m.body == ru.volshebnymir.lumo.core.E2E.LOCKED) LockedMessage(m.chatId, fg, mine)
             else if (special != null) SpecialCard(special, fg, mine,m.chatId)
-            else if (m.kind == "text") RichText(m.body, fg, mine, cmdChat = cmdChat) else RichText(m.body, fg, mine, Modifier.padding(horizontal = 6.dp, vertical = 3.dp), cmdChat)
+            else if (m.kind == "text") {
+                val ref=m.meta.optJSONObject("story")
+                val body=if(ref!=null && ref.optInt("id")>0 && ref.optString("mode")!="share")
+                    m.body.replaceFirst(Regex("^↩[︎️]? Ответ на историю:"),"").trimStart()
+                    else m.body
+                if(body.isNotBlank()) RichText(body,fg,mine,cmdChat=cmdChat)
+            } else RichText(m.body, fg, mine, Modifier.padding(horizontal = 6.dp, vertical = 3.dp), cmdChat)
         }
         val hasChannelFooter = chat?.isChannel == true && m.id > 0 && !m.deleted
         if (hasChannelFooter) {
@@ -1611,7 +1621,7 @@ private fun SharePostSheet(channel: ChatItem, posts: List<Message>, close: () ->
                             Avatar(c.displayName,c.displayAvatar,c.displayColor,52.dp)
                             if(selected) Icon(Icons.Filled.CheckCircle,"Выбрано",Modifier.align(Alignment.BottomEnd).size(20.dp).background(Color.White,CircleShape),tint=p.a1)
                         }
-                        Text(if(c.isPrivate&&c.peerId==AppModel.myId) "Избранное" else c.displayName,Modifier.clickable{close();AppModel.push(Screen.Info(c.id))}.padding(top=4.dp),fontSize=12.sp,lineHeight=14.sp,maxLines=2,color=if(selected)p.a1 else p.text,textAlign=TextAlign.Center)
+                        Text(if(c.isPrivate&&c.peerId==AppModel.myId) "Избранное" else c.displayName,Modifier.padding(top=4.dp),fontSize=12.sp,lineHeight=14.sp,maxLines=2,color=if(selected)p.a1 else p.text,textAlign=TextAlign.Center)
                     }
                 }
             }

@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.blur
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
@@ -180,7 +183,7 @@ fun TgProfileHero(
     val styled = bg != null
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val screenW = LocalConfiguration.current.screenWidthDp.dp
-    AnimatedContent(expanded && !avatarUrl.isNullOrEmpty(), transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(200)) }, label = "hero") { big ->
+    AnimatedContent(expanded && !avatarUrl.isNullOrEmpty(), transitionSpec = { (fadeIn(tween(220))+scaleIn(spring(dampingRatio=.83f,stiffness=390f),initialScale=.86f)) togetherWith (fadeOut(tween(160))+scaleOut(targetScale=.94f)) }, label = "hero") { big ->
         if (big) Column {
             Box(Modifier.fillMaxWidth().height(screenW).clickable { onOpenPhoto() }) {
                 AsyncImage(avatarUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -198,13 +201,26 @@ fun TgProfileHero(
             Spacer(Modifier.height(12.dp))
             Column(Modifier.fillMaxWidth()) { bottom(false) }
         } else Box(Modifier.fillMaxWidth()) {
+            if(!styled && storyUid!=null){
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(p.a1.copy(alpha=.28f),p.bg))))
+                if(!avatarUrl.isNullOrBlank())AsyncImage(avatarUrl,null,Modifier.matchParentSize().graphicsLayer{alpha=.32f}.blur(30.dp),contentScale=ContentScale.Crop)
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent,p.bg))))
+            }
             ProfileStyleKt.Background(bg, pattern, status, 150.dp, Modifier.matchParentSize().clipToBounds())
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(bottom = if (styled) 20.dp else 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) { top(styled) }
+                Box(contentAlignment=Alignment.Center){
+                if(storyUid!=null){
+                    val orbit=rememberInfiniteTransition(label="orbit")
+                    val spin by orbit.animateFloat(-17f,7f,infiniteRepeatable(tween(7000),RepeatMode.Reverse),label="tilt")
+                    Box(Modifier.width(262.dp).height(78.dp).graphicsLayer{rotationZ=spin}.border(1.dp,Color.White.copy(alpha=.5f),RoundedCornerShape(50)))
+                    Box(Modifier.size(118.dp).border(2.dp,p.accent,CircleShape))
+                }
                 Box(Modifier.clip(CircleShape).clickable { if (!avatarUrl.isNullOrEmpty()) {
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                     expanded = true
-                } }) { Avatar(name, avatarUrl, color, 108.dp, storyUid = storyUid) }
+                } }) { Avatar(name, avatarUrl, color, 108.dp, online=subtitleAccent && storyUid!=null,storyUid = storyUid) }
+                }
                 Spacer(Modifier.height(12.dp))
                 NameRow(name, status, premiumStar, verified, styled, 25, onStatus)
                 if (subtitle.isNotEmpty()) Text(subtitle, color = if (styled) Color.White.copy(alpha = 0.85f) else if (subtitleAccent) p.a2 else p.muted, fontSize = 15.sp,

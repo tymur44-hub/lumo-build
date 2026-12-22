@@ -115,8 +115,8 @@ private fun ActionTile(icon: ImageVector, label: String, modifier: Modifier, dan
 private fun InfoLine(value: String, label: String, onClick: (() -> Unit)? = null) {
     val p = P
     Column(Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(vertical = 10.dp)) {
-        Text(value, color = p.text, fontSize = 16.sp)
-        Text(label, color = p.muted, fontSize = 13.sp)
+        Text(label,color=p.muted,fontSize=13.sp)
+        Text(value,color=if(value.startsWith("@"))p.a1 else p.text,fontSize=16.sp,fontWeight=FontWeight.Medium)
     }
 }
 
@@ -302,12 +302,12 @@ fun PersonScreen(userId: String) {
     val dm = AppModel.chats.firstOrNull { it.isPrivate && it.peerId == userId }
     val call = rememberCallStarter()
     val blocked = userId in AppModel.blockedByMe
+    var more by remember(userId){mutableStateOf(false)}
     val isBot = pr?.isBot == true || dm?.peerBot == true
     Box(Modifier.fillMaxSize().background(p.bg)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             if (sendLumens) LumenSendDialog(userId) { sendLumens = false }
             if (giftShop) GiftShopDialog(userId) { giftShop = false }
-            var more by remember { mutableStateOf(false) }
             var phone by remember(userId) { mutableStateOf<String?>(null) }
             LaunchedEffect(userId) { phone = runCatching { ru.volshebnymir.lumo.core.Api.rpc("lm_phone_of", ru.volshebnymir.lumo.core.jsonOf("p_user" to userId))?.toString() }.getOrNull() }
             val canPay = userId != AppModel.myId && pr?.isBot != true
@@ -320,15 +320,21 @@ fun PersonScreen(userId: String) {
                 },
                 bottom = { light ->
                 Row(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (dm == null) GlassTile(Icons.Filled.ChatBubble, "Чат", light, Modifier.weight(1f)) { scope.launch { AppModel.openDM(userId) } }
-                    if (pr?.isBot != true && dm?.peerBot != true) {
-                        GlassTile(Icons.Filled.Call, "Звонок", light, Modifier.weight(1f)) { if (dm != null) call(dm,false) else scope.launch { AppModel.openDM(userId) } }
-                        GlassTile(Icons.Filled.Videocam, "Видео", light, Modifier.weight(1f)) { if (dm != null) call(dm,true) else scope.launch { AppModel.openDM(userId) } }
+                    PeerTile(Icons.Filled.ChatBubbleOutline,"Написать",light,Modifier.weight(1f),true) {
+                        if(dm==null)scope.launch{AppModel.openDM(userId)} else AppModel.open(dm.id)
                     }
-                    if(canPay) GlassTile(Icons.Filled.CardGiftcard,"Подарок",light,Modifier.weight(1f)) { giftShop=true }
-                    Box(Modifier.weight(1f)) {
-                        GlassTile(Icons.Filled.MoreHoriz,"Ещё",light,Modifier.fillMaxWidth()) { more=true }
-                        FlowPersonMenu(userId,dm,more,{more=false},{sendLumens=true},{giftShop=true},{report=true},{confirmBlock=true})
+                    if(!isBot && !blocked && userId!=AppModel.myId){
+                        fun start(video:Boolean){
+                            if(dm!=null)call(dm,video) else scope.launch {
+                                val id=runCatching{ru.volshebnymir.lumo.core.Api.rpc("lm_open_dm",ru.volshebnymir.lumo.core.jsonOf("p_other" to userId)) as? String}.getOrNull()
+                                AppModel.loadChats()
+                                val thread=id?.let{AppModel.chat(it)}
+                                if(thread!=null)call(thread,video) else AppModel.say("Не удалось начать звонок")
+                            }
+                        }
+                        PeerTile(Icons.Filled.Call,"Звонок",light,Modifier.weight(1f)){start(false)}
+                        PeerTile(Icons.Filled.Videocam,"Видео",light,Modifier.weight(1f)){start(true)}
+                        if(canPay)PeerTile(Icons.Filled.CardGiftcard,"Подарок",light,Modifier.weight(1f)){giftShop=true}
                     }
                 }
                 pr?.musicUrl?.let { u -> ProfileMusicRow(u,pr.musicTitle,pr.musicArtist,light,Modifier.padding(horizontal=14.dp)) }
@@ -336,13 +342,21 @@ fun PersonScreen(userId: String) {
             Spacer(Modifier.height(14.dp))
             pr?.let { ChannelCard(it) }
             Card {
+                if (!pr?.bio.isNullOrEmpty()) {InfoLine(pr!!.bio,"О себе");Divider()}
+                pr?.username?.takeIf{it.isNotBlank()}?.let{handle->
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                        Box(Modifier.weight(1f)){InfoLine("@"+handle,"Имя пользователя"){copy(ctx,"@"+handle)}}
+                        RoundIcon(Icons.Filled.ContentCopy){copy(ctx,"@"+handle)}
+                    }
+                }
                 fmtPhone(phone)?.let { formatted ->
                     val digits = phone.orEmpty().filter { it in '0'..'9' }
                     if (digits.length in 7..15) {
                         val number = "+" + digits
+                        Divider()
                         var phoneMenu by remember(number) { mutableStateOf(false) }
                         Box(Modifier.fillMaxWidth()) {
-                            InfoLine(formatted, "Мобильный") { phoneMenu = true }
+                            InfoLine(formatted, "Телефон") { phoneMenu = true }
                             LumoMenu(expanded = phoneMenu, onDismissRequest = { phoneMenu = false }) {
                                 LumoMenuItem(
                                     text = { Text("Позвонить по телефону") },
@@ -377,16 +391,20 @@ fun PersonScreen(userId: String) {
                                     onClick = { phoneMenu = false; copy(ctx, number) })
                             }
                         }
-                        Divider()
                     }
                 }
-                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { InfoLine("@" + (pr?.username ?: ""), "Юзернейм") { copy(ctx, "@" + (pr?.username ?: "")) } }
-                    if(!pr?.username.isNullOrBlank()) RoundIcon(Icons.Filled.QrCode) { peerCode=true }
-                }
-                if (!pr?.bio.isNullOrEmpty()) { Divider(); InfoLine(pr!!.bio, "О себе") }
                 ru.volshebnymir.lumo.core.Birthday.text(pr?.birthday, withAge = true)?.let { Divider(); InfoLine(it, "День рождения") }
             }
+            Spacer(Modifier.height(14.dp))
+            if(dm!=null){
+                Row(Modifier.padding(horizontal=14.dp).fillMaxWidth().glassChip(RoundedCornerShape(22.dp)).padding(horizontal=16.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
+                    Icon(Icons.Filled.Notifications,null,tint=p.a1)
+                    Text("Уведомления",Modifier.weight(1f).padding(start=12.dp),color=p.text,fontSize=16.sp)
+                    androidx.compose.material3.Switch(checked=!dm.muted,onCheckedChange={v->scope.launch{AppModel.setMuted(dm.id,!v)}},colors=androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor=p.a1))
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+            PersonTabs(userId,!isBot,dm?.id)
             Spacer(Modifier.height(14.dp))
             if (pr?.premium == true && pr.isBot != true) ProfileLinks(userId)
             Card {
@@ -406,12 +424,16 @@ fun PersonScreen(userId: String) {
             }
             Spacer(Modifier.height(14.dp))
             if (AppModel.isPremium && dm != null && pr?.isBot != true) PremiumChatCard(dm)
-            PersonTabs(userId, pr?.isBot != true, dm?.id)
             Spacer(Modifier.height(30.dp))
         }
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=10.dp,vertical=6.dp).align(Alignment.TopCenter),verticalAlignment=Alignment.CenterVertically) {
             RoundIcon(Icons.AutoMirrored.Filled.ArrowBack) { AppModel.pop() }
             Spacer(Modifier.weight(1f))
+            if(!pr?.username.isNullOrBlank()) RoundIcon(Icons.Filled.QrCode) {peerCode=true}
+            Box{
+                RoundIcon(Icons.Filled.MoreHoriz){more=true}
+                FlowPersonMenu(userId,dm,more,{more=false},{sendLumens=true},{giftShop=true},{report=true},{confirmBlock=true})
+            }
             if(!isBot && AppModel.isContact(userId)) RoundIcon(Icons.Filled.Edit) { alias=AppModel.displayName(userId) }
         }
         viewer?.let { MediaViewer(it) { viewer = null } }
@@ -429,7 +451,7 @@ fun PersonScreen(userId: String) {
 @Composable
 private fun PersonTabs(userId: String, gifts: Boolean, chatId: String?) {
     val p = P
-    var tab by remember { mutableStateOf(if (gifts) 2 else 1) }
+    var tab by remember(userId){mutableStateOf(if(chatId==null && gifts)2 else 1)}
     var gift by remember { mutableStateOf<OwnedGift?>(null) }
     LaunchedEffect(userId) { if (gifts) Gifts.loadUser(userId) }
     gift?.let { OwnedGiftDialog(it) { gift = null } }
@@ -455,6 +477,7 @@ fun InfoScreen(chatId: String) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val c = AppModel.chat(chatId)
+    if(c?.isPrivate==true && c.peerId!=null && c.peerId!=AppModel.myId){PersonScreen(c.peerId);return}
     var members by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var viewer by remember { mutableStateOf<Message?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -1389,5 +1412,18 @@ fun ChatPhotoMenu(channel: Boolean, onPick: () -> Unit, onDelete: () -> Unit, on
             Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(1.dp).background(p.line))
             row(Icons.Filled.Close, "Отмена", p.muted) {}
         }
+    }
+}
+
+@Composable
+private fun PeerTile(icon:androidx.compose.ui.graphics.vector.ImageVector,title:String,light:Boolean,modifier:Modifier,primary:Boolean=false,onClick:()->Unit){
+    val p=P
+    val shape=RoundedCornerShape(22.dp)
+    val ink=if(primary||light)Color.White else p.text
+    Column(modifier.height(72.dp).clip(shape).then(if(primary)Modifier.background(p.accent) else Modifier.glassChip(shape)).bouncy(onClick),
+           horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+        Icon(icon,null,tint=ink,modifier=Modifier.size(24.dp))
+        Spacer(Modifier.height(5.dp))
+        Text(title,color=ink,fontWeight=FontWeight.SemiBold,fontSize=12.sp,maxLines=1)
     }
 }
