@@ -41,6 +41,8 @@ with sync_playwright() as pw:
   row=p.locator('#list [data-chat="b"]')
   pinned=p.locator('#list [data-pin="c"]')
   dock=p.locator('.gl-batch')
+  row.wait_for(state="visible")
+  row.scroll_into_view_if_needed()
   before=row.bounding_box()
   press(toggle)
   assert toggle.inner_text()=='Готово'
@@ -49,6 +51,7 @@ with sync_playwright() as pw:
   press(row);press(pinned)
   assert p.locator('#list [aria-checked=true]').count()==2
   assert p.evaluate("test.S.cur==='a'")
+  row.wait_for(state="visible")
   assert abs(before['y']-row.bounding_box()['y'])<2
   p.wait_for_timeout(330)
   p.screenshot(path=f'edit{w}.png')
