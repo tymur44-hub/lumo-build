@@ -5,6 +5,24 @@ const lmGlass = (() => {
  const node=(tag,cls='',text)=>{const x=document.createElement(tag);x.className=cls;if(text!=null)x.textContent=text;return x};
  const button=(label,fn,icon)=>{const b=node('button','gl-action');b.type='button';b.title=label;b.setAttribute('aria-label',label);if(icon)b.innerHTML=ic(icon);if(!b.innerHTML)b.textContent=label;b.onclick=fn;return b};
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+ // Use the rendered gradient stops, not a list of profile palette IDs.
+ function profileInk(hero,nav){
+  const gradient=hero.querySelector(':scope > .tgbg > div')?.style.backgroundImage||'';
+  const colors=Array.from(gradient.matchAll(/rgb[a]?\(\s*(\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)|#([0-9a-f]{6})\b/ig),m=>
+   m[4]?m[4].match(/../g).map(x=>parseInt(x,16)):m.slice(1,4).map(Number));
+  delete nav.dataset.ink;delete hero.dataset.ink;
+  if(!hero.classList.contains('tgsty')||colors.length<2)return;
+  const ink=t=>{
+   const channel=colors[0].map((x,i)=>{
+    const v=(x*(1-t)+colors[colors.length-1][i]*t)/255;
+    return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
+   });
+   const light=.2126*channel[0]+.7152*channel[1]+.0722*channel[2];
+   return (light+.05)/.05>=1.05/(light+.05)?'black':'white';
+  };
+  nav.dataset.ink=ink(.08);
+  hero.dataset.ink=ink(.68);
+ }
  const css=node('style');css.dataset.lumoOwn='1';css.textContent=`
  .lmpf-profile-view.gl-peer .lmpf-hero:not(.tgsty){background:linear-gradient(152deg,color-mix(in srgb,var(--a1) 23%,var(--bg)),transparent 68%),linear-gradient(200deg,color-mix(in srgb,var(--a2) 28%,var(--bg)),transparent 80%)}
  .gl-peer .gl-landscape{position:absolute;inset:-22px;background:center/cover;filter:blur(19px);opacity:.28;pointer-events:none;z-index:-1;mask-image:linear-gradient(black,transparent 90%)}
@@ -19,6 +37,19 @@ const lmGlass = (() => {
  .gl-peer .lmpf-actions .lmpf-action:first-child{background:var(--out);color:white}
  .gl-peer .lmpf-actions .lmpf-actionicon{height:27px;width:28px;border:none;box-shadow:none;background:none!important;color:inherit}
  .gl-peer .lmpf-actionicon svg{width:24px;height:24px}
+ .lmpf-profile-view [data-ink=black]{--pf-ink:#000;--pf-glass:rgba(255,255,255,.62)}
+ .lmpf-profile-view [data-ink=white]{--pf-ink:#fff;--pf-glass:rgba(12,14,30,.59)}
+ .lmpf-profile-view .lmpf-hero[data-ink] :is(h2,.lmpf-status,.tgmus),
+ .lmpf-profile-view>.lmpf-nav.over-color[data-ink] :is(.lmpf-btn,.lmpf-navname){color:var(--pf-ink)!important}
+ .lmpf-profile-view>.lmpf-nav.over-color[data-ink] .lmpf-btn,
+ .lmpf-profile-view .lmpf-hero[data-ink] .tgmus,
+ .lmpf-profile-view .lmpf-hero[data-ink] .lmpf-actions .lmpf-action:not(:first-child){
+  background:linear-gradient(145deg,#ffffff18,transparent 58%),var(--pf-glass)!important;color:var(--pf-ink)!important}
+ .lmpf-profile-view .lmpf-hero[data-ink] .tgmus .tx span{opacity:1;color:inherit}
+ .lmpf-profile-view .lmpf-hero[data-ink] .tgmus .pb{background:white;color:black}
+ .lmpf-profile-view.gl-peer .lmpf-hero:not(.tgsty) .lmpf-action:not(:first-child){color:var(--text)}
+ .lmpf-profile-view.gl-peer .lmpf-actions .lmpf-action:first-child{background:linear-gradient(140deg,#6145d8,#345bcc);color:#fff}
+ .lmpf-profile-view .lmpf-actions .lmpf-action span,.lmpf-profile-view .lmpf-action svg,.lmpf-profile-view .lmpf-nav .lmpf-btn svg{color:inherit}
  .gl-peer .lmpf-key{font-size:13px;color:var(--muted);text-transform:none}
  .gl-peer .lmpf-value{font-size:16px;overflow-wrap:anywhere}
  .gl-peer .gl-mute{width:min(calc(100% - 28px),652px);margin:0 auto;border-radius:22px;display:flex;align-items:center;gap:12px;padding:13px 16px;font-weight:550;cursor:pointer}
@@ -760,5 +791,5 @@ const lmGlass = (() => {
  }
  window.addEventListener('blur',()=>{if(pressed)cancel()});
  btn.addEventListener('lostpointercapture',e=>{if(e.pointerType!=='touch'&&pressed)cancel()});
- return {storyLabel,storyText,mountPost,hitPost,profile,profileLink,openPost,postId,picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
+ return {profileInk,storyLabel,storyText,mountPost,hitPost,profile,profileLink,openPost,postId,picker,contact,view,browser,edit,rotate,notify,meter,resetDrag,allowed,cancel}
 })();

@@ -159,11 +159,20 @@ with sync_playwright() as pw:
   assert p.locator('#mw .gl-quote').count()==1
   assert 'Ответ на историю' not in p.locator('#mw').inner_text()
   assert p.evaluate("""()=>[...document.querySelectorAll('#mw .b :is(.ph,.voice,.file,.gl-quote,.meta)')].every(x=>{const a=x.getBoundingClientRect(),b=x.closest('.b').getBoundingClientRect();return a.right<=b.right+1&&a.left>=b.left-1})""")
-  p.evaluate("""()=>{const {S}=test;Object.assign(S.profiles.get('usera'),{username:'anika',verified:true,bio:'Люблю горы и плёночные фото'});window.lumoNativeProfile.open('usera',S.chats[0])}""")
+  p.evaluate("""()=>{const {S}=test;Object.assign(S.profiles.get('usera'),{username:'anika',profile_bg:3,profile_music:{url:'https://example.org/song',title:'Трек',artist:'Автор'},verified:true,bio:'Люблю горы и плёночные фото'});window.lumoNativeProfile.open('usera',S.chats[0])}""")
   p.wait_for_timeout(440)
   assert p.locator('.gl-peer .lmpf-actions button').all_inner_texts()==['Написать','Звонок','Видео','Подарок']
   assert p.locator('.gl-peer .gl-mute').get_attribute('aria-checked')=='true'
   assert p.locator('.gl-peer [aria-label="QR-код"]').count()==1
+  for bg,ink in [(3,'rgb(0, 0, 0)'),(11,'rgb(255, 255, 255)')]:
+   if bg==11:
+    p.evaluate("""()=>{test.S.profiles.get('usera').profile_bg=11;window.lumoNativeProfile.open('usera',test.S.chats[0])}""")
+    p.wait_for_timeout(480)
+   colors=p.locator('.gl-peer').last.evaluate("""e=>['.lmpf-nav .lmpf-btn svg','.lmpf-hero h2','.lmpf-status','.tgmus .tx span','.tgmus .wv','.lmpf-action:nth-child(2) svg','.lmpf-action:nth-child(3) span:last-child','.lmpf-action:nth-child(4)'].map(sel=>getComputedStyle(e.querySelector(sel)).color)""")
+   print('Profile ink',w,bg,colors)
+   assert all(c==ink for c in colors),colors
+   assert p.locator('.gl-peer .lmpf-action').first.evaluate('e=>getComputedStyle(e).color')=='rgb(255, 255, 255)'
+   p.screenshot(path=f'contrast-{w}-{bg}.png')
   p.screenshot(path=f'peer{w}.png')
   p.locator('.gl-peer [aria-label="Назад"]').first.click()
   p.wait_for_timeout(380)
