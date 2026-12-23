@@ -342,7 +342,7 @@ struct ChatView: View {
             return .systemAction
         })
         )
-        return lifecycle.environment(\.chatMediaSpace, mediaSpace)
+        return lifecycle.environment(\.chatMediaSpace, peek ? nil : mediaSpace)
         .fullScreenCover(item: $imageURL) { ImageScreen(url:$0.url, source:imageSource, protected:isProt).mediaZoom($0.sourceID, in: mediaSpace) }
         .fullScreenCover(item: $videoURL) { VideoScreen(url: $0.url, mediaTransition: $0.sourceID != nil).mediaZoom($0.sourceID, in: mediaSpace) }
         .navigationDestination(isPresented: $showInfo) {

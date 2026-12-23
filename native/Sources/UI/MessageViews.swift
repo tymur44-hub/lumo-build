@@ -235,7 +235,7 @@ struct VideoThumb: View {
             q.preventsDisplaySleepDuringVideoPlayback = false
             looper = AVPlayerLooper(player: q, templateItem: AVPlayerItem(url: file))
             if let t = ClipPosition.read(file), t > 0, t < duration {
-                q.seek(to: CMTime(seconds: t, preferredTimescale: 600))
+                q.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
             }
             player = q
             q.play()
