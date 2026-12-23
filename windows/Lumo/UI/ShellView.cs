@@ -87,7 +87,7 @@ public sealed class ShellView : Grid
         ToolTipService.SetToolTip(meBtn, "Мой профиль и настройки");
         meBtn.Click += (_, _) => ShowSettings();
         head.Children.Add(meBtn);
-        var title = T.Txt("Чаты", 20, bold: true); title.VerticalAlignment = VerticalAlignment.Center; title.Margin = new Thickness(12, 0, 0, 0);
+        var title = T.Txt(SettingsPage.Tr("Чаты"), 20, bold: true); title.VerticalAlignment = VerticalAlignment.Center; title.Margin = new Thickness(12, 0, 0, 0);
         var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Spacing = 8 };
         titleRow.Children.Add(title);
         var shield = T.IconButton("\uEA18", "Подключение", () => { }, 28, 15);
@@ -139,7 +139,7 @@ public sealed class ShellView : Grid
                 sky = Vice.Sky(); Grid.SetRowSpan((FrameworkElement)sky, 5); left.Children.Insert(0, sky);
                 title.Text = "ЧАТЫ"; title.FontFamily = Vice.TitleFont; title.FontSize = 26; title.CharacterSpacing = 40;
             }
-            else { title.Text = "Чаты"; title.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"); title.FontSize = 20; title.CharacterSpacing = 0; }
+            else { title.Text = SettingsPage.Tr("Чаты"); title.FontFamily = new FontFamily("Segoe UI Variable Display, Segoe UI"); title.FontSize = 20; title.CharacterSpacing = 0; }
             SyncStars();
         }
         ApplyVice();
@@ -182,7 +182,7 @@ public sealed class ShellView : Grid
             dock.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var stack = new StackPanel { Spacing = 3 };
             var icon = T.Icon(glyph, 19, T.Text);
-            var text = T.Txt(label, 11, T.Muted);
+            var text = T.Txt(SettingsPage.Tr(label), 11, T.Muted);
             stack.Children.Add(icon);
             stack.Children.Add(text);
             var btn = new Button { Content = stack, HorizontalAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(23), BorderThickness = new Thickness(0), Padding = new Thickness(0, 7, 0, 7) };
@@ -280,10 +280,17 @@ public sealed class ShellView : Grid
         BuildTabs();
     }
 
-    void ShowStories(int i)
+    public async void OpenStory(int id)
+    {
+        await Store.LoadStories();
+        int i = Store.Stories.FindIndex(g => g.Items.Any(s => s.Id == id));
+        if (i < 0) { Store.Say("История больше недоступна"); return; }
+        ShowStories(i, id);
+    }
+    void ShowStories(int i, int? initial = null)
     {
         if (Store.Stories.Count == 0) return;
-        var v = new StoryViewer(Store.Stories.ToList(), Math.Clamp(i, 0, Store.Stories.Count - 1));
+        var v = new StoryViewer(win, Store.Stories.ToList(), Math.Clamp(i, 0, Store.Stories.Count - 1), initial);
         Grid.SetColumnSpan(v, 2);
         v.Closed += () => Children.Remove(v);
         v.Person+=async uid=>await Dialogs.PersonCard(win,uid);
@@ -367,7 +374,7 @@ public sealed class ShellView : Grid
     }
 
     public async void Open(string chatId) => await OpenChannelPost(chatId,null);
-    async Task OpenChannelPost(string chatId,int? post)
+    internal async Task OpenChannelPost(string chatId,int? post)
     {
         CloseSettings();
         CloseSearch();

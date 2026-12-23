@@ -115,6 +115,17 @@ public sealed class WalletWeb : Grid, IFillPage
         {
             case "buy": await Pay.Create("lum", m.Int("qty") ?? 0); await Done(); break;
             case "prem": await Pay.Create("prem", m.Int("m") ?? 12); await Done(); break;
+            case "status":
+                if(Store.Me?.Premium==true) await StatusPicker.Show();
+                await Push(); break;
+            case "giftPrem":
+            {
+                if(m.Int("m") is int months && months is 1 or 6 or 12) {
+                    var recipient=await Gifts.PickRecipient();
+                    if(!string.IsNullOrEmpty(recipient) && recipient!=Store.MyId) await Pay.Create("prem",months,recipient);
+                }
+                await Done(); break;
+            }
             case "claim":
                 try { var r = await Api.Rpc("lm_wallet_daily"); var n = r.Int("amount") ?? 0; Store.Say("Получено: " + n + " " + Fmt.Plural(n, "люмен", "люмена", "люменов")); }
                 catch (Exception e) { Store.Say(e.Message); }
@@ -239,6 +250,14 @@ h1{margin:0;text-align:center;font-size:27px;font-weight:800}
 .reverse{transform:rotateY(180deg)}.reverse i{height:28px;width:120%;margin:16px -10%;background:#29178588}.reverse strong{font-size:20px}
 .walletActions{display:grid;grid-template-columns:repeat(4,1fr);margin:18px 0}.walletActions button{background:none;font:inherit;font-size:clamp(10px,2.4vw,14px);border:0;color:var(--text);cursor:pointer;padding:0}.walletActions svg{display:block;background:var(--panel);color:#9684ff;border-radius:50%;margin:0 auto 6px;width:44px;height:44px;padding:11px}.walletActions button:hover svg{background:#40347d}
 @media(prefers-reduced-motion:reduce){.plastic{transition:none}.face .big{animation:none}}
+ .mobilePrem{width:min(100%,560px);margin:auto;text-align:left;padding-bottom:30px}.mobilePrem h3{margin:24px 0 11px;font-size:17px}
+.mobilePrem button:not(.btn){color:inherit;background:#ffffff0d;font:600 14px inherit;font-family:inherit;cursor:pointer;border:1px solid #ffffff0f;border-radius:18px;padding:13px;transition:background .18s,transform .2s}
+.mobilePrem button:not(.btn):hover{background:#ffffff1a;transform:translateY(-2px)}.mobilePrem button:active{transform:scale(.97)}
+.mobilePrem .benefits,.mobilePrem .rates{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.mobilePrem .rates{grid-template-columns:repeat(3,1fr)}
+.mobilePrem .rates button{padding:12px 3px}.rates strong,.mobilePrem small{display:block;margin:4px 0}.mobilePrem small{font-size:12px;opacity:.76}.rates strong{font-size:17px}.mobilePrem button[aria-pressed=true]{background:#987aff33;border-color:#967fff}
+.mobilePrem .prrow,.mobilePrem [data-feature]{display:flex;align-items:center;text-align:left;gap:11px;width:100%;font-size:15px}.mobilePrem .prrow{margin-top:12px;justify-content:center}.mobilePrem .prrow svg{width:24px;height:24px}.mobilePrem [data-feature] b{margin-left:auto;opacity:.5}
+.mobilePrem i,.featIcon{font-style:normal;display:grid;place-items:center;min-width:34px;height:34px;border-radius:11px;font-size:21px;color:white}.featIcon{width:78px;height:78px;border-radius:25px;margin:6px auto 16px;font-size:46px}.benefits button[data-feature]{flex-direction:column;align-items:flex-start}.benefits b{display:none}.mobilePrem .allFeatures{overflow:hidden;border-radius:19px}.mobilePrem .allFeatures button{border-radius:0;border:0;border-bottom:1px solid #ffffff10}.mobilePrem details{padding:18px 4px;cursor:pointer}.mobilePrem #bPrem{margin-top:12px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><div class="wrap" id="app"><div class="load"><i></i><i></i><i></i></div></div>
 <div class="dim" id="dim"><div class="sheet" id="sheet"></div></div>
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset=".5" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ff5e8a"/></linearGradient>
@@ -276,14 +295,28 @@ function ops(){const a=D.ops.filter(o=>tab==1?o.delta>0:tab==2?o.delta<0:true);
   else if(o.initial)av=`<div class="av" style="background:${COLORS[((o.color%8)+8)%8]}">${esc(o.initial)}</div>`;
   else{const k=KIND[o.kind]||[I.spark,'#36b8ff','#3a7bff'];av=`<div class="av" style="background:linear-gradient(135deg,${k[1]},${k[2]})">${k[0]}</div>`}
   return `<div class="op" style="animation-delay:${Math.min(i,12)*25}ms">${av}<div class="t"><b>${esc(o.title)}</b>${o.sub?`<span>${esc(o.sub)}</span>`:''}<span>${esc(o.date)}</span></div><div class="amt ${o.delta>0?'plus':'minus'}">${o.delta>0?'+':'−'}${fmt(Math.abs(o.delta))}${gem()}</div></div>`}).join('')+'</div>'}
+let selected=1;
+const FEATURES=[["✦", "#ff9f0a", "Анимированные смайлик-статусы", "Двигающийся значок рядом с именем", ""], ["✷", "#ff5b7a", "Анимированные эффекты сообщений", "Удерживайте кнопку отправки и выберите эффект", "На телефоне"], ["☺", "#ffb020", "Анимированные эмодзи", "Вкладка «Анимации» в панели эмодзи: оживающие эмодзи в любом чате", ""], ["♥", "#ff5b7a", "До 3 реакций на сообщение", "Без Premium — одна реакция", ""], ["⇧", "#2b8cff", "Файлы до 200 МБ", "Без Premium — до 100 МБ на файл или видео", ""], ["▧", "#2b8cff", "Обои для вас и собеседника", "Свои обои в личном чате — только для вас или сразу для двоих", ""], ["◷", "#1fb6a6", "Исчезающие сообщения", "Автоудаление в чате через час, день, неделю или месяц", ""], ["▥", "#22a6ff", "Статистика каналов", "Подписчики и посты по дням", ""], ["⚙", "#ff8a3d", "Создание своих ботов", "Через @botfather командой /newbot", ""], ["≋", "#a35bff", "Расшифровка голосовых и кружков", "Кнопка справа от голосового сообщения", "На телефоне"], ["◈", "#5b6cff", "Иконки приложения", "Шесть оформлений иконки с премиум-значком", "На телефоне"], ["⌾", "#5b6cff", "Блокировка и Face ID", "Код или Face ID при входе в Lumo", "На телефоне"], ["✉", "#ffb020", "Писать мне только Premium", "Ограничьте входящие сообщения в «Конфиденциальности»", ""], ["✎", "#e05bff", "Свои цвета и фоны чатов", "Цвет сообщений, обои и акценты оформления", ""], ["◇", "#2b8cff", "Запрет пересылки и скриншотов", "Защищённый чат: пересылка и копирование отключены, экран скрывается при записи", ""], ["♟", "#34c759", "Групповые голосовые и видеозвонки", "Звонок с несколькими участниками", ""], ["◉", "#64d2ff", "Размытие фона в видеозвонке", "Кнопка «Фон» в звонке открывает системные эффекты камеры", "На телефоне"], ["●", "#ff453a", "Запись звонка с согласия собеседника", "Собеседник должен подтвердить запись", "Скоро"], ["▷", "#ff5e8a", "Видео-аватарка", "Видео до 10 секунд вместо фото — играет по кругу у всех в списке чатов", "На телефоне"], ["★", "#ffb020", "Значок Premium", "Звезда рядом с именем в чатах и профиле", ""]];
+function feature(i){const [icon,color,title,desc,note]=FEATURES[i];return `<button data-feature="${i}"><i style="background:${color}">${icon}</i><span>${esc(title)}${note?`<small>${note}</small>`:''}</span><b>›</b></button>`}
 function draw(){const d=D;
  if(d.premiumPage){
  document.getElementById('app').innerHTML=`<div class="mini"><div class="glow" style="background:radial-gradient(circle,#937aff77,transparent 65%)"></div><svg class="star" viewBox="0 0 24 24"><path fill="#9277ff" d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></div>
  <h1>Lumo Premium</h1><div class="desc">${d.premium?(d.until?'Активна до '+esc(d.until):'Подписка активна'):'Одна подписка на всех устройствах'}</div>
- <div class="card"><div class="it"><div class="ic" style="background:#9165ff">${I.star}</div><div><b>Значок Premium</b><span>Звезда рядом с вашим именем</span></div></div>
- <div class="it"><div class="ic" style="background:#f56394">${I.heart}</div><div><b>Эмодзи-статус</b><span>Выберите анимацию для профиля</span></div></div></div>
- <button class="btn pri wide" id="bPrem">${d.premium?'Продлить':'Выбрать срок подписки'}</button>`;
- document.getElementById('bPrem').onclick=()=>premSheet();return;
+ <div class="mobilePrem">
+ ${d.premium?'<button id="status" class="prrow">☺　Мой эмодзи-статус　›</button>':''}
+ <h3>Преимущества Premium</h3><div class="benefits">${[0,4,13,9].map(feature).join('')}</div>
+ <h3>Тарифы</h3><div class="rates">${[...PLANS].reverse().map(([m,p,t])=>`<button data-period="${m}"><small>${t}</small><strong>${rub(p)}</strong><small>${rub(p/m)}/мес</small></button>`).join('')}</div>
+ <button class="btn pri wide" id="bPrem"></button>
+ <button class="prrow" id="giftPrem">${I.gift} Подарить Premium　›</button>
+ <h3>Все возможности</h3><div class="allFeatures">${FEATURES.map((_,i)=>feature(i)).join('')}</div>
+ <details><summary>О Lumo Premium</summary><p>Подписка привязана к аккаунту. После оплаты откройте Lumo под тем же аккаунтом на других устройствах. Набор функций зависит от платформы.</p></details></div>`;
+ const root=document.querySelector('.mobilePrem');
+ const choose=m=>{selected=m;root.querySelectorAll('[data-period]').forEach(x=>x.setAttribute('aria-pressed',+x.dataset.period===m));root.querySelector('#bPrem').textContent=(d.premium?'Продлить за ':'Подключить за ')+rub(PLANS.find(x=>x[0]===m)[1])};
+ root.querySelectorAll('[data-period]').forEach(x=>x.onclick=()=>choose(+x.dataset.period));choose(selected);
+ root.querySelectorAll('[data-feature]').forEach(x=>x.onclick=()=>{const [icon,color,title,desc,note]=FEATURES[x.dataset.feature];open(`<div class="sh"><button class="x" title="Закрыть">${I.x}</button></div><div class="featIcon" style="background:${color}">${icon}</div><h2>${esc(title)}</h2><p class="sub">${esc(desc)}</p><p class="desc">${note}</p>`)});
+ if(d.premium)root.querySelector('#status').onclick=()=>post({t:'status'});
+ root.querySelector('#giftPrem').onclick=()=>premSheet(selected,true);
+ root.querySelector('#bPrem').onclick=()=>premSheet(selected);return;
  }const st=d.streak>0?`Серия ${d.streak} дн. подряд — завтра +${Math.min(3+d.streak,10)}`:'Заходите каждый день — до 10 люменов в день';
  document.getElementById('app').innerHTML=`
  <button id="flip" aria-label="Перевернуть карту Люмо" aria-pressed="false">
@@ -342,15 +375,15 @@ function buySheet(more=false){const list=more?[...PACKS,...EXTRA].sort((a,b)=>a[
   b.onclick=()=>{const n=+cu.value||0;if(n>=50&&n*1.7<=10000)pay(n,b)};
   cu.onkeydown=e=>{if(e.key==='Enter')b.click()}}}
 function pay(n,el){if(busy)return;busy=true;el&&el.classList.add('busy');post({t:'buy',qty:n});setTimeout(close,250)}
-const PLANS=[[12,2490,'Год','−58%'],[6,1490,'Полгода','−38%'],[1,199,'Месяц','']];
-function premSheet(sel=12){open(`<div class="sh"><button class="x" title="Закрыть">${I.x}</button></div>
+const PLANS=[[12,2490,'Год',''],[6,1490,'Полгода',''],[1,199,'Месяц','']];
+function premSheet(sel=12,gift=false){open(`<div class="sh"><button class="x" title="Закрыть">${I.x}</button></div>
  <div class="mini"><div class="glow" style="background:radial-gradient(circle,rgba(164,139,255,.45),transparent 62%)"></div><svg class="star" viewBox="0 0 24 24"><path fill="url(#sg)" d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z"/></svg></div>
- <h2>${D&&D.premium?'Продлить Lumo Premium':'Lumo Premium'}</h2><div class="sub">Выберите срок подписки</div>
+ <h2>${gift?'Подарить Premium':D&&D.premium?'Продлить Lumo Premium':'Lumo Premium'}</h2><div class="sub">Выберите срок подписки</div>
  <div class="card" style="margin-top:0">${PLANS.map(([m,p,t,b])=>`<div class="plan ${m==sel?'on':''}" data-m="${m}"><div class="rb"></div><div class="t"><b>${t}</b>${b?`<span class="bd">${b}</span>`:''}${m>1?`<span class="pm">${rub(p/m)}/мес</span>`:''}</div><div class="pr">${rub(p)}</div></div>`).join('')}</div>
- <button class="btn pri wide" id="pp">Оплатить ${rub(PLANS.find(x=>x[0]==sel)[1])}</button>
+ <button class="btn pri wide" id="pp">${gift?"Выбрать получателя · ":"Оплатить "}${rub(PLANS.find(x=>x[0]==sel)[1])}</button>
  <div class="note">${I.shield}<div>Оплата картой через ЮMoney прямо в Lumo. Premium включается автоматически сразу после оплаты.</div></div>`);
- sheet.querySelectorAll('.plan').forEach(p=>p.onclick=()=>premSheet(+p.dataset.m));
- document.getElementById('pp').onclick=()=>{if(busy)return;busy=true;post({t:'prem',m:sel});setTimeout(close,250)}}
+ sheet.querySelectorAll('.plan').forEach(p=>p.onclick=()=>premSheet(+p.dataset.m,gift));
+ document.getElementById('pp').onclick=()=>{if(busy)return;busy=true;post({t:gift?'giftPrem':'prem',m:sel});setTimeout(close,250)}}
 window.lumo={render(d){D=d;draw()},error(e){document.getElementById('app').innerHTML='<div class="err">'+esc(e)+'</div>'},idle(){busy=false},
  askAmount(name){open(`<div class="sh"><button class="x" title="Закрыть">${I.x}</button><div class="sb"><span>Баланс</span><b>${gem()}${fmt(D?D.balance:0)}</b></div></div>
  <div class="mini"><div class="glow"></div>${gem('big')}</div><h2>Отправить люмены</h2><div class="sub">для ${esc(name)}</div>

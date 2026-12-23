@@ -64,12 +64,12 @@ public static class Fmt
 
 public record Profile(
     string Id, string Username, string Name, string Bio, string? AvatarUrl, int Color, DateTimeOffset? LastSeen, bool ShowSeen,
-    bool Banned, bool Verified, string LastName, string? Birthday, bool Premium, bool IsBot, string? EmojiStatus, JsonObject Privacy)
+    bool Banned, bool Verified, string LastName, string? Birthday, bool Premium, bool IsBot, string? EmojiStatus, JsonObject Privacy, int? ProfileBg=null, string? Pattern=null, string? ChannelId=null, string? ChannelTitle=null, JsonObject? MusicInfo=null)
 {
     public static Profile From(JsonObject j) => new(
         j.Str("id") ?? "", j.Str("username") ?? "", j.Str("name") ?? "", j.Str("bio") ?? "", j.Str("avatar_url"), j.Int("color") ?? 0,
         j.Date("last_seen"), !j.Has("show_seen") || j.Bool("show_seen"), j.Bool("banned"), j.Bool("verified"), j.Str("last_name") ?? "",
-        j.Str("birthday"), j.Bool("premium"), j.Bool("is_bot"), j.Str("emoji_status"), j.Get("privacy") as JsonObject ?? new JsonObject());
+        j.Str("birthday"), j.Bool("premium"), j.Bool("is_bot"), j.Str("emoji_status"), j.Get("privacy") as JsonObject ?? new JsonObject(), j.Int("profile_bg"),j.Str("profile_pattern"),j.Str("channel_id"),j.Str("channel_title"),j.Obj("profile_music"));
 
     public string FirstName => LastName.Length > 0 && Name.EndsWith(" " + LastName) ? Name[..^(LastName.Length + 1)] : Name;
 }
@@ -174,11 +174,11 @@ public record SearchResult(string Id, string Kind, string Name, string? Username
 }
 
 public record StoryItem(int Id, string UserId, string Name, string? AvatarUrl, int Color, string Kind, string MediaUrl, string Caption,
-    DateTimeOffset CreatedAt, bool Seen, int Views, string? Thumb, JsonObject? Repost=null)
+    DateTimeOffset CreatedAt, bool Seen, int Views, string? Thumb, JsonObject? Repost=null, bool Liked=false, bool NoShot=false)
 {
     public static StoryItem From(JsonObject j) => new(j.Int("id") ?? 0, j.Str("user_id") ?? "", j.Str("name") ?? "", j.Str("avatar_url"), j.Int("color") ?? 0,
         j.Str("kind") ?? "image", j.Str("media_url") ?? "", j.Str("caption") ?? "", j.Date("created_at") ?? DateTimeOffset.UtcNow, j.Bool("seen"), j.Int("views") ?? 0,
-        j.Obj("meta").Str("thumb"), j.Obj("meta")["repost"] as JsonObject);
+        j.Obj("meta").Str("thumb"), j.Obj("meta")["repost"] as JsonObject, j.Bool("liked"), j.Obj("meta").Bool("noshot"));
 }
 
 public record StoryGroup(string UserId, string Name, string? AvatarUrl, int Color, List<StoryItem> Items, bool Unseen, DateTimeOffset Last);

@@ -62,7 +62,7 @@ public sealed class QrWeb : Grid, IFillPage
                     ["logo"] = File.Exists(logoPath) ? "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(logoPath)) : null,
                     ["qr"] = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg)),
                     ["style"] = peer == null ? Prefs.Get("qr_style") : null,
-                    ["peer"] = peer != null, ["tone"] = Math.Abs((peer?.DisplayColor ?? 0) % 8),
+                    ["peer"] = peer != null, ["tone"] = 18 + Math.Abs((peer?.DisplayColor ?? 0) % 12),
                 };
                 await cw.ExecuteScriptAsync("render(" + j.ToJsonString() + ")");
                 if (Environment.GetEnvironmentVariable("LUMO_DEMO") == "1")
@@ -115,9 +115,15 @@ body{display:flex;gap:28px;padding:6px 28px 28px;align-items:flex-start;flex-wra
 .hint{font-size:12px;color:#8d90b8;line-height:1.45}
 .logo img{filter:grayscale(1) contrast(2.4);mix-blend-mode:screen}
 body.peer{display:block;padding:0}.peer .stage{min-height:450px}.peer .side{margin-top:12px}.peer .box,.peer .hint{display:none}
+body,body.peer{display:block;padding:0;max-width:640px;margin:auto}.stage,.peer .stage{height:clamp(366px,69vh,650px);min-height:0;border-radius:28px;background:#10131a}.blob,.nm,.av,.lk,.drop.in,.hint{display:none!important}
+#pattern{position:absolute;inset:-30px;display:grid;grid-template-columns:repeat(6,1fr);place-items:center;font-size:24px;opacity:.24;pointer-events:none}
+.card{display:flex;flex-direction:column;align-items:center;width:min(74%,53vh,360px);padding:9% 0 6%;border-radius:14% / 12%;box-shadow:0 12px 44px #0002}
+.qr{order:-1;width:80%;height:auto;aspect-ratio:1;margin:0}.qr img{display:block}.un{max-width:94%;font-size:clamp(13px,3.8vh,25px);overflow-wrap:anywhere;font-weight:800;text-transform:uppercase;margin-top:12px}.logo{width:16%;height:16%;margin:-8%;border-radius:32%}
+.side,.peer .side{margin:12px auto;width:100%;display:flex;flex-direction:column;gap:9px}.box{padding:12px 16px;border-radius:20px}.sw,.em{display:grid;grid-template-columns:repeat(auto-fit,minmax(31px,1fr));gap:7px}.sw button,.em button{width:30px;height:30px;font-size:20px}.copy{order:-1;width:100%;font-size:15px;font-weight:600}.peer .stage{height:calc(100vh - 70px)}.peer .card{padding:7% 0}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <div class="stage" id="stage"><div class="bgl" id="bgA"></div><div class="bgl" id="bgB" style="opacity:0"></div><div class="blob"></div><div class="blob b2"></div>
-<div class="card"><div class="av" id="av"></div><div class="nm" id="nm"></div><div class="un" id="un"></div>
+<div id="pattern"></div><div class="card"><div class="av" id="av"></div><div class="nm" id="nm"></div><div class="un" id="un"></div>
 <div class="qr"><img id="qr" alt=""><div class="logo">L</div></div><div class="lk" id="lk"></div>
 <div class="drop" id="drop" style="display:none"></div></div></div>
 <div class="side">
@@ -127,16 +133,21 @@ body.peer{display:block;padding:0}.peer .stage{min-height:450px}.peer .side{marg
 <div class="hint">Покажите код собеседнику — он отсканирует его камерой в Lumo на телефоне и сразу откроет ваш профиль.</div>
 </div>
 <script>
-const BG=[['#6C5CE7','#A66CFF'],['#0FB9B1','#2D98DA'],['#FF6B9D','#FF9A5A'],['#20BF6B','#0FB9B1'],['#1E1F3B','#3B3F7A'],['#F7B731','#FA8231'],['#EB3B5A','#8854D0'],['#45AAF2','#A5B1FF']];
-const EM=['','❤️','🔥','⭐','😎','🎉','🚀','🌈','💎','🌸','👾','🎧','🐱','🍀','⚡','🦄','🎁','👑'];
+const BG=["#26282a", "#35434b", "#545e73", "#70778a", "#868993", "#999ba3", "#a43d60", "#c13e64", "#bc424a", "#c75441", "#b65a41", "#ae673a", "#a25a30", "#ac5035", "#a96d20", "#a18024", "#89812e", "#6d8134", "#5d873b", "#4c8c42", "#358754", "#368879", "#317888", "#34678c", "#435b88", "#505781", "#635687", "#79578a", "#8e5985", "#975073"].map(c=>[c,c+"cb"]);
+const EM=["🎄", "🍬", "☕️", "🎁", "⛄️", "🧸", "🎅", "🦌", "🔔", "🧦", "⭐️", "🕯️", "", "😘", "❤️", "🔥", "😎", "😲", "❄️", "🌸", "🎉", "🚀", "🏆", "👻", "💎", "🥰", "🤭", "✨", "🥳", "💜", "🌟", "😂", "🤩", "😍", "🫶", "🎵", "🌈", "👑", "🍀", "⚡️", "🦋", "🪐", "🌙", "🌷", "🐾", "🎈"];
 let st={bg:0,emoji:''},cur='A';
 const post=s=>{try{window.chrome.webview.postMessage(s)}catch(e){}};
 function setBg(i,instant){const g=BG[i]||BG[0];const nx=cur==='A'?'B':'A';const el=document.getElementById('bg'+nx),old=document.getElementById('bg'+cur);
  document.querySelector('.logo').style.background=`linear-gradient(140deg,${g[0]},${g[1]})`;
- el.style.background=`linear-gradient(140deg,${g[0]},${g[1]})`;if(instant){el.style.transition='none';old.style.transition='none'}el.style.opacity=1;old.style.opacity=0;
+ document.getElementById('un').style.color=g[0];
+ el.style.background=`radial-gradient(circle at 50% 30%,#ffffff36,transparent 58%),linear-gradient(150deg,${g[0]},${g[1]})`;
+ if(!instant&&!matchMedia('(prefers-reduced-motion: reduce)').matches)el.animate([{clipPath:'circle(0% at 50% 100%)'},{clipPath:'circle(150% at 50% 100%)'}],{duration:480,easing:'ease-out'});if(instant){el.style.transition='none';old.style.transition='none'}el.style.opacity=1;old.style.opacity=0;
  setTimeout(()=>{el.style.transition='';old.style.transition=''},30);cur=nx;
  document.querySelectorAll('#sw button').forEach((b,k)=>b.classList.toggle('on',k===i))}
-function setEmoji(e){const d=document.getElementById('drop');if(!e){d.style.display='none';d.classList.remove('in')}else{d.textContent=e;d.style.display='flex';d.classList.remove('in');void d.offsetWidth;d.classList.add('in')}
+function setEmoji(e){
+ const pattern=document.getElementById('pattern');pattern.replaceChildren();
+ if(e)for(let i=0;i<60;i++){let x=document.createElement('span');x.textContent=e;x.style.transform=`translate(${Math.floor(i/6)%2?25:0}px) rotate(${(i%5-2)*9}deg)`;pattern.append(x)}
+const d=document.getElementById('drop');if(!e){d.style.display='none';d.classList.remove('in')}else{d.textContent=e;d.style.display='flex';d.classList.remove('in');void d.offsetWidth;d.classList.add('in')}
  document.querySelectorAll('#em button').forEach(b=>b.classList.toggle('on',b.dataset.e===e))}
 function save(){post('pref:'+JSON.stringify(st))}
 document.getElementById('sw').innerHTML=BG.map((g,i)=>`<button style="background:linear-gradient(140deg,${g[0]},${g[1]})" data-i="${i}"></button>`).join('');

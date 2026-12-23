@@ -473,6 +473,18 @@ public static class Dialogs
             if (p != null)
             {
                 av.Set(p.Name, p.AvatarUrl, p.Color, Store.Online.Contains(p.Id));
+                if(person){
+                    if(p.ProfileBg!=null || p.Pattern!=null){
+                        sky.Children.Insert(Math.Max(0,sky.Children.Count-2),SettingsPage.BackgroundFor(p));
+                        name.Foreground=T.White;stat.Foreground=T.White;
+                    }
+                    SettingsPage.AddMusic(details,p);
+                    _=SettingsPage.AddLinks(details,p);
+                    if(p.ChannelId is string cid && Store.Chat(cid) is {} channel){
+                        var go=T.Primary(p.ChannelTitle??channel.DisplayName,()=>{Sheet.CloseTop();w.Shell?.Open(cid);});
+                        details.Children.Add(go);
+                    }
+                }
                 photoUrl = p.AvatarUrl ?? photoUrl;
                 if (p.Premium && string.IsNullOrEmpty(p.EmojiStatus)) nameRow.Children.Add(T.Txt("★",18,T.A2));
                 if (!string.IsNullOrEmpty(p.EmojiStatus) && p.Premium) nameRow.Children.Add(new StatusEmoji(p.EmojiStatus, 24));
@@ -779,6 +791,23 @@ public static class Dialogs
             finally{publish.IsEnabled=true;stage.IsHitTestVisible=true;tools.IsHitTestVisible=true;}
         };
         await Show(sheet);
+    }
+
+    internal static async Task ShareStory(MainWindow w, StoryItem story)
+    {
+        if (story.NoShot) return;
+        var list = ChatPicker(Store.Chats.Where(c=>c.CanPost && !c.PeerBot), Array.Empty<string>(), 260);
+        var comment = new TextBox { PlaceholderText="Комментарий", MaxLength=1000, CornerRadius=new CornerRadius(16) };
+        var panel = new StackPanel { Spacing=12, Children={ list, comment } };
+        if (await Show(Make(w,"Переслать историю",panel,"Отправить","Отмена")) != ContentDialogResult.Primary) return;
+        var ids = Picked(list);
+        if (ids.Count==0) { Store.Say("Выберите получателя"); return; }
+        var fresh=await StoryViewer.Available(story.Id);
+        if (fresh==null || fresh.NoShot) { Store.Say("История недоступна для пересылки"); return; }
+        int count=0;
+        foreach(var id in ids)
+            if (Store.Chat(id)?.CanPost==true && await Store.Send(id,"text",string.IsNullOrWhiteSpace(comment.Text)?"История":comment.Text.Trim(),meta:StoryViewer.Reference(fresh,"share"))) count++;
+        Store.Say($"Отправлено: {count} из {ids.Count}");
     }
 
     public static async Task Forward(MainWindow w, List<Message> msgs)

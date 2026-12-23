@@ -13,7 +13,7 @@ public interface IFillPage { }
 /// Настройки для ПК: слева — карточка профиля и разделы с цветными иконками (как в мобильной версии),
 /// справа — содержимое выбранного раздела.
 /// </summary>
-public sealed class SettingsPage : Grid
+public sealed partial class SettingsPage : Grid
 {
     readonly MainWindow win;
     readonly ShellView shell;
@@ -51,12 +51,13 @@ public sealed class SettingsPage : Grid
         var topBar = new Grid { Margin = new Thickness(0, 0, 0, 4) };
         var back = new Button { Background = T.Transparent, BorderThickness = new Thickness(0), Padding = new Thickness(8, 6, 12, 6), CornerRadius = new CornerRadius(12) };
         var bsp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        bsp.Children.Add(T.Icon("\uE72B", 14, T.A2)); bsp.Children.Add(T.Txt("Чаты", 14, T.A2, bold: true));
+        bsp.Children.Add(T.Icon("\uE72B", 14, T.A2)); bsp.Children.Add(T.Txt(Tr("Чаты"), 14, T.A2, bold: true));
         back.Content = bsp; back.Click += (_, _) => shell.CloseSettings();
         ToolTipService.SetToolTip(back, "Вернуться к чатам (Esc)");
         topBar.Children.Add(back);
-        var ttl = T.Txt("Настройки", 16, bold: true); ttl.HorizontalAlignment = HorizontalAlignment.Center; ttl.VerticalAlignment = VerticalAlignment.Center;
+        var ttl = T.Txt(Tr("Настройки"), 16, bold: true); ttl.HorizontalAlignment = HorizontalAlignment.Center; ttl.VerticalAlignment = VerticalAlignment.Center;
         topBar.Children.Add(ttl);
+        topBar.SizeChanged+=(_,e)=>ttl.Visibility=e.NewSize.Width<315?Visibility.Collapsed:Visibility.Visible;
         menu.Children.Add(topBar);
 
         var hero = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 6) };
@@ -75,9 +76,13 @@ public sealed class SettingsPage : Grid
         hero.Children.Add(identity);
         var heroBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
         heroBtns.Children.Add(Pill("\uE77B", "Профиль", () => Select("self")));
-        heroBtns.Children.Add(Pill("\uE70F", "Изменить", () => Select("profile")));
+        var edit=Pill("\uE70F",Tr("Изменить"),()=>Select("profile"));
+        edit.HorizontalAlignment=HorizontalAlignment.Right; topBar.Children.Add(edit);
         heroBtns.Children.Add(Pill("\uED14", "QR-код", () => Select("qr")));
-        hero.Children.Add(heroBtns);
+        heroBtns.Children.Add(Pill("\uE716",Tr("Аккаунты"),()=>Select("accounts")));
+        pages["accounts"]=("Аккаунты",AccountsPanel);
+        var fitButtons=new Viewbox {Stretch=Stretch.Uniform,MaxHeight=42,Child=heroBtns};
+        hero.Children.Add(fitButtons);
         menu.Children.Add(new Border { Background = T.Panel2, CornerRadius = new CornerRadius(24), Padding = new Thickness(12, 14, 12, 10), Child = hero });
         pages["owned"] = ("Мои подарки", () => Gifts.OwnedPanel(null,true));
         pages["self"] = ("Мой профиль", SelfPanel);
@@ -87,7 +92,8 @@ public sealed class SettingsPage : Grid
         void Tile(string key,string label, TextBlock value)
         {
             var content = new StackPanel { Spacing = 4 };
-            content.Children.Add(T.Txt(label,11,T.Muted,bold:true));
+            content.Children.Add(T.Icon(key=="wallet"?"\uE8C7":"\uE735",21,key=="wallet"?T.B(0xFF54C7A1):T.B(0xFFB185EA)));
+            content.Children.Add(T.Txt(Tr(label),12,T.Muted,bold:true));
             content.Children.Add(value);
             var btn = new Button { Content = content, CornerRadius = new CornerRadius(17), Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             T.Fill(btn,T.Panel2,T.Selected);
@@ -96,43 +102,47 @@ public sealed class SettingsPage : Grid
             tiles.ColumnDefinitions.Add(new ColumnDefinition());
             tiles.Children.Add(btn);
         }
-        Tile("wallet","КОШЕЛЁК",balance);
-        Tile("premium","ПОДПИСКА",premium);
+        Tile("wallet","Кошелёк",balance);
+        Tile("premium","Lumo Premium",premium);
         menu.Children.Add(tiles);
         var search = new TextBox { PlaceholderText = "Поиск настроек", CornerRadius = new CornerRadius(16) };
         menu.Children.Add(search);
 
-        var groups = new List<Item[]>
-        {
-            new Item[]
-            {
-                new("profile", "\uE77B", 0xFF7C5CFF, "Изменить профиль", "Имя, юзернейм, о себе", ProfilePanel),
-                new("qr", "\uED14", 0xFF22A6FF, "QR-код", "Ваш код и ссылка на профиль", () => Task.FromResult<UIElement>(new QrWeb())),
-                new("status", "\uE76E", 0xFFA35BFF, "Эмодзи-статус", "Значок рядом с вашим именем", null, async () => { await StatusPicker.Show(); RefreshHero(); }),
-                new("saved", "\uE734", 0xFF3A7BFF, "Избранное", "Заметки и сохранённые сообщения", null, OpenSaved),
-                new("calls", "\uE717", 0xFF2BD67B, "Недавние звонки", "Недавние и пропущенные", null, () => shell.ShowTab(1)),
-                new("devices", "\uE7F8", 0xFFFF9F1A, "Устройства", "Активные сеансы", Dialogs.DevicesPanel),
+        pages["profile"]=("Изменить профиль",ProfilePanel);
+        pages["qr"]=("QR-код",()=>Task.FromResult<UIElement>(new QrWeb()));
+        pages["gifts"]=("Подарки",()=>Task.FromResult<UIElement>(new GiftsWeb(null,()=>Select("wallet"))));
+        var groups = new List<Item[]> {
+            new Item[] {
+                new("look","\uE790",0xFF9276E5,"Оформление","",()=>Task.FromResult<UIElement>(new LookWeb())),
+                new("notify","\uEA8F",0xFFE48B95,"Уведомления и звуки","",()=>Task.FromResult(Dialogs.NotifyPanel())),
+                new("privacy","\uE72E",0xFF649DE6,"Конфиденциальность","",PrivacyPage.Make),
+                new("data","\uEDA2",0xFF61BEA2,"Данные и память","",DataPanel),
+                new("devices","\uE7F8",0xFFE9AD68,"Устройства","",Dialogs.DevicesPanel),
+                new("language","\uE774",0xFFA08BDE,"Язык","",LanguagePanel)
             },
-            new Item[]
-            {
-                new("look", "\uE790", 0xFF22A6FF, "Оформление", "Обои чата — как в мобильной версии", () => Task.FromResult<UIElement>(new LookWeb())),
-                new("notify", "\uEA8F", 0xFFFF5B5B, "Уведомления и звуки", "Сообщения, текст, панель задач", () => Task.FromResult(Dialogs.NotifyPanel())),
-                new("privacy", "\uE72E", 0xFF8E8EA8, "Конфиденциальность", "Время захода, звонки, блокировки", PrivacyPage.Make),
-                new("data", "\uE8B7", 0xFF4CC764, "Данные и память", "Кэш файлов на этом компьютере", DataPanel),
+            new Item[] {
+                new("saved","\uE734",0xFF729BE5,"Избранное","",null,OpenSaved),
+                new("owned","\uF133",0xFFB185EA,"Мои подарки","",()=>Gifts.OwnedPanel(null,true)),
+                new("streaks","\uE7C1",0xFFEE9D64,"Огоньки","",()=>ActivityPanel(false)),
+                new("capsules","\uE916",0xFF86B8C2,"Капсулы времени","",()=>ActivityPanel(true))
             },
-            new Item[]
-            {
-                new("gifts", "\uF133", 0xFF2BC4A8, "Подарки", "Коллекционные подарки за люмены", () => Task.FromResult<UIElement>(new GiftsWeb(null, () => Select("wallet")))),
-            },
-            new Item[]
-            {
-                new("about", "\uE946", 0xFF8E8EA8, "О Lumo", "Версия " + Updater.VersionText + ", обновления", AboutPanel),
-                new("logout", "\uF3B1", 0xFFFF3B5C, "Выйти из аккаунта", "", null, Logout),
-            },
+            new Item[] {
+                new("gifts","\uF133",0xFF2BC4A8,"Подарки","",pages["gifts"].Make),
+                new("calls","\uE717",0xFF2BD67B,"Недавние звонки","",null,()=>shell.ShowTab(1)),
+                new("about","\uE946",0xFF8E8EA8,"О Lumo","Версия "+Updater.VersionText,AboutPanel),
+                new("logout","\uF3B1",0xFFFF3B5C,"Выйти из аккаунта","",null,Logout)
+            }
         };
+        var hits=new StackPanel{Spacing=4};
+        menu.Children.Add(hits);
         foreach (var g in groups) menu.Children.Add(Group(g));
         search.TextChanged += (_,_) => {
             var q = search.Text.Trim();
+            hits.Children.Clear();
+            if(q.Length>0) foreach(var k in new[]{"self","profile","qr","premium","wallet"})
+                if((pages[k].Title+" "+Tr(pages[k].Title)).Contains(q,StringComparison.OrdinalIgnoreCase)){
+                    string key=k;hits.Children.Add(Pill("\uE721",Tr(pages[k].Title),()=>Select(key)));
+                }
             foreach (var (row, words) in searchable)
                 row.Visibility = words.Contains(q,StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
             tiles.Visibility = ("кошелёк кошелек люмены premium премиум подписка".Contains(q,StringComparison.OrdinalIgnoreCase)) ? Visibility.Visible : Visibility.Collapsed;
@@ -259,7 +269,7 @@ public sealed class SettingsPage : Grid
     FrameworkElement Pill(string glyph, string text, Action act)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        sp.Children.Add(T.Icon(glyph, 13, T.A2)); sp.Children.Add(T.Txt(text, 12.5, T.Text, bold: true));
+        sp.Children.Add(T.Icon(glyph, 13, T.A2)); sp.Children.Add(T.Txt(Tr(text), 12.5, T.Text, bold: true));
         var b = new Button { Content = sp, CornerRadius = new CornerRadius(14), Padding = new Thickness(12, 5, 12, 5), BorderThickness = new Thickness(0) };
         T.Fill(b, T.Panel2, T.B(0xFF24264A));
         b.Click += (_, _) => act();
@@ -280,7 +290,7 @@ public sealed class SettingsPage : Grid
             var ic = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8), Background = T.B(it.Color), Child = T.Icon(it.Glyph, 15, T.White) };
             g.Children.Add(ic);
             var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            tx.Children.Add(T.Txt(it.Title, 14, it.Key == "logout" ? T.Danger : T.Text, bold: true, lines: 1));
+            tx.Children.Add(T.Txt(Tr(it.Title), 15, it.Key == "logout" ? T.Danger : T.Text, bold: true, lines: 1));
             if (it.Sub.Length > 0) tx.Children.Add(T.Txt(it.Sub, 11.5, T.Muted, lines: 1));
             Grid.SetColumn(tx, 1); g.Children.Add(tx);
             if (it.Page != null) { var ch = T.Icon("", 11, T.Muted); ch.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(ch, 2); g.Children.Add(ch); }
@@ -288,7 +298,7 @@ public sealed class SettingsPage : Grid
             g.PointerExited += (_, _) => { if (current != it.Key) g.Background = T.Transparent; };
             g.Tapped += (_, _) => { if (it.Page != null) Select(it.Key); else it.Act?.Invoke(); };
             if (it.Page != null) { rows[it.Key] = g; pages[it.Key] = (it.Title, it.Page); }
-            searchable.Add((g,it.Title + " " + it.Sub));
+            searchable.Add((g,it.Title+" "+Tr(it.Title)+" "+it.Sub));
             box.Children.Add(g);
         }
         return box;
@@ -302,7 +312,7 @@ public sealed class SettingsPage : Grid
         if (current == key && detailOpen) return;
         current = key;
         foreach (var (k, r) in rows) r.Background = k == key ? T.Selected : T.Transparent;
-        pageTitle.Text = p.Title;
+        pageTitle.Text = Tr(p.Title);
         var wasOpen = detailOpen;
         body.Children.Clear();
         body.Children.Add(new ProgressRing { IsActive = true, Width = 28, Height = 28, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(32, 20, 0, 0) });
@@ -335,51 +345,37 @@ public sealed class SettingsPage : Grid
 
     // ---------- разделы ----------
 
-    Task<UIElement> SelfPanel()
-    {
-        var me = Store.Me!;
-        var sp = new StackPanel { Spacing = 12 };
-        var av = new AvatarView(100) { HorizontalAlignment = HorizontalAlignment.Center };
-        av.Set(me.Name,me.AvatarUrl,me.Color);
-        sp.Children.Add(av);
-        foreach (var line in new[] { me.Name + (me.Premium ? " ★" : ""), "@"+me.Username, me.Bio })
-        {
-            if (string.IsNullOrWhiteSpace(line)) continue;
-            var t = T.Txt(line, sp.Children.Count == 1 ? 21 : 15, T.Text, bold:sp.Children.Count==1);
-            t.TextAlignment = TextAlignment.Center; t.TextWrapping = TextWrapping.Wrap;
-            sp.Children.Add(t);
-        }
-        sp.Children.Add(T.Primary("Изменить профиль", () => Select("profile")));
-        sp.Children.Add(Pill("\uED14","Мой QR-код", () => Select("qr")));
-        sp.Children.Add(Pill("\uF133","Мои подарки", () => Select("owned")));
-        return Task.FromResult<UIElement>(sp);
-    }
-
     Task<UIElement> ProfilePanel()
     {
-        var me = Store.Me!;
-        var sp = new StackPanel { Spacing = 12 };
-        var photo = new AvatarView(94) { HorizontalAlignment = HorizontalAlignment.Center };
+        var me=Store.Me!;
+        var sp=new StackPanel { Spacing=12,MaxWidth=500 };
+        var photo=new AvatarView(108){HorizontalAlignment=HorizontalAlignment.Center};
         photo.Set(me.Name,me.AvatarUrl,me.Color);
         sp.Children.Add(photo);
-        sp.Children.Add(Pill("\uE722","Изменить фото", async () => {
-            if (await AvatarCrop.PickAndSet(win)) {
-                RefreshHero();
-                if (Store.Me is {} updated) photo.Set(updated.Name,updated.AvatarUrl,updated.Color);
+        var change=Pill("\uE722","Новое фото профиля",async()=>{
+            if(await AvatarCrop.PickAndSet(win) && Store.Me is {} updated){
+                RefreshHero();photo.Set(updated.Name,updated.AvatarUrl,updated.Color);
             }
-        }));
-        var first = new TextBox { Header = "Имя", Text = me.FirstName };
-        var last = new TextBox { Header = "Фамилия", Text = me.LastName };
-        var user = new TextBox { Header = "Юзернейм", Text = me.Username };
-        var bio = new TextBox { Header = "О себе", Text = me.Bio, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 90, MaxLength = 140 };
-        sp.Children.Add(first); sp.Children.Add(last); sp.Children.Add(user); sp.Children.Add(bio);
-        sp.Children.Add(T.Txt("Юзернейм — 5–32 символа: латиница, цифры и «_». По нему вас найдут в поиске.", 12, T.Muted));
-        var birthday = new TextBox { Header = "День рождения", PlaceholderText = "ДД.ММ.ГГГГ", MaxLength = 10 };
-        if (DateTime.TryParse(me.Birthday, out var date)) birthday.Text = date.ToString("dd.MM.yyyy");
-        var initial = birthday.Text;
-        sp.Children.Add(birthday);
+        });
+        change.HorizontalAlignment=HorizontalAlignment.Center; sp.Children.Add(change);
+        TextBox Field(string hint,string? value,int limit)=>new() { PlaceholderText=hint, Text=value??"", MaxLength=limit,
+            CornerRadius=new CornerRadius(14), Padding=new Thickness(14,12,14,12),FontSize=16, Background=T.Panel2 };
+        var first=Field("Имя",me.FirstName,64);
+        var last=Field("Фамилия",me.LastName,64);
+        var bio=Field("О себе",me.Bio,140);bio.AcceptsReturn=true;bio.TextWrapping=TextWrapping.Wrap;bio.MinHeight=68;
+        var user=Field("Имя пользователя",me.Username,32);user.Header="Имя пользователя";
+        var birthday=Field("ДД.ММ.ГГГГ","",10);birthday.Header="День рождения";
+        if(DateTime.TryParse(me.Birthday,out var date))birthday.Text=date.ToString("dd.MM.yyyy");
+        var initial=birthday.Text;
+        sp.Children.Add(new StackPanel {Spacing=2,Children={first,last}});
+        sp.Children.Add(T.Txt("Укажите имя и, если хотите, добавьте фотографию для вашего профиля.",13,T.Muted));
+        sp.Children.Add(bio);
+        sp.Children.Add(Pill("\uE72E","Кто видит описание и день рождения",()=>Select("privacy")));
+        sp.Children.Add(birthday);sp.Children.Add(user);
+        sp.Children.Add(T.Txt("5–32 символа. Латинские буквы, цифры и подчёркивание.",12,T.Muted));
+        var custom=Customize(me,sp);
         var save = T.Primary("Сохранить", () => { });
-        save.HorizontalAlignment = HorizontalAlignment.Left;
+        save.HorizontalAlignment = HorizontalAlignment.Stretch;
         save.Click += async (_, _) =>
         {
             save.IsEnabled = false;
@@ -390,8 +386,12 @@ public sealed class SettingsPage : Grid
                 }
                 value = d.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
             }
+            if(string.IsNullOrWhiteSpace(first.Text)){save.IsEnabled=true;Store.Say("Введите имя");return;}
             var err = await Store.SaveProfile(first.Text, last.Text, bio.Text, user.Text, birthday.Text != initial, value);
-            if (err == null) initial = birthday.Text;
+            if(err==null) {
+                initial=birthday.Text;
+                try { await custom(); } catch(Exception ex) { err="Основные данные сохранены. Проверьте оформление и канал. "+ex.Message; }
+            }
             Store.Say(err ?? "Сохранено");
             save.IsEnabled = true;
             RefreshHero();

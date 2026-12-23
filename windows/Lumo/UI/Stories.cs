@@ -154,8 +154,67 @@ public sealed class StoryViewer : Grid
         stage.Children.Add(sourceButton);return true;
     }
 
-    public StoryViewer(List<StoryGroup> groups, int start)
+    readonly MainWindow window;
+    readonly TextBox reply = new() { PlaceholderText="Ответить…", MaxLength=1000, CornerRadius=new CornerRadius(20), MinWidth=0, Background=T.B(0xAA20202A), Foreground=T.White, VerticalAlignment=VerticalAlignment.Center };
+    readonly StackPanel actions = new() { Orientation=Orientation.Horizontal, Spacing=3, HorizontalAlignment=HorizontalAlignment.Right };
+    bool closed, busy, paused;
+    DateTime pauseTime;
+    StoryItem Current => groups[gi].Items[ii];
+    internal static System.Text.Json.Nodes.JsonObject Reference(StoryItem s,string mode) =>
+        J.O(("story",J.O(("id",s.Id),("kind",s.Kind),("owner",s.UserId),("mode",mode))));
+    internal static async Task<StoryItem?> Available(int id) =>
+        (await Api.Rpc("lm_stories_feed")).Objects().Where(j=>j.Int("id")==id).Select(StoryItem.From).FirstOrDefault();
+
+    void Pause(bool pause)
     {
+        if (closed || paused==pause) return;
+        paused=pause;
+        if(pause) { pauseTime=DateTime.UtcNow; timer.Stop(); player?.MediaPlayer?.Pause(); }
+        else { started+=DateTime.UtcNow-pauseTime; timer.Start(); player?.MediaPlayer?.Play(); }
+    }
+
+    async Task Perform(Func<StoryItem,Task> run)
+    {
+        if(busy || closed) return;
+        busy=true; Pause(true); reply.IsEnabled=false;
+        try { await run(Current); }
+        catch(Exception ex) { App.Log("story: "+ex); Store.Say("Не удалось выполнить действие. Повторите попытку"); }
+        finally { busy=false; reply.IsEnabled=true; Pause(false); }
+    }
+
+    async Task Respond(StoryItem s)
+    {
+        var text=reply.Text.Trim();
+        if(text.Length==0 || s.UserId==Store.MyId) return;
+        var fresh=await Available(s.Id);
+        if(fresh==null) { Store.Say("История больше недоступна"); return; }
+        var chat=await Store.OpenDm(fresh.UserId);
+        if(chat!=null && await Store.Send(chat,"text",text,meta:Reference(fresh,"reply"))) {
+            reply.Text=""; Store.Say("Ответ отправлен");
+        }
+    }
+
+    void Actions()
+    {
+        actions.Children.Clear();
+        var mine=Current.UserId==Store.MyId;
+        reply.Visibility=mine?Visibility.Collapsed:Visibility.Visible;
+        if(!mine) actions.Children.Add(T.IconButton("\uE724","Отправить ответ",async()=>await Perform(Respond),38,17,T.White));
+        if(!Current.NoShot) actions.Children.Add(T.IconButton("\uE72D","Переслать",async()=>await Perform(s=>Dialogs.ShareStory(window,s)),38,18,T.White));
+        if(!mine) {
+            var heart=T.IconButton(Current.Liked?"\uEB52":"\uEB51",Current.Liked?"Убрать лайк":"Нравится",async()=>await Perform(async s=>{
+                var result=await Api.Rpc("lm_story_react",J.O(("p_id",s.Id),("p_emoji","❤️")));
+                var liked=result?.GetValue<bool>() ?? !s.Liked;
+                groups[gi].Items[ii]=s with { Liked=liked };
+                Actions();
+            }),38,20,Current.Liked?T.B(0xFFFF3B5C):T.White);
+            actions.Children.Add(heart);
+        }
+    }
+
+    public StoryViewer(MainWindow window,List<StoryGroup> groups, int start, int? initial=null)
+    {
+        this.window=window;
         this.groups = groups; gi = start;
         Background = T.B(0xF2050610);
         stage.Children.Add(media);
@@ -171,7 +230,7 @@ public sealed class StoryViewer : Grid
         head.Children.Add(hs);
         stage.Children.Add(head);
         head.Tapped+=(_,e)=>{e.Handled=true;Close();Person?.Invoke(groups[gi].UserId);};
-        caption.Margin = new Thickness(16, 0, 16, 20); caption.VerticalAlignment = VerticalAlignment.Bottom; caption.TextAlignment = TextAlignment.Center;
+        caption.Margin = new Thickness(16, 0, 16, 78); caption.VerticalAlignment = VerticalAlignment.Bottom; caption.TextAlignment = TextAlignment.Center;
         stage.Children.Add(caption);
         // края — назад / вперёд
         var nav = new Grid();
@@ -182,7 +241,17 @@ public sealed class StoryViewer : Grid
         Grid.SetColumn(r, 1); nav.Children.Add(l); nav.Children.Add(r);
         nav.Margin = new Thickness(0, 70, 0, 0);
         stage.Children.Add(nav);
-        Children.Add(stage);
+        var bottom=new Grid { Background=T.B(0xA0101018), CornerRadius=new CornerRadius(26), Padding=new Thickness(5), Margin=new Thickness(10,0,10,12), VerticalAlignment=VerticalAlignment.Bottom };
+        bottom.ColumnDefinitions.Add(new ColumnDefinition());
+        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
+        bottom.Children.Add(reply); Grid.SetColumn(actions,1); bottom.Children.Add(actions);
+        reply.GotFocus+=(_,_)=>Pause(true);
+        reply.LostFocus+=(_,_)=>{ if(!busy) Pause(false); };
+        reply.KeyDown+=async (_,e)=>{ if(e.Key==Windows.System.VirtualKey.Enter){e.Handled=true;await Perform(Respond);} };
+        stage.Children.Add(bottom);
+        var fit=new Viewbox { Stretch=Stretch.Uniform, MaxHeight=746, MaxWidth=420, Child=stage, Margin=new Thickness(6) };
+        Children.Add(fit);
+        media.ChildrenTransitions = new Microsoft.UI.Xaml.Media.Animation.TransitionCollection { new Microsoft.UI.Xaml.Media.Animation.EntranceThemeTransition { FromHorizontalOffset=12, FromVerticalOffset=0 } };
         var close = T.IconButton("\uE711", "Закрыть (Esc)", Close, 44, 16, T.White);
         close.HorizontalAlignment = HorizontalAlignment.Right; close.VerticalAlignment = VerticalAlignment.Top; close.Margin = new Thickness(16);
         Children.Add(close);
@@ -193,7 +262,9 @@ public sealed class StoryViewer : Grid
         timer.Tick += (_, _) => Tick();
         // первая непросмотренная в группе
         var g0 = groups[gi]; ii = Math.Max(0, g0.Items.FindIndex(x => !x.Seen));
+        if(initial.HasValue) ii=Math.Max(0,g0.Items.FindIndex(s=>s.Id==initial.Value));
         Loaded += (_, _) => Show();
+        Unloaded += (_,_)=>{ closed=true;timer.Stop();StopPlayer(); };
     }
 
     void Show()
@@ -203,6 +274,7 @@ public sealed class StoryViewer : Grid
         av.Set(g.Name, g.AvatarUrl, g.Color);
         name.Text = g.UserId == Store.MyId ? "Моя история" : g.Name;
         when.Text = Fmt.ListTime(s.CreatedAt) + (g.UserId == Store.MyId ? " · просмотров: " + s.Views : "");
+        paused=false; reply.Text=""; Actions();
         caption.Text = s.Caption;
         caption.Visibility = s.Caption.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         bars.Children.Clear();
@@ -226,6 +298,7 @@ public sealed class StoryViewer : Grid
 
     void Tick()
     {
+        if(closed || busy || paused)return;
         var g = groups[gi];
         if (player?.MediaPlayer?.PlaybackSession is { } ps && ps.NaturalDuration.TotalSeconds > 0) duration = ps.NaturalDuration.TotalSeconds;
         var p = Math.Min(1, (DateTime.UtcNow - started).TotalSeconds / duration);
@@ -235,6 +308,7 @@ public sealed class StoryViewer : Grid
 
     void Next()
     {
+        if(closed || busy || paused)return;
         var g = groups[gi];
         if (ii + 1 < g.Items.Count) { ii++; Show(); return; }
         if (gi + 1 < groups.Count) { gi++; ii = Math.Max(0, groups[gi].Items.FindIndex(x => !x.Seen)); Show(); return; }
@@ -243,6 +317,7 @@ public sealed class StoryViewer : Grid
 
     void Prev()
     {
+        if(closed || busy || paused)return;
         if (ii > 0) { ii--; Show(); return; }
         if (gi > 0) { gi--; ii = 0; Show(); return; }
         started = DateTime.UtcNow;
@@ -257,6 +332,7 @@ public sealed class StoryViewer : Grid
 
     void Close()
     {
+        if(closed || busy)return; closed=true;
         timer.Stop(); StopPlayer();
         Closed?.Invoke();
         _ = Store.LoadStories();

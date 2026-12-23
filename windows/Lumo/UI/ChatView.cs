@@ -286,6 +286,7 @@ public sealed class ChatView : Grid
         if (Store.OpenChatId == ChatId) Store.UserTyping(ChatId, "stop");
     }
 
+    internal void OpenStory(int id) => win.Shell?.OpenStory(id);
     public async Task Load()
     {
         if (Store.Msgs(ChatId).Count > 0) Render();
@@ -296,7 +297,8 @@ public sealed class ChatView : Grid
         if (Store.WindowActive)
         {
             Store.MarkRead(ChatId);
-            input.Focus(FocusState.Programmatic);
+            if (composer.Visibility == Visibility.Visible && input.IsLoaded && input.IsEnabled)
+                try { input.Focus(FocusState.Programmatic); } catch (Exception ex) { App.Log("composer focus: "+ex); }
         }
     }
 
@@ -352,7 +354,7 @@ public sealed class ChatView : Grid
 
     void Render()
     {
-        var raw = Store.Msgs(ChatId);
+        var raw = Store.Msgs(ChatId).DistinctBy(m => m.Id).ToList();
         Albums.Clear();
         var list = new List<Message>(raw.Count);
         for (int k = 0; k < raw.Count;)
@@ -394,7 +396,16 @@ public sealed class ChatView : Grid
             var sig = BubbleView.Signature(m) + "|" + showName + tail + "|a" + (Albums.TryGetValue(m.Id, out var al) ? string.Join(",", al.Select(x => x.Id.ToString() + x.Pending)) : "");
             BubbleView b;
             if (bubbles.TryGetValue(m.Id, out var old) && old.Sig == sig) b = old;
-            else b = new BubbleView(m, this, showName, tail);
+            else {
+                try { b = new BubbleView(m, this, showName, tail); }
+                catch (Exception ex) {
+                    App.Log($"message {m.Id} ({m.Kind}): {ex}");
+                    var fallback = T.Txt(string.IsNullOrWhiteSpace(m.Body) || m.Deleted ? m.Preview : m.Body, 14, T.Text);
+                    children.Add(new Border { Background=T.Bubble, Padding=new Thickness(12), Margin=new Thickness(16,3,16,3),
+                        CornerRadius=new CornerRadius(14), Child=fallback, MaxWidth=520, HorizontalAlignment=m.SenderId==Store.MyId ? HorizontalAlignment.Right : HorizontalAlignment.Left });
+                    prev=m; continue;
+                }
+            }
             keep[m.Id] = b;
             children.Add(b);
             prev = m;
@@ -408,7 +419,7 @@ public sealed class ChatView : Grid
             var child = children[i];
             if (i < msgs.Children.Count && ReferenceEquals(msgs.Children[i], child)) continue;
             for (int j = i + 1; j < msgs.Children.Count; j++) if (ReferenceEquals(msgs.Children[j], child)) { msgs.Children.RemoveAt(j); break; }
-            msgs.Children.Insert(i, child);
+            if (i == msgs.Children.Count) msgs.Children.Add(child); else msgs.Children.Insert(i, child);
         }
         if (firstLoad && list.Count > 0)
         {

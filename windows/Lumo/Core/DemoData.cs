@@ -25,7 +25,7 @@ public static class DemoData
         {
             Chat("c1", "private", "Анна Смирнова", 5, "u1", "Тогда до вечера!", 2, 2, true, true),
             Chat("c2", "group", "Волшебный мир", 1, null, "Репетиция в 18:00", 5, 15, members: 24),
-            Chat("c3", "channel", "Новости Lumo", 3, null, "Вышло приложение для Windows", 0, 60, members: 1280),
+            Chat("c3", "channel", "Новости Lumo", 3, null, "Вышло приложение для Windows", 0, 60, members: 1280) with {Role="member",IsPublic=true,Username="lumo_news"},
             Chat("c4", "private", "Избранное", 2, "me", "Список покупок", 0, 300),
         };
         var a = new List<Message>

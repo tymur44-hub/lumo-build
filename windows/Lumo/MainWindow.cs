@@ -377,6 +377,8 @@ public sealed class MainWindow : Window
         if (Store.Chats.Count > 2) OpenChat(Store.Chats[2].Id);
         await Task.Delay(2000);
         await Capture(Path.Combine(dir, "6-bot.png"));
+        if (shell?.DemoChatVisible("c3")!=true) throw new InvalidOperationException("Public read-only channel did not render");
+        App.Log("READ-ONLY-CHANNEL-OK");
         if (Store.Chats.Count > 1) _ = Dialogs.Games(this, Store.Chats[1].Id);
         await Task.Delay(1500);
         await Capture(Path.Combine(dir, "7-games.png"));

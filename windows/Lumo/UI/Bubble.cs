@@ -148,9 +148,9 @@ public sealed class BubbleView : Grid
         {
             // Reserve the entire receipt as one unbreakable object on the final line.
             // Fixed check width covers both sent and read states.
-            foot.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-            var slot = new Border { Width = Math.Ceiling(foot.DesiredSize.Width) + 7, Height = 12 };
-            paragraph.Inlines.Add(new InlineUIContainer { Child = slot });
+            // Keep the receipt on a non-breaking run without parenting a UIElement inside rich text.
+            int spaces = 4 + (mine ? 2 : 0) + (m.EditedAt != null ? 2 : 0) + (m.Enc ? 1 : 0);
+            paragraph.Inlines.Add(new Run { Text = " " + new string('\u00A0', spaces * 4) });
             var bodyGrid = new Grid();
             bodyGrid.Children.Add(rich);
             foot.VerticalAlignment = VerticalAlignment.Bottom;
@@ -251,8 +251,16 @@ public sealed class BubbleView : Grid
                 if (LocationCard.Make(m) is { } location) return location;
                 if (big) return T.Txt(m.Body ?? "", 44);
                 var text=m.Body??"";
-                if(m.Meta["story"] is System.Text.Json.Nodes.JsonObject story && story.Int("id")>0 && story.Str("mode")!="share")
-                    text=Regex.Replace(text,@"^↩[︎️]? Ответ на историю:\s*","История · ");
+                if(m.Meta["story"] is System.Text.Json.Nodes.JsonObject story && story.Int("id") is int sid && sid>0) {
+                    var quote = new StackPanel { Spacing=5 };
+                    var link = new Border { Padding=new Thickness(10,6,10,6), CornerRadius=new CornerRadius(10), Background=T.B(0x25000000),
+                        Child=T.Txt(story.Str("mode")=="share" ? "◉  Поделились историей  ›" : "↩  Ответ на историю  ›", 13, mine ? T.White : T.A2, bold:true) };
+                    link.Tapped+=(_,e)=>{ e.Handled=true; owner.OpenStory(sid); };
+                    quote.Children.Add(link);
+                    text=Regex.Replace(text,@"^↩[︎️]? Ответ на историю:\s*","");
+                    if(text.Length>0 && !(text=="История" && story.Str("mode")=="share"))quote.Children.Add(RichText(text,fg));
+                    return quote;
+                }
                 return RichText(text, fg);
             case "image":
             case "video":
