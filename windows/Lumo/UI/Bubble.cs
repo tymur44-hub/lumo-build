@@ -284,6 +284,7 @@ public sealed class BubbleView : Grid
             }
             case "video_note": return new RoundVideo(m, mine);
             case "voice": return new VoiceView(m, mine);
+            case "capsule": return Capsule.Card(m);
             case "game": return GameCard(m);
             case "dice": return ThrowCard(m);
             case "gift": return GiftCard(m, fg);
@@ -312,7 +313,7 @@ public sealed class BubbleView : Grid
                 t.FontStyle = Windows.UI.Text.FontStyle.Italic;
                 var sp = new StackPanel { Spacing = 2 };
                 sp.Children.Add(t);
-                if (m.Kind is "game" or "poll" or "capsule")
+                if (m.Kind == "poll")
                     sp.Children.Add(T.Txt("Откройте на телефоне — на компьютере появится в следующем обновлении", 11.5, mine ? T.OutMuted : T.Muted));
                 return sp;
             }
@@ -464,11 +465,21 @@ public sealed class BubbleView : Grid
         return rtb;
     }
 
+    static void Photo(Grid cell,BitmapImage? src)
+    {
+        var image=new Image{Stretch=Stretch.UniformToFill};
+        var ring=new ProgressRing{IsActive=src!=null,Width=30,Height=30};
+        cell.Children.Add(image);cell.Children.Add(ring);
+        image.ImageOpened+=(_,_)=>{ring.IsActive=false;ring.Visibility=Visibility.Collapsed;};
+        image.ImageFailed+=(_,_)=>{ring.IsActive=false;ring.Visibility=Visibility.Collapsed;cell.Children.Add(T.Icon("\uE91B",28,T.Muted));};
+        image.Source=src;
+    }
+
     FrameworkElement MediaFrame(Message m)
     {
         double w = m.Width ?? 0, h = m.Height ?? 0;
         double maxW = 360, maxH = 400;
-        if (w <= 0 || h <= 0) { w = 300; h = m.Kind == "video" ? 200 : 260; }
+        if (!double.IsFinite(w) || !double.IsFinite(h) || w <= 0 || h <= 0) { w = 300; h = m.Kind == "video" ? 200 : 260; }
         var k = Math.Min(maxW / w, maxH / h); if (k > 1) k = Math.Min(k, 1.0);
         w = Math.Max(120, w * k); h = Math.Max(90, h * k);
         var g = new Grid { Width = w, Height = h, CornerRadius = new CornerRadius(12), Background = T.B(0x33000000) };
@@ -477,14 +488,12 @@ public sealed class BubbleView : Grid
             BitmapImage? src = null;
             if (m.MediaUrl != null) src = T.Bitmap(m.MediaUrl, (int)(w * 2));
             else if (m.LocalPath != null) try { src = new BitmapImage(new Uri(m.LocalPath)); } catch { }
-            g.Children.Add(new Image { Source = src, Stretch = Stretch.UniformToFill });
+            Photo(g,src);
             g.Tapped += (_, e) => { e.Handled = true; owner.ShowImage(m); };
         }
         else
         {
             g.Children.Add(VideoPreview.Make(m, w));
-            var pl = new Border { Width = 54, Height = 54, CornerRadius = new CornerRadius(27), Background = T.B(0x99000000), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = T.Icon("\uE768", 22, T.White) };
-            g.Children.Add(pl);
             if (m.Duration > 0)
             {
                 var d = new Border { Background = T.B(0x99000000), CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 2, 6, 2), Margin = new Thickness(8), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = T.Txt(Fmt.Duration(m.Duration), 11.5, T.White) };
@@ -526,13 +535,12 @@ public sealed class BubbleView : Grid
                     BitmapImage? src = null;
                     if (m.MediaUrl != null) src = T.Bitmap(m.MediaUrl, (int)(cw * 2));
                     else if (m.LocalPath != null) try { src = new BitmapImage(new Uri(m.LocalPath)); } catch { }
-                    cell.Children.Add(new Image { Source = src, Stretch = Stretch.UniformToFill });
+                    Photo(cell,src);
                     cell.Tapped += (_, e) => { e.Handled = true; owner.ShowImage(m); };
                 }
                 else
                 {
                     cell.Children.Add(VideoPreview.Make(m, cw));
-                    cell.Children.Add(new Border { Width = 40, Height = 40, CornerRadius = new CornerRadius(20), Background = T.B(0x99000000), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = T.Icon("\uE768", 16, T.White) });
                     if (m.Duration > 0)
                         cell.Children.Add(new Border { Background = T.B(0x99000000), CornerRadius = new CornerRadius(7), Padding = new Thickness(5, 1, 5, 1), Margin = new Thickness(6), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = T.Txt(Fmt.Duration(m.Duration), 11, T.White) });
                     cell.Tapped += (_, e) => { e.Handled = true; owner.ShowVideo(m, false); };
@@ -757,51 +765,70 @@ public sealed class VoiceView : Grid
 /// <summary>Превью видео: картинка из meta.thumb, а если её нет — первый кадр самого видео (подгружается только начало)</summary>
 public static class VideoPreview
 {
-    static readonly Dictionary<string, BitmapImage> frames = new();
-    static int active;
-
     public static FrameworkElement Make(Message m, double w)
     {
-        var thumb = m.Meta.Str("thumb") ?? m.Meta.Str("poster");
-        if (thumb != null) return new Image { Source = T.Bitmap(thumb, (int)(w * 2)), Stretch = Stretch.UniformToFill };
-        var url = m.MediaUrl;
-        if (url == null) return new Grid();
-        var host = new Grid();
-        if (frames.TryGetValue(url, out var cached)) { host.Children.Add(new Image { Source = cached, Stretch = Stretch.UniformToFill }); return host; }
-        Windows.Media.Playback.MediaPlayer? mp = null;
-        host.Loaded += (_, _) =>
-        {
-            if (mp != null || active > 8) return;
-            active++;
-            try
-            {
-                mp = new Windows.Media.Playback.MediaPlayer { IsMuted = true, AutoPlay = false };
-                var el = new MediaPlayerElement { Stretch = Stretch.UniformToFill, AreTransportControlsEnabled = false, IsHitTestVisible = false };
-                el.SetMediaPlayer(mp);
-                host.Children.Add(el);
-                var done = false;
-                mp.PlaybackSession.PositionChanged += (s, _) =>
-                {
-                    if (done || s.Position.TotalMilliseconds < 80) return;
-                    done = true;
-                    host.DispatcherQueue.TryEnqueue(() => { try { mp?.Pause(); } catch { } });
-                };
-                mp.MediaOpened += (_, _) => host.DispatcherQueue.TryEnqueue(() => { try { mp?.Play(); } catch { } });
-                mp.Source = Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(url)!));
-            }
-            catch { }
+        var host=new Grid { IsHitTestVisible=false };
+        var thumb=m.Meta.Str("thumb")??m.Meta.Str("poster");
+        if(thumb!=null)host.Children.Add(new Image {Source=T.Bitmap(thumb,(int)(w*2)),Stretch=Stretch.UniformToFill});
+        var badge=new Border {Width=44,Height=44,CornerRadius=new CornerRadius(22),Background=T.B(0x99000000),
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Child=T.Icon("\uE768",19,T.White)};
+        host.Children.Add(badge);
+        if(m.MediaUrl==null || (thumb!=null && m.Duration>20))return host;
+        var ring=new ProgressRing{Width=34,Height=34,IsActive=false,Visibility=Visibility.Collapsed};
+        host.Children.Add(ring);
+        Windows.Media.Playback.MediaPlayer? player=null;
+        MediaPlayerElement? layer=null;
+        var wait=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(165)};
+        bool visible=false;
+        void Loading(bool on) {
+            ring.IsActive=on;ring.Visibility=on?Visibility.Visible:Visibility.Collapsed;
+            badge.Visibility=on?Visibility.Collapsed:Visibility.Visible;
+        }
+        void Release(){
+            wait.Stop();
+            var old=player;player=null;
+            if(layer!=null){host.Children.Remove(layer);layer=null;}
+            try{old?.Pause();old?.Dispose();}catch{}
+            Loading(false);
+        }
+        wait.Tick+=(_,_)=>{
+            wait.Stop();
+            if(!host.IsLoaded || !visible || player!=null)return;
+            try {
+                Loading(true);
+                var p=new Windows.Media.Playback.MediaPlayer {IsMuted=true,AutoPlay=false};
+                player=p;
+                layer=new MediaPlayerElement {Stretch=Stretch.UniformToFill,AreTransportControlsEnabled=false,IsHitTestVisible=false};
+                layer.SetMediaPlayer(p);host.Children.Insert(thumb==null?0:1,layer);
+                var dispatcher=host.DispatcherQueue;
+                p.MediaFailed+=(_,_)=>dispatcher.TryEnqueue(()=>{if(player==p)Release();});
+                p.MediaOpened+=(_,_)=>dispatcher.TryEnqueue(()=>{
+                    if(player!=p)return;
+                    try{
+                        Loading(false);
+                        double seconds=p.PlaybackSession.NaturalDuration.TotalSeconds;
+                        if(seconds>0 && seconds<=20){
+                            badge.Visibility=Visibility.Collapsed;p.IsLoopingEnabled=true;p.Play();
+                        } else {
+                            p.PlaybackSession.Position=TimeSpan.FromMilliseconds(90);
+                        }
+                    }catch{Release();}
+                });
+                p.Source=Windows.Media.Core.MediaSource.CreateFromUri(new Uri(Net.MediaUrl(m.MediaUrl)!));
+            }catch{Release();}
         };
-        host.Unloaded += (_, _) =>
-        {
-            if (mp == null) return;
-            active = Math.Max(0, active - 1);
-            try { mp.Dispose(); } catch { }
-            mp = null; host.Children.Clear();
+        host.EffectiveViewportChanged+=(_,e)=>{
+            var r=e.EffectiveViewport;
+            var height=Math.Min(host.ActualHeight,r.Bottom)-Math.Max(0,r.Y);
+            bool next=height>=Math.Max(1,host.ActualHeight*.4) && r.Right>0 && r.X<host.ActualWidth;
+            if(next==visible)return;
+            visible=next;
+            if(visible)wait.Start();else Release();
         };
+        host.Unloaded+=(_,_)=>{visible=false;Release();};
         return host;
     }
 }
-
 
 internal sealed class ReactionPanel : Panel
 {

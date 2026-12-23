@@ -210,6 +210,19 @@ public sealed partial class SettingsPage
             }catch(Exception e){Store.Say(e.Message);}
         }));
         sp.Children.Add(Pill("\uE74D","Убрать музыку",()=>{clear=true;track=null;music.Text="Без музыки";}));
+        sp.Children.Add(Pill("\uE72E","Изменить пароль",async()=>{
+            var first=new PasswordBox {PlaceholderText="Новый пароль"};
+            var second=new PasswordBox {PlaceholderText="Повторите пароль"};
+            var form=new StackPanel {Spacing=10,Children={first,second}};
+            var sheet=new Sheet{Title="Пароль",Content=form,PrimaryButtonText="Изменить пароль",CloseButtonText="Отмена"};
+            try {
+                if(await sheet.ShowAsync()!=ContentDialogResult.Primary || Store.MyId!=me.Id || Store.Demo)return;
+                if(first.Password.Length<6 || first.Password!=second.Password){Store.Say("Пароли должны совпадать и содержать не менее 6 символов");return;}
+                await Api.Raw("PUT","/auth/v1/user",body:J.O(("password",first.Password)));
+                Store.Say("Пароль изменён");
+            }catch{Store.Say("Не удалось изменить пароль");}
+            finally{first.Password="";second.Password="";}
+        }));
         var links=new StackPanel{Spacing=6};
         sp.Children.Add(links);
         var fields=new List<(TextBox Title,TextBox Url)>();
