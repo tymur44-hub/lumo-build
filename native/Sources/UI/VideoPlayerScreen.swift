@@ -197,14 +197,15 @@ struct VideoScreen: View {
     let url: URL
     @State private var local: URL?
     @Environment(\.dismiss) private var dismiss
-    init(url: URL) { self.url = url; _local = State(initialValue: url.isFileURL ? url : MediaCache.shared.local(url)) }
+    let mediaTransition: Bool
+    init(url: URL, mediaTransition: Bool = false) { self.mediaTransition = mediaTransition; self.url = url; _local = State(initialValue: url.isFileURL ? url : MediaCache.shared.local(url)) }
     var body: some View {
         if let l = local {
-            VideoScreenInner(url: l)
+            VideoScreenInner(url: l, mediaTransition: mediaTransition)
         } else {
             ZStack {
                 Color.black.ignoresSafeArea()
-                ProgressView().tint(.white).scaleEffect(1.3)
+                IncomingRing(url: url, pending: true, side: 56)
                 VStack {
                     HStack {
                         Spacer()
@@ -232,13 +233,19 @@ struct VideoScreenInner: View {
     @State private var zoom: CGFloat = 1
     @State private var lockedControls = false
     @State private var loop = false
+    private var systemZoom: Bool {
+        if #available(iOS 18, *) { return mediaTransition }
+        return false
+    }
+    let mediaTransition: Bool
     private var resumeKey: String { "lm.video.resume." + url.absoluteString }
     @State private var shown = false
     @State private var flash = 0
     @State private var hideTask: Task<Void, Never>?
     @State private var flashTask: Task<Void, Never>?
 
-    init(url: URL) {
+    init(url: URL, mediaTransition: Bool = false) {
+        self.mediaTransition = mediaTransition
         self.url = url
         _vm = StateObject(wrappedValue: VideoPlayerModel(url: url.isFileURL ? url : url.px))
     }
@@ -310,12 +317,12 @@ struct VideoScreenInner: View {
         .onChange(of:vm.ended) { ended in if ended && loop { vm.seek(to:0);vm.play() } }
         .statusBarHidden(!visible)
         .onAppear {
-            withAnimation(.spring(response:0.42,dampingFraction:0.86)) { shown = true }
+            if systemZoom { shown = true } else { withAnimation(.spring(response:0.42,dampingFraction:0.86)) { shown = true } }
             AudioPlayer.shared.stop()
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
             try? AVAudioSession.sharedInstance().setActive(true)
             UIApplication.shared.isIdleTimerDisabled = true
-            let previous=UserDefaults.standard.double(forKey:resumeKey)
+            let previous = ClipPosition.read(url) ?? UserDefaults.standard.double(forKey:resumeKey)
             if previous>0 { vm.seek(to:previous) }
             vm.play()
             poke()
@@ -324,6 +331,7 @@ struct VideoScreenInner: View {
             hideTask?.cancel()
             flashTask?.cancel()
             UserDefaults.standard.set(vm.ended ? 0 : vm.time,forKey:resumeKey)
+            if ClipPosition.read(url) != nil { ClipPosition.remember(vm.ended ? 0 : vm.time, for: url) }
             vm.teardown()
             UIApplication.shared.isIdleTimerDisabled = false
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
@@ -332,6 +340,7 @@ struct VideoScreenInner: View {
 
     private func closeFlow() {
         guard shown else { return }
+        if systemZoom { dismiss(); return }
         withAnimation(.spring(response:0.31,dampingFraction:0.9)) { shown = false }
         Task { try? await Task.sleep(nanoseconds:240_000_000); dismiss() }
     }

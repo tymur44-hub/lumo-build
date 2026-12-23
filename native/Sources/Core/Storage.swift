@@ -375,7 +375,7 @@ actor FileStore {
         let dst = DeviceStorage.ensure(Self.bucket(k)).appendingPathComponent(Self.name(u))
         let t = Task<URL?, Never> {
             do {
-                let (tmp, resp) = try await Net.session.download(from: u.px)
+                let (tmp, resp) = try await IncomingDownload.fetch(u)
                 guard let r = resp as? HTTPURLResponse, (200..<300).contains(r.statusCode) else { return nil }
                 let sz = (try? FileManager.default.attributesOfItem(atPath: tmp.path)[.size] as? Int) ?? 0
                 NetStats.shared.add(k, recv: sz)

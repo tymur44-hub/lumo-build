@@ -44,7 +44,7 @@ actor MediaCache {
         let dst = dir.appendingPathComponent(k)
         let t = Task<URL?, Never> {
             do {
-                let (tmp, resp) = try await Net.session.download(from: u.px)
+                let (tmp, resp) = try await IncomingDownload.fetch(u)
                 guard let r = resp as? HTTPURLResponse, (200..<300).contains(r.statusCode) else { return nil }
                 NetStats.shared.add(.video, recv: (try? FileManager.default.attributesOfItem(atPath: tmp.path)[.size] as? Int) ?? 0)
                 try? FileManager.default.removeItem(at: dst)

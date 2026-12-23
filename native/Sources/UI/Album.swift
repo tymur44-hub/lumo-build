@@ -51,37 +51,17 @@ struct AlbumCell: View {
     let m: Message
     var onImage: (URL) -> Void
     var onVideo: (URL) -> Void
-    @State private var thumb: UIImage?
-
-    private var url: URL? { m.mediaURL.flatMap(URL.init(string:)) }
 
     var body: some View {
-        Color.clear
-            .overlay {
-                ZStack {
-                    if let u = url {
-                        if m.kind == "video" {
-                            if let t = thumb { Image(uiImage: t).resizable().scaledToFill() } else { Color.white.opacity(0.08) }
-                            Image(systemName: "play.fill")
-                                .font(.system(size: 16, weight: .bold)).foregroundColor(.white)
-                                .frame(width: 40, height: 40).background(Circle().fill(Color.black.opacity(0.45)))
-                        } else {
-                            CachedImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color.white.opacity(0.08) }
-                        }
-                    } else {
-                        Color.white.opacity(0.08)
-                        ProgressView()
-                    }
+        Color.clear.overlay {
+            if let u = m.mediaURL.flatMap(URL.init(string:)) {
+                if m.kind == "video" {
+                    VideoThumb(url: u, dur: m.duration, autoplay: true, bytes: m.fileSize, tile: true, open: { onVideo(u) }).id(u)
+                } else {
+                    AutoPhoto(url: u, size: m.fileSize) { onImage(u) }.id(u)
                 }
-            }
-            .clipped()
-            .contentShape(Rectangle())
-            .onTapGesture {
-                guard let u = url else { return }
-                if m.kind == "video" { onVideo(u) } else { onImage(u) }
-            }
-            .task(id: m.mediaURL) {
-                if m.kind == "video", let u = url { thumb = await Media.thumbnail(u) }
-            }
+            } else { ProgressView() }
+        }
+        .clipped().contentShape(Rectangle()).mediaOrigin(m.id)
     }
 }

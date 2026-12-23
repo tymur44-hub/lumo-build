@@ -242,6 +242,7 @@ struct AudioBubbleView: View {
                 ZStack {
                     Circle().fill(mine ? Color.white.opacity(0.22) : Theme.a1)
                     PlayPauseIcon(playing: isCurrent && audio.playing, size: 17).foregroundColor(.white)
+                    if let u = m.mediaURL.flatMap(URL.init(string:)) { IncomingRing(url: u) }
                 }
                 .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 3) {

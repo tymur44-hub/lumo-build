@@ -24,6 +24,9 @@ struct VoiceView: View {
                         .frame(width: 42, height: 42)
                         .background(Circle().fill(mine ? Color.white.opacity(0.25) : Theme.a1))
                 }
+                .overlay {
+                    if let u = m.mediaURL.flatMap(URL.init(string:)) { IncomingRing(url: u, pending: isCurrent && player.playing && player.position == 0) }
+                }
                 .disabled(m.mediaURL == nil)
                 VStack(alignment: .leading, spacing: 5) {
                     WaveBars(wave: m.wave, progress: isCurrent ? player.progress : 0, mine: mine)
@@ -48,6 +51,12 @@ struct VoiceView: View {
             }
         }
         .frame(minWidth:0,idealWidth:252,maxWidth:252,alignment:.leading)
+        .task(id: m.mediaURL) {
+            guard !mine, let u = m.mediaURL.flatMap(URL.init(string:)),
+                  !["webm","ogg","opus"].contains(u.pathExtension.lowercased()),
+                  AutoDownloadSettings.shared.allow(.voice, bytes: m.fileSize) else { return }
+            _ = await FileStore.shared.fetch(u, .voice)
+        }
     }
 }
 
@@ -159,78 +168,115 @@ struct WaveBars: View {
 struct VideoThumb: View {
     let url: URL
     var dur: Double = 0
-    var autoplay = true
+    var autoplay = false
+    var bytes: Int? = nil
+    var tile = false
+    var open: (() -> Void)? = nil
+    @Environment(\.scenePhase) private var phase
     @State private var thumb: UIImage?
     @State private var player: AVQueuePlayer?
     @State private var looper: AVPlayerLooper?
-    @State private var left: Double = 0
+    @State private var local: URL?
+    @State private var duration: Double = 0
     @State private var visible = false
+    @State private var loading = false
+    @State private var manual = false
 
-    private var size: CGSize {
-        let w: CGFloat = 250
-        guard let t = thumb, t.size.width > 0 else { return CGSize(width: w, height: 180) }
-        let r = t.size.height / t.size.width
-        return CGSize(width: w, height: min(360, max(140, w * r)))
+    private var height: CGFloat {
+        guard let t = thumb, t.size.width > 0 else { return 180 }
+        return min(360, max(140, 250 * t.size.height / t.size.width))
+    }
+
+    private var surface: some View {
+        Color.black.opacity(0.14)
+            .overlay {
+                if let t = thumb { Image(uiImage: t).resizable().scaledToFill() }
+            }
+            .overlay { if let p = player { PlayerLayerView(player: p).allowsHitTesting(false) } }
+            .overlay {
+                if loading { IncomingRing(url: url, pending: true, side: 50) }
+                else if player == nil {
+                    Image(systemName: local == nil && autoplay ? "arrow.down" : "play.fill")
+                        .font(.system(size: 19, weight: .bold)).foregroundColor(.white)
+                        .frame(width: 46, height: 46).background(Circle().fill(Color.black.opacity(0.45)))
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if duration > 0 || dur > 0 {
+                    HStack(spacing: 4) {
+                        Text(Fmt.duration(duration > 0 ? duration : dur)).monospacedDigit()
+                        if player != nil { Image(systemName: "speaker.slash.fill").font(.system(size: 9, weight: .bold)) }
+                    }
+                    .font(.system(size: 11, weight: .semibold)).foregroundColor(.white)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Capsule().fill(Color.black.opacity(0.45))).padding(6)
+                }
+            }
+            .clipped().contentShape(Rectangle())
     }
 
     var body: some View {
-        ZStack {
-            if let t = thumb { Image(uiImage: t).resizable().scaledToFill() } else { Color.white.opacity(0.06) }
-            if let p = player { PlayerLayerView(player: p).allowsHitTesting(false).transition(.opacity) }
-            if player == nil {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundColor(.white)
-                    .frame(width: 54, height: 54)
-                    .background(Circle().fill(Color.black.opacity(0.45)))
+        Group {
+            if tile { surface }
+            else { surface.frame(minWidth: 0, idealWidth: 250, maxWidth: 250).frame(height: height)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+        }
+        .clipVisibility { visible = $0 }
+        .task(id: url) {
+            if !autoplay { thumb = await Media.thumbnail(url); return }
+            await prepare()
+        }
+        .task(id: visible && phase == .active && duration > 0 && duration <= 20 && local != nil) {
+            guard visible, phase == .active, duration > 0, duration <= 20, let file = local else { stop(); return }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            guard !Task.isCancelled, player == nil else { return }
+            let q = AVQueuePlayer()
+            q.isMuted = true
+            q.preventsDisplaySleepDuringVideoPlayback = false
+            looper = AVPlayerLooper(player: q, templateItem: AVPlayerItem(url: file))
+            if let t = ClipPosition.read(file), t > 0, t < duration {
+                q.seek(to: CMTime(seconds: t, preferredTimescale: 600))
             }
+            player = q
+            q.play()
         }
-        .frame(minWidth:0,idealWidth:size.width,maxWidth:size.width).frame(height:size.height)
-        .overlay(alignment: .topLeading) {
-            if player != nil || dur > 0 {
-                HStack(spacing: 4) {
-                    Text(Fmt.duration(player != nil ? left : dur)).monospacedDigit()
-                    if player != nil { Image(systemName: "speaker.slash.fill").font(.system(size: 9, weight: .bold)) }
-                }
-                .font(.system(size: 11.5, weight: .semibold)).foregroundColor(.white)
-                .padding(.horizontal, 7).padding(.vertical, 3)
-                .background(Capsule().fill(Color.black.opacity(0.45)))
-                .padding(7)
+        .onDisappear { stop() }
+        .simultaneousGesture(TapGesture().onEnded {
+            guard let open else { return }
+            if local == nil && !loading && !manual {
+                manual = true
+                Task { await prepare() }
+            } else {
+                if let file = local, let p = player { ClipPosition.remember(p.currentTime().seconds, for: file) }
+                open()
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .task { thumb = await Media.thumbnail(url) }
-        .task(id: url) { await prepare() }
-        .onAppear { visible = true; player?.play() }
-        .onDisappear { visible = false; player?.pause() }
-        .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
-            guard let p = player, let item = p.currentItem else { return }
-            let d = item.duration.seconds, c = p.currentTime().seconds
-            if d.isFinite, c.isFinite { left = max(0, d - c) }
-        }
-        .animation(.easeOut(duration: 0.25), value: player != nil)
+        })
     }
 
-    /// короткое видео: скачать (если разрешено автозагрузкой) и играть без звука по кругу
-    private func prepare() async {
-        guard autoplay, dur == 0 || dur <= 30 else { return }
-        var local = MediaCache.shared.local(url)
-        if local == nil, AutoDownloadSettings.shared.allow(.video, bytes: nil) { local = await MediaCache.shared.fetch(url) }
-        guard let f = local else { return }
-        let asset = AVURLAsset(url: f)
-        let d = (try? await asset.load(.duration))?.seconds ?? dur
-        guard d > 0, d <= 30.5 else { return }
-        let item = AVPlayerItem(asset: asset)
-        let q = AVQueuePlayer()
-        q.isMuted = true
-        q.preventsDisplaySleepDuringVideoPlayback = false
-        let l = AVPlayerLooper(player: q, templateItem: item)
-        await MainActor.run {
-            looper = l
-            player = q
-            left = d
-            if visible { q.play() }
+    private func stop() {
+        if let p = player {
+            p.pause()
+            if let file = local { ClipPosition.remember(p.currentTime().seconds, for: file) }
         }
+        looper?.disableLooping()
+        looper = nil
+        player = nil
+    }
+
+    private func prepare() async {
+        var file = url.isFileURL ? url : MediaCache.shared.local(url)
+        if file == nil {
+            guard manual || AutoDownloadSettings.shared.allow(.video, bytes: bytes) else { return }
+            loading = true
+            file = await MediaCache.shared.fetch(url)
+            loading = false
+        }
+        guard !Task.isCancelled, let file, file.isFileURL else { manual = false; return }
+        local = file
+        let d = (try? await AVURLAsset(url: file).load(.duration))?.seconds ?? 0
+        guard !Task.isCancelled else { return }
+        if d.isFinite && d > 0 { duration = d }
+        thumb = await Media.thumbnail(file)
     }
 }
 
@@ -277,6 +323,7 @@ struct VideoNoteView: View {
         }
         .aspectRatio(1,contentMode:.fit).frame(minWidth:0,idealWidth:side,maxWidth:side)
         .clipShape(Circle())
+        .overlay { IncomingRing(url: url, side: 58) }
         .overlay(Circle().stroke(Theme.accent, lineWidth: 3).opacity(activePlayer == nil ? 1 : 0.35))
         .overlay(Circle().trim(from: 0, to: progress).stroke(.white.opacity(0.9), style: StrokeStyle(lineWidth: 3.5, lineCap: .round)).rotationEffect(.degrees(-90)).padding(1.5))
         .contentShape(Circle())
@@ -303,8 +350,10 @@ struct VideoNoteView: View {
             if mp.messageId == message.id { mp.inlineVisible = false }
         }
         .task {
-            if MediaCache.shared.local(url) == nil, AutoDownloadSettings.shared.current.enabled { _ = await MediaCache.shared.fetch(url) }
-            thumb = await Media.thumbnail(url)
+            if MediaCache.shared.local(url) != nil || AutoDownloadSettings.shared.current.enabled {
+                let file = await MediaCache.shared.fetch(url)
+                if file.isFileURL { thumb = await Media.thumbnail(file) }
+            }
         }
     }
 }
@@ -355,6 +404,7 @@ struct ImageScreen: View {
     @State private var scale: CGFloat = 1
     @State private var last: CGFloat = 1
     @State private var offset: CGSize = .zero
+    @State private var controlsVisible = true
     @State private var sharing: ShareImageItem?
     @State private var forwarding = false
     @State private var failed = false
@@ -368,8 +418,9 @@ struct ImageScreen: View {
                     HeroGlassButton(icon:"arrow.down.to.line",light:true) { Task { await Gallery.saveImage(url) } }.accessibilityLabel("Сохранить")
                 }
             }
+            .opacity(controlsVisible ? 1 : 0).allowsHitTesting(controlsVisible)
             GeometryReader { geo in
-            CachedImage(url: url) { img in img.resizable().scaledToFit() } placeholder: { ProgressView().tint(.white) }
+            CachedImage(url: url) { img in img.resizable().scaledToFit() } placeholder: { IncomingRing(url: url, pending: true) }
                 .frame(width:geo.size.width,height:geo.size.height)
                 .scaleEffect(scale)
                 .offset(offset)
@@ -383,6 +434,7 @@ struct ImageScreen: View {
                         else if scale <= 1 { withAnimation(Motion.snappy) { offset = .zero } }
                     })
                 .onTapGesture(count: 2) { withAnimation(Motion.snappy) { scale = scale > 1 ? 1 : 2.5; last = scale; offset = .zero } }
+                .onTapGesture { withAnimation(.easeOut(duration: 0.18)) { controlsVisible.toggle() } }
             }.clipShape(RoundedRectangle(cornerRadius:18))
             if !protected {
                 HStack(spacing:20) {
@@ -396,6 +448,7 @@ struct ImageScreen: View {
                         }
                     }.accessibilityLabel("Поделиться фото")
                 }
+                .opacity(controlsVisible ? 1 : 0).allowsHitTesting(controlsVisible)
             }
         }
         .padding(.horizontal,14).padding(.vertical,10)

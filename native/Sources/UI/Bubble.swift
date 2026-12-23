@@ -53,6 +53,7 @@ private func searchMarked(_ input: AttributedString, _ query: String) -> Attribu
 struct IdentifiedURL: Identifiable {
     let id = UUID()
     let url: URL
+    var sourceID: Int? = nil
 }
 
 /// Текст со ссылками, @упоминаниями и простым **жирным** / *курсивом* (как на сайте)
@@ -1086,13 +1087,14 @@ struct MessageRow: View {
                 AutoPhoto(url: u, size: m.fileSize) { onImage(u) }
                 .frame(idealWidth:w,maxWidth:w).frame(height:h)
                 .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .id(u).mediaOrigin(m.id)
             } else {
                 UploadMediaBox(id: m.id, w: 250, h: 180)
             }
         case "video":
             if let u = m.mediaURL.flatMap(URL.init(string:)) {
-                VideoThumb(url: u, dur: m.duration).onTapGesture { onVideo(u) }
-                    .task { if MediaCache.shared.local(u) == nil, AutoDownloadSettings.shared.allow(.video, bytes: m.fileSize) { _ = await MediaCache.shared.fetch(u) } }
+                VideoThumb(url: u, dur: m.duration, autoplay: true, bytes: m.fileSize, open: { onVideo(u) })
+                    .id(u).mediaOrigin(m.id)
             } else {
                 UploadMediaBox(id: m.id, w: 250, h: 180)
             }

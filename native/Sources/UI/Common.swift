@@ -95,6 +95,7 @@ final class ImageCache {
         for b in u.absoluteString.utf8 { h = (h ^ UInt64(b)) &* 1099511628211 }
         return dir.appendingPathComponent(String(h, radix: 36))
     }
+    func resident(_ u: URL) -> UIImage? { cache.object(forKey: u as NSURL) }
     func get(_ u: URL) -> UIImage? {
         if let i = cache.object(forKey: u as NSURL) { return i }
         guard let d = try? Data(contentsOf: file(u)), let i = UIImage(data: d) else { return nil }
@@ -112,10 +113,18 @@ final class ImageCache {
     }
     func has(_ u: URL) -> Bool { cache.object(forKey: u as NSURL) != nil || FileManager.default.fileExists(atPath: file(u).path) || FileManager.default.fileExists(atPath: stkFile(u).path) }
     /// картинка с телефона, а если её нет — из сети (и сразу на телефон)
-    func load(_ u: URL, kind: DataKind = .photo) async -> UIImage? {
+    func load(_ u: URL, kind: DataKind = .photo, tracked: Bool = false) async -> UIImage? {
         if let i = get(u) { return i }
         if let d = try? Data(contentsOf: stkFile(u)), let i = UIImage(data: d) { cache.setObject(i, forKey: u as NSURL); return i }
-        guard let res = try? await Net.session.data(from: u.px), let i = UIImage(data: res.0) else { return nil }
+        let res: (Data, URLResponse)
+        do {
+            if tracked {
+                let (tmp, response) = try await IncomingDownload.fetch(u)
+                defer { try? FileManager.default.removeItem(at: tmp) }
+                res = (try Data(contentsOf: tmp), response)
+            } else { res = try await Net.session.data(from: u.px) }
+        } catch { return nil }
+        guard let i = UIImage(data: res.0) else { return nil }
         NetStats.shared.add(kind, recv: res.0.count)
         cache.setObject(i, forKey: u as NSURL)
         let f = kind == .sticker ? stkFile(u) : file(u)

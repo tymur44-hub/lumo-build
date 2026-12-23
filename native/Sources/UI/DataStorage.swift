@@ -13,7 +13,7 @@ struct AutoPhoto: View {
 
     init(url: URL, size: Int?, onOpen: (() -> Void)? = nil) {
         self.url = url; self.size = size; self.onOpen = onOpen
-        _image = State(initialValue: ImageCache.shared.get(url))
+        _image = State(initialValue: ImageCache.shared.resident(url))
     }
 
     var body: some View {
@@ -22,7 +22,7 @@ struct AutoPhoto: View {
                 Image(uiImage: i).resizable().scaledToFill()
             } else {
                 Color.white.opacity(0.06)
-                if loading { ProgressView() }
+                if loading { IncomingRing(url: url, pending: true) }
                 else {
                     VStack(spacing: 6) {
                         Image(systemName: "arrow.down").font(.system(size: 20, weight: .bold)).foregroundColor(.white)
@@ -47,7 +47,7 @@ struct AutoPhoto: View {
 
     private func load() async {
         loading = true
-        image = await ImageCache.shared.load(url, kind: .photo)
+        image = await ImageCache.shared.load(url, kind: .photo, tracked: true)
         loading = false
     }
 }
@@ -76,7 +76,7 @@ struct FileBubbleView: View {
                     Circle().fill(mine ? Color.white.opacity(0.2) : Theme.a1)
                     if let up = model.uploadProgress[m.id] {
                         Circle().trim(from: 0, to: max(0.02, up)).stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90)).frame(width: 26, height: 26)
-                    } else if loading || opening { ProgressView().tint(.white) }
+                    } else if (loading || opening), let u = remote { IncomingRing(url: u, pending: true) }
                     else { Image(systemName: local != nil ? "doc.fill" : "arrow.down").font(.title3).foregroundColor(.white) }
                 }
                 .frame(width: 44, height: 44)
