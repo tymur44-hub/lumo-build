@@ -7,7 +7,13 @@ struct Station: Codable, Identifiable, Hashable {
     let aliases: String
     var point: Point { Point(lat:lat,lon:lon) }
     var id: String { "\(name)|\(lat)|\(lon)" }
-    var search: String { (name+" "+aliases).lowercased().replacingOccurrences(of:"ё",with:"е") }
+    var display:String {
+        if aliases.contains("Moscow Leningradsky") {return "Москва · Ленинградский вокзал"}
+        if aliases.contains("Moscow Belorussky") {return "Москва · Белорусский вокзал"}
+        if name=="Санкт-Петербург-Главный" {return "Санкт-Петербург · Московский вокзал"}
+        return name.replacingOccurrences(of:"Москва-Пассажирская-",with:"Москва · ")
+    }
+    var search: String { (display+" "+name+" "+aliases).lowercased().replacingOccurrences(of:"ё",with:"е") }
 }
 
 struct Pin: Codable {

@@ -47,7 +47,7 @@ struct Panels:View {
         List {
             if let st=e.selected {
                 Section {
-                    Text(st.name).font(.title.bold())
+                    Text(st.display).font(.title.bold())
                     Text(st.major ? "Станция":"Остановочный пункт")
                     if let p=e.raw {LabeledContent("По прямой",value:km(distanceM(p,st.point)))}
                     Text(String(format:"%.5f, %.5f",st.lat,st.lon)).font(.caption).textSelection(.enabled)
@@ -58,7 +58,7 @@ struct Panels:View {
                 if !e.active {
                     MainAction("Маршрут","point.topleft.down.to.point.bottomright.curvepath"){
                         e.dest=st
-                        if e.origin==nil,let p=e.raw {e.origin=e.nearest(p)}
+                        if e.origin==nil,let p=e.raw,let nearest=e.nearest(p),distanceM(p,nearest.point)<2000 {e.origin=nearest}
                         e.panel = .plan
                     }.listRowBackground(Color.clear)
                     Button("Отправиться отсюда"){e.origin=st;e.panel = .plan}
@@ -69,13 +69,16 @@ struct Panels:View {
     var planner:some View {
         Form {
             Section {
-                Button{e.panel = .origin}label:{LabeledContent("Откуда",value:e.origin?.name ?? "Выбрать станцию")}
+                if let p=e.raw,let start=e.origin,distanceM(p,start.point)<1500 {
+                    Text("Проверьте вокзал отправления. Рядом могут быть другие станции.").font(.caption).foregroundStyle(.orange)
+                }
+                Button{e.panel = .origin}label:{LabeledContent("Откуда",value:e.origin?.display ?? "Выбрать станцию")}
                 HStack{
                     Button("Ближайшая"){if let p=e.raw {e.origin=e.nearest(p)}else{e.locate();e.panel = .origin}}
                     Spacer()
                     Button{let a=e.origin;e.origin=e.dest;e.dest=a}label:{Image(systemName:"arrow.up.arrow.down")}
                 }.buttonStyle(.borderless)
-                Button{e.panel = .search}label:{LabeledContent("Куда",value:e.dest?.name ?? "Выбрать станцию")}
+                Button{e.panel = .search}label:{LabeledContent("Куда",value:e.dest?.display ?? "Выбрать станцию")}
             }footer:{Text("Исследовательский путь по рельсам. Он может отличаться от маршрута вашего поезда.")}
             MainAction("Построить маршрут"){e.plan()}.listRowBackground(Color.clear).disabled(e.origin==nil || e.dest==nil)
             Button("Без маршрута"){e.route=nil;e.start(false)}

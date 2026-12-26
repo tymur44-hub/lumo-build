@@ -115,7 +115,9 @@ struct RailMap:UIViewRepresentable {
         var bounds=MKMapRect.null,span=0.0
         init(_ engine:Engine){e=engine}
         func mapView(_ map:MKMapView,regionWillChangeAnimated animated:Bool){
-            if (map.subviews+[map]).flatMap({$0.gestureRecognizers ?? []}).contains(where:{$0.state == .began || $0.state == .changed}) {
+            let views:[UIView] = map.subviews + [map]
+            let recognizers:[UIGestureRecognizer] = views.flatMap { $0.gestureRecognizers ?? [] }
+            if recognizers.contains(where: { $0.state == .began || $0.state == .changed }) {
                 DispatchQueue.main.async{self.e.follow=false;self.e.overview=false}
             }
         }

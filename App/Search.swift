@@ -72,7 +72,7 @@ struct SearchList:View {
                         else {e.selected=s;e.panel = .station}
                     }label:{
                         VStack(alignment:.leading,spacing:4){
-                            Text(s.name).font(.headline)
+                            Text(s.display).font(.headline)
                             Text((s.major ? "Станция":"Остановочный пункт")+(e.raw.map{" · "+km(distanceM($0,s.point))} ?? "")).font(.caption).foregroundStyle(.secondary)
                             if !s.aliases.trimmingCharacters(in:.whitespaces).isEmpty {Text(s.aliases).font(.caption2).lineLimit(1).foregroundStyle(.secondary)}
                         }.frame(maxWidth:.infinity,alignment:.leading)
@@ -91,7 +91,7 @@ struct SearchList:View {
                     if mode == .near {return p != nil}
                     if q.isEmpty {return s.major}
                     let key=s.search
-                    return q.allSatisfy{key.contains($0)}
+                    return q.allSatisfy{key.contains($0) || ($0.count>5 && key.contains(String($0.dropLast(2))))}
                 }
                 if let p,q.isEmpty {return Array(arr.map{(distanceM($0.point,p),$0)}.sorted{$0.0<$1.0}.prefix(80).map{$0.1})}
                 return Array(arr.sorted{$0.name<$1.name}.prefix(100))

@@ -23,11 +23,23 @@ class Extract(osmium.SimpleHandler):
    if last is not None and j is not None and last!=j: edges.extend((last,j,flags))
    last=j
 Extract().apply_file(sys.argv[1])
-print(len(ids),len(edges)//3,len(stations))
+# Compact unused freight/siding geometry before shipping to iOS.
+remap=array('I',[0])*len(ids)
+compact=array('f')
+for i in range(len(edges)):
+ if i%3==2:continue
+ old=edges[i]
+ if not remap[old]:
+  compact.extend(coords[old*2:old*2+2])
+  remap[old]=len(compact)//2
+ edges[i]=remap[old]-1
+coords=compact
+count=len(coords)//2
+print(count,len(edges)//3,len(stations))
 assert stations and edges
 os.makedirs('Data',exist_ok=True)
 with open('Data/rail.bin','wb') as f:
- f.write(struct.pack('<II',len(ids),len(edges)//3))
+ f.write(struct.pack('<II',count,len(edges)//3))
  coords.tofile(f)
  edges.tofile(f)
 with open('Data/stations.json','w') as f:json.dump(stations,f,ensure_ascii=False)

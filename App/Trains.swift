@@ -29,6 +29,23 @@ struct Trains:View {
     @State private var to=""
     @State private var runs=[Run]()
     @State private var review=false
+    var matches:[Run] {
+        runs.filter { run in
+            let key = [run.name,run.number,run.date].joined(separator:" ")
+            return number.isEmpty || key.localizedCaseInsensitiveContains(number)
+        }
+    }
+    func row(_ run:Run)->some View {
+        let title = "№ \(run.number) · \(run.name) · \(run.date)"
+        return DisclosureGroup(title) {
+            Text(run.source).font(.caption)
+            ForEach(Array(run.stops.indices),id:\.self) { i in
+                let stop=run.stops[i]
+                LabeledContent(stop.name,value:"\(stop.arrival) — \(stop.departure)")
+            }
+            Button("Выбрать конечные станции"){select(run.stops.first?.name ?? "",run.stops.last?.name ?? "")}
+        }
+    }
     var body:some View {
         List {
             Section {
@@ -50,16 +67,7 @@ struct Trains:View {
             if !runs.isEmpty {
                 Section("Загруженное расписание"){
                     TextField("Номер, название или дата",text:$number)
-                    ForEach(runs.filter{number.isEmpty || ($0.name+$0.number+$0.date).localizedCaseInsensitiveContains(number)}){run in
-                        DisclosureGroup("№ "+run.number+" · "+run.name+" · "+run.date){
-                            Text(run.source).font(.caption)
-                            ForEach(run.stops.indices,id:\.self){i in
-                                let stop=run.stops[i]
-                                LabeledContent(stop.name,value:stop.arrival+" — "+stop.departure)
-                            }
-                            Button("Выбрать конечные станции"){select(run.stops.first?.name ?? "",run.stops.last?.name ?? "")}
-                        }
-                    }
+                    ForEach(matches) { run in row(run) }
                 }
             }
             Button("Выбрать станции вручную"){e.panel = .plan}

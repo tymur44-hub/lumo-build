@@ -96,7 +96,7 @@ final class Engine:NSObject,ObservableObject,CLLocationManagerDelegate,UNUserNot
     var draft:URL {folder.appending(path:"active.json")}
     func save(_ t:Trip,_ url:URL){
         do {try JSONEncoder().encode(t).write(to:url,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])}
-        catch {error="Не удалось сохранить запись. Проверьте свободное место."}
+        catch {self.error="Не удалось сохранить запись. Проверьте свободное место."}
     }
     func toggle(_ st:Station){
         if favorites.contains(st.id){favorites.remove(st.id)}else{favorites.insert(st.id)}
