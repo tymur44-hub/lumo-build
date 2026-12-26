@@ -1,0 +1,242 @@
+import Foundation
+import SwiftUI
+import CoreLocation
+import AuthenticationServices
+import CryptoKit
+import Security
+import UIKit
+
+let serviceURL = URL(string:"https://velo-food-moscow-472.quietpage16.chatgpt.site")!
+let appRole = Bundle.main.object(forInfoDictionaryKey:"VeloRole") as? String ?? "customer"
+let accent = Color(red:1,green:0.325,blue:0.11)
+let ink = Color(red:0.14,green:0.17,blue:0.15)
+let surface = Color(uiColor:.secondarySystemGroupedBackground)
+let background = Color(uiColor:.systemGroupedBackground)
+func rub(_ n:Int)->String { "\(n.formatted(.number.locale(Locale(identifier:"ru_RU")))) ₽" }
+struct VeloError: LocalizedError { let message:String; var errorDescription:String?{message} }
+struct Point: Codable, Equatable, Hashable {
+    let lat:Double; let lon:Double
+    init(_ lat:Double,_ lon:Double){self.lat=lat;self.lon=lon}
+    init(_ p:CLLocationCoordinate2D){lat=p.latitude;lon=p.longitude}
+    init(from decoder:Decoder)throws{var c=try decoder.unkeyedContainer();lat=try c.decode(Double.self);lon=try c.decode(Double.self)}
+    func encode(to encoder:Encoder)throws{var c=encoder.unkeyedContainer();try c.encode(lat);try c.encode(lon)}
+    var coordinate:CLLocationCoordinate2D{.init(latitude:lat,longitude:lon)}
+    func distance(_ other:Point)->Double{CLLocation(latitude:lat,longitude:lon).distance(from:CLLocation(latitude:other.lat,longitude:other.lon))}
+    var valid:Bool{lat.isFinite && lon.isFinite && abs(lat)<=90 && abs(lon)<=180}
+}
+struct Restaurant: Codable, Identifiable, Hashable {let id:Int;let name:String;let category:String;let main:[Int];let rating:Double;let minutes:Int
+    var image:String{"d\(id%12).webp"}
+    var menu:[Int]{var seen=Set<Int>();return (main+[11,23,3,15,10,22,8,20,7,9,21]).filter{seen.insert($0).inserted}}
+}
+struct Dish: Codable, Identifiable, Hashable {let id:Int;let name:String;let description:String;let price:Int;let weight:Int;var image:String{"d\(id).webp"}}
+struct Hub:Codable {let name:String;let point:Point}
+struct City:Codable {let name:String;let center:Point;let ring:[Point];let bbox:[Double];let hubs:[Hub]
+    func includes(_ p:Point)->Bool{bbox.count==4 && p.lat>=bbox[1] && p.lat<=bbox[3] && p.lon>=bbox[0] && p.lon<=bbox[2]}
+}
+struct Zone:Codable,Identifiable {let id:String;let name:String;let city:String;let polygon:[Point]
+    func contains(_ p:Point)->Bool{
+        guard polygon.count>2 else{return false};var hit=false;var j=polygon.count-1
+        for i in polygon.indices {let a=polygon[i],b=polygon[j]
+            if (a.lat>p.lat) != (b.lat>p.lat), p.lon < (b.lon-a.lon)*(p.lat-a.lat)/(b.lat-a.lat)+a.lon {hit.toggle()};j=i
+        };return hit
+    }
+}
+struct Catalog:Codable {
+    let restaurants:[Restaurant];let dishes:[Dish];let categories:[String];let cities:[String:City];let zones:[Zone]
+    static let shared:Catalog = {
+        guard let u=Bundle.main.url(forResource:"catalog",withExtension:"json"),let data=try? Data(contentsOf:u),let value=try? JSONDecoder().decode(Catalog.self,from:data) else{return Catalog(restaurants:[],dishes:[],categories:[],cities:[:],zones:[])}
+        return value
+    }()
+    func dish(_ id:Int)->Dish?{dishes.first{$0.id==id}}
+}
+struct Address:Codable,Identifiable,Equatable {var id=UUID();var city:String="moscow";var title:String="";var point:Point;var flat:String="";var entrance:String="";var floor:String="";var label:String="Дом"
+    var complete:Bool{!title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && [flat,entrance,floor].allSatisfy{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}}
+    var details:String{"Кв. \(flat) · Подъезд \(entrance) · Этаж \(floor)"}
+}
+struct BagItem:Codable,Identifiable,Equatable {var d:Int;var r:Int;var n:Int;var price:Int;var opt:String="";var id:String{"\(r)-\(d)-\(opt)-\(price)"};var name:String{Catalog.shared.dish(d)?.name ?? "Блюдо"}}
+struct GPSInfo:Codable,Equatable {let point:Point;let accuracy:Int;let heading:Int?;let recorded:Double;let route:[Point]?}
+struct Review:Codable,Equatable {let stars:Int;let review:String;let tags:[String]}
+struct Order:Codable,Identifiable,Equatable {
+    let key:String;let id:Int;let r:Int;let bag:[BagItem];let restaurant:String;let restaurantAddress:String;let restaurantPoint:Point
+    let city:String;let address:String;let destination:Point?;let route:[Point]?;let flat:[String];let status:String;let pick:Bool;let total:Int;let fee:Int?;let pay:String;let how:String;let comment:String;let created:Double
+    let elapsed:Double;let stage:Int;let cancelled:Bool;let completed:Bool;let assigned:Bool;let courier:String?;let vehicle:String?;let gps:GPSInfo?;let courierPhone:String?;let review:Review?
+    enum CodingKeys:String,CodingKey {case key,id,r,bag,restaurant,restaurantAddress,restaurantPoint,city,address,destination,route,flat,status,pick,total,pay,how,comment,created,elapsed,stage,cancelled,completed,assigned,courier,vehicle,gps,courierPhone,review;case fee="f"}
+    var active:Bool{!cancelled && !completed}
+    var canFinish:Bool{!cancelled && !completed && elapsed >= (pick ? 14 : 235)}
+    var nextDestination:Point{elapsed>=112 ? (destination ?? restaurantPoint):restaurantPoint}
+}
+struct AvailableOrder:Codable,Identifiable {let key:String;let id:Int;let restaurant:String;let restaurantAddress:String;let address:String;let restaurantPoint:Point;let distance:Double?;let city:String;let status:String}
+struct Courier:Codable,Equatable {let id:String;let alias:String;let vehicle:String;let status:String;let online:Bool}
+struct Application:Codable,Equatable {let status:String;let city:String;let documents:Bool;let reason:String?}
+struct SessionInfo:Codable {let connected:Bool;let admin:Bool;let courier:Courier?;let application:Application?}
+struct Dashboard:Codable {let courier:Courier?;let application:Application?;let available:[AvailableOrder];let mine:[Order]}
+struct Event:Codable {let detail:String;let created:Double}
+struct OrdersResponse:Codable {let orders:[Order]}
+struct OrderResponse:Codable {let order:Order;let events:[Event]?}
+struct Message:Codable,Identifiable,Equatable {let id:Int;let text:String;let created:Double;let mine:Bool;let from:String}
+struct MessagesResponse:Codable {let messages:[Message]}
+struct ZonesResponse:Codable {let zones:[String:Bool]}
+struct TokenResponse:Codable {let token:String;let expires:Double}
+struct OK:Decodable{let ok:Bool?}
+
+enum SecureToken {
+    static let service="app.velo.native.session"
+    static var query:[String:Any]{[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:appRole]}
+    static func read()->String?{var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne;var item:CFTypeRef?;guard SecItemCopyMatching(q as CFDictionary,&item)==errSecSuccess,let d=item as? Data else{return nil};return String(data:d,encoding:.utf8)}
+    static func save(_ token:String)->Bool{clear();var q=query;q[kSecValueData as String]=Data(token.utf8);q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly;return SecItemAdd(q as CFDictionary,nil)==errSecSuccess}
+    static func clear(){SecItemDelete(query as CFDictionary)}
+}
+@MainActor final class API:ObservableObject {
+    @Published private(set) var token=SecureToken.read()
+    @Published var signingIn=false
+    private var auth:ASWebAuthenticationSession?
+    private let session:URLSession = {let c=URLSessionConfiguration.ephemeral;c.timeoutIntervalForRequest=20;c.timeoutIntervalForResource=35;c.httpShouldSetCookies=false;c.urlCache=nil;return URLSession(configuration:c)}()
+    var signedIn:Bool{token != nil}
+    func request<T:Decodable>(_ path:String,body:[String:Any]?=nil,multipart:Data?=nil,boundary:String?=nil,authorized:Bool=true)async throws->T{
+        guard let url=URL(string:"/api/velo/"+path,relativeTo:serviceURL),url.host==serviceURL.host else{throw VeloError(message:"Некорректный адрес сервера")}
+        var req=URLRequest(url:url);req.cachePolicy = .reloadIgnoringLocalCacheData
+        if let tok=token,authorized{req.setValue(tok,forHTTPHeaderField:"X-Velo-Session")}
+        if let body=body {req.httpMethod="POST";req.setValue("application/json",forHTTPHeaderField:"Content-Type");req.httpBody=try JSONSerialization.data(withJSONObject:body)}
+        if let multipart=multipart,let boundary=boundary{req.httpMethod="POST";req.setValue("multipart/form-data; boundary="+boundary,forHTTPHeaderField:"Content-Type");req.httpBody=multipart;req.timeoutInterval=60}
+        let (data,response)=try await session.data(for:req)
+        guard let http=response as? HTTPURLResponse else{throw VeloError(message:"Сервер недоступен")}
+        if http.statusCode==401 && authorized{token=nil;SecureToken.clear()}
+        guard (200..<300).contains(http.statusCode)else{let e=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any];throw VeloError(message:e?["error"] as? String ?? "Ошибка сервера (\(http.statusCode))")}
+        do {return try JSONDecoder().decode(T.self,from:data)}catch{throw VeloError(message:"Сервер вернул неожиданные данные")}
+    }
+    private func randomString()throws->String{var b=[UInt8](repeating:0,count:32);guard SecRandomCopyBytes(kSecRandomDefault,b.count,&b)==errSecSuccess else{throw VeloError(message:"Не удалось начать вход")};return base64(Data(b))}
+    private func base64(_ d:Data)->String{d.base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")}
+    private let anchor=AuthAnchor()
+    func signIn()async throws {
+        if signingIn{return};signingIn=true;defer{signingIn=false;auth=nil}
+        let verifier=try randomString(),state=try randomString(),challenge=base64(Data(SHA256.hash(data:Data(verifier.utf8))))
+        var parts=URLComponents(url:serviceURL.appendingPathComponent("api/velo/native/authorize"),resolvingAgainstBaseURL:false)!
+        parts.queryItems=[.init(name:"challenge",value:challenge),.init(name:"state",value:state),.init(name:"role",value:appRole)]
+        let scheme=appRole=="courier" ? "velo-courier":"velo-client"
+        let callback:URL=try await withCheckedThrowingContinuation { continuation in
+            let flow=ASWebAuthenticationSession(url:parts.url!,callbackURLScheme:scheme){url,error in
+                if let url=url{continuation.resume(returning:url)}else{continuation.resume(throwing:error ?? VeloError(message:"Вход отменён"))}
+            }
+            flow.presentationContextProvider=anchor;flow.prefersEphemeralWebBrowserSession=false;auth=flow
+            if !flow.start(){continuation.resume(throwing:VeloError(message:"Не удалось открыть вход"))}
+        }
+        let params=URLComponents(url:callback,resolvingAgainstBaseURL:false)?.queryItems ?? []
+        guard callback.scheme==scheme,callback.host=="auth",params.first(where:{$0.name=="state"})?.value==state,let code=params.first(where:{$0.name=="code"})?.value else{throw VeloError(message:"Не удалось подтвердить вход")}
+        let result:TokenResponse=try await request("native/exchange",body:["code":code,"verifier":verifier,"role":appRole],authorized:false)
+        guard SecureToken.save(result.token) else{throw VeloError(message:"Не удалось сохранить защищённый вход")}
+        token=result.token
+    }
+    func logout()async{if signedIn{let _:OK?=try? await request("native/logout",body:[:])};SecureToken.clear();token=nil}
+}
+final class AuthAnchor:NSObject,ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session:ASWebAuthenticationSession)->ASPresentationAnchor {
+        UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first{$0.isKeyWindow} ?? UIWindow()
+    }
+}
+struct RouteResult:Equatable {let points:[Point];let distance:Int;let duration:Int;let instructions:[String]}
+enum Router {
+    private struct Result:Decodable {let code:String;let routes:[Route];let waypoints:[Waypoint]}
+    private struct Waypoint:Decodable {let distance:Double}
+    private struct Route:Decodable {let distance:Double;let duration:Double;let geometry:Geometry;let legs:[Leg]?}
+    private struct Geometry:Decodable {let coordinates:[[Double]]}
+    private struct Leg:Decodable {let steps:[Step]}
+    private struct Step:Decodable {let name:String?;let distance:Double;let maneuver:Maneuver}
+    private struct Maneuver:Decodable {let type:String;let modifier:String?}
+    static func get(_ from:Point,_ to:Point,vehicle:String="walk")async throws->RouteResult{
+        let mode=vehicle=="walk" ? "foot":"bike"
+        let endpoint="https://routing.openstreetmap.de/routed-\(mode)/route/v1/driving/\(from.lon),\(from.lat);\(to.lon),\(to.lat)?overview=full&geometries=geojson&steps=true&alternatives=false"
+        guard let u=URL(string:endpoint)else{throw VeloError(message:"Не удалось построить маршрут")}
+        var req=URLRequest(url:u);req.timeoutInterval=18;req.setValue("VeloNative/5.1",forHTTPHeaderField:"User-Agent")
+        let (data,res)=try await URLSession.shared.data(for:req)
+        guard (res as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:"Сервис маршрутов недоступен")}
+        let result=try JSONDecoder().decode(Result.self,from:data)
+        guard result.code=="Ok",let route=result.routes.first,result.waypoints.count>=2,result.waypoints[0].distance<=200,result.waypoints[1].distance<=150,route.distance<=25000 else{throw VeloError(message:"Маршрут не найден. Проверьте точку у входа")}
+        let points=route.geometry.coordinates.compactMap{$0.count==2 ? Point($0[1],$0[0]):nil}
+        guard points.count>=2,points.count<=5000,points.allSatisfy({$0.valid}) else{throw VeloError(message:"Маршрут некорректен")}
+        let turns=["left":"Налево","right":"Направо","slight left":"Плавно налево","slight right":"Плавно направо","sharp left":"Резко налево","sharp right":"Резко направо","straight":"Прямо","uturn":"Разворот"]
+        let steps=(route.legs ?? []).flatMap{$0.steps}.map{step in
+            let t=step.maneuver.type=="arrive" ? "Вы на месте":step.maneuver.type=="depart" ? "Начните движение":(turns[step.maneuver.modifier ?? ""] ?? "Продолжайте путь")
+            return t+(step.name?.isEmpty==false ? " · "+(step.name ?? ""):"")+(step.distance>=1 ? " · \(Int(step.distance)) м":"")
+        }
+        return RouteResult(points:points,distance:Int(route.distance),duration:Int(route.duration),instructions:steps)
+    }
+}
+struct LocationResult:Identifiable {let id=UUID();let name:String;let caption:String;let point:Point}
+enum AddressSearch {
+    struct Response:Decodable {let features:[Feature]}
+    struct Feature:Decodable {let geometry:Geometry;let properties:Properties}
+    struct Geometry:Decodable{let coordinates:[Double]}
+    struct Properties:Decodable{let name:String?;let street:String?;let housenumber:String?;let city:String?;let district:String?;let countrycode:String?}
+    static func find(_ text:String,city:City)async throws->[LocationResult]{
+        guard text.trimmingCharacters(in:.whitespacesAndNewlines).count>=3 else{return []}
+        var c=URLComponents(string:"https://photon.komoot.io/api/")!
+        c.queryItems=[.init(name:"q",value:city.name+", "+text),.init(name:"lang",value:"ru"),.init(name:"limit",value:"8"),.init(name:"lat",value:String(city.center.lat)),.init(name:"lon",value:String(city.center.lon))]
+        var req=URLRequest(url:c.url!);req.timeoutInterval=15
+        let (data,res)=try await URLSession.shared.data(for:req);guard (res as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:"Поиск адресов недоступен")}
+        let r=try JSONDecoder().decode(Response.self,from:data)
+        return r.features.compactMap{f in guard f.geometry.coordinates.count==2,f.properties.countrycode=="RU"else{return nil};let p=Point(f.geometry.coordinates[1],f.geometry.coordinates[0]);guard city.includes(p)else{return nil};let name=[f.properties.street,f.properties.housenumber].compactMap{$0}.joined(separator:", ");return LocationResult(name:name.isEmpty ? f.properties.name ?? "Точка на карте":name,caption:[f.properties.district,f.properties.city].compactMap{$0}.joined(separator:" · "),point:p)}
+    }
+}
+@MainActor final class VeloStore:ObservableObject {
+    let api=API()
+    @Published var signedIn=false
+    @Published var signingIn=false
+    @Published var city="moscow"{didSet{defaults.set(city,forKey:"city")}}
+    @Published var addresses:[Address]=[]{didSet{persist(addresses,"addresses")}}
+    @Published var selectedAddressID:UUID?{didSet{defaults.set(selectedAddressID?.uuidString,forKey:"selected-address")}}
+    @Published var bag:[BagItem]=[]{didSet{persist(bag,"bag")}}
+    @Published var favorites:Set<Int> = []{didSet{persist(Array(favorites),"favorites")}}
+    @Published var favoriteDishes:Set<Int> = []{didSet{persist(Array(favoriteDishes),"favorite-dishes")}}
+    @Published var orders:[Order]=[]
+    @Published var dashboard:Dashboard?
+    @Published var enabledZones:[String:Bool]=[:]
+    @Published var error:String?
+    @Published var connectionError:String?
+    @Published var busy=false
+    @Published var theme:Int=0{didSet{defaults.set(theme,forKey:"theme")}}
+    private let defaults=UserDefaults.standard
+    private var polling=false
+    let catalog=Catalog.shared
+    init(){
+        city=defaults.string(forKey:"city") ?? "moscow";addresses=read([Address].self,"addresses") ?? []
+        selectedAddressID=defaults.string(forKey:"selected-address").flatMap(UUID.init(uuidString:))
+        bag=read([BagItem].self,"bag") ?? [];favorites=Set(read([Int].self,"favorites") ?? []);favoriteDishes=Set(read([Int].self,"favorite-dishes") ?? [])
+        theme=defaults.integer(forKey:"theme");signedIn=api.signedIn
+    }
+    private func persist<T:Encodable>(_ v:T,_ k:String){if let d=try? JSONEncoder().encode(v){defaults.set(d,forKey:k)}}
+    private func read<T:Decodable>(_ t:T.Type,_ k:String)->T?{defaults.data(forKey:k).flatMap{try? JSONDecoder().decode(t,from:$0)}}
+    var address:Address?{addresses.first{$0.id==selectedAddressID && $0.city==city}}
+    var currentCity:City?{catalog.cities[city]}
+    var subtotal:Int{bag.reduce(0){$0+$1.price*$1.n}}
+    var activeOrder:Order?{orders.first{$0.active && !$0.canFinish} ?? orders.first{$0.canFinish}}
+    var activeCourierOrder:Order?{dashboard?.mine.first{$0.active && $0.elapsed<235}}
+    func saveAddress(_ a:Address){if let i=addresses.firstIndex(where:{$0.id==a.id}){addresses[i]=a}else{addresses.append(a)};city=a.city;selectedAddressID=a.id}
+    func setFavorite(_ id:Int){if favorites.contains(id){favorites.remove(id)}else{favorites.insert(id)}}
+    func setDishFavorite(_ id:Int){if favoriteDishes.contains(id){favoriteDishes.remove(id)}else{favoriteDishes.insert(id)}}
+    func add(_ dish:Dish,restaurant:Restaurant,quantity:Int=1,option:String="",extra:Int=0,replace:Bool=false)->Bool{
+        if let r=bag.first?.r,r != restaurant.id{guard replace else{return false};bag=[]}
+        let item=BagItem(d:dish.id,r:restaurant.id,n:quantity,price:dish.price+restaurant.id%4*10+extra,opt:option)
+        if let i=bag.firstIndex(where:{$0.id==item.id}){bag[i].n=min(30,bag[i].n+quantity)}else{bag.append(item)};return true
+    }
+    func change(_ item:BagItem,delta:Int){guard let i=bag.firstIndex(where:{$0.id==item.id})else{return};bag[i].n=min(30,bag[i].n+delta);if bag[i].n<=0{bag.remove(at:i)}}
+    func delivery(_ pick:Bool)->Int{guard let r=bag.first?.r,!pick,subtotal<1200,r != 1,r%3 != 0 else{return 0};return 99}
+    func login()async{guard !signingIn else{return};signingIn=true;defer{signingIn=false};do{try await api.signIn();signedIn=api.signedIn;await refresh()}catch{if (error as NSError).code != 1{self.error=error.localizedDescription}}}
+    func logout()async{await api.logout();signedIn=false;orders=[];dashboard=nil;enabledZones=[:]}
+    func refresh()async {
+        guard signedIn,!polling else{return};polling=true;defer{polling=false}
+        do{if appRole=="courier"{dashboard=try await api.request("courier/dashboard")}else{let response:OrdersResponse=try await api.request("orders");orders=response.orders}
+            let zones:ZonesResponse=try await api.request("zones");enabledZones=zones.zones;connectionError=nil
+        }catch{connectionError=error.localizedDescription;if !api.signedIn{signedIn=false;orders=[];dashboard=nil}}
+    }
+    func action(_ work:()async throws->Void)async {guard !busy else{return};busy=true;defer{busy=false};do{try await work();await refresh()}catch{self.error=error.localizedDescription;if !api.signedIn{signedIn=false}}}
+    func checkout(pick:Bool,how:String,comment:String,pay:String)async throws->Order{
+        guard signedIn,let restaurant=bag.first?.r,let c=currentCity,c.hubs.count>0 else{throw VeloError(message:"Войдите и добавьте блюда")}
+        let h=c.hubs[restaurant%c.hubs.count],a=address
+        var route:[Point]?=nil
+        if !pick{guard let a=a,a.complete,let z=catalog.zones.first(where:{$0.city==city && $0.contains(a.point)}),enabledZones[z.id] != false else{throw VeloError(message:"Укажите полный адрес внутри доступной зоны")};route=try await Router.get(h.point,a.point).points}
+        let items=bag.map{["d":$0.d,"r":$0.r,"n":$0.n,"price":$0.price,"opt":$0.opt] as [String:Any]}
+        var payload:[String:Any]=["key":UUID().uuidString.lowercased(),"r":restaurant,"bag":items,"pick":pick,"city":city,"address":a?.title ?? h.name,"flat":a.map{[$0.flat,$0.entrance,$0.floor]} ?? [],"how":how,"comment":comment,"pay":pay,"off":0,"use":0]
+        if let route=route,let a=a{payload["route"]=route.map{[$0.lat,$0.lon]};payload["destination"]=[a.point.lat,a.point.lon]}
+        let result:OrderResponse=try await api.request("orders",body:payload);orders.insert(result.order,at:0);bag=[];return result.order
+    }
+}

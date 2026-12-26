@@ -1,9 +1,6 @@
-# Velo 5.0 · iPhone
-Two separate iOS applications using the production Velo interface without approximating its design or duplicating server data.
-- Velo — app.velo.food.ios opens the customer site.
-- Velo Курьер — app.velo.courier.ios opens the courier cabinet.
-- Both load the same live HTTPS server, preserve the web interface, role authorization, chat, map and order workflows. Site edits are automatically visible.
-- Native, permission-based Core Location bridge is scoped to the production origin and main frame; browser camera/photo input uses iOS WebKit. Location is only collected for an active web geolocation request while the app is in use, and stops on page navigation or backgrounding.
-- No notifications, background tracking, new payment processor or separate authentication backend added. Site sign-in is handled by its existing ChatGPT login; the app offers sign-in on anonymous profile and checkout screens. Physical-device GPS, document upload and sign-in still must be verified.
-- GitHub Actions uses macOS/Xcode and creates two arm64 unsigned IPAs; sign each with valid provisioning and certificate before installing.
-- Build on a Mac: bash scripts/build-ios.sh customer and bash scripts/build-ios.sh courier.
+# Velo 5.1 — native iOS
+Two app bundles built from Swift and SwiftUI, minimum iOS 16. No WebView and no HTML interface. Native MapKit, CoreLocation, PhotoKit, Keychain, URLSession. ASWebAuthenticationSession provides the existing server account login only. Server: https://velo-food-moscow-472.quietpage16.chatgpt.site — native authorization endpoints deployed in site version 6.
+Build on macOS: bash scripts/build-ios.sh customer and bash scripts/build-ios.sh courier. IPAs are unsigned and need valid signing/provisioning to install.
+Routes are pedestrian/bike OSRM routes, not straight lines. GPS is collected only for an active delivery while the courier screen is foregrounded. No background GPS. Client polls data every 3 s. Map pins use native animation.
+Courier registration submits JPEGs for manual review. Only synthetic test data until the operator establishes a compliant personal-data policy. No automated passport/OCR verification. The existing admin site stays the management panel.
+Payment at receipt only (no payment processor), discounts/bonuses not applied by this native version, no real-time traffic signal phase data or 3D courier model. Existing catalog is loaded from bundled site catalog; live order/zones/auth/GPS are server-connected. Camera, location, sign-in, and continuity need real-iPhone acceptance testing.
