@@ -27,3 +27,24 @@ jobs:
         with:
           name: rail-osm-ODbL
           path: Data/
+  ios:
+    runs-on: macos-26
+    needs: osm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rail-osm-ODbL
+          path: Data
+      - run: bash Tests/run.sh
+      - run: |
+          brew install xcodegen
+          bash prepare.sh
+          xcodebuild -project Rail.xcodeproj -scheme Rail -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Rail.app Payload/
+          ditto -c -k --keepParent Payload Rail-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rail-unsigned
+          path: Rail-unsigned.ipa
