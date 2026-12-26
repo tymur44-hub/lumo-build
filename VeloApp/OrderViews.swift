@@ -25,19 +25,24 @@ struct TrackingView:View {
     @State private var review=false
     @State private var focus="initial"
     var o:Order{store.orders.first{$0.key==key} ?? initial}
+    var gpsFresh:Bool{
+        guard let gps=o.gps else{return false}
+        let age=Date().timeIntervalSince1970*1000-gps.recorded
+        return age>=0 && age<120_000
+    }
     var pins:[MapPin]{var list=[MapPin(id:"restaurant",title:o.restaurant,point:o.restaurantPoint,symbol:"fork.knife",orange:false)]
         if let d=o.destination{list.append(MapPin(id:"destination",title:"Ваш адрес",point:d,symbol:"house.fill"))};if let gps=o.gps{list.append(MapPin(id:"courier",title:o.courier ?? "Курьер",point:gps.point,symbol:"bicycle"))};return list}
     var stage:Int{if o.cancelled{return 0};if o.canFinish || o.completed{return 5};if o.elapsed>=112{return 4};if o.elapsed>=86{return 3};if o.assigned{return 2};if o.elapsed>=5{return 1};return 0}
     var body:some View{
         GeometryReader{geo in
             ZStack(alignment:.bottom){
-                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:o.gps?.route ?? o.route ?? [],focusKey:focus,follow:follow && o.gps != nil,threeD:threeD).ignoresSafeArea(edges:.bottom)
-                VStack{HStack{Label(o.gps != nil ? "GPS онлайн":"№\(o.id)",systemImage:o.gps != nil ? "location.fill":"shippingbox").font(.subheadline.weight(.semibold)).padding(11).background(.regularMaterial,in:Capsule());Spacer();Button{threeD.toggle()}label:{Text(threeD ? "2D":"3D").font(.subheadline.bold()).frame(width:44,height:44).background(.regularMaterial,in:Circle())}.accessibilityLabel(threeD ? "Плоская карта":"Объёмная карта");Button{follow.toggle();focus=UUID().uuidString}label:{Image(systemName:follow ? "location.fill":"location").frame(width:44,height:44).background(.regularMaterial,in:Circle())}}.padding(14);Spacer()}
+                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:o.gps?.route ?? o.route ?? [],focusKey:focus,follow:follow && gpsFresh,threeD:threeD).ignoresSafeArea(edges:.bottom)
+                VStack{HStack{Label(gpsFresh ? "GPS онлайн":o.gps != nil ? "Последняя позиция":"№\(o.id)",systemImage:gpsFresh ? "location.fill":"shippingbox").font(.subheadline.weight(.semibold)).padding(11).background(.regularMaterial,in:Capsule());Spacer();Button{threeD.toggle()}label:{Text(threeD ? "2D":"3D").font(.subheadline.bold()).frame(width:44,height:44).background(.regularMaterial,in:Circle())}.accessibilityLabel(threeD ? "Плоская карта":"Объёмная карта");Button{follow.toggle();focus=UUID().uuidString}label:{Image(systemName:follow ? "location.fill":"location").frame(width:44,height:44).background(.regularMaterial,in:Circle())}}.padding(14);Spacer()}
                 VStack(spacing:0){
                     Button{withAnimation(.spring(response:0.35,dampingFraction:0.86)){expanded.toggle()}}label:{VStack(spacing:8){Capsule().fill(Color.secondary.opacity(0.35)).frame(width:41,height:5);HStack{VStack(alignment:.leading,spacing:4){Text(o.status).font(.system(size:25,weight:.bold));Text(o.address).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)};Spacer();Image(systemName:expanded ? "chevron.down":"chevron.up").foregroundStyle(.secondary)}}.padding(16).foregroundStyle(.primary)}.buttonStyle(.plain).gesture(DragGesture(minimumDistance:12).onEnded{v in withAnimation(.spring(response:0.35,dampingFraction:0.85)){expanded=v.translation.height<0}})
                     ScrollView{VStack(alignment:.leading,spacing:15){
                         if !o.cancelled{HStack(spacing:4){ForEach(0..<6){i in Capsule().fill(i<=stage ? accent:Color.secondary.opacity(0.18)).frame(height:5)}}}
-                        HStack(alignment:.top){Image(systemName:o.assigned ? "bicycle":"clock").font(.title2).foregroundStyle(accent);VStack(alignment:.leading,spacing:5){Text(o.assigned ? (o.courier ?? "Курьер"):"Ожидаем курьера").font(.headline);Text(o.gps != nil ? "GPS · точность \(o.gps?.accuracy ?? 0) м":o.pick ? "Самовывоз":"Местоположение появится, когда курьер включит GPS").foregroundStyle(.secondary).font(.caption)};Spacer()}
+                        HStack(alignment:.top){Image(systemName:o.assigned ? "bicycle":"clock").font(.title2).foregroundStyle(accent);VStack(alignment:.leading,spacing:5){Text(o.assigned ? (o.courier ?? "Курьер"):"Ожидаем курьера").font(.headline);Text(gpsFresh ? "GPS · точность \(o.gps?.accuracy ?? 0) м":o.gps != nil ? "Показана последняя известная позиция":o.pick ? "Самовывоз":"Местоположение появится, когда курьер включит GPS").foregroundStyle(.secondary).font(.caption)};Spacer()}
                         if expanded && o.assigned && o.active{
                             CourierModelPreview(vehicle:o.vehicle ?? "bike").frame(height:132).background(surface,in:RoundedRectangle(cornerRadius:20)).accessibilityLabel("Объёмная модель транспорта курьера")
                         }

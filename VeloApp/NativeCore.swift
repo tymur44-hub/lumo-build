@@ -370,11 +370,13 @@ enum AddressSearch {
     func action(_ work:()async throws->Void)async {guard !busy else{return};busy=true;defer{busy=false};do{try await work();await refresh()}catch{self.error=error.localizedDescription;if !api.signedIn{clearAccountState()}}}
     func checkout(pick:Bool,how:String,comment:String,pay:String)async throws->Order{
         guard signedIn,let restaurant=bag.first?.r,let c=currentCity,c.hubs.count>0 else{throw VeloError(message:"Войдите и добавьте блюда")}
-        let h=c.hubs[restaurant%c.hubs.count],a=address
+        let h=c.hubs[restaurant%c.hubs.count],a=address,cart=bag,chosenCity=city
+        let checkoutToken=api.token
         var route:[Point]?=nil
         if !pick{guard let a=a,a.complete,let z=catalog.zones.first(where:{$0.city==city && $0.contains(a.point)}),enabledZones[z.id] != false else{throw VeloError(message:"Укажите полный адрес внутри доступной зоны")};route=try await Router.get(h.point,a.point).points}
-        let items=bag.map{["d":$0.d,"r":$0.r,"n":$0.n,"price":$0.price,"opt":$0.opt] as [String:Any]}
-        var payload:[String:Any]=["r":restaurant,"bag":items,"pick":pick,"city":city,"address":a?.title ?? h.name,"flat":a.map{[$0.flat,$0.entrance,$0.floor]} ?? [],"how":how,"comment":comment,"pay":pay,"off":0,"use":0]
+        guard api.token==checkoutToken,bag==cart,city==chosenCity,(pick || address==a) else{throw VeloError(message:"Корзина или адрес изменились. Проверьте заказ.")}
+        let items=cart.map{["d":$0.d,"r":$0.r,"n":$0.n,"price":$0.price,"opt":$0.opt] as [String:Any]}
+        var payload:[String:Any]=["r":restaurant,"bag":items,"pick":pick,"city":chosenCity,"address":a?.title ?? h.name,"flat":a.map{[$0.flat,$0.entrance,$0.floor]} ?? [],"how":how,"comment":comment,"pay":pay,"off":0,"use":0]
         if let a=a,!pick{payload["destination"]=[a.point.lat,a.point.lon]}
         // Reuse the same order ID across a retry of the same checkout.
         let fingerprint=SHA256.hash(data:try JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys])).map{String(format:"%02x",$0)}.joined()
@@ -384,6 +386,10 @@ enum AddressSearch {
         defaults.set(["fingerprint":fingerprint,"key":key],forKey:slot);payload["key"]=key
         if let route=route{payload["route"]=route.map{[$0.lat,$0.lon]}}
         let result:OrderResponse=try await api.request("orders",body:payload)
-        defaults.removeObject(forKey:slot);orders.removeAll{$0.key==result.order.key};orders.insert(result.order,at:0);bag=[];return result.order
+        defaults.removeObject(forKey:slot)
+        guard api.token==checkoutToken else{throw VeloError(message:"Сеанс изменился. Откройте историю заказов.")}
+        orders.removeAll{$0.key==result.order.key};orders.insert(result.order,at:0)
+        if bag==cart{bag=[]}
+        return result.order
     }
 }

@@ -1,9 +1,9 @@
-# Velo 5.1 — native iOS
+# Velo 5.2 — native iOS
 Two app bundles built from Swift and SwiftUI, minimum iOS 16. No WebView and no HTML interface. Native MapKit, CoreLocation, PhotoKit, Keychain, URLSession. ASWebAuthenticationSession provides the existing server account login only. Server: https://velo-food-moscow-472.quietpage16.chatgpt.site — native authorization endpoints deployed in site version 6.
 Build on macOS: bash scripts/build-ios.sh customer and bash scripts/build-ios.sh courier. IPAs are unsigned and need valid signing/provisioning to install.
-Routes are pedestrian/bike OSRM routes, not straight lines. GPS is collected only for an active delivery while the courier screen is foregrounded. No background GPS. Client polls data every 3 s. Map pins use native animation.
+Routes are pedestrian/bike OSRM routes, not straight lines. GPS is collected only for an active delivery while the courier screen is foregrounded. No background GPS. Client uses adaptive foreground polling. Map pins use native animation.
 Courier registration submits JPEGs for manual review. Only synthetic test data until the operator establishes a compliant personal-data policy. No automated passport/OCR verification. The existing admin site stays the management panel.
-Payment at receipt only (no payment processor), discounts/bonuses not applied by this native version, no real-time traffic signal phase data or 3D courier model. Existing catalog is loaded from bundled site catalog; live order/zones/auth/GPS are server-connected. Camera, location, sign-in, and continuity need real-iPhone acceptance testing.
+Payment at receipt only (no payment processor), discounts/bonuses not applied by this native version, no real-time traffic signal phase data; the expanded tracking sheet supports a local 3D courier model. The bundled catalog is the offline fallback; the server catalog, profile, orders, zones, auth and GPS require the Velo gateway. Camera, location, sign-in, and continuity need real-iPhone acceptance testing.
 
 
 ## Velo 5.2 — Supabase и карта
