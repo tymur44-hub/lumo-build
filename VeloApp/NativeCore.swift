@@ -6,7 +6,7 @@ import CryptoKit
 import Security
 import UIKit
 
-let serviceURL = URL(string:"https://velo-food-moscow-472.quietpage16.chatgpt.site")!
+let serviceURL = URL(string:"https://velo-food-supabase.acutesorrel65.chatgpt.site")!
 let appRole = Bundle.main.object(forInfoDictionaryKey:"VeloRole") as? String ?? "customer"
 let accent = Color(red:1,green:0.325,blue:0.11)
 let ink = Color(red:0.14,green:0.17,blue:0.15)
@@ -91,7 +91,7 @@ struct TokenResponse:Codable {let token:String;let expires:Double}
 struct OK:Decodable{let ok:Bool?}
 
 enum SecureToken {
-    static let service="app.velo.native.session"
+    static let service="app.velo.native.session.supabase"
     static var query:[String:Any]{[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:appRole]}
     static func read()->String?{var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne;var item:CFTypeRef?;guard SecItemCopyMatching(q as CFDictionary,&item)==errSecSuccess,let d=item as? Data else{return nil};return String(data:d,encoding:.utf8)}
     static func save(_ token:String)->Bool{clear();var q=query;q[kSecValueData as String]=Data(token.utf8);q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly;return SecItemAdd(q as CFDictionary,nil)==errSecSuccess}
@@ -206,7 +206,7 @@ enum AddressSearch {
     @Published var connectionError:String?
     @Published var busy=false
     @Published var theme:Int=0{didSet{defaults.set(theme,forKey:"theme");profileChanged("theme")}}
-    private let defaults=UserDefaults.standard
+    private let defaults=UserDefaults(suiteName:"app.velo.supabase") ?? UserDefaults.standard
     private var polling=false
     @Published private(set) var catalog=Catalog.shared
     @Published private(set) var catalogIsLive=false
