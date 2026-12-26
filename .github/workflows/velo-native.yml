@@ -3,32 +3,58 @@ on:
   push:
     branches: [velo-ios]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS build machine
+        required: true
+        default: macos-15-intel
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26
+          - macos-26-intel
 permissions:
   contents: read
 jobs:
   build:
-    name: SwiftUI (${{ matrix.role }})
-    runs-on: macos-15
-    strategy:
-      fail-fast: false
-      matrix:
-        role: [customer, courier]
-    timeout-minutes: 18
+    name: Build Velo Food and Velo Courier sequentially
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Show Xcode
-        run: xcodebuild -version
+      - name: Show machine and Xcode
+        run: |
+          uname -m
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks
       - name: Validate native source
+        id: validate
         run: |
           ! grep -ER "import WebKit|WKWebView|UIWebView" VeloApp --include="*.swift"
           xcrun swiftc -frontend -parse VeloApp/*.swift
           python3 -c 'import json; d=json.load(open("VeloApp/catalog.json")); assert len(d["restaurants"])==20 and len(d["dishes"])==24 and len(d["zones"])==14'
-      - name: Validate source and build app
-        run: bash scripts/build-ios.sh "${{ matrix.role }}"
-      - name: Upload IPA
+      - name: Build Velo Food
+        id: customer
+        run: bash scripts/build-ios.sh customer
+      - name: Upload Velo Food IPA
+        if: ${{ !cancelled() && steps.customer.conclusion == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: velo-native-${{ matrix.role }}
-          path: artifacts/*.ipa
+          name: velo-native-customer
+          path: artifacts/Velo-Native-*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build Velo Courier
+        id: courier
+        if: ${{ !cancelled() && steps.validate.conclusion == 'success' }}
+        run: bash scripts/build-ios.sh courier
+      - name: Upload Velo Courier IPA
+        if: ${{ !cancelled() && steps.courier.conclusion == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: velo-native-courier
+          path: artifacts/Velo-Courier-Native-*-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
