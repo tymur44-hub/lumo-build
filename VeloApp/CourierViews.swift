@@ -1,6 +1,5 @@
 import SwiftUI
 import CoreLocation
-import PhotosUI
 import UIKit
 
 struct CourierResponse:Decodable{let courier:Courier}
@@ -21,7 +20,7 @@ struct CourierRoot:View {
                         if let o=store.activeCourierOrder,page==0{CourierActive(initial:o).id(o.key)}
                         else{ScrollView{VStack(alignment:.leading,spacing:16){if let error=store.connectionError{ConnectionNotice(text:error)};if page==0{shift(d)}else if page==1{history(d)}else{profile(d)}}.padding(16)}.refreshable{await store.refresh()}}
                         HStack(spacing:0){tab(0,"bicycle","Смена");tab(1,"clock.arrow.circlepath","История");tab(2,"person.crop.circle","Профиль")}.padding(.top,8).background(.regularMaterial)
-                    }else if d.application?.status=="pending"{ScrollView{VStack(spacing:18){EmptyVelo(symbol:"doc.text.magnifyingglass",title:"Анкета на проверке",detail:"Администратор проверит фотографии и данные. После одобрения сможете выйти на линию.");VeloButton(title:"Обновить статус",icon:"arrow.clockwise"){Task{await store.refresh()}};VeloButton(title:"Выйти",secondary:true){Task{await store.logout()}}}.padding(16)}}
+                    }else if d.application?.status=="pending"{ScrollView{VStack(spacing:18){EmptyVelo(symbol:"doc.text.magnifyingglass",title:"Анкета на проверке",detail:"Тестовая анкета ожидает решения. После одобрения откроется демонстрационный кабинет.");VeloButton(title:"Обновить статус",icon:"arrow.clockwise"){Task{await store.refresh()}};VeloButton(title:"Выйти",secondary:true){Task{await store.logout()}}}.padding(16)}}
                     else{RegisterCourier(reason:d.application?.reason)}
                 }else{VStack(spacing:16){if let e=store.connectionError{ConnectionNotice(text:e);VeloButton(title:"Повторить"){Task{await store.refresh()}}}else{ProgressView("Загружаем кабинет…")};VeloButton(title:"Выйти",secondary:true){Task{await store.logout()}}}.padding(18);Spacer()}
             }.background(appBackground)
@@ -34,6 +33,7 @@ struct CourierRoot:View {
     func shift(_ d:Dashboard)->some View{
         VStack(alignment:.leading,spacing:16){
             Text("Рабочая смена").font(.largeTitle.bold())
+            if let email=store.api.email{VeloCard{VStack(alignment:.leading,spacing:6){Label("Доступ одобрен",systemImage:"checkmark.seal.fill").foregroundStyle(.green).font(.headline);Text("Ваш логин: "+email).font(.subheadline);Text("В следующий раз войдите по этой почте и паролю, выбранному при регистрации.").font(.caption).foregroundStyle(.secondary)}}}
             VeloCard{VStack(alignment:.leading,spacing:12){Toggle(isOn:Binding(get:{d.courier?.online==true},set:{v in Task{await store.action{let _:CourierResponse=try await store.api.request("courier/online",body:["online":v])}}})){VStack(alignment:.leading,spacing:5){Text(d.courier?.online==true ? "На линии":"Не на линии").font(.title2.bold());Text(d.courier?.online==true ? "Получаете новые заказы":"Включите смену для поиска заказов").font(.caption).foregroundStyle(.secondary)}}.disabled(store.busy).tint(.green)
                 Divider();Label(store.catalog.cities[d.application?.city ?? "moscow"]?.name ?? "Москва",systemImage:"mappin.circle.fill").font(.subheadline)
             }}
@@ -44,7 +44,7 @@ struct CourierRoot:View {
         }
     }
     func history(_ d:Dashboard)->some View{VStack(alignment:.leading,spacing:14){Text("История доставок").font(.largeTitle.bold());if d.mine.isEmpty{EmptyVelo(symbol:"clock",title:"История пуста",detail:"Здесь будут ваши доставки.")};ForEach(d.mine){o in OrderRow(order:o)}}}
-    func profile(_ d:Dashboard)->some View{VStack(alignment:.leading,spacing:16){Text("Профиль").font(.largeTitle.bold());VeloCard{VStack(alignment:.leading,spacing:14){Label(d.courier?.alias ?? "Курьер",systemImage:"person.crop.circle.fill").font(.title2.bold());Label("Документы одобрены",systemImage:"checkmark.seal.fill").foregroundStyle(.green);Label(vehicleName(d.courier?.vehicle ?? ""),systemImage:"bicycle");Label(store.catalog.cities[d.application?.city ?? "moscow"]?.name ?? "Москва",systemImage:"location")}};VeloCard{Picker("Оформление",selection:$store.theme){Text("Системное").tag(0);Text("Светлое").tag(1);Text("Тёмное").tag(2)}};VeloButton(title:"Выйти из аккаунта",secondary:true,disabled:store.activeCourierOrder != nil || store.busy){Task{await store.action{if d.courier?.online==true{let _:CourierResponse=try await store.api.request("courier/online",body:["online":false])};await store.logout()}}};if store.activeCourierOrder != nil{Text("Завершите доставку перед выходом.").font(.caption).foregroundStyle(.secondary)}}}
+    func profile(_ d:Dashboard)->some View{VStack(alignment:.leading,spacing:16){Text("Профиль").font(.largeTitle.bold());VeloCard{VStack(alignment:.leading,spacing:14){Label(d.courier?.alias ?? "Курьер",systemImage:"person.crop.circle.fill").font(.title2.bold());Label("Тестовый доступ одобрен",systemImage:"checkmark.seal.fill").foregroundStyle(.green);Label(vehicleName(d.courier?.vehicle ?? ""),systemImage:"bicycle");Label(store.catalog.cities[d.application?.city ?? "moscow"]?.name ?? "Москва",systemImage:"location")}};VeloCard{Picker("Оформление",selection:$store.theme){Text("Системное").tag(0);Text("Светлое").tag(1);Text("Тёмное").tag(2)}};VeloButton(title:"Выйти из аккаунта",secondary:true,disabled:store.activeCourierOrder != nil || store.busy){Task{await store.action{if d.courier?.online==true{let _:CourierResponse=try await store.api.request("courier/online",body:["online":false])};await store.logout()}}};if store.activeCourierOrder != nil{Text("Завершите доставку перед выходом.").font(.caption).foregroundStyle(.secondary)}}}
 }
 struct AvailableDetail:View {
     @EnvironmentObject var store:VeloStore;@Environment(\.dismiss) var dismiss
@@ -107,70 +107,32 @@ struct CourierActive:View {
         do{let r=try await Router.get(p,destination,vehicle:store.dashboard?.courier?.vehicle ?? "bike");guard gps.active,destination==target else{return};let _:OK=try await store.api.request("courier/route",body:["key":o.key,"route":r.points.map{[$0.lat,$0.lon]}]);route=r;routeError=nil;focus=UUID().uuidString}catch{routeError=error.localizedDescription}
     }
 }
-enum PhotoTarget:String,Identifiable {case passport,selfie;var id:String{rawValue}}
 struct RegisterCourier:View {
     @EnvironmentObject var store:VeloStore
     let reason:String?
-    @State private var fullName=""
-    @State private var phone="+7"
+    @State private var alias=""
     @State private var city="moscow"
     @State private var vehicle="bike"
-    @State private var birth=Calendar.current.date(byAdding:.year,value:-18,to:Date()) ?? Date()
-    @State private var consent=false
-    @State private var sharePhone=false
-    @State private var passport:Data?
-    @State private var selfie:Data?
-    @State private var passportItem:PhotosPickerItem?
-    @State private var selfieItem:PhotosPickerItem?
-    @State private var capture:PhotoTarget?
+    @State private var demo=false
     @State private var uploading=false
-    var adultDate:Date{Calendar.current.date(byAdding:.year,value:-18,to:Date()) ?? Date()}
-    var valid:Bool{fullName.split(separator:" ").count>=2 && phone.filter(\.isNumber).count>=10 && passport != nil && selfie != nil && consent && sharePhone && !uploading}
     var body:some View{
         ScrollView{VStack(alignment:.leading,spacing:16){
-            Text("Стать курьером").font(.largeTitle.bold());Text("Заполните анкету для проверки администратором.").foregroundStyle(.secondary)
+            Text("Анкета курьера").font(.largeTitle.bold())
+            Text("Тестовый профиль — не трудоустройство. Не отправляйте настоящие документы и персональные данные.").foregroundStyle(.secondary)
+            if let email=store.api.email{Text("Аккаунт: "+email).font(.subheadline).foregroundStyle(.secondary)}
             if let reason=reason{ConnectionNotice(text:"Анкету вернули: "+reason)}
-            VeloCard{VStack(alignment:.leading,spacing:13){VeloField(title:"Фамилия, имя, отчество",text:$fullName);VeloField(title:"Телефон",text:$phone,keyboard:.phonePad);DatePicker("Дата рождения",selection:$birth,in:Date(timeIntervalSince1970:-2208988800)...adultDate,displayedComponents:.date);Picker("Город",selection:$city){Text("Москва").tag("moscow");Text("Казань").tag("kazan")};Picker("Транспорт",selection:$vehicle){Text("Велосипед").tag("bike");Text("Пешком").tag("walk");Text("Самокат").tag("scooter")}}}
-            Text("Документы").font(.title2.bold())
-            Text("Используйте тестовые документы до утверждения политики обработки персональных данных Velo. Не отправляйте реальные паспортные данные в тестовой среде.").font(.footnote).foregroundStyle(.secondary)
-            photoBox(title:"Фото паспорта",data:passport,target:.passport,item:$passportItem)
-            photoBox(title:"Селфи с паспортом",data:selfie,target:.selfie,item:$selfieItem)
-            VeloCard{VStack(alignment:.leading,spacing:14){Toggle("Согласен на передачу документов администратору для ручной проверки",isOn:$consent);Divider();Toggle("Разрешаю показывать телефон клиенту только во время активной доставки",isOn:$sharePhone)}.font(.subheadline)}
-            VeloButton(title:uploading ? "Отправляем…":"Отправить анкету",icon:"paperplane.fill",disabled:!valid){Task{await submit()}}
-            VeloButton(title:"Выйти из аккаунта",secondary:true,disabled:uploading){Task{await store.logout()}}
-        }.padding(16)}.onChange(of:passportItem){value in Task{await load(value,target:.passport)}}.onChange(of:selfieItem){value in Task{await load(value,target:.selfie)}}.sheet(item:$capture){t in CameraPicker(front:t == .selfie,onImage:{i in capture=nil;process(i,target:t)},onCancel:{capture=nil}).ignoresSafeArea()}
+            VeloCard{VStack(alignment:.leading,spacing:14){
+                VeloField(title:"Тестовый псевдоним",text:$alias,placeholder:"Например, Тестовый курьер")
+                Picker("Город",selection:$city){Text("Москва").tag("moscow");Text("Казань").tag("kazan")}
+                Picker("Транспорт",selection:$vehicle){Text("Велосипед").tag("bike");Text("Пешком").tag("walk");Text("Самокат").tag("scooter")}
+                Toggle("Понимаю, что это тестовая анкета",isOn:$demo)
+            }}
+            VeloButton(title:uploading ? "Отправляем…":"Отправить на рассмотрение",icon:"paperplane.fill",disabled:!demo || alias.trimmingCharacters(in:.whitespacesAndNewlines).count<2 || alias.count>40 || uploading){Task{await submit()}}
+            VeloButton(title:"Выйти",secondary:true){Task{await store.logout()}}
+        }.padding(16)}
     }
-    func photoBox(title:String,data:Data?,target:PhotoTarget,item:Binding<PhotosPickerItem?>)->some View{
-        VeloCard{VStack(alignment:.leading,spacing:12){HStack{Image(systemName:data==nil ? "doc.viewfinder":"checkmark.seal.fill").font(.title2).foregroundStyle(data==nil ? accent:Color.green);Text(title).font(.headline);Spacer();if data != nil{Button("Удалить"){if target == .passport{passport=nil;passportItem=nil}else{selfie=nil;selfieItem=nil}}.font(.caption)}}
-            if let data=data,let im=UIImage(data:data){Image(uiImage:im).resizable().scaledToFit().frame(maxHeight:130).frame(maxWidth:.infinity).clipped()}
-            HStack{Button{if UIImagePickerController.isSourceTypeAvailable(.camera){capture=target}else{store.error="Камера недоступна"}}label:{Label("Камера",systemImage:"camera.fill").frame(maxWidth:.infinity).padding(11).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:13))};PhotosPicker(selection:item,matching:.images){Label("Фото",systemImage:"photo").frame(maxWidth:.infinity).padding(11).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:13))}}.font(.subheadline.bold())
-        }}
+    func submit()async{
+      uploading=true;defer{uploading=false}
+      do{let _:ApplicationResponse=try await store.api.request("courier/register-demo",body:["alias":alias,"city":city,"vehicle":vehicle,"demo":demo]);await store.refresh()}catch{store.error=error.localizedDescription}
     }
-    func load(_ item:PhotosPickerItem?,target:PhotoTarget)async{if let item=item,let d=try? await item.loadTransferable(type:Data.self),let i=UIImage(data:d){process(i,target:target)}}
-    func process(_ i:UIImage,target:PhotoTarget){
-        let w=i.size.width*i.scale,h=i.size.height*i.scale
-        guard min(w,h)>=600 else{store.error="Фото должно быть не менее 600 пикселей по короткой стороне";return}
-        let ratio=min(1,1800/max(w,h)),size=CGSize(width:w*ratio,height:h*ratio)
-        let format=UIGraphicsImageRendererFormat();format.scale=1
-        let image=UIGraphicsImageRenderer(size:size,format:format).image{_ in i.draw(in:CGRect(origin:.zero,size:size))}
-        guard let data=image.jpegData(compressionQuality:0.84),data.count>=1000,data.count<=3_000_000,min(size.width,size.height)>=600 else{store.error="Не удалось подготовить фотографию. Сделайте более чёткий снимок.";return}
-        if target == .passport{passport=data}else{selfie=data}
-    }
-    func submit()async{guard valid,let passport=passport,let selfie=selfie else{return};uploading=true;defer{uploading=false}
-        let formatter=DateFormatter();formatter.dateFormat="yyyy-MM-dd";formatter.locale=Locale(identifier:"en_US_POSIX")
-        let fields=["fullName":fullName,"phone":phone,"city":city,"vehicle":vehicle,"birth":formatter.string(from:birth),"consent":"yes","sharePhone":"yes"]
-        let b="Velo-"+UUID().uuidString;var data=Data()
-        func append(_ s:String){data.append(Data(s.utf8))}
-        for (k,v) in fields{append("--"+b+"\r\nContent-Disposition: form-data; name=\""+k+"\"\r\n\r\n"+v+"\r\n")}
-        for (k,v) in [("passport",passport),("selfie",selfie)]{append("--"+b+"\r\nContent-Disposition: form-data; name=\""+k+"\"; filename=\""+k+".jpg\"\r\nContent-Type: image/jpeg\r\n\r\n");data.append(v);append("\r\n")}
-        append("--"+b+"--\r\n")
-        do{let _:ApplicationResponse=try await store.api.request("courier/register",multipart:data,boundary:b);self.passport=nil;self.selfie=nil;passportItem=nil;selfieItem=nil;await store.refresh()}catch{store.error=error.localizedDescription}
-    }
-}
-struct CameraPicker:UIViewControllerRepresentable{
-    let front:Bool;let onImage:(UIImage)->Void;let onCancel:()->Void
-    func makeCoordinator()->Coordinator{Coordinator(self)}
-    func makeUIViewController(context:Context)->UIImagePickerController{let c=UIImagePickerController();c.sourceType = .camera;if front,UIImagePickerController.isCameraDeviceAvailable(.front){c.cameraDevice = .front};c.delegate=context.coordinator;return c}
-    func updateUIViewController(_ uiViewController:UIImagePickerController,context:Context){}
-    final class Coordinator:NSObject,UIImagePickerControllerDelegate,UINavigationControllerDelegate{let parent:CameraPicker;init(_ parent:CameraPicker){self.parent=parent};func imagePickerController(_ picker:UIImagePickerController,didFinishPickingMediaWithInfo info:[UIImagePickerController.InfoKey:Any]){if let image=info[.originalImage] as? UIImage{parent.onImage(image)}else{parent.onCancel()}};func imagePickerControllerDidCancel(_ picker:UIImagePickerController){parent.onCancel()}}
 }

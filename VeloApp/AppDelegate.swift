@@ -62,7 +62,27 @@ struct ConnectionNotice:View{
 struct LoginCard:View {
     @EnvironmentObject var store:VeloStore
     var customer:Bool=true
-    var body:some View {VeloCard{VStack(alignment:.leading,spacing:13){Label(customer ? "Войдите в Velo":"Вход курьера",systemImage:"person.crop.circle.badge.checkmark").font(.title2.bold());Text(customer ? "Оформляйте заказы и отслеживайте доставку из своего аккаунта.":"Войдите, заполните анкету и начните работу после одобрения администратора.").foregroundStyle(.secondary).font(.subheadline);VeloButton(title:store.signingIn ? "Открываем вход…":"Войти через ChatGPT",icon:"person.badge.key",disabled:store.signingIn){Task{await store.login()}}}}}
+    @State private var register=false
+    @State private var email=""
+    @State private var password=""
+    @State private var confirmation=""
+    private var valid:Bool {email.contains("@") && email.contains(".") && password.utf8.count>=8 && password.utf8.count<=72 && (!register || password==confirmation)}
+    var body:some View {
+      VeloCard{VStack(alignment:.leading,spacing:15){
+        Label(register ? "Создать аккаунт":(customer ? "Войдите в Velo":"Вход курьера"),systemImage:"person.crop.circle.badge.checkmark").font(.title2.bold())
+        Text(customer ? "Заказы и избранное в одном аккаунте.":"Создайте тестовый аккаунт и отправьте анкету на рассмотрение.").foregroundStyle(.secondary).font(.subheadline)
+        Picker("Режим входа",selection:$register){Text("Войти").tag(false);Text("Регистрация").tag(true)}.pickerStyle(.segmented)
+        VStack(alignment:.leading,spacing:7){Text("Почта").font(.caption.weight(.semibold)).foregroundStyle(.secondary);TextField("name@example.com",text:$email).textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().padding(13).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14))}
+        passwordField("Пароль",text:$password)
+        if register{passwordField("Повторите пароль",text:$confirmation)}
+        if register && !confirmation.isEmpty && password != confirmation{Text("Пароли не совпадают").font(.caption).foregroundStyle(.red)}
+        Text("Тестовый сервис. Письмо подтверждения не отправляется. Не используйте пароль от другого аккаунта.").font(.caption).foregroundStyle(.secondary)
+        VeloButton(title:store.signingIn ? "Подключаемся…":(register ? "Зарегистрироваться":"Войти"),icon:"person.badge.key",disabled:!valid || store.signingIn){Task{await store.login(email:email,password:password,register:register);if store.signedIn{password="";confirmation=""}}}
+      }}
+    }
+    func passwordField(_ title:String,text:Binding<String>)->some View {
+      VStack(alignment:.leading,spacing:7){Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary);SecureField("Не менее 8 символов",text:text).textContentType(register ? .newPassword:.password).padding(13).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14))}
+    }
 }
 struct Metric:View {let icon:String;let value:String;let title:String
     var body:some View{VeloCard{VStack(alignment:.leading,spacing:8){Image(systemName:icon).foregroundStyle(accent);Text(value).font(.title2.bold());Text(title).font(.caption).foregroundStyle(.secondary)}}}

@@ -1,7 +1,6 @@
 import Foundation
 import SwiftUI
 import CoreLocation
-import AuthenticationServices
 import CryptoKit
 import Security
 import UIKit
@@ -67,7 +66,7 @@ struct Order:Codable,Identifiable,Equatable {
 }
 struct AvailableOrder:Codable,Identifiable,Equatable {let key:String;let id:Int;let restaurant:String;let restaurantAddress:String;let address:String;let restaurantPoint:Point;let distance:Double?;let city:String;let status:String}
 struct Courier:Codable,Equatable {let id:String;let alias:String;let vehicle:String;let status:String;let online:Bool}
-struct Application:Codable,Equatable {let status:String;let city:String;let documents:Bool;let reason:String?}
+struct Application:Codable,Equatable {let status:String;let city:String;let documents:Bool;let reason:String?;let demo:Bool?}
 struct SessionInfo:Codable {let connected:Bool;let admin:Bool;let courier:Courier?;let application:Application?}
 struct Dashboard:Codable,Equatable {let courier:Courier?;let application:Application?;let available:[AvailableOrder];let mine:[Order]}
 struct Event:Codable {let detail:String;let created:Double}
@@ -87,11 +86,12 @@ struct AccountProfile:Codable {
     let favoriteDishes:[Int]?
 }
 struct ProfileResponse:Codable {let profile:AccountProfile;let revision:Int}
-struct TokenResponse:Codable {let token:String;let expires:Double}
+struct TokenResponse:Codable {let token:String;let expires:Double;let email:String;let role:String}
+struct AccountInfo:Decodable{let email:String;let role:String}
 struct OK:Decodable{let ok:Bool?}
 
 enum SecureToken {
-    static let service="app.velo.native.session.supabase"
+    static let service="app.velo.native.session.password"
     static var query:[String:Any]{[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:appRole]}
     static func read()->String?{var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne;var item:CFTypeRef?;guard SecItemCopyMatching(q as CFDictionary,&item)==errSecSuccess,let d=item as? Data else{return nil};return String(data:d,encoding:.utf8)}
     static func save(_ token:String)->Bool{clear();var q=query;q[kSecValueData as String]=Data(token.utf8);q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly;return SecItemAdd(q as CFDictionary,nil)==errSecSuccess}
@@ -100,7 +100,7 @@ enum SecureToken {
 @MainActor final class API:ObservableObject {
     @Published private(set) var token=SecureToken.read()
     @Published var signingIn=false
-    private var auth:ASWebAuthenticationSession?
+    @Published private(set) var email:String?
     private let session:URLSession = {let c=URLSessionConfiguration.ephemeral;c.timeoutIntervalForRequest=20;c.timeoutIntervalForResource=35;c.httpShouldSetCookies=false;c.urlCache=nil;return URLSession(configuration:c)}()
     var signedIn:Bool{token != nil}
     func request<T:Decodable>(_ path:String,body:[String:Any]?=nil,multipart:Data?=nil,boundary:String?=nil,authorized:Bool=true)async throws->T{
@@ -112,38 +112,19 @@ enum SecureToken {
         if let multipart=multipart,let boundary=boundary{req.httpMethod="POST";req.setValue("multipart/form-data; boundary="+boundary,forHTTPHeaderField:"Content-Type");req.httpBody=multipart;req.timeoutInterval=60}
         let (data,response)=try await session.data(for:req)
         guard let http=response as? HTTPURLResponse else{throw VeloError(message:"Сервер недоступен")}
-        if http.statusCode==401 && authorized && token==sentToken{token=nil;SecureToken.clear()}
+        if http.statusCode==401 && authorized && token==sentToken{token=nil;email=nil;SecureToken.clear()}
         guard (200..<300).contains(http.statusCode)else{let e=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any];throw VeloError(message:e?["error"] as? String ?? "Ошибка сервера (\(http.statusCode))")}
         do {return try JSONDecoder().decode(T.self,from:data)}catch{throw VeloError(message:"Сервер вернул неожиданные данные")}
     }
-    private func randomString()throws->String{var b=[UInt8](repeating:0,count:32);guard SecRandomCopyBytes(kSecRandomDefault,b.count,&b)==errSecSuccess else{throw VeloError(message:"Не удалось начать вход")};return base64(Data(b))}
-    private func base64(_ d:Data)->String{d.base64EncodedString().replacingOccurrences(of:"+",with:"-").replacingOccurrences(of:"/",with:"_").replacingOccurrences(of:"=",with:"")}
-    private let anchor=AuthAnchor()
-    func signIn()async throws {
-        if signingIn{return};signingIn=true;defer{signingIn=false;auth=nil}
-        let verifier=try randomString(),state=try randomString(),challenge=base64(Data(SHA256.hash(data:Data(verifier.utf8))))
-        var parts=URLComponents(url:serviceURL.appendingPathComponent("api/velo/native/authorize"),resolvingAgainstBaseURL:false)!
-        parts.queryItems=[.init(name:"challenge",value:challenge),.init(name:"state",value:state),.init(name:"role",value:appRole)]
-        let scheme=appRole=="courier" ? "velo-courier":"velo-client"
-        let callback:URL=try await withCheckedThrowingContinuation { continuation in
-            let flow=ASWebAuthenticationSession(url:parts.url!,callbackURLScheme:scheme){url,error in
-                if let url=url{continuation.resume(returning:url)}else{continuation.resume(throwing:error ?? VeloError(message:"Вход отменён"))}
-            }
-            flow.presentationContextProvider=anchor;flow.prefersEphemeralWebBrowserSession=false;auth=flow
-            if !flow.start(){continuation.resume(throwing:VeloError(message:"Не удалось открыть вход"))}
-        }
-        let params=URLComponents(url:callback,resolvingAgainstBaseURL:false)?.queryItems ?? []
-        guard callback.scheme==scheme,callback.host=="auth",params.first(where:{$0.name=="state"})?.value==state,let code=params.first(where:{$0.name=="code"})?.value else{throw VeloError(message:"Не удалось подтвердить вход")}
-        let result:TokenResponse=try await request("native/exchange",body:["code":code,"verifier":verifier,"role":appRole],authorized:false)
+    func signIn(email:String,password:String,register:Bool)async throws {
+        if signingIn{return};signingIn=true;defer{signingIn=false}
+        let result:TokenResponse=try await request("auth/native/"+(register ? "register":"login"),body:["email":email.trimmingCharacters(in:.whitespacesAndNewlines),"password":password,"role":appRole],authorized:false)
+        guard result.role==appRole else{throw VeloError(message:"Выбран другой кабинет Velo")}
         guard SecureToken.save(result.token) else{throw VeloError(message:"Не удалось сохранить защищённый вход")}
-        token=result.token
+        token=result.token;self.email=result.email
     }
-    func logout()async{if signedIn{let _:OK?=try? await request("native/logout",body:[:])};SecureToken.clear();token=nil}
-}
-final class AuthAnchor:NSObject,ASWebAuthenticationPresentationContextProviding {
-    func presentationAnchor(for session:ASWebAuthenticationSession)->ASPresentationAnchor {
-        UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first{$0.isKeyWindow} ?? UIWindow()
-    }
+    func loadAccount()async throws {if email==nil{let a:AccountInfo=try await request("account");email=a.email}}
+    func logout()async{if signedIn{let _:OK?=try? await request("auth/native/logout",body:[:])};SecureToken.clear();token=nil;email=nil}
 }
 struct RouteResult:Equatable {let points:[Point];let distance:Int;let duration:Int;let instructions:[String]}
 enum Router {
@@ -206,7 +187,7 @@ enum AddressSearch {
     @Published var connectionError:String?
     @Published var busy=false
     @Published var theme:Int=0{didSet{defaults.set(theme,forKey:"theme");profileChanged("theme")}}
-    private let defaults=UserDefaults(suiteName:"app.velo.supabase") ?? UserDefaults.standard
+    private let defaults=UserDefaults(suiteName:"app.velo.supabase.password") ?? UserDefaults.standard
     private var polling=false
     @Published private(set) var catalog=Catalog.shared
     @Published private(set) var catalogIsLive=false
@@ -332,7 +313,7 @@ enum AddressSearch {
     }
     func change(_ item:BagItem,delta:Int){guard let i=bag.firstIndex(where:{$0.id==item.id})else{return};bag[i].n=min(30,bag[i].n+delta);if bag[i].n<=0{bag.remove(at:i)}}
     func delivery(_ pick:Bool)->Int{guard let r=bag.first?.r,!pick,subtotal<1200,r != 1,r%3 != 0 else{return 0};return 99}
-    func login()async{guard !signingIn else{return};signingIn=true;defer{signingIn=false};do{try await api.signIn();signedIn=api.signedIn;profileReady=false;dirtyProfile=[];lastProfileRead = .distantPast;await refresh()}catch{if (error as NSError).code != 1{self.error=error.localizedDescription}}}
+    func login(email:String,password:String,register:Bool)async{guard !signingIn else{return};signingIn=true;defer{signingIn=false};do{try await api.signIn(email:email,password:password,register:register);signedIn=api.signedIn;profileReady=false;dirtyProfile=[];lastProfileRead = .distantPast;await refresh()}catch{self.error=error.localizedDescription}}
     func logout()async{
         if signedIn,!profileSyncing{await syncProfile()}
         if let key=pendingProfileKey{defaults.removeObject(forKey:key)}
@@ -346,6 +327,7 @@ enum AddressSearch {
         guard signedIn,!polling else{return};polling=true;defer{polling=false}
         let token=api.token
         do{
+            try await api.loadAccount()
             async let zonesRequest:ZonesResponse=api.request("zones")
             if appRole=="courier"{
                 let value:Dashboard=try await api.request("courier/dashboard")

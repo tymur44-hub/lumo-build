@@ -1,9 +1,9 @@
-# Velo 5.3 — native iOS
-Two app bundles built from Swift and SwiftUI, minimum iOS 16. No WebView and no HTML interface. Native MapKit, CoreLocation, PhotoKit, Keychain, URLSession. ASWebAuthenticationSession provides the existing server account login only. Server: https://velo-food-supabase.acutesorrel65.chatgpt.site — new public gateway to Supabase, with authenticated account and order endpoints.
+# Velo 5.4 — native iOS
+Two app bundles built from Swift and SwiftUI, minimum iOS 16. No WebView and no HTML interface. Native MapKit, CoreLocation, PhotoKit, Keychain, URLSession. Velo uses its own email and password accounts via Supabase Auth; no ChatGPT sign-in in client or courier. Server: https://velo-food-supabase.acutesorrel65.chatgpt.site — new public gateway to Supabase, with authenticated account and order endpoints.
 Build on macOS: bash scripts/build-ios.sh customer and bash scripts/build-ios.sh courier. IPAs are unsigned and need valid signing/provisioning to install.
 Routes are pedestrian/bike OSRM routes, not straight lines. GPS is collected only for an active delivery while the courier screen is foregrounded. No background GPS. Client uses adaptive foreground polling. Map pins use native animation.
-Courier registration submits JPEGs for manual review. Only synthetic test data until the operator establishes a compliant personal-data policy. No automated passport/OCR verification. The new admin panel is /velo/admin.html.
-Payment at receipt only (no payment processor), discounts/bonuses not applied by this native version, no real-time traffic signal phase data; the expanded tracking sheet supports a local 3D courier model. The bundled catalog is the offline fallback; the server catalog, profile, orders, zones, auth and GPS require the Velo gateway. Camera, location, sign-in, and continuity need real-iPhone acceptance testing.
+Courier registration submits a test alias, city and transport for administrator approval. Real passport and selfie uploads are disabled in this demo. The new admin panel is /velo/admin.html.
+Payment at receipt only (no payment processor), discounts/bonuses not applied by this native version, no real-time traffic signal phase data; the expanded tracking sheet supports a local 3D courier model. The bundled catalog is the offline fallback; the server catalog, profile, orders, zones, auth and GPS require the Velo gateway. Location, sign-in, and continuity need real-iPhone acceptance testing.
 
 
 ## Velo 5.2 — Supabase и карта

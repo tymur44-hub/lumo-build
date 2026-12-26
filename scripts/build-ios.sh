@@ -2,8 +2,8 @@
 set -euo pipefail
 role="${1:?customer or courier}"
 case "$role" in
- customer) product=Velo; display=Velo; bundle=app.velo.food.ios; icon=AppIconCustomer; scheme=velo-client; file=Velo-Native-5.1-unsigned.ipa ;;
- courier) product=VeloCourier; display="Velo Курьер"; bundle=app.velo.courier.ios; icon=AppIconCourier; scheme=velo-courier; file=Velo-Courier-Native-5.1-unsigned.ipa ;;
+ customer) product=Velo; display=Velo; bundle=app.velo.food.ios; icon=AppIconCustomer; scheme=velo-client; stem=Velo-Native ;;
+ courier) product=VeloCourier; display="Velo Курьер"; bundle=app.velo.courier.ios; icon=AppIconCourier; scheme=velo-courier; stem=Velo-Courier-Native ;;
  *) exit 2 ;;
 esac
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,6 +22,8 @@ test -f "$app/$product"
 test -f "$app/catalog.json"
 test ! -f "$app/location-bridge.js"
 plutil -lint "$app/Info.plist"
+version="$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Info.plist")"
+file="$stem-$version-unsigned.ipa"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = "$bundle"
 test "$(/usr/libexec/PlistBuddy -c 'Print VeloRole' "$app/Info.plist")" = "$role"
 file "$app/$product" | grep 'arm64'
@@ -30,3 +32,4 @@ cd "$build/package"
 ditto -c -k --keepParent Payload "$root/artifacts/$file"
 unzip -t "$root/artifacts/$file"
 echo "$file"
+
