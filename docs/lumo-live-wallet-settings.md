@@ -1,3 +1,0 @@
-# Live Wallet & settings polish
-
-Approved front card retained. Front/back use an animatable Y rotation, drag and tap to flip, local Core Motion pitch/roll with calibration and low-pass smoothing at 30 Hz, haptic feedback, scene/reduced-motion gating, optional disable. No sensor data is transmitted. Card is virtual Lumo balance only. Main wallet shows three most recent ledger rows, history sheet filters all rows returned by existing RPC (80 max requested). No fake data or payment changes. Settings groups and rows get scoped Flow styling; notifications, privacy, storage, devices, language and appearance receive targeted layout updates. Keep profile of other users unchanged. Device testing still required.

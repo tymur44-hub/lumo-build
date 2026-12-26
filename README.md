@@ -1,19 +1,9 @@
-# Lumo
-
-Мессенджер Lumo: [веб-версия](https://lumomess.ru/).
-
-## Скачать сборку
-
-Все публичные установочные файлы публикуются GitHub Actions в [GitHub Releases](https://github.com/tymur44-hub/lumo-build/releases). Выбирайте релиз нужной платформы и скачивайте файл из раздела **Assets**.
-
-| Платформа | Тег релиза | Установочный файл |
-| --- | --- | --- |
-| Android | `android-<номер>` | `Lumo.apk` |
-| iPhone (нативное приложение) | `native-<номер>` | `LumoNative.ipa` (не подписан) |
-| Windows (нативное приложение) | `windows-native-<номер>` | `Lumo-Setup.exe` |
-
-Чтобы отправить публичную сборку в чат, копируйте ссылку на файл из **Assets**. Не загружайте копию APK, IPA или установщика Windows как вложение в Lumo: такая копия занимает место в Supabase. Персонально подписанные тестовые сборки и файлы подписи не публикуются в публичных Releases.
-
-## Собрать
-
-В **Actions** выберите сборку нужной платформы и нажмите **Run workflow**. После успешной публикации проверьте наличие файла в релизе по тегу из таблицы.
+# Velo 5.0 · iPhone
+Two separate iOS applications using the production Velo interface without approximating its design or duplicating server data.
+- Velo — app.velo.food.ios opens the customer site.
+- Velo Курьер — app.velo.courier.ios opens the courier cabinet.
+- Both load the same live HTTPS server, preserve the web interface, role authorization, chat, map and order workflows. Site edits are automatically visible.
+- Native, permission-based Core Location bridge is scoped to the production origin and main frame; browser camera/photo input uses iOS WebKit. Location is only collected for an active web geolocation request while the app is in use, and stops on page navigation or backgrounding.
+- No notifications, background tracking, new payment processor or separate authentication backend added. Site sign-in is handled by its existing ChatGPT login. Physical-device GPS, document upload and sign-in still must be verified.
+- GitHub Actions uses macOS/Xcode and creates two arm64 unsigned IPAs; sign each with valid provisioning and certificate before installing.
+- Build on a Mac: bash scripts/build-ios.sh customer and bash scripts/build-ios.sh courier.

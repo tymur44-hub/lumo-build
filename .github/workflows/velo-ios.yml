@@ -1,0 +1,29 @@
+name: Build Velo iOS apps
+on:
+  push:
+    branches: [velo-ios]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    name: iPhone (${{ matrix.role }})
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        role: [customer, courier]
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode
+        run: xcodebuild -version
+      - name: Validate source and build app
+        run: bash scripts/build-ios.sh "${{ matrix.role }}"
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: velo-ios-${{ matrix.role }}
+          path: artifacts/*.ipa
+          if-no-files-found: error
+          retention-days: 7
