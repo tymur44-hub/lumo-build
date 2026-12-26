@@ -50,12 +50,30 @@ jobs:
         with:
           name: Rail-unsigned
           path: Rail-unsigned.ipa
-      - name: Simulator journey on iPhone and iPad
-        timeout-minutes: 10
-        run: bash Tests/smoke.sh
+  simulator:
+    runs-on: macos-26
+    needs: osm
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPad, iPhone]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rail-osm-ODbL
+          path: Data
+      - name: Test navigation
+        timeout-minutes: 14
+        env:
+          DEVICES: ${{ matrix.device }}
+        run: |
+          brew install xcodegen
+          bash prepare.sh
+          bash Tests/smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: simulator-screens
+          name: simulator-${{ matrix.device }}
           path: screenshots/
           if-no-files-found: ignore
