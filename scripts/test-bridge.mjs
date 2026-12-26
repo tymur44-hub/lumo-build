@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import vm from "node:vm";
+import fs from "node:fs";
+const code=fs.readFileSync(new URL("../VeloApp/location-bridge.js",import.meta.url),"utf8");
+function context(host, main=true){
+ const messages=[], events={}, geo={getCurrentPosition(){throw Error("web method");}};
+ const window={webkit:{messageHandlers:{veloLocation:{postMessage:v=>messages.push(v)}}},addEventListener:(n,fn)=>events[n]=fn};
+ window.top=main?window:{};
+ const ctx={window,location:{protocol:"https:",hostname:host},navigator:{geolocation:geo},setTimeout,clearTimeout,queueMicrotask};
+ vm.runInNewContext(code,ctx);
+ return {window,geo,messages,events};
+}
+const expectedHost="velo-food-moscow-472.quietpage16.chatgpt.site";
+let {window,geo,messages,events}=context(expectedHost);
+let received=[],errors=[];
+const id=geo.watchPosition(p=>received.push(p),e=>errors.push(e),{enableHighAccuracy:true});
+assert.equal(messages[0].command,"watch");
+assert.equal(messages[0].highAccuracy,true);
+window.__veloNativeLocationReceive({id,position:{coords:{latitude:55.75,longitude:37.62,accuracy:5}}});
+assert.equal(received[0].coords.latitude,55.75);
+geo.clearWatch(id);
+window.__veloNativeLocationReceive({id,position:{coords:{latitude:1}}});
+assert.equal(received.length,1);
+geo.getCurrentPosition(p=>received.push(p),e=>errors.push(e),{});
+const getId=messages.find(x=>x.command==="get").id;
+window.__veloNativeLocationReceive({id:getId,position:{coords:{latitude:55.79}}});
+assert.equal(received.length,2);
+assert.equal(messages.at(-1).command,"clear");
+const denied=geo.watchPosition(()=>{},e=>errors.push(e));
+window.__veloNativeLocationReceive({id:denied,error:{code:1,message:"denied"}});
+assert.equal(errors[0].code,1);
+assert.equal(messages.at(-1).command,"clear");
+geo.watchPosition(()=>{},()=>{});events.pagehide();
+assert.equal(messages.at(-1).command,"clear");
+assert.equal(context("evil.example").window.__veloNativeLocationReceive,undefined);
+assert.equal(context(expectedHost,false).window.__veloNativeLocationReceive,undefined);
+console.log("PASS: foreground geolocation bridge, accuracy, cancel, document scope and denied requests");
