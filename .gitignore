@@ -1,0 +1,6 @@
+Data/
+*.xcodeproj/
+Payload/
+*.ipa
+*.pbf
+.DS_Store
