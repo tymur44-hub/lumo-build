@@ -19,9 +19,9 @@ struct CustomerRoot:View {
             case .orders:OrdersView()
             case .favorite:FavoritesView()
             case .profile:ProfileView(showAddress:$showAddress)}}
-            .background(background)
+            .background(appBackground)
             .safeAreaInset(edge:.bottom,spacing:0){VStack(spacing:6){
-                if let order=store.activeOrder {Button{active=order}{HStack{Image(systemName:"bicycle");VStack(alignment:.leading,spacing:1){Text("Заказ №\(order.id)").font(.caption);Text(order.status).font(.subheadline.bold())};Spacer();Image(systemName:"chevron.right")}.foregroundStyle(.white).padding(12).background(ink,in:RoundedRectangle(cornerRadius:16))}.buttonStyle(.plain).padding(.horizontal,12)}
+                if let order=store.activeOrder {Button{active=order}label:{HStack{Image(systemName:"bicycle");VStack(alignment:.leading,spacing:1){Text("Заказ №\(order.id)").font(.caption);Text(order.status).font(.subheadline.bold())};Spacer();Image(systemName:"chevron.right")}.foregroundStyle(.white).padding(12).background(ink,in:RoundedRectangle(cornerRadius:16))}.buttonStyle(.plain).padding(.horizontal,12)}
                 HStack(spacing:0){ForEach(CustomerTab.allCases,id:\.self){t in Button{withAnimation(.easeInOut(duration:0.18)){tab=t}}label:{VStack(spacing:4){Image(systemName:t.icon).font(.system(size:20,weight:tab==t ? .semibold:.regular));Text(t.rawValue).font(.system(size:10,weight:tab==t ? .semibold:.regular)).lineLimit(1)}.frame(maxWidth:.infinity).foregroundStyle(tab==t ? accent:Color.secondary)}.buttonStyle(.plain)}}
                 .padding(.top,9).padding(.bottom,5)
             }.background(.regularMaterial)}
@@ -95,7 +95,7 @@ struct RestaurantView:View {
             ScrollView(.horizontal,showsIndicators:false){HStack{ForEach(["Все","Популярное","Основное","Салаты","Супы","Десерты","Напитки"],id:\.self){s in Button{section=s}label:{Text(s).font(.subheadline.weight(.semibold)).padding(12).background(section==s ? accent.opacity(0.15):surface,in:Capsule()).foregroundStyle(section==s ? accent:Color.primary)}.buttonStyle(.plain)}}}
             LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:12){ForEach(displayed){d in DishCard(dish:d,restaurant:restaurant){selected=d}}}
         }.padding(16)}
-        .background(background).navigationBarTitleDisplayMode(.inline).navigationTitle("Меню")
+        .background(appBackground).navigationBarTitleDisplayMode(.inline).navigationTitle("Меню")
         .safeAreaInset(edge:.bottom){if !store.bag.isEmpty{VeloButton(title:"Корзина · "+rub(store.subtotal),icon:"bag"){showCart=true}.padding(13).background(.regularMaterial)}}
         .sheet(item:$selected){d in DishDetail(dish:d,restaurant:restaurant)}
         .sheet(isPresented:$showCart){CartView(onOrder:{_ in showCart=false})}
@@ -114,7 +114,7 @@ struct DishDetail:View {
     var cost:Int{dish.price+restaurant.id%4*10+(extra ? 90:0)}
     var body:some View{NavigationStack{ScrollView{VStack(alignment:.leading,spacing:18){
         ImageTile(asset:dish.image).frame(height:285).clipShape(RoundedRectangle(cornerRadius:24));HStack{Text(dish.name).font(.largeTitle.bold());Spacer();Button{store.setDishFavorite(dish.id)}label:{Image(systemName:store.favoriteDishes.contains(dish.id) ? "heart.fill":"heart").font(.title2).foregroundStyle(accent)}};Text(dish.description).foregroundStyle(.secondary);Text("\(dish.weight) г").font(.subheadline.weight(.medium));VeloCard{Toggle("Дополнительная порция · +90 ₽",isOn:$extra)};VeloField(title:"Пожелания к блюду",text:$note,placeholder:"Например, без лука");HStack{Text(rub(cost*quantity)).font(.title2.bold());Spacer();Button{quantity=max(1,quantity-1)}label:{Image(systemName:"minus.circle.fill").font(.title2)};Text("\(quantity)").font(.headline.monospacedDigit());Button{quantity=min(30,quantity+1)}label:{Image(systemName:"plus.circle.fill").font(.title2)}}
-        }.padding(17)}.background(background).navigationTitle("Блюдо").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
+        }.padding(17)}.background(appBackground).navigationTitle("Блюдо").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
         .safeAreaInset(edge:.bottom){VeloButton(title:"Добавить · "+rub(cost*quantity),icon:"plus"){if add(false){dismiss()}else{replace=true}}.padding(15).background(.regularMaterial)}
         .confirmationDialog("Заменить корзину?",isPresented:$replace,titleVisibility:.visible){Button("Добавить из нового ресторана",role:.destructive){if add(true){dismiss()}};Button("Отмена",role:.cancel){}}message:{Text("В одном заказе блюда только из одного ресторана.")}}}
     private func add(_ force:Bool)->Bool{store.add(dish,restaurant:restaurant,quantity:quantity,option:[extra ? "Дополнительная порция":"",note].filter{!$0.isEmpty}.joined(separator:", "),extra:extra ? 90:0,replace:force)}
@@ -157,7 +157,7 @@ struct AddressEditor:View {
         VeloField(title:"Название",text:$label)
         VeloButton(title:"Доставить сюда",icon:"mappin.and.ellipse",disabled:!valid){if let p=point{store.saveAddress(Address(id:existingID ?? UUID(),city:city,title:title,point:p,flat:flat,entrance:entrance,floor:floor,label:label));dismiss()}}
         if !store.addresses.isEmpty{Text("Мои адреса").font(.title2.bold());ForEach(store.addresses){a in VeloCard{HStack{VStack(alignment:.leading){Text(a.label).font(.headline);Text(a.title).foregroundStyle(.secondary).font(.subheadline);Text(a.details).font(.caption).foregroundStyle(.secondary)};Spacer();Button{store.city=a.city;store.selectedAddressID=a.id;dismiss()}label:{Image(systemName:"checkmark.circle.fill").font(.title2)};Button{load(a)}label:{Image(systemName:"pencil")};Button(role:.destructive){store.addresses.removeAll{$0.id==a.id};if store.selectedAddressID==a.id{store.selectedAddressID=nil}}label:{Image(systemName:"trash")}}}}}
-    }.padding(16)}.background(background).navigationTitle("Адрес доставки").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
+    }.padding(16)}.background(appBackground).navigationTitle("Адрес доставки").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
     .onAppear{city=store.city}
     .task(id:text+"|"+city){let q=text;results=[];errorText=nil;guard q.count>=3,let c=c else{return};do{try await Task.sleep(nanoseconds:500_000_000);searching=true;defer{searching=false};let r=try await AddressSearch.find(q,city:c);if !Task.isCancelled{results=r}}catch{if !Task.isCancelled{errorText=error.localizedDescription}}}
     }}
@@ -184,7 +184,7 @@ struct CartView:View {
             VeloCard{VStack(spacing:10){HStack{Text("Блюда");Spacer();Text(rub(store.subtotal))};HStack{Text("Доставка");Spacer();Text(store.delivery(pick)==0 ? "Бесплатно":rub(store.delivery(pick)))};Divider();HStack{Text("Итого").font(.title3.bold());Spacer();Text(rub(store.subtotal+store.delivery(pick))).font(.title2.bold())}}}
             if !store.signedIn{LoginCard()}
         }
-    }.padding(16)}.background(background).navigationTitle("Корзина").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
+    }.padding(16)}.background(appBackground).navigationTitle("Корзина").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
     .safeAreaInset(edge:.bottom){if !store.bag.isEmpty{VeloButton(title:placing ? "Оформляем…":"Оформить · "+rub(store.subtotal+store.delivery(pick)),disabled:placing || !store.signedIn || (!pick && store.address?.complete != true)){Task{placing=true;defer{placing=false};do{let o=try await store.checkout(pick:pick,how:how,comment:comment,pay:pay);dismiss();onOrder(o)}catch{store.error=error.localizedDescription;await store.refresh()}}}.padding(14).background(.regularMaterial)}}
     .sheet(isPresented:$showAddress){AddressEditor()}}}
 }

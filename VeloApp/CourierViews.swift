@@ -24,7 +24,7 @@ struct CourierRoot:View {
                     }else if d.application?.status=="pending"{ScrollView{VStack(spacing:18){EmptyVelo(symbol:"doc.text.magnifyingglass",title:"Анкета на проверке",detail:"Администратор проверит фотографии и данные. После одобрения сможете выйти на линию.");VeloButton(title:"Обновить статус",icon:"arrow.clockwise"){Task{await store.refresh()}};VeloButton(title:"Выйти",secondary:true){Task{await store.logout()}}}.padding(16)}}
                     else{RegisterCourier(reason:d.application?.reason)}
                 }else{VStack(spacing:16){if let e=store.connectionError{ConnectionNotice(text:e);VeloButton(title:"Повторить"){Task{await store.refresh()}}}else{ProgressView("Загружаем кабинет…")};VeloButton(title:"Выйти",secondary:true){Task{await store.logout()}}}.padding(18);Spacer()}
-            }.background(background)
+            }.background(appBackground)
             .sheet(item:$selected){a in NavigationStack{AvailableDetail(order:a){selected=nil;page=0}}.environmentObject(store)}
         }
     }
@@ -52,7 +52,7 @@ struct AvailableDetail:View {
     var body:some View{
         VStack(spacing:0){VeloMap(center:order.restaurantPoint,pins:[MapPin(id:"restaurant",title:order.restaurant,point:order.restaurantPoint,symbol:"fork.knife")]).frame(minHeight:200)
             VStack(alignment:.leading,spacing:12){Text(order.restaurant).font(.title.bold());Label(order.restaurantAddress,systemImage:"storefront");Label(order.address,systemImage:"mappin.circle");if let d=order.distance{Text("От ресторана до клиента: "+String(format:"%.1f км",d/1000)).foregroundStyle(.secondary).font(.subheadline)};VeloButton(title:"Принять заказ",icon:"checkmark",disabled:store.busy){Task{await store.action{let _:OrderResponse=try await store.api.request("courier/accept",body:["key":order.key]);accepted()}}}}.padding(18)
-        }.background(background).navigationTitle("Заказ №\(order.id)").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
+        }.background(appBackground).navigationTitle("Заказ №\(order.id)").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
     }
 }
 struct CourierActive:View {

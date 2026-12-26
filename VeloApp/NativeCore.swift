@@ -11,7 +11,7 @@ let appRole = Bundle.main.object(forInfoDictionaryKey:"VeloRole") as? String ?? 
 let accent = Color(red:1,green:0.325,blue:0.11)
 let ink = Color(red:0.14,green:0.17,blue:0.15)
 let surface = Color(uiColor:.secondarySystemGroupedBackground)
-let background = Color(uiColor:.systemGroupedBackground)
+let appBackground = Color(uiColor:.systemGroupedBackground)
 func rub(_ n:Int)->String { "\(n.formatted(.number.locale(Locale(identifier:"ru_RU")))) ₽" }
 struct VeloError: LocalizedError { let message:String; var errorDescription:String?{message} }
 struct Point: Codable, Equatable, Hashable {
