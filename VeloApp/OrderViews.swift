@@ -17,7 +17,8 @@ struct OrdersView:View {
 struct TrackingView:View {
     @EnvironmentObject var store:VeloStore;@Environment(\.dismiss) var dismiss
     let key:String;let initial:Order
-    @State private var follow=true
+    @State private var follow=false
+    @State private var threeD=false
     @State private var expanded=false
     @State private var chatChannel:String?
     @State private var cancel=false
@@ -30,16 +31,19 @@ struct TrackingView:View {
     var body:some View{
         GeometryReader{geo in
             ZStack(alignment:.bottom){
-                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:o.gps?.route ?? o.route ?? [],focusKey:focus,follow:follow && o.gps != nil).ignoresSafeArea(edges:.bottom)
-                VStack{HStack{Label(o.gps != nil ? "GPS онлайн":"№\(o.id)",systemImage:o.gps != nil ? "location.fill":"shippingbox").font(.subheadline.weight(.semibold)).padding(11).background(.regularMaterial,in:Capsule());Spacer();Button{follow.toggle();focus=UUID().uuidString}label:{Image(systemName:follow ? "location.fill":"location").frame(width:44,height:44).background(.regularMaterial,in:Circle())}}.padding(14);Spacer()}
+                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:o.gps?.route ?? o.route ?? [],focusKey:focus,follow:follow && o.gps != nil,threeD:threeD).ignoresSafeArea(edges:.bottom)
+                VStack{HStack{Label(o.gps != nil ? "GPS онлайн":"№\(o.id)",systemImage:o.gps != nil ? "location.fill":"shippingbox").font(.subheadline.weight(.semibold)).padding(11).background(.regularMaterial,in:Capsule());Spacer();Button{threeD.toggle()}label:{Text(threeD ? "2D":"3D").font(.subheadline.bold()).frame(width:44,height:44).background(.regularMaterial,in:Circle())}.accessibilityLabel(threeD ? "Плоская карта":"Объёмная карта");Button{follow.toggle();focus=UUID().uuidString}label:{Image(systemName:follow ? "location.fill":"location").frame(width:44,height:44).background(.regularMaterial,in:Circle())}}.padding(14);Spacer()}
                 VStack(spacing:0){
                     Button{withAnimation(.spring(response:0.35,dampingFraction:0.86)){expanded.toggle()}}label:{VStack(spacing:8){Capsule().fill(Color.secondary.opacity(0.35)).frame(width:41,height:5);HStack{VStack(alignment:.leading,spacing:4){Text(o.status).font(.system(size:25,weight:.bold));Text(o.address).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)};Spacer();Image(systemName:expanded ? "chevron.down":"chevron.up").foregroundStyle(.secondary)}}.padding(16).foregroundStyle(.primary)}.buttonStyle(.plain).gesture(DragGesture(minimumDistance:12).onEnded{v in withAnimation(.spring(response:0.35,dampingFraction:0.85)){expanded=v.translation.height<0}})
                     ScrollView{VStack(alignment:.leading,spacing:15){
                         if !o.cancelled{HStack(spacing:4){ForEach(0..<6){i in Capsule().fill(i<=stage ? accent:Color.secondary.opacity(0.18)).frame(height:5)}}}
                         HStack(alignment:.top){Image(systemName:o.assigned ? "bicycle":"clock").font(.title2).foregroundStyle(accent);VStack(alignment:.leading,spacing:5){Text(o.assigned ? (o.courier ?? "Курьер"):"Ожидаем курьера").font(.headline);Text(o.gps != nil ? "GPS · точность \(o.gps?.accuracy ?? 0) м":o.pick ? "Самовывоз":"Местоположение появится, когда курьер включит GPS").foregroundStyle(.secondary).font(.caption)};Spacer()}
+                        if expanded && o.assigned && o.active{
+                            CourierModelPreview(vehicle:o.vehicle ?? "bike").frame(height:132).background(surface,in:RoundedRectangle(cornerRadius:20)).accessibilityLabel("Объёмная модель транспорта курьера")
+                        }
                         if o.active && !o.canFinish{HStack{VeloButton(title:"Написать",icon:"message",secondary:true,disabled:!o.assigned){chatChannel="courier"};VeloButton(title:"Позвонить",icon:"phone",secondary:true,disabled:o.courierPhone==nil){if let phone=o.courierPhone,let u=URL(string:"tel:"+phone){UIApplication.shared.open(u)}}}}
                         VeloCard{VStack(alignment:.leading,spacing:11){Label(o.restaurantAddress,systemImage:"storefront");Divider();Label(o.address,systemImage:"mappin.circle.fill");if !o.flat.isEmpty{Text(o.flat.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)};Text(o.how).font(.subheadline);if !o.comment.isEmpty{Text(o.comment).font(.caption).foregroundStyle(.secondary)}}}
-                        Text("Состав заказа").font(.title3.bold());ForEach(o.bag){b in HStack{Text("\(b.n) × "+b.name);Spacer();Text(rub(b.n*b.price)).fontWeight(.semibold)}.font(.subheadline)}
+                        Text("Состав заказа").font(.title3.bold());ForEach(o.bag){b in HStack{Text("\(b.n) × "+(store.catalog.dish(b.d)?.name ?? b.name));Spacer();Text(rub(b.n*b.price)).fontWeight(.semibold)}.font(.subheadline)}
                         Divider();HStack{Text("Итого").font(.headline);Spacer();Text(rub(o.total)).font(.title3.bold())}
                         if o.active && !o.canFinish{VeloButton(title:"Поддержка",icon:"headphones",secondary:true){chatChannel="support"};VeloButton(title:"Отменить заказ",secondary:true){cancel=true}}
                         if o.canFinish{VeloButton(title:"Подтвердить получение",icon:"checkmark.circle"){Task{await store.action{let _:OrderResponse=try await store.api.request("orders/"+key+"/finish",body:[:])}}}}

@@ -11,11 +11,18 @@ import UIKit
             .tint(accent)
             .preferredColorScheme(store.theme==1 ? .light:store.theme==2 ? .dark:nil)
             .alert("Velo",isPresented:Binding(get:{store.error != nil},set:{if !$0{store.error=nil}})){Button("Понятно",role:.cancel){store.error=nil}}message:{Text(store.error ?? "")}
+            .task(id:scene == .active){
+                guard scene == .active else{return}
+                while !Task.isCancelled {
+                    await store.refreshCatalog(force:true)
+                    do{try await Task.sleep(nanoseconds:120_000_000_000)}catch{break}
+                }
+            }
             .task(id:store.signedIn && scene == .active) {
                 guard store.signedIn && scene == .active else{return}
                 while !Task.isCancelled {
                     await store.refresh()
-                    try? await Task.sleep(nanoseconds:3_000_000_000)
+                    do{try await Task.sleep(nanoseconds:store.pollDelay)}catch{break}
                 }
             }
         }

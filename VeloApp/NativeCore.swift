@@ -65,17 +65,28 @@ struct Order:Codable,Identifiable,Equatable {
     var canFinish:Bool{!cancelled && !completed && elapsed >= (pick ? 14 : 235)}
     var nextDestination:Point{elapsed>=112 ? (destination ?? restaurantPoint):restaurantPoint}
 }
-struct AvailableOrder:Codable,Identifiable {let key:String;let id:Int;let restaurant:String;let restaurantAddress:String;let address:String;let restaurantPoint:Point;let distance:Double?;let city:String;let status:String}
+struct AvailableOrder:Codable,Identifiable,Equatable {let key:String;let id:Int;let restaurant:String;let restaurantAddress:String;let address:String;let restaurantPoint:Point;let distance:Double?;let city:String;let status:String}
 struct Courier:Codable,Equatable {let id:String;let alias:String;let vehicle:String;let status:String;let online:Bool}
 struct Application:Codable,Equatable {let status:String;let city:String;let documents:Bool;let reason:String?}
 struct SessionInfo:Codable {let connected:Bool;let admin:Bool;let courier:Courier?;let application:Application?}
-struct Dashboard:Codable {let courier:Courier?;let application:Application?;let available:[AvailableOrder];let mine:[Order]}
+struct Dashboard:Codable,Equatable {let courier:Courier?;let application:Application?;let available:[AvailableOrder];let mine:[Order]}
 struct Event:Codable {let detail:String;let created:Double}
 struct OrdersResponse:Codable {let orders:[Order]}
 struct OrderResponse:Codable {let order:Order;let events:[Event]?}
 struct Message:Codable,Identifiable,Equatable {let id:Int;let text:String;let created:Double;let mine:Bool;let from:String}
 struct MessagesResponse:Codable {let messages:[Message]}
 struct ZonesResponse:Codable {let zones:[String:Bool]}
+struct CatalogResponse:Codable {let catalog:Catalog;let revision:Int}
+struct AccountProfile:Codable {
+    let city:String?
+    let theme:Int?
+    let addresses:[Address]?
+    let selectedAddressID:UUID?
+    let bag:[BagItem]?
+    let favorites:[Int]?
+    let favoriteDishes:[Int]?
+}
+struct ProfileResponse:Codable {let profile:AccountProfile;let revision:Int}
 struct TokenResponse:Codable {let token:String;let expires:Double}
 struct OK:Decodable{let ok:Bool?}
 
@@ -95,12 +106,13 @@ enum SecureToken {
     func request<T:Decodable>(_ path:String,body:[String:Any]?=nil,multipart:Data?=nil,boundary:String?=nil,authorized:Bool=true)async throws->T{
         guard let url=URL(string:"/api/velo/"+path,relativeTo:serviceURL),url.host==serviceURL.host else{throw VeloError(message:"Некорректный адрес сервера")}
         var req=URLRequest(url:url);req.cachePolicy = .reloadIgnoringLocalCacheData
-        if let tok=token,authorized{req.setValue(tok,forHTTPHeaderField:"X-Velo-Session")}
+        let sentToken=authorized ? token:nil
+        if let tok=sentToken{req.setValue(tok,forHTTPHeaderField:"X-Velo-Session")}
         if let body=body {req.httpMethod="POST";req.setValue("application/json",forHTTPHeaderField:"Content-Type");req.httpBody=try JSONSerialization.data(withJSONObject:body)}
         if let multipart=multipart,let boundary=boundary{req.httpMethod="POST";req.setValue("multipart/form-data; boundary="+boundary,forHTTPHeaderField:"Content-Type");req.httpBody=multipart;req.timeoutInterval=60}
         let (data,response)=try await session.data(for:req)
         guard let http=response as? HTTPURLResponse else{throw VeloError(message:"Сервер недоступен")}
-        if http.statusCode==401 && authorized{token=nil;SecureToken.clear()}
+        if http.statusCode==401 && authorized && token==sentToken{token=nil;SecureToken.clear()}
         guard (200..<300).contains(http.statusCode)else{let e=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any];throw VeloError(message:e?["error"] as? String ?? "Ошибка сервера (\(http.statusCode))")}
         do {return try JSONDecoder().decode(T.self,from:data)}catch{throw VeloError(message:"Сервер вернул неожиданные данные")}
     }
@@ -181,27 +193,127 @@ enum AddressSearch {
     let api=API()
     @Published var signedIn=false
     @Published var signingIn=false
-    @Published var city="moscow"{didSet{defaults.set(city,forKey:"city")}}
-    @Published var addresses:[Address]=[]{didSet{persist(addresses,"addresses")}}
-    @Published var selectedAddressID:UUID?{didSet{defaults.set(selectedAddressID?.uuidString,forKey:"selected-address")}}
-    @Published var bag:[BagItem]=[]{didSet{persist(bag,"bag")}}
-    @Published var favorites:Set<Int> = []{didSet{persist(Array(favorites),"favorites")}}
-    @Published var favoriteDishes:Set<Int> = []{didSet{persist(Array(favoriteDishes),"favorite-dishes")}}
+    @Published var city="moscow"{didSet{defaults.set(city,forKey:"city");profileChanged("city")}}
+    @Published var addresses:[Address]=[]{didSet{persist(addresses,"addresses");profileChanged("addresses")}}
+    @Published var selectedAddressID:UUID?{didSet{defaults.set(selectedAddressID?.uuidString,forKey:"selected-address");profileChanged("selectedAddressID")}}
+    @Published var bag:[BagItem]=[]{didSet{persist(bag,"bag");profileChanged("bag")}}
+    @Published var favorites:Set<Int> = []{didSet{persist(Array(favorites),"favorites");profileChanged("favorites")}}
+    @Published var favoriteDishes:Set<Int> = []{didSet{persist(Array(favoriteDishes),"favorite-dishes");profileChanged("favoriteDishes")}}
     @Published var orders:[Order]=[]
     @Published var dashboard:Dashboard?
     @Published var enabledZones:[String:Bool]=[:]
     @Published var error:String?
     @Published var connectionError:String?
     @Published var busy=false
-    @Published var theme:Int=0{didSet{defaults.set(theme,forKey:"theme")}}
+    @Published var theme:Int=0{didSet{defaults.set(theme,forKey:"theme");profileChanged("theme")}}
     private let defaults=UserDefaults.standard
     private var polling=false
-    let catalog=Catalog.shared
+    @Published private(set) var catalog=Catalog.shared
+    @Published private(set) var catalogIsLive=false
+    @Published private(set) var profileError:String?
+    private var catalogRevision:Int?
+    private var lastCatalogAttempt=Date.distantPast
+    private var catalogLoading=false
+    private var profileReady=false
+    private var profileSyncing=false
+    private var suppressProfileChanges=false
+    private var dirtyProfile:Set<String>=[]
+    private var lastProfileRead=Date.distantPast
+    private var failures=0
+    var pollDelay:UInt64 {
+        if failures>0{return UInt64(min(30,3*(1 << min(failures,3))))*1_000_000_000}
+        return (activeOrder != nil || activeCourierOrder != nil || dashboard?.courier?.online==true) ? 3_000_000_000:8_000_000_000
+    }
+    private var pendingProfileKey:String? {
+        guard let token=api.token else{return nil}
+        let hash=SHA256.hash(data:Data(token.utf8)).map{String(format:"%02x",$0)}.joined()
+        return "profile-pending-"+hash
+    }
+    private func profileChanged(_ field:String){
+        guard signedIn,!suppressProfileChanges else{return}
+        dirtyProfile.insert(field)
+        recordDirty()
+    }
+    private func recordDirty(){
+        if let key=pendingProfileKey{defaults.set(Array(dirtyProfile),forKey:key)}
+    }
+    func refreshCatalog(force:Bool=false)async {
+        guard !catalogLoading,force || Date().timeIntervalSince(lastCatalogAttempt)>120 else{return}
+        catalogLoading=true;lastCatalogAttempt=Date();defer{catalogLoading=false}
+        do{
+            let live:CatalogResponse=try await api.request("catalog",authorized:false)
+            guard !Task.isCancelled,
+                  Set(Catalog.shared.restaurants.map{$0.id})==Set(live.catalog.restaurants.map{$0.id}),
+                  live.catalog.restaurants.count==Catalog.shared.restaurants.count,
+                  Set(Catalog.shared.dishes.map{$0.id})==Set(live.catalog.dishes.map{$0.id}),
+                  live.catalog.dishes.count==Catalog.shared.dishes.count,
+                  live.catalog.cities[city]?.hubs.isEmpty==false,
+                  !live.catalog.zones.isEmpty else{catalogIsLive=false;return}
+            if catalogRevision != live.revision{
+                catalog=live.catalog;catalogRevision=live.revision
+                persist(live,"server-catalog")
+            }
+            catalogIsLive=true
+        }catch{if !Task.isCancelled{catalogIsLive=false}}
+    }
+    private func applyProfile(_ p:AccountProfile){
+        suppressProfileChanges=true;defer{suppressProfileChanges=false}
+        if !dirtyProfile.contains("city"),let v=p.city,catalog.cities[v] != nil{city=v}
+        if !dirtyProfile.contains("theme"),let v=p.theme,(0...2).contains(v){theme=v}
+        if !dirtyProfile.contains("addresses"),let v=p.addresses{addresses=v}
+        if !dirtyProfile.contains("selectedAddressID"),p.addresses != nil || p.selectedAddressID != nil{selectedAddressID=p.selectedAddressID}
+        if !dirtyProfile.contains("bag"),let v=p.bag{bag=v}
+        if !dirtyProfile.contains("favorites"),let v=p.favorites{favorites=Set(v)}
+        if !dirtyProfile.contains("favoriteDishes"),let v=p.favoriteDishes{favoriteDishes=Set(v)}
+    }
+    private func profileValue(_ field:String)->Any? {
+        func encoded<T:Encodable>(_ value:T)->Any?{
+            guard let data=try? JSONEncoder().encode(value)else{return nil}
+            return try? JSONSerialization.jsonObject(with:data,options:[.fragmentsAllowed])
+        }
+        switch field{
+        case "city":return city
+        case "theme":return theme
+        case "selectedAddressID":return selectedAddressID.map{$0.uuidString as Any} ?? NSNull()
+        case "addresses":return encoded(addresses)
+        case "bag":return encoded(bag)
+        case "favorites":return Array(favorites).sorted()
+        case "favoriteDishes":return Array(favoriteDishes).sorted()
+        default:return nil
+        }
+    }
+    private func syncProfile()async {
+        guard signedIn,!profileSyncing,let token=api.token else{return}
+        profileSyncing=true;defer{profileSyncing=false}
+        do{
+            if !profileReady || (dirtyProfile.isEmpty && Date().timeIntervalSince(lastProfileRead)>35){
+                let remote:ProfileResponse=try await api.request("profile")
+                guard !Task.isCancelled,api.token==token else{return}
+                applyProfile(remote.profile);profileReady=true;lastProfileRead=Date()
+            }
+            let sending=dirtyProfile
+            guard !sending.isEmpty else{profileError=nil;return}
+            var changes:[String:Any]=[:]
+            for field in sending{if let v=profileValue(field){changes[field]=v}}
+            guard !changes.isEmpty else{return}
+            let snapshot=try JSONSerialization.data(withJSONObject:changes,options:[.sortedKeys])
+            let remote:ProfileResponse=try await api.request("profile",body:["changes":changes])
+            guard !Task.isCancelled,api.token==token else{return}
+            var current:[String:Any]=[:]
+            for field in changes.keys{if let v=profileValue(field){current[field]=v}}
+            if try JSONSerialization.data(withJSONObject:current,options:[.sortedKeys])==snapshot{
+                dirtyProfile.subtract(sending);recordDirty()
+            }
+            applyProfile(remote.profile);lastProfileRead=Date();profileError=nil
+        }catch{if !Task.isCancelled,api.token==token{profileError="Профиль пока не синхронизирован: "+error.localizedDescription}}
+    }
     init(){
         city=defaults.string(forKey:"city") ?? "moscow";addresses=read([Address].self,"addresses") ?? []
         selectedAddressID=defaults.string(forKey:"selected-address").flatMap(UUID.init(uuidString:))
         bag=read([BagItem].self,"bag") ?? [];favorites=Set(read([Int].self,"favorites") ?? []);favoriteDishes=Set(read([Int].self,"favorite-dishes") ?? [])
         theme=defaults.integer(forKey:"theme");signedIn=api.signedIn
+        if let cached=read(CatalogResponse.self,"server-catalog"){catalog=cached.catalog;catalogRevision=cached.revision}
+        if let key=pendingProfileKey{dirtyProfile=Set(defaults.stringArray(forKey:key) ?? [])}
     }
     private func persist<T:Encodable>(_ v:T,_ k:String){if let d=try? JSONEncoder().encode(v){defaults.set(d,forKey:k)}}
     private func read<T:Decodable>(_ t:T.Type,_ k:String)->T?{defaults.data(forKey:k).flatMap{try? JSONDecoder().decode(t,from:$0)}}
@@ -220,23 +332,58 @@ enum AddressSearch {
     }
     func change(_ item:BagItem,delta:Int){guard let i=bag.firstIndex(where:{$0.id==item.id})else{return};bag[i].n=min(30,bag[i].n+delta);if bag[i].n<=0{bag.remove(at:i)}}
     func delivery(_ pick:Bool)->Int{guard let r=bag.first?.r,!pick,subtotal<1200,r != 1,r%3 != 0 else{return 0};return 99}
-    func login()async{guard !signingIn else{return};signingIn=true;defer{signingIn=false};do{try await api.signIn();signedIn=api.signedIn;await refresh()}catch{if (error as NSError).code != 1{self.error=error.localizedDescription}}}
-    func logout()async{await api.logout();signedIn=false;orders=[];dashboard=nil;enabledZones=[:]}
+    func login()async{guard !signingIn else{return};signingIn=true;defer{signingIn=false};do{try await api.signIn();signedIn=api.signedIn;profileReady=false;dirtyProfile=[];lastProfileRead = .distantPast;await refresh()}catch{if (error as NSError).code != 1{self.error=error.localizedDescription}}}
+    func logout()async{
+        if signedIn,!profileSyncing{await syncProfile()}
+        if let key=pendingProfileKey{defaults.removeObject(forKey:key)}
+        await api.logout();clearAccountState()
+    }
+    private func clearAccountState(){
+        signedIn=false;orders=[];dashboard=nil;enabledZones=[:];profileReady=false;dirtyProfile=[];profileError=nil;connectionError=nil;failures=0
+        suppressProfileChanges=true;addresses=[];selectedAddressID=nil;bag=[];favorites=[];favoriteDishes=[];suppressProfileChanges=false
+    }
     func refresh()async {
         guard signedIn,!polling else{return};polling=true;defer{polling=false}
-        do{if appRole=="courier"{dashboard=try await api.request("courier/dashboard")}else{let response:OrdersResponse=try await api.request("orders");orders=response.orders}
-            let zones:ZonesResponse=try await api.request("zones");enabledZones=zones.zones;connectionError=nil
-        }catch{connectionError=error.localizedDescription;if !api.signedIn{signedIn=false;orders=[];dashboard=nil}}
+        let token=api.token
+        do{
+            async let zonesRequest:ZonesResponse=api.request("zones")
+            if appRole=="courier"{
+                let value:Dashboard=try await api.request("courier/dashboard")
+                guard api.token==token,!Task.isCancelled else{return}
+                if dashboard != value{dashboard=value}
+            }else{
+                let response:OrdersResponse=try await api.request("orders")
+                guard api.token==token,!Task.isCancelled else{return}
+                if orders != response.orders{orders=response.orders}
+            }
+            let zones=try await zonesRequest
+            guard api.token==token,!Task.isCancelled else{return}
+            if enabledZones != zones.zones{enabledZones=zones.zones}
+            connectionError=nil;failures=0
+            await syncProfile()
+        }catch{
+            if Task.isCancelled{return}
+            if !api.signedIn{clearAccountState();return}
+            if api.token==token{connectionError=error.localizedDescription;failures=min(4,failures+1)}
+        }
     }
-    func action(_ work:()async throws->Void)async {guard !busy else{return};busy=true;defer{busy=false};do{try await work();await refresh()}catch{self.error=error.localizedDescription;if !api.signedIn{signedIn=false}}}
+    func action(_ work:()async throws->Void)async {guard !busy else{return};busy=true;defer{busy=false};do{try await work();await refresh()}catch{self.error=error.localizedDescription;if !api.signedIn{clearAccountState()}}}
     func checkout(pick:Bool,how:String,comment:String,pay:String)async throws->Order{
         guard signedIn,let restaurant=bag.first?.r,let c=currentCity,c.hubs.count>0 else{throw VeloError(message:"Войдите и добавьте блюда")}
         let h=c.hubs[restaurant%c.hubs.count],a=address
         var route:[Point]?=nil
         if !pick{guard let a=a,a.complete,let z=catalog.zones.first(where:{$0.city==city && $0.contains(a.point)}),enabledZones[z.id] != false else{throw VeloError(message:"Укажите полный адрес внутри доступной зоны")};route=try await Router.get(h.point,a.point).points}
         let items=bag.map{["d":$0.d,"r":$0.r,"n":$0.n,"price":$0.price,"opt":$0.opt] as [String:Any]}
-        var payload:[String:Any]=["key":UUID().uuidString.lowercased(),"r":restaurant,"bag":items,"pick":pick,"city":city,"address":a?.title ?? h.name,"flat":a.map{[$0.flat,$0.entrance,$0.floor]} ?? [],"how":how,"comment":comment,"pay":pay,"off":0,"use":0]
-        if let route=route,let a=a{payload["route"]=route.map{[$0.lat,$0.lon]};payload["destination"]=[a.point.lat,a.point.lon]}
-        let result:OrderResponse=try await api.request("orders",body:payload);orders.insert(result.order,at:0);bag=[];return result.order
+        var payload:[String:Any]=["r":restaurant,"bag":items,"pick":pick,"city":city,"address":a?.title ?? h.name,"flat":a.map{[$0.flat,$0.entrance,$0.floor]} ?? [],"how":how,"comment":comment,"pay":pay,"off":0,"use":0]
+        if let a=a,!pick{payload["destination"]=[a.point.lat,a.point.lon]}
+        // Reuse the same order ID across a retry of the same checkout.
+        let fingerprint=SHA256.hash(data:try JSONSerialization.data(withJSONObject:payload,options:[.sortedKeys])).map{String(format:"%02x",$0)}.joined()
+        let slot=(pendingProfileKey ?? "guest")+"-checkout"
+        let pending=defaults.dictionary(forKey:slot)
+        let key=(pending?["fingerprint"] as? String)==fingerprint ? (pending?["key"] as? String ?? UUID().uuidString.lowercased()):UUID().uuidString.lowercased()
+        defaults.set(["fingerprint":fingerprint,"key":key],forKey:slot);payload["key"]=key
+        if let route=route{payload["route"]=route.map{[$0.lat,$0.lon]}}
+        let result:OrderResponse=try await api.request("orders",body:payload)
+        defaults.removeObject(forKey:slot);orders.removeAll{$0.key==result.order.key};orders.insert(result.order,at:0);bag=[];return result.order
     }
 }

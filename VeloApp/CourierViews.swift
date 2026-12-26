@@ -66,6 +66,7 @@ struct CourierActive:View {
     @State private var sending=false
     @State private var routing=false
     @State private var follow=true
+    @State private var threeD=false
     @State private var focus="initial"
     @State private var chat=false
     @State private var details=false
@@ -75,7 +76,7 @@ struct CourierActive:View {
     var stageButton:String{switch o.elapsed{case ..<53:return "Выехал в ресторан";case ..<86:return "Прибыл в ресторан";case ..<112:return "Забрал заказ";case ..<208:return "Прибыл к клиенту";default:return "Передал заказ"}}
     var body:some View{
         VStack(spacing:0){
-            ZStack(alignment:.topTrailing){VeloMap(center:target,pins:pins,route:route?.points ?? o.gps?.route ?? [],focusKey:focus,follow:follow && gps.active);Button{follow.toggle();focus=UUID().uuidString}label:{Image(systemName:follow ? "location.fill":"location").frame(width:44,height:44).background(.regularMaterial,in:Circle())}.padding(12)}.frame(minHeight:180)
+            ZStack(alignment:.topTrailing){VeloMap(center:target,pins:pins,route:route?.points ?? o.gps?.route ?? [],focusKey:focus,follow:follow && gps.active,threeD:threeD);HStack(spacing:8){Button{threeD.toggle()}label:{Text(threeD ? "2D":"3D").font(.subheadline.bold()).frame(width:44,height:44).background(.regularMaterial,in:Circle())}.accessibilityLabel(threeD ? "Плоская карта":"Объёмная карта");Button{follow.toggle();focus=UUID().uuidString}label:{Image(systemName:follow ? "location.fill":"location").frame(width:44,height:44).background(.regularMaterial,in:Circle())}}.padding(12)}.frame(minHeight:180)
             ScrollView{VStack(alignment:.leading,spacing:13){
                 HStack{VStack(alignment:.leading,spacing:4){Text("Заказ №\(o.id)").font(.caption.bold()).foregroundStyle(accent);Text(o.status).font(.title2.bold())};Spacer();Button{details.toggle()}label:{Image(systemName:details ? "chevron.down":"chevron.up").padding(12)}}
                 Label(o.elapsed<112 ? o.restaurantAddress:o.address,systemImage:o.elapsed<112 ? "storefront":"mappin.circle.fill").font(.headline)
