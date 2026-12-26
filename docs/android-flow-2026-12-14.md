@@ -1,5 +1,0 @@
-# Android Flow — staged source changes
-
-Prepared on a separate branch; no APK workflow launched. Account lens/haptic ramp, glass taps, redesigned folder management including drag reorder and type filters, fixed profile controls, one edge Back gesture, approximate header-origin profile reveal, compact nested More menu, entitlement-dependent chat/profile/appearance/paid settings, inline local search (60 hits max), clickable bot commands/mentions, live message drop and receipts, frequent/recent search, foreground banner pull, private preview and five contextual actions, waveform fix and drag-progress video/audio UI, wallet sensor tilt/rotation, stable local card number, three recent operations, single-recipient picker, compact settings and six subpage hero headers.
-
-Device/CI validation pending. Android uses Compose rather than Apple's native Liquid Glass; profile scale is an approximation, not an exact shared-element morph. Preview keyboard/scroll transfer, recording gesture and privacy flags need device tests. Full Premium audit, exact 3D inertia and full iOS pixel parity not verified. No changes to server payment/RPC or encryption.

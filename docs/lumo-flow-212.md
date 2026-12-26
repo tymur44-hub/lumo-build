@@ -1,3 +1,0 @@
-# Lumo Flow next iOS build
-
-Account switch glass lens with Core Haptics ramp; interactive glass hit shapes; pinned profile controls and single navigation recognizer; compact nested profile menu; hide Premium chat actions without current account entitlement; visual folder editor, chat picker, reorder, builtin visibility; inline search, local paginated message search (up to 60 results), original chat retained; spring insertion and two read checks. Existing server permissions remain. Device testing required. Premium visibility changes cover chat/profile controls, not exhaustive app-wide audit. Folder data remains local per account.

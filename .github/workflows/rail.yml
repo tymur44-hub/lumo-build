@@ -1,0 +1,29 @@
+name: Rail iOS
+on:
+  push:
+    branches: [rail-ios]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  osm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: Data
+          key: ru-rail-v1-${{ hashFiles('server/extract.py') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y osmium-tool
+          python3 -m pip install osmium
+          curl -fL --retry 2 -o ru.osm.pbf https://download.geofabrik.de/russia-latest.osm.pbf
+          bash server/build.sh ru.osm.pbf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rail-osm-ODbL
+          path: Data/
