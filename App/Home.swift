@@ -194,7 +194,7 @@ struct Home:View {
     var topTrip:some View {
         VStack(alignment:.leading,spacing:4){
             HStack{
-                Text(e.demo ? "Демонстрация":e.status).font(.caption.bold()).foregroundStyle(Color.crimson)
+                Text(e.demo ? "Демонстрация · "+(e.status=="У цели" ? "У цели":"OSM"):e.status).font(.caption.bold()).foregroundStyle(Color.crimson)
                 Spacer()
                 if e.demo {
                     Menu("\(Int(e.rate))×"){ForEach([1,2,5,10,50,100],id:\.self){n in Button("\(n)×"){e.rate=Double(n)}}}
@@ -206,7 +206,7 @@ struct Home:View {
                     Spacer()
                     Text(e.matched==nil ? "—":km(stop.m-e.m)).font(.headline)
                 }
-                Text("Станция на пути · остановка не подтверждена").font(.caption).foregroundStyle(.secondary)
+                Text(e.demo ? "Симуляция движения" : "Станция на пути · остановка не подтверждена").font(.caption).foregroundStyle(.secondary)
             }else{Text(km(e.trip?.total ?? 0)+" · "+clock(e.trip?.seconds ?? 0)).font(.headline)}
         }.padding(16).glass().frame(maxWidth:520)
     }

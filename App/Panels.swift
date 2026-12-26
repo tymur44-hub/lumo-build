@@ -55,7 +55,7 @@ struct Panels:View {
                     Button(e.favorites.contains(st.id) ? "Убрать из избранного":"В избранное"){e.toggle(st)}
                     ShareLink(item:URL(string:"https://maps.apple.com/?ll=\(st.lat),\(st.lon)")!)
                 }
-                if !e.active {
+                if !e.active || e.switching {
                     MainAction("Маршрут","point.topleft.down.to.point.bottomright.curvepath"){
                         e.dest=st
                         if e.origin==nil,let p=e.raw,let nearest=e.nearest(p),distanceM(p,nearest.point)<2000 {e.origin=nearest}
@@ -81,8 +81,8 @@ struct Panels:View {
                 Button{e.panel = .search}label:{LabeledContent("Куда",value:e.dest?.display ?? "Выбрать станцию")}
             }footer:{Text("Исследовательский путь по рельсам. Он может отличаться от маршрута вашего поезда.")}
             MainAction("Построить маршрут"){e.plan()}.listRowBackground(Color.clear).disabled(e.origin==nil || e.dest==nil)
-            Button("Без маршрута"){e.route=nil;e.start(false)}
-            if let t=e.read(e.draft) {
+            if !e.active {Button("Без маршрута"){e.route=nil;e.start(false)}}
+            if !e.active,let t=e.read(e.draft) {
                 Button("Продолжить · "+t.title){
                     if t.stations.count==2 {e.origin=t.stations[0];e.dest=t.stations[1];e.plan(resume:t)}
                     else {e.route=nil;e.start(false,resume:t)}
@@ -210,6 +210,13 @@ struct Report:View {
             LabeledContent("Максимум",value:"\(Int(t.peak*3.6)) км/ч")
             LabeledContent("Средняя",value:"\(Int(t.total*3.6/max(1,t.seconds))) км/ч")
             if e.active {
+                if e.route==nil {
+                    Button("Добавить станцию назначения"){
+                        e.switching=true
+                        e.origin=e.raw.flatMap{e.nearest($0)}
+                        e.dest=nil;e.panel = .search
+                    }
+                }
                 LabeledContent("Точность GPS",value:e.accuracy.map{km($0)} ?? "—")
                 if let h=t.track.last?.height {LabeledContent("Высота",value:"\(Int(h)) м")}
             }else{

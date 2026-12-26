@@ -43,7 +43,8 @@ struct RailMap:UIViewRepresentable {
             d.refresh(map)
         }
         let changed=d.command != e.camera
-        let moved=d.last != e.last
+        let moved=d.last != e.last || d.latitude != e.position?.lat
+        d.latitude=e.position?.lat
         d.command=e.camera;d.last=e.last
         if d.routeTitle != e.route?.title {
             d.routeTitle=e.route?.title
@@ -109,6 +110,7 @@ struct RailMap:UIViewRepresentable {
     }
     final class Driver:NSObject,MKMapViewDelegate {
         let e:Engine
+        var latitude:Double?
         var command=0,zoom=1.0,config=[Int](),previousIndex = -1
         var line:MKPolyline?,past:MKPolyline?,routeTitle:String?,last:Date?
         var marks=[StationMark](),rails=[MKMultiPolyline](),train=[Car]()
@@ -145,7 +147,7 @@ struct RailMap:UIViewRepresentable {
             if config[2]==1 {
                 for st in e.stations where (span<0.6 || st.major) && bounds.contains(MKMapPoint(st.point.coord)) {
                     let mark=StationMark()
-                    mark.station=st;mark.coordinate=st.point.coord;mark.title=st.name
+                    mark.station=st;mark.coordinate=st.point.coord;mark.title=st.display
                     marks.append(mark)
                     if marks.count>=350 {break}
                 }

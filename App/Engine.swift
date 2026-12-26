@@ -49,6 +49,7 @@ final class Engine:NSObject,ObservableObject,CLLocationManagerDelegate,UNUserNot
     @Published var overview=false
     @Published var favorites=Set(UserDefaults.standard.stringArray(forKey:"stars") ?? [])
     @Published var now=Date()
+    var switching=false
     var last:Date?, matched:Date?, stationary:Date?, liveDate=Date.distantPast
     var announced="",simM=0.0,simV=0.0,dwell=0.0,simClock=Date(),lastStop=0.0
     var live:Activity<Journey>?
@@ -86,7 +87,16 @@ final class Engine:NSObject,ObservableObject,CLLocationManagerDelegate,UNUserNot
                   let all=try? JSONDecoder().decode([Station].self,from:data) else {
                 DispatchQueue.main.async{self.error="Нет пакета путей. Доступна свободная запись GPS."};return
             }
-            DispatchQueue.main.async{self.stations=all}
+            DispatchQueue.main.async{
+                self.stations=all
+                #if DEBUG
+                if self.defaults.bool(forKey:"testRide") {
+                    self.origin=all.first{$0.aliases.contains("Moscow Leningradsky")}
+                    self.dest=all.first{$0.name=="Тверь"}
+                    self.plan()
+                }
+                #endif
+            }
         }
     }
     func read(_ url:URL)->Trip? {
@@ -133,7 +143,18 @@ final class Engine:NSObject,ObservableObject,CLLocationManagerDelegate,UNUserNot
                 self.busy=false
                 guard let r=result else {self.error="Нет непрерывной цепочки путей. Выберите другие станции или свободную поездку.";return}
                 self.route=r; self.panel=nil;self.overview=true;self.follow=false;self.camera+=1
-                if let t=resume {self.start(false,resume:t)}
+                if self.active && self.switching {
+                    self.switching=false
+                    self.trip?.title=r.title
+                    self.trip?.stations=[a,b]
+                    self.overview=false;self.follow=true;self.matched=nil;self.m=0
+                    self.status="Ожидание GPS"
+                    if let t=self.trip {self.save(t,self.draft)}
+                    self.camera+=1
+                }else if let t=resume {self.start(false,resume:t)}
+                #if DEBUG
+                if self.defaults.bool(forKey:"testRide") {self.start(true)}
+                #endif
             }
         }
     }
@@ -142,6 +163,7 @@ final class Engine:NSObject,ObservableObject,CLLocationManagerDelegate,UNUserNot
         gps.pausesLocationUpdatesAutomatically = !on
     }
     func start(_ simulation:Bool,resume:Trip?=nil){
+        if active {return}
         if !simulation && [.denied,.restricted].contains(gps.authorizationStatus){locate();return}
         panel=nil;demo=simulation;active=true;overview=false;follow=true;zoom=1
         last=nil;matched=nil;stationary=nil;announced="";speed=nil;accuracy=nil
@@ -175,7 +197,7 @@ final class Engine:NSObject,ObservableObject,CLLocationManagerDelegate,UNUserNot
         center.removePendingNotificationRequests(withIdentifiers:["wake"])
         UIApplication.shared.isIdleTimerDisabled=false
         speech.stopSpeaking(at:.immediate)
-        active=false;demo=false;trip=nil;route=nil;position=raw;m=0;alarm=0;wake=false;follow=false;overview=false
+        active=false;demo=false;switching=false;trip=nil;route=nil;position=raw;m=0;alarm=0;wake=false;follow=false;overview=false
     }
     func say(_ text:String){
         guard !defaults.bool(forKey:"mute") else{return}
@@ -206,10 +228,11 @@ final class Engine:NSObject,ObservableObject,CLLocationManagerDelegate,UNUserNot
         position=point
         if !demo {
             let prev=trip?.track.last
+            let gap=date.timeIntervalSince(prev?.time ?? date)
             let delta=prev.map{distanceM($0.pos.p,point)} ?? 0
-            let distance=(prev?.distance ?? 0)+((dt>0 && dt<60 && delta<dt*110+acc && v>0.6) ? delta:0)
+            let distance=(prev?.distance ?? 0)+((gap>0 && gap<60 && delta<gap*110+acc && v>0.6) ? delta:0)
             trip?.track.append(Sample(pos:Pin(point),time:date,speed:speed,height:h,distance:distance))
-            if let t=trip,t.track.count%15==1 {save(t,draft)}
+            if let t=trip,t.track.count%30==1 {save(t,draft)}
             if let item=live,date.timeIntervalSince(liveDate)>12 {
                 liveDate=date;let value=content();Task{await item.update(value)}
             }
@@ -230,13 +253,18 @@ final class Engine:NSObject,ObservableObject,CLLocationManagerDelegate,UNUserNot
                 if target-simM<0.2 {simM=target;lastStop=target;simV=0;dwell=25}
             }
             feed(r.at(simM),simClock,simV,r.heading(simM),4,nil)
+            #if DEBUG
+            if defaults.bool(forKey:"testRide"), m>10, speed != nil {
+                try? Data("ok".utf8).write(to:URL.documentsDirectory.appending(path:"ride-ok"))
+            }
+            #endif
         }else if let last,now.timeIntervalSince(last)>10 {speed=nil;status="Нет GPS · последняя точка";stationary=nil}
     }
     func trigger(){
         alarm=0;wake=true
         UINotificationFeedbackGenerator().notificationOccurred(.warning)
         say("Скоро ваша станция")
-        if !demo {notify(1)}
+        if !demo && UIApplication.shared.applicationState != .active {notify(1)}
     }
     func notify(_ delay:Double){
         let c=UNMutableNotificationContent()

@@ -16,7 +16,9 @@ jobs:
         with:
           path: Data
           key: ru-rail-v1-${{ hashFiles('server/extract.py') }}
-      - if: steps.cache.outputs.cache-hit != 'true'
+          restore-keys: |
+            ru-rail-v1-
+      - if: hashFiles('Data/rail.bin') == ''
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y osmium-tool
@@ -48,3 +50,12 @@ jobs:
         with:
           name: Rail-unsigned
           path: Rail-unsigned.ipa
+      - name: Simulator journey on iPhone and iPad
+        timeout-minutes: 10
+        run: bash Tests/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: simulator-screens
+          path: screenshots/
+          if-no-files-found: ignore
