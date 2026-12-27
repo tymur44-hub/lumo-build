@@ -12,8 +12,6 @@ struct CourierRoot:View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State private var page=0
     @State private var locallyResolvedOffer:String?
-    @State private var focus="shift"
-    @State private var threeD=true
     var pendingOffer:AvailableOrder?{
         guard store.signedIn,store.activeCourierOrder==nil,let d=store.dashboard,d.courier?.online==true,d.courier?.status=="approved",d.application?.status=="approved" else{return nil}
         return d.available.first(where:{o in (o.offerId ?? o.key) != locallyResolvedOffer})
@@ -27,14 +25,15 @@ struct CourierRoot:View {
                     if d.courier?.status=="approved" && d.application?.status=="approved"{
                         if let order=store.activeCourierOrder,page==0{
                             CourierActive(initial:order,onBack:{withAnimation(.easeInOut(duration:0.22)){page=1}}).id(order.key)
+                        }else if page==0{
+                            CourierShiftMap(dashboard:d,openHistory:{withAnimation(.easeInOut(duration:0.22)){page=1}},openProfile:{withAnimation(.easeInOut(duration:0.22)){page=2}},changeOnline:changeOnline)
                         }else{
                             VStack(spacing:0){
                                 header
                                 ScrollView(showsIndicators:false){
                                     VStack(alignment:.leading,spacing:16){
                                         if let error=store.connectionError{ConnectionNotice(text:error)}
-                                        if page==0{shift(d)}
-                                        else if page==1{history(d)}
+                                        if page==1{history(d)}
                                         else{profile(d)}
                                     }.padding(.horizontal,16).padding(.bottom,16)
                                 }.refreshable{await store.refresh()}
@@ -55,13 +54,9 @@ struct CourierRoot:View {
             .accessibilityHidden(pendingOffer != nil)
             .overlay{
                 if let offer=pendingOffer{
-                    ZStack{
-                        Color.black.opacity(0.36).ignoresSafeArea()
-                        IncomingOffer(order:offer,accept:{accept(offer)},decline:{reason in decline(offer,reason:reason)})
-                            .id(offer.offerId ?? offer.key)
-                            .padding(.horizontal,15)
-                            .transition(.move(edge:.bottom).combined(with:.opacity))
-                    }.transition(.opacity)
+                    IncomingOffer(order:offer,accept:{accept(offer)},decline:{reason in decline(offer,reason:reason)})
+                        .id(offer.offerId ?? offer.key)
+                        .transition(.opacity)
                 }
             }
             .animation(reduceMotion ? nil:.spring(response:0.42,dampingFraction:0.86),value:pendingOffer?.offerId ?? pendingOffer?.key)
@@ -69,7 +64,6 @@ struct CourierRoot:View {
                 if id != nil{UINotificationFeedbackGenerator().notificationOccurred(.warning)}
             }
             .toolbar(.hidden,for:.navigationBar)
-            .onChange(of:gps.location != nil){ready in if ready{focus=UUID().uuidString}}
         }
     }
     var header:some View{
@@ -88,44 +82,6 @@ struct CourierRoot:View {
     }
     func tab(_ i:Int,_ symbol:String,_ title:String)->some View {
         Button{withAnimation(.easeInOut(duration:0.20)){page=i}}label:{VStack(spacing:4){Image(systemName:symbol).font(.system(size:23,weight:page==i ? .semibold:.regular));Text(title).font(.caption.weight(page==i ? .bold:.medium))}.foregroundStyle(page==i ? accent:Color.secondary).frame(maxWidth:.infinity).padding(.vertical,6)}.buttonStyle(VeloPressStyle())
-    }
-    func shift(_ d:Dashboard)->some View{
-        let online=d.courier?.online==true
-        let city=d.application?.city ?? "moscow"
-        let center=gps.location ?? store.catalog.cities[city]?.center ?? Point(55.7558,37.6173)
-        var pins:[MapPin]=[]
-        if let location=gps.location,online{pins.append(MapPin(id:"me",title:"Вы",point:location,symbol:"location.fill",heading:gps.heading,vehicle:d.courier?.vehicle ?? "bike",moving:gps.speed>0.6))}
-        if let next=d.available.first{pins.append(MapPin(id:"restaurant",title:"Ресторан",point:next.restaurantPoint,symbol:"fork.knife",orange:false))}
-        let areas=store.catalog.zones.filter{$0.city==city}.map{ServiceArea(id:$0.id,polygon:$0.polygon,enabled:store.enabledZones[$0.id] != false)}
-        return VStack(alignment:.leading,spacing:15){
-            VStack(alignment:.leading,spacing:10){
-                Toggle(isOn:Binding(get:{online},set:{v in changeOnline(v)})){
-                    VStack(alignment:.leading,spacing:4){
-                        Text(online ? "На линии":"Не на линии").font(.system(size:27,weight:.heavy)).foregroundStyle(online ? Color.green:Color.primary)
-                        Text(online ? ((d.courier?.pausedUntil ?? 0)>Date().timeIntervalSince1970*1000 ? "Пауза в распределении заказов":"Ищем заказы рядом"):"Начните рабочую смену").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }.disabled(store.busy).tint(.green)
-                HStack{
-                    GPSBadge(active:gps.gpsReady && online,title:online ? gps.status:"GPS выключен")
-                    Spacer()
-                    if online && !gps.active{Button("Разрешить"){gps.requestBackgroundPermission()}.font(.caption.bold()).foregroundStyle(accent)}
-                    else if online && gps.canRequestAlways{Button("Фоновый GPS"){gps.requestBackgroundPermission()}.font(.caption.bold()).foregroundStyle(accent)}
-                }
-            }.padding(17).frame(maxWidth:.infinity,alignment:.leading).background(online ? Color.green.opacity(0.10):surface,in:RoundedRectangle(cornerRadius:23))
-            if let until=d.courier?.pausedUntil,until>Date().timeIntervalSince1970*1000{
-                TimelineView(.periodic(from:.now,by:1)){context in
-                    let seconds=max(0,Int(ceil(until/1000-context.date.timeIntervalSince1970)))
-                    if seconds>0{VeloCard{HStack(spacing:12){Image(systemName:"clock.badge.exclamationmark").font(.title2).foregroundStyle(accent)
-                        VStack(alignment:.leading,spacing:4){Text("Заказы на паузе").font(.headline);Text("Продолжим поиск автоматически").font(.caption).foregroundStyle(.secondary)};Spacer();Text(String(format:"%02d:%02d",seconds/60,seconds%60)).font(.title3.bold()).monospacedDigit().foregroundStyle(accent)}}}
-                }
-            }
-            ZStack(alignment:.bottomTrailing){
-                VeloMap(center:center,pins:pins,focusKey:focus,follow:gps.gpsReady && online,threeD:threeD,areas:areas).frame(height:265)
-                HStack(spacing:6){Button{withAnimation(.easeInOut(duration:0.24)){threeD.toggle()}}label:{Text(threeD ? "2D":"3D").font(.subheadline.bold()).frame(width:43,height:43).background(.regularMaterial,in:Circle())}.buttonStyle(VeloPressStyle());MapCircleButton(icon:"location",label:"Показать местоположение"){focus=UUID().uuidString}}.padding(10)
-            }.clipShape(RoundedRectangle(cornerRadius:24))
-            HStack{Text("Новые заказы").font(.system(size:25,weight:.heavy));Spacer();if let score=d.courier?.dispatchScore{Label("\(score) баллов",systemImage:"star.fill").font(.caption.bold()).foregroundStyle(accent)}}
-            EmptyVelo(symbol:online ? "tray":"power",title:online ? "Ожидаем заказ":"Вы вне линии",detail:online ? "Предложение появится автоматически на экране.":"Включите смену для поиска заказов.")
-        }
     }
     func changeOnline(_ online:Bool){
         guard !store.busy else{return}
@@ -180,6 +136,197 @@ struct CourierRoot:View {
         if store.activeCourierOrder != nil{Text("Завершите доставку перед выходом.").font(.caption).foregroundStyle(.secondary)}
     }}
 }
+// Drag distance must be intentional: a short swipe, a tap or a vertical scroll
+// never submits a server-side action.
+struct CourierSlideRule{
+    static let threshold=0.78
+    static func progress(translation:Double,travel:Double)->Double{
+        guard translation.isFinite,travel.isFinite,travel>0 else{return 0}
+        return max(0,min(1,translation/travel))
+    }
+    static func confirms(horizontal:Double,vertical:Double,travel:Double)->Bool{
+        abs(horizontal)>abs(vertical)*1.25 && progress(translation:horizontal,travel:travel)>=threshold
+    }
+}
+struct CourierSlideAction:View{
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    let title:String
+    var symbol="arrow.right"
+    var disabled=false
+    var busy=false
+    let action:()->Void
+    @GestureState private var dragging=false
+    @State private var offset:CGFloat=0
+    @State private var latched=false
+    @State private var thresholdHit=false
+    private let height:CGFloat=62
+    var body:some View{
+        GeometryReader{geo in
+            let knob:CGFloat=height-10
+            let travel=max(1,geo.size.width-knob-10)
+            let progress=CourierSlideRule.progress(translation:Double(offset),travel:Double(travel))
+            let unavailable=disabled || busy || latched
+            ZStack(alignment:.leading){
+                RoundedRectangle(cornerRadius:20).fill(Color(uiColor:.tertiarySystemFill))
+                RoundedRectangle(cornerRadius:20).fill(accent.opacity(0.16)).frame(width:knob+10+CGFloat(progress)*travel)
+                HStack(spacing:6){
+                    Spacer(minLength:knob+11)
+                    VStack(spacing:2){
+                        Text(busy ? "Подтверждаем…" : title).font(.system(size:16,weight:.bold)).lineLimit(1).minimumScaleFactor(0.75)
+                        if !busy{Text("Проведите вправо").font(.caption2.weight(.medium)).foregroundStyle(.secondary)}
+                    }.foregroundStyle(.primary)
+                    Spacer(minLength:0)
+                    Image(systemName:"chevron.right.2").font(.system(size:13,weight:.bold)).foregroundStyle(accent.opacity(0.8)).padding(.trailing,14)
+                }.opacity(1-progress*0.65)
+                RoundedRectangle(cornerRadius:16).fill(accent)
+                    .overlay{if busy{ProgressView().tint(.white)}else{Image(systemName:thresholdHit || latched ? "checkmark":symbol).font(.system(size:21,weight:.semibold)).foregroundStyle(.white)}}
+                    .frame(width:knob,height:knob)
+                    .shadow(color:accent.opacity(0.20),radius:4,y:2)
+                    .padding(5).offset(x:busy || latched ? travel:offset)
+                    .gesture(DragGesture(minimumDistance:6,coordinateSpace:.global)
+                        .updating($dragging){v,state,_ in if abs(v.translation.width)>abs(v.translation.height)*1.25{state=true}}
+                        .onChanged{v in
+                            guard !unavailable,abs(v.translation.width)>abs(v.translation.height)*1.25 else{return}
+                            var t=Transaction(animation:nil);t.disablesAnimations=true
+                            withTransaction(t){offset=CGFloat(CourierSlideRule.progress(translation:Double(v.translation.width),travel:Double(travel)))*travel}
+                            let hit=offset/travel>=CGFloat(CourierSlideRule.threshold)
+                            if hit != thresholdHit{thresholdHit=hit;if hit{UIImpactFeedbackGenerator(style:.medium).impactOccurred()}}
+                        }
+                        .onEnded{v in
+                            guard !unavailable else{reset();return}
+                            if CourierSlideRule.confirms(horizontal:Double(v.translation.width),vertical:Double(v.translation.height),travel:Double(travel)){commit()}else{reset()}
+                        })
+            }.clipShape(RoundedRectangle(cornerRadius:20)).opacity(disabled && !busy ? 0.47:1)
+                .onChange(of:dragging){value in if !value && !latched && !busy{reset()}}
+                .onChange(of:busy){value in if !value{reset();latched=false}}
+                .onChange(of:disabled){value in if value && !busy{reset()}}
+                .onChange(of:title){_ in latched=false;reset()}
+                .accessibilityElement(children:.ignore).accessibilityLabel(title)
+                .accessibilityHint("Подтверждение действия").accessibilityAddTraits(.isButton)
+                .accessibilityAction{if !unavailable{commit()}}
+        }.frame(height:height)
+        .task(id:latched){if latched{try? await Task.sleep(nanoseconds:1_200_000_000);if !Task.isCancelled && !busy{latched=false;reset()}}}
+    }
+    private func reset(){withAnimation(reduceMotion ? nil:.spring(response:0.30,dampingFraction:0.72)){offset=0;thresholdHit=false}}
+    private func commit(){guard !disabled,!busy,!latched else{return};withAnimation(reduceMotion ? nil:.spring(response:0.26,dampingFraction:0.83)){latched=true;thresholdHit=true};UIImpactFeedbackGenerator(style:.rigid).impactOccurred();action()}
+}
+
+struct CourierShiftMap:View{
+    @EnvironmentObject var store:VeloStore
+    @EnvironmentObject var gps:CourierGPS
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    let dashboard:Dashboard
+    let openHistory:()->Void
+    let openProfile:()->Void
+    let changeOnline:(Bool)->Void
+    @State private var threeD=false
+    @State private var focus="all"
+    @State private var areaFocus:String?="all"
+    @State private var selected:String?
+    @State private var zonesOpen=false
+    @GestureState private var sheetDrag:CGFloat=0
+    var online:Bool{dashboard.courier?.online==true}
+    var city:String{dashboard.application?.city ?? "moscow"}
+    var cityName:String{store.catalog.cities[city]?.name ?? "Москва"}
+    var zones:[Zone]{store.catalog.zones.filter{$0.city==city}}
+    var activeCount:Int{zones.filter{store.enabledZones[$0.id]==true}.count}
+    var knownCount:Int{zones.filter{store.enabledZones[$0.id] != nil}.count}
+    var selectedZone:Zone?{zones.first{$0.id==selected}}
+    var center:Point{if areaFocus==nil,let p=gps.location{ return p };return store.catalog.cities[city]?.center ?? Point(55.7558,37.6173)}
+    var areas:[ServiceArea]{zones.map{ServiceArea(id:$0.id,polygon:$0.polygon,enabled:store.enabledZones[$0.id],selected:$0.id==selected)}}
+    var pins:[MapPin]{
+        var result:[MapPin]=[]
+        if online,gps.gpsReady,let p=gps.location{result.append(MapPin(id:"me",title:"Вы",point:p,symbol:"location.fill",heading:gps.heading,vehicle:dashboard.courier?.vehicle ?? "bike",moving:gps.speed>0.6))}
+        if let zone=selectedZone,!zone.polygon.isEmpty{
+            let p=Point(zone.polygon.map(\.lat).reduce(0,+)/Double(zone.polygon.count),zone.polygon.map(\.lon).reduce(0,+)/Double(zone.polygon.count))
+            result.append(MapPin(id:"zone-"+zone.id,title:zone.name,point:p,symbol:store.enabledZones[zone.id]==true ? "checkmark":store.enabledZones[zone.id]==false ? "lock":"questionmark",orange:store.enabledZones[zone.id]==true))
+        }
+        return result
+    }
+    var body:some View{
+        GeometryReader{geo in
+            ZStack(alignment:.bottom){
+                VeloMap(center:center,pins:pins,focusKey:focus,pick:{point in if let zone=zones.first(where:{$0.contains(point)}){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.22)){selected=zone.id}}else{selected=nil}},threeD:threeD,areas:areas,bottomInset:selectedZone==nil ? 205:240,singlePinMeters:1400,areaFocus:areaFocus)
+                    .ignoresSafeArea()
+                VStack(spacing:9){
+                    HStack(alignment:.top,spacing:9){
+                        Button(action:openProfile){HStack(spacing:9){ZStack{RoundedRectangle(cornerRadius:13).fill(accent);Image(systemName:"bicycle").font(.system(size:21,weight:.bold)).foregroundStyle(.white)}.frame(width:43,height:43)
+                            VStack(alignment:.leading,spacing:2){Text("Velo").font(.system(size:22,weight:.black,design:.rounded)).foregroundStyle(accent);Text(cityName).font(.caption.weight(.medium)).foregroundStyle(.secondary)}
+                        }.padding(8).padding(.trailing,7).background(surface,in:RoundedRectangle(cornerRadius:19))}.buttonStyle(VeloPressStyle()).accessibilityLabel("Профиль, "+cityName)
+                        Spacer(minLength:0)
+                        if let score=dashboard.courier?.dispatchScore{Button(action:openProfile){VStack(spacing:2){HStack(spacing:4){Image(systemName:"star.fill").font(.caption);Text("\(score)").font(.headline.monospacedDigit())}.foregroundStyle(accent);Text("Баллы").font(.caption2).foregroundStyle(.secondary)}.padding(.horizontal,13).frame(height:59).background(surface,in:RoundedRectangle(cornerRadius:19))}.buttonStyle(VeloPressStyle())}
+                    }
+                    if let error=store.connectionError{ConnectionNotice(text:error).background(surface,in:RoundedRectangle(cornerRadius:15))}
+                    HStack{legend;Spacer(minLength:0)}
+                    Spacer(minLength:0)
+                    HStack{Spacer();VStack(spacing:8){
+                        MapCircleButton(icon:"square.3.layers.3d",label:threeD ? "Плоская карта":"Объёмная карта"){threeD.toggle();focus=UUID().uuidString}
+                        MapCircleButton(icon:"map",label:"Все зоны"){selected=nil;areaFocus="all";focus=UUID().uuidString}
+                        MapCircleButton(icon:"location.fill",label:"Моя геопозиция"){if gps.gpsReady{areaFocus=nil;selected=nil;focus=UUID().uuidString}else if online{gps.requestBackgroundPermission()}else{areaFocus="all";focus=UUID().uuidString}}
+                    }}
+                }.padding(.horizontal,13).padding(.top,8).padding(.bottom,selectedZone==nil ? 207:240)
+                shiftDock.padding(.horizontal,12).padding(.bottom,5)
+                if zonesOpen{
+                    Color.black.opacity(0.23).ignoresSafeArea().onTapGesture{closeZones()}
+                    zonesPanel.frame(maxHeight:min(geo.size.height*0.72,560))
+                        .background(surface.ignoresSafeArea(edges:.bottom)).clipShape(TrackingSheetShape())
+                        .background(alignment:.bottom){Rectangle().fill(surface).frame(height:1).ignoresSafeArea(edges:.bottom)}
+                        .offset(y:max(0,sheetDrag)).transition(.move(edge:.bottom).combined(with:.opacity))
+                }
+            }
+        }.background(appBackground)
+        .onChange(of:city){_ in selected=nil;areaFocus="all";focus=UUID().uuidString}
+    }
+    var legend:some View{
+        HStack(spacing:10){HStack(spacing:5){Circle().fill(accent).frame(width:9,height:9);Text("Открыта")};HStack(spacing:5){Circle().fill(Color.gray).frame(width:9,height:9);Text("Закрыта")};if knownCount<zones.count{HStack(spacing:5){Circle().stroke(Color.secondary,lineWidth:1).frame(width:9,height:9);Text("Нет данных")}}}
+            .font(.caption2.weight(.semibold)).padding(.horizontal,10).padding(.vertical,8).background(surface,in:Capsule())
+    }
+    var shiftDock:some View{
+        VStack(spacing:11){
+            if let z=selectedZone{HStack(spacing:7){Image(systemName:store.enabledZones[z.id]==true ? "checkmark.circle.fill":"map").foregroundStyle(store.enabledZones[z.id]==true ? accent:Color.secondary);Text(z.name).font(.subheadline.bold()).lineLimit(1);Spacer();Text(zoneStatus(z)).font(.caption.weight(.medium)).foregroundStyle(.secondary);Button{selected=nil}label:{Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary)}.buttonStyle(.plain)}}
+            HStack(alignment:.center,spacing:10){
+                VStack(alignment:.leading,spacing:3){
+                    HStack(spacing:6){Circle().fill(online ? Color.green:Color.secondary).frame(width:9,height:9);Text(online ? "На линии":"Вне линии").font(.system(size:23,weight:.heavy))}
+                    if online{TimelineView(.periodic(from:.now,by:1)){t in
+                        let wait=max(0,Int(ceil((dashboard.courier?.pausedUntil ?? 0)/1000-t.date.timeIntervalSince1970)))
+                        Text(wait>0 ? "Пауза \(String(format:"%02d:%02d",wait/60,wait%60))":gps.gpsReady ? "Ищем заказы рядом":"Ожидаем GPS").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }}else{Text("Выйдите на смену").font(.caption).foregroundStyle(.secondary)}
+                };Spacer()
+                if online && !gps.active{Button("GPS"){gps.requestBackgroundPermission()}.font(.caption.bold()).foregroundStyle(accent)}
+                else if online && gps.canRequestAlways{Button("Фоновый GPS"){gps.requestBackgroundPermission()}.font(.caption.bold()).foregroundStyle(accent)}
+            }
+            VeloButton(title:store.busy ? "Обновляем…" : online ? "Завершить смену":"На линию",icon:online ? "pause.fill":"power",secondary:online,disabled:store.busy){changeOnline(!online)}
+            HStack(spacing:9){
+                Button{openZones()}label:{HStack(spacing:6){Image(systemName:"map");Text(knownCount==zones.count && !zones.isEmpty ? "Зоны · \(activeCount)/\(zones.count)":"Зоны доставки").lineLimit(1);Spacer(minLength:0);Image(systemName:"chevron.up").font(.caption2)}}.buttonStyle(VeloPressStyle()).frame(maxWidth:.infinity)
+                Divider().frame(height:19)
+                Button(action:openHistory){HStack(spacing:6){Image(systemName:"bag");Text("Заказы");Spacer(minLength:0);Image(systemName:"chevron.right").font(.caption2)}}.buttonStyle(VeloPressStyle()).frame(maxWidth:.infinity)
+            }.font(.subheadline.weight(.semibold)).foregroundStyle(.primary).padding(.horizontal,4)
+        }.padding(14).background(surface,in:RoundedRectangle(cornerRadius:25)).shadow(color:.black.opacity(0.13),radius:13,y:4)
+    }
+    var zonesPanel:some View{
+        VStack(spacing:0){
+            VStack(spacing:9){
+                Capsule().fill(Color.secondary.opacity(0.35)).frame(width:40,height:5)
+                HStack{VStack(alignment:.leading,spacing:3){Text("Зоны доставки").font(.title2.bold());Text(cityName+" · "+(knownCount==zones.count ? String(activeCount)+" открыто из "+String(zones.count):"Обновляем зоны")).font(.caption).foregroundStyle(.secondary)};Spacer();MapCircleButton(icon:"xmark",label:"Закрыть"){closeZones()}}
+            }.padding(15).contentShape(Rectangle()).gesture(DragGesture(minimumDistance:6).updating($sheetDrag){v,state,_ in state=max(0,v.translation.height)}.onEnded{v in if v.predictedEndTranslation.height>85{closeZones()}})
+            ScrollView(showsIndicators:false){
+                VStack(spacing:9){
+                    ForEach(zones){z in
+                        Button{selected=z.id;areaFocus=z.id;focus=UUID().uuidString;closeZones()}label:{
+                            HStack(spacing:12){Image(systemName:store.enabledZones[z.id]==true ? "checkmark.circle.fill":store.enabledZones[z.id]==false ? "lock.fill":"questionmark.circle").font(.system(size:20,weight:.semibold)).foregroundStyle(store.enabledZones[z.id]==true ? accent:Color.secondary).frame(width:40,height:40).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:12));VStack(alignment:.leading,spacing:3){Text(z.name).font(.subheadline.bold());Text(zoneStatus(z)).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)}
+                                .padding(10).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:15))
+                        }.buttonStyle(VeloPressStyle()).foregroundStyle(.primary)
+                    }
+                    if knownCount<zones.count{Text("Ожидаем актуальные данные сервера").font(.caption).foregroundStyle(.secondary)}
+                }.padding(.horizontal,15).padding(.bottom,18)
+            }
+        }.background(surface)
+    }
+    func zoneStatus(_ zone:Zone)->String{switch store.enabledZones[zone.id]{case true?:return "Открыта";case false?:return "Закрыта";case nil:return "Нет данных"}}
+    func openZones(){withAnimation(reduceMotion ? nil:.spring(response:0.35,dampingFraction:0.86)){zonesOpen=true}}
+    func closeZones(){withAnimation(reduceMotion ? nil:.spring(response:0.35,dampingFraction:0.86)){zonesOpen=false}}
+}
+
 struct IncomingOffer:View{
     @EnvironmentObject var store:VeloStore
     @EnvironmentObject var gps:CourierGPS
@@ -196,8 +343,12 @@ struct IncomingOffer:View{
     }
     var body:some View{
         GeometryReader{geo in
-            VStack{
-                Spacer(minLength:12)
+            let sheetHeight=reasoning ? min(geo.size.height*0.72,510):min(geo.size.height*0.55,405)
+            ZStack(alignment:.bottom){
+                VeloMap(center:order.restaurantPoint,pins:pins,route:order.route ?? [],focusKey:order.key,threeD:false,bottomInset:sheetHeight)
+                    .ignoresSafeArea()
+                VStack{HStack{Label("Маршрут доставки",systemImage:"map").font(.subheadline.bold()).padding(12).background(surface,in:Capsule());Spacer()};Spacer()}
+                    .padding(13).allowsHitTesting(false)
                 ScrollView(showsIndicators:false){
                     VStack(alignment:.leading,spacing:14){
                         TimelineView(.periodic(from:.now,by:1)){context in
@@ -205,14 +356,15 @@ struct IncomingOffer:View{
                             offerContent(seconds:seconds)
                         }
                     }.padding(17)
-                }.frame(maxHeight:max(120,min(geo.size.height-24,650)))
-                    .background(surface,in:RoundedRectangle(cornerRadius:28,style:.continuous))
-                    .shadow(color:.black.opacity(0.20),radius:24,x:0,y:8)
+                }.frame(maxHeight:sheetHeight)
+                    .background(surface,in:RoundedRectangle(cornerRadius:27,style:.continuous))
+                    .shadow(color:.black.opacity(0.18),radius:18,x:0,y:-4)
+                    .padding(.horizontal,12).padding(.bottom,5)
                     .accessibilityElement(children:.contain)
-                Spacer(minLength:12)
-            }
+                    .transition(.move(edge:.bottom).combined(with:.opacity))
+            }.background(appBackground)
         }
-        // No tap-outside or swipe-to-dismiss: the courier must choose an action.
+        // The offer remains until the courier chooses an action or it expires.
     }
     func offerContent(seconds:Int)->some View{
         VStack(alignment:.leading,spacing:12){
@@ -221,7 +373,6 @@ struct IncomingOffer:View{
                 Spacer()
                 if order.expiresAt != nil{ZStack{Circle().stroke(accent.opacity(0.15),lineWidth:4);Circle().trim(from:0,to:CGFloat(min(90,seconds))/90).stroke(accent,style:StrokeStyle(lineWidth:4,lineCap:.round)).rotationEffect(.degrees(-90)).animation(reduceMotion ? nil:.linear(duration:0.3),value:seconds);Text(String(format:"%02d:%02d",seconds/60,seconds%60)).font(.caption.bold()).monospacedDigit()}.frame(width:53,height:53)}
             }
-            VeloMap(center:order.restaurantPoint,pins:pins,route:order.route ?? [],focusKey:order.key,threeD:true).frame(height:174).clipShape(RoundedRectangle(cornerRadius:19))
             VStack(alignment:.leading,spacing:10){
                 routeRow("Забрать заказ",title:order.restaurant,subtitle:order.restaurantAddress,symbol:"storefront.fill")
                 HStack{Rectangle().fill(accent.opacity(0.26)).frame(width:2,height:13).padding(.leading,19);Spacer();if let d=order.distance{Text(String(format:"%.1f км от ресторана",d/1000)).font(.caption.weight(.medium)).foregroundStyle(.secondary)}}
@@ -242,7 +393,7 @@ struct IncomingOffer:View{
             }else{
                 Text("Заказ закреплён за вами. Примите его, чтобы начать доставку.").font(.caption).foregroundStyle(.secondary)
                 if !gps.active{VeloButton(title:"Разрешить геопозицию",icon:"location.fill",secondary:true){gps.requestBackgroundPermission()}}
-                VeloButton(title:store.busy ? "Подключаем…":"Принять заказ",icon:"arrow.right",disabled:store.busy || !gps.active){accept()}
+                CourierSlideAction(title:"Принять заказ",disabled:!gps.active,busy:store.busy){accept()}
                 if order.offerId != nil{Button{withAnimation(reduceMotion ? nil:.spring(response:0.35,dampingFraction:0.87)){reasoning=true}}label:{Text("Не могу принять").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.vertical,7)}.buttonStyle(.plain).disabled(store.busy)}
             }
         }
@@ -281,7 +432,11 @@ struct CourierActive:View {
         guard o.flat.count>=3 else{return o.flat.joined(separator:" · ")}
         return "Подъезд \(o.flat[1]) · этаж \(o.flat[2]) · кв. \(o.flat[0])"
     }
-    var routePoints:[Point]{gps.route?.points ?? o.gps?.route ?? []}
+    var routePoints:[Point]{
+        if let route=gps.route?.points{return route}
+        if let path=o.gps?.route,let end=path.last,end.distance(target)<100{return path}
+        return []
+    }
     var pins:[MapPin]{
         // During the active leg, don't clutter the map with the other destination or remote road features.
         var list:[MapPin]=[]
@@ -382,7 +537,7 @@ struct CourierActive:View {
             if traveling && nearTarget{
                 VStack(alignment:.leading,spacing:7){
                     HStack(spacing:6){Image(systemName:"mappin.circle.fill").foregroundStyle(accent);Text(o.elapsed<112 ? "Ресторан рядом":"Адрес рядом").font(.subheadline.bold());Spacer()}
-                    VeloButton(title:store.busy ? "Подтверждаем…":stageButton,icon:"checkmark.circle",disabled:primaryDisabled){advance()}
+                    CourierSlideAction(title:stageButton,disabled:primaryDisabled,busy:store.busy){advance()}
                 }.transition(.move(edge:.bottom).combined(with:.opacity))
             }else if !traveling{
                 VStack(alignment:.leading,spacing:6){
@@ -391,7 +546,7 @@ struct CourierActive:View {
                     if o.elapsed<53 && !routeAvailable{Text(gps.routing ? "Подготавливаем маршрут":"Для начала движения нужен построенный маршрут и GPS.").font(.caption).foregroundStyle(.secondary)}
                     if !gps.active{VeloButton(title:"Разрешить геопозицию",icon:"location",secondary:true){gps.requestBackgroundPermission()}}
                     if let error=gps.routeError,o.elapsed<53{ConnectionNotice(text:error);VeloButton(title:"Повторить построение",icon:"arrow.clockwise",secondary:true,disabled:gps.routing || !gps.gpsReady){gps.rebuildRoute()}}
-                    VeloButton(title:store.busy ? "Обновляем…":stageButton,icon:o.elapsed<53 ? "location.fill":"checkmark.circle",disabled:primaryDisabled){advance()}
+                    CourierSlideAction(title:stageButton,symbol:o.elapsed<53 ? "location.fill":"arrow.right",disabled:primaryDisabled,busy:store.busy){advance()}
                 }
             }
             HStack(spacing:9){
@@ -399,6 +554,7 @@ struct CourierActive:View {
                     HStack(spacing:8){Image(systemName:"list.bullet.rectangle.portrait");Text("Детали заказа").font(.subheadline.bold()).lineLimit(1);Spacer();Image(systemName:"chevron.up").font(.caption.bold())}
                         .foregroundStyle(.primary).padding(.horizontal,12).frame(height:43).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14))
                 }.buttonStyle(VeloPressStyle())
+                    .simultaneousGesture(DragGesture(minimumDistance:12).onEnded{v in if v.translation.height < -25 && abs(v.translation.height)>abs(v.translation.width){openDetails()}})
                 Button{chat=true}label:{
                     Image(systemName:"message").font(.system(size:20,weight:.semibold)).foregroundStyle(accent).frame(width:47,height:43).background(accent.opacity(0.11),in:RoundedRectangle(cornerRadius:14))
                         .overlay(alignment:.topTrailing){let unread=store.unreadCount(o.key,"courier");if unread>0{Text(unread>99 ? "99+":"\(unread)").font(.caption2.bold()).foregroundStyle(.white).padding(5).background(accent,in:Capsule()).offset(x:2,y:-3)}}

@@ -40,7 +40,8 @@ struct MapPin:Equatable,Identifiable {
 struct ServiceArea:Equatable {
     let id:String
     let polygon:[Point]
-    let enabled:Bool
+    let enabled:Bool?
+    var selected:Bool=false
 }
 final class VeloAnnotation:NSObject,MKAnnotation {
     let identity:String
@@ -63,6 +64,7 @@ struct VeloMap:UIViewRepresentable {
     var followsHeading=false
     var navigationLookAhead:Double=0
     var singlePinMeters:Double=2100
+    var areaFocus:String?=nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->MKMapView {
@@ -185,7 +187,8 @@ struct VeloMap:UIViewRepresentable {
                 map.removeOverlays(polygons);polygons=[];lastAreas=parent.areas
                 for a in parent.areas where a.polygon.count>=3{
                     let coords=a.polygon.map{$0.coordinate};let poly=MKPolygon(coordinates:coords,count:coords.count)
-                    poly.title=a.enabled ? "zone-open":"zone-closed";polygons.append(poly);map.addOverlay(poly,level:.aboveRoads)
+                    let status=a.enabled==true ? "zone-open":a.enabled==false ? "zone-closed":"zone-unknown"
+                    poly.title=status+(a.selected ? "-selected":"");polygons.append(poly);map.addOverlay(poly,level:.aboveRoads)
                 }
             }
             let routeChanged=lastRoute != parent.route
@@ -207,14 +210,17 @@ struct VeloMap:UIViewRepresentable {
         func fit(){
             guard let map=map else{return}
             var rect=MKMapRect.null
-            for p in parent.route+parent.pins.filter({!$0.id.hasPrefix("road-")}).map({$0.point}){
+            let zonePoints: [Point]
+            if let focus=parent.areaFocus{zonePoints=parent.areas.filter{focus=="all" || $0.id==focus}.flatMap{$0.polygon}}else{zonePoints=[]}
+            let points=zonePoints.isEmpty ? parent.route+parent.pins.filter({!$0.id.hasPrefix("road-")}).map({$0.point}):zonePoints
+            for p in points where p.valid{
                 let q=MKMapPoint(p.coordinate)
                 rect=rect.union(MKMapRect(x:q.x-50,y:q.y-50,width:100,height:100))
             }
-            if !rect.isNull,(!parent.route.isEmpty || parent.pins.count>1){
+            if !rect.isNull,(!zonePoints.isEmpty || !parent.route.isEmpty || parent.pins.count>1){
                 let h=map.bounds.height,w=map.bounds.width
                 guard h>60,w>60 else{DispatchQueue.main.async{[weak self] in if let self=self,let m=self.map,m.bounds.height>60,m.bounds.width>60{self.fit()}};return}
-                let top=min(112,h*0.23),side=min(54,w*0.16)
+                let top=min(zonePoints.isEmpty ? 112:145,h*0.23),side=min(54,w*0.16)
                 let bottom=min(max(h*0.12,parent.bottomInset+22),h*0.55)
                 map.setVisibleMapRect(rect,edgePadding:UIEdgeInsets(top:top,left:side,bottom:bottom,right:side),animated:!parent.reduceMotion)
                 if parent.threeD{let cam=map.camera.copy() as! MKMapCamera;cam.pitch=48;map.setCamera(cam,animated:!parent.reduceMotion)}
@@ -240,8 +246,13 @@ struct VeloMap:UIViewRepresentable {
                 r.lineWidth=p.title=="traveled" ? 6:7;r.lineCap = .round;r.lineJoin = .round;return r
             }
             if let p=overlay as? MKPolygon{
-                let r=MKPolygonRenderer(polygon:p),color=p.title=="zone-open" ? UIColor(red:1,green:0.325,blue:0.11,alpha:1):UIColor.systemGray
-                r.fillColor=color.withAlphaComponent(0.08);r.strokeColor=color.withAlphaComponent(0.42);r.lineWidth=1.5;return r
+                let r=MKPolygonRenderer(polygon:p)
+                let title=p.title ?? "",open=title.hasPrefix("zone-open"),unknown=title.hasPrefix("zone-unknown"),selected=title.hasSuffix("-selected")
+                let color=open ? UIColor(red:1,green:0.325,blue:0.11,alpha:1):UIColor.systemGray
+                r.fillColor=color.withAlphaComponent(unknown ? 0.045:selected ? 0.29:open ? 0.16:0.18)
+                r.strokeColor=color.withAlphaComponent(selected ? 0.95:0.60);r.lineWidth=selected ? 3.5:2
+                if unknown{r.lineDashPattern=[4,5]}else if !open{r.lineDashPattern=[9,5]}
+                r.lineJoin = .round;return r
             }
             return MKOverlayRenderer(overlay:overlay)
         }

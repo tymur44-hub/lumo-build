@@ -55,3 +55,9 @@ Payment at receipt only (no payment processor), discounts/bonuses not applied by
 - The camera follows the courier's direction with a forward road preview; the map can switch between whole-route overview and tracking. Remote map infrastructure markers are filtered while navigating.
 - Order information, addresses, contact actions, planned deadline, route maneuvers, 2D/3D and settings live in a separate Velo detail panel. Opening it does not stop GPS or route tracking.
 - Arrival confirmation appears only when the existing location/accuracy/time rules allow it; new delivery legs use their own route. Estimated arrival is calculated from actual GPS projection and routing service duration, not a live traffic feed. Invalid or stale route data is shown as unavailable.
+
+### 5.11 — Courier work map and intentional slide actions
+- Full-screen shift map, compact online/offline controls, profile points and order history. Zones reflect actual server open/closed state; missing status is explicitly unknown, not simulated demand.
+- Tap a zone on the map or open the zone list to inspect it; select a listed zone to frame it. City overview and GPS recenter are separate controls.
+- Native slide-to-confirm with proportional drag, threshold haptics, spring reset, VoiceOver activation, duplicate-submission protection and existing server guards. Accepting an offer and each delivery transition use the same component. Safety/technical refusal paths remain available.
+- Existing GPS tracking and route navigation remain independent of the screen; order details can also open with an upward drag. 
