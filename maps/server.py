@@ -3,7 +3,7 @@
 The client sends no account credentials. Logs do not include addresses or coordinates.
 """
 from __future__ import annotations
-import argparse, io, json, math, os, re, sqlite3, threading
+import argparse, io, json, math, os, re, sqlite3, threading, socket
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
@@ -169,7 +169,7 @@ def text_height(t):
             return v if 0<v<1000 else None
         except (TypeError,ValueError):return None
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=96)
 def vector_tile(city,z,x,y):
     layers={}
     for row in tile_rows(city,z,x,y):
@@ -195,7 +195,7 @@ def parts(g):
 
 COL={'land':'#eaece5','green':'#d0e5c7','water':'#b9dbe5','building':'#dedbd0','building_part':'#d6d3c7','pedestrian_area':'#e6dfce','railway':'#a3aba9','barrier':'#b9b7ad','road':'#ffffff','path':'#f6ead1','bike':'#a0cbbb'}
 RANK={'green':0,'water':1,'pedestrian_area':2,'waterway':3,'railway':4,'road':5,'building':6,'building_part':7,'barrier':8,'entrance':9,'infrastructure':10,'address':11,'place':12,'poi':13}
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=96)
 def raster_tile(city,z,x,y):
     size=512;img=Image.new('RGB',(size,size),COL['land']);d=ImageDraw.Draw(img);labels=[];used=[]
     rr=sorted(tile_rows(city,z,x,y),key=lambda r:RANK.get(r['layer'],99))
@@ -261,6 +261,8 @@ def actor(city):
         cfg=json.loads((DATA/f'{city}-valhalla.json').read_text())
         cfg['mjolnir']['tile_dir']=str((DATA/f'graph-{city}').resolve())
         cfg['mjolnir']['admin']=str((DATA/f'{city}-admins.sqlite').resolve())
+        # Two cities share <1 GB trial RAM; evict routing tiles instead of caching an entire graph.
+        cfg['mjolnir'].update(max_cache_size=64*1024*1024,use_lru_mem_cache=True,lru_mem_cache_hard_control=False,use_simple_mem_cache=False)
         if 'logging' in cfg:cfg['logging']['type']=''
         ACTORS[city]=valhalla.Actor(cfg)
     return ACTORS[city]
@@ -315,11 +317,14 @@ def nearby_infrastructure(points):
     return {'features':list(out.values())[:150]}
 
 class Handler(BaseHTTPRequestHandler):
-    server_version='VeloMaps/1.0'
+    server_version='VeloMaps/1.1'
+    timeout=15
     def log_message(self,*args):pass
     def send(self,status,data,mime='application/json',cache='no-store'):
         if mime=='application/json':data=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode()
-        self.send_response(status);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Access-Control-Allow-Origin','*');self.end_headers();self.wfile.write(data)
+        self.send_response(status);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)));self.send_header('Cache-Control',cache);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Access-Control-Allow-Origin','*');self.end_headers()
+        try:self.wfile.write(data)
+        except (BrokenPipeError,ConnectionResetError,socket.timeout):pass
     def do_POST(self):
         try:
             if urlparse(self.path).path!='/v1/infrastructure':raise MapError(404,'Unknown endpoint')
@@ -332,9 +337,14 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,TypeError,KeyError):self.send(400,{'error':'Invalid request'})
     def do_GET(self):
         try:
+            if len(self.path)>4096:raise MapError(414,'Request too long')
             u=urlparse(self.path);q=parse_qs(u.query);pp=u.path.strip('/').split('/')
-            if pp==['health']:
-                return self.send(200,{'service':'Velo Maps','regions':{c:{'map':(DATA/(c+'.sqlite')).exists(),'routing':(DATA/(c+'-graph.ready')).exists()} for c in REGIONS},'attribution':ATTRIBUTION})
+            if pp in (['health'],['']):
+                regions={c:{'map':(DATA/(c+'.sqlite')).is_file(),'routing':(DATA/(c+'-graph.ready')).is_file()} for c in REGIONS}
+                ready=all(r['map'] and r['routing'] for r in regions.values())
+                return self.send(200 if ready else 503,{'service':'Velo Maps','ready':ready,'regions':regions,'attribution':ATTRIBUTION,'source':'https://download.geofabrik.de/russia/'})
+            if pp==['v1','data-info']:
+                return self.send(200,{'regions':{c:json.loads((DATA/(c+'-fileinfo.json')).read_text())['data']['timestamp'] for c in REGIONS},'attribution':ATTRIBUTION,'license':'https://www.openstreetmap.org/copyright','sources':{c:r['source'] for c,r in REGIONS.items()}},cache='public,max-age=3600')
             if len(pp)==6 and pp[:2]==['v1','tiles']:
                 _,_,city,z,x,yy=pp
                 if city not in REGIONS:raise MapError(400,'Unknown city')
@@ -360,9 +370,27 @@ class Handler(BaseHTTPRequestHandler):
             print('Request failed:',type(e).__name__,flush=True)
             self.send(500,{'error':'Map service temporary error'})
 
+class BoundedHTTPServer(ThreadingHTTPServer):
+    daemon_threads=True
+    request_queue_size=32
+    # Backpressure protects free-tier RAM while clients request lots of tiles.
+    def __init__(self,*args,**kwargs):
+        self.slots=threading.BoundedSemaphore(int(os.environ.get('VELO_MAX_REQUESTS','6')))
+        super().__init__(*args,**kwargs)
+    def process_request(self,request,client_address):
+        if not self.slots.acquire(timeout=3):
+            try:request.sendall(b'HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 2\r\nContent-Length: 0\r\n\r\n')
+            except OSError:pass
+            self.shutdown_request(request);return
+        try:super().process_request(request,client_address)
+        except BaseException:self.slots.release();raise
+    def process_request_thread(self,request,client_address):
+        try:super().process_request_thread(request,client_address)
+        finally:self.slots.release()
+
 def main():
     global DATA
-    p=argparse.ArgumentParser();p.add_argument('--data',type=Path,default=DATA);p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,default=8080);a=p.parse_args();DATA=a.data.resolve()
+    p=argparse.ArgumentParser();p.add_argument('--data',type=Path,default=DATA);p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,default=int(os.environ.get('PORT','8080')));a=p.parse_args();DATA=a.data.resolve()
     print(f'Velo Maps running on {a.host}:{a.port}',flush=True)
-    ThreadingHTTPServer((a.host,a.port),Handler).serve_forever()
+    BoundedHTTPServer((a.host,a.port),Handler).serve_forever()
 if __name__=='__main__':main()
