@@ -171,6 +171,7 @@ struct RestaurantView:View {
         }.padding(16)}
         .background(appBackground).toolbar(.hidden,for:.navigationBar)
         .safeAreaInset(edge:.bottom,spacing:0){VStack(spacing:8){
+            if store.bag.first?.r==restaurant.id{DeliveryThreshold(subtotal:store.subtotal,free:store.delivery(false)==0).transition(.move(edge:.bottom).combined(with:.opacity))}
             Button{showCart=true}label:{HStack{Image(systemName:"bag.fill").font(.headline).scaleEffect(pulse ? 1.28:1);Text("Корзина").font(.headline);Spacer();Text(rub(store.subtotal)).font(.headline.monospacedDigit());Image(systemName:"chevron.right").font(.caption.bold())}.foregroundStyle(.white).padding(16).background(accent,in:RoundedRectangle(cornerRadius:19)).scaleEffect(pulse ? 1.025:1).veloFrame{cartFrame=$0}}
                 .buttonStyle(VeloPressStyle()).accessibilityLabel("Корзина, "+rub(store.subtotal))
         }.padding(.horizontal,14).padding(.vertical,10).background(.regularMaterial)}
@@ -492,4 +493,14 @@ struct ProfileView:View {
 struct PersonalDataView:View{
     @EnvironmentObject var store:VeloStore;@Environment(\.dismiss) var dismiss
     var body:some View{NavigationStack{ScrollView{VStack(alignment:.leading,spacing:16){VeloScreenHeader(title:"Личные данные",icon:"xmark",action:{dismiss()});VeloCard{VStack(alignment:.leading,spacing:13){VeloField(title:"Имя",text:$store.person.name);VeloField(title:"Телефон",text:$store.person.phone,keyboard:.phonePad);VeloField(title:"Комментарий",text:$store.person.note);Label(store.accountEmail,systemImage:"envelope").font(.subheadline).foregroundStyle(.secondary)}};if let e=store.profileError{ConnectionNotice(text:e)}}.padding(16)}.background(appBackground).toolbar(.hidden,for:.navigationBar).safeAreaInset(edge:.bottom){VeloButton(title:"Готово"){dismiss()}.padding(15).background(surface)}}}
+}
+
+struct DeliveryThreshold:View{
+    let subtotal:Int
+    let free:Bool
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    var body:some View{VStack(alignment:.leading,spacing:5){
+        HStack(spacing:5){Image(systemName:free ? "checkmark.circle.fill":"bicycle").foregroundStyle(free ? Color.green:accent);Text(free ? "Доставка бесплатно":"Ещё "+rub(max(0,1200-subtotal))+" до бесплатной доставки").font(.caption.weight(.semibold));Spacer(minLength:0)}
+        GeometryReader{g in ZStack(alignment:.leading){Capsule().fill(accent.opacity(0.13));Capsule().fill(free ? Color.green:accent).frame(width:g.size.width*CGFloat(free ? 1:min(1,Double(subtotal)/1200)))}}.frame(height:5)
+    }.padding(.horizontal,4).animation(reduceMotion ? nil:.spring(response:0.38,dampingFraction:0.82),value:subtotal)}
 }

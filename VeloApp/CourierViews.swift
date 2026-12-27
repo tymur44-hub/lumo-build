@@ -187,8 +187,8 @@ struct CourierActive:View {
     var o:Order{store.dashboard?.mine.first{$0.key==initial.key} ?? initial}
     var target:Point{o.nextDestination}
     var pins:[MapPin]{
-        var list=[MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife",orange:false,moving:o.elapsed>=53 && o.elapsed<112)]
-        if let dest=o.destination{list.append(MapPin(id:"destination",title:"Адрес клиента",point:dest,symbol:"house.fill",moving:o.elapsed>=208))}
+        var list=[MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife",orange:false,moving:o.elapsed>=86 && o.elapsed<112)]
+        if let dest=o.destination{list.append(MapPin(id:"destination",title:"Адрес клиента",point:dest,symbol:"house.fill",moving:o.elapsed>=223))}
         if let p=gps.location{list.append(MapPin(id:"me",title:"Вы",point:p,symbol:"bicycle",heading:gps.heading,vehicle:store.dashboard?.courier?.vehicle ?? "bike",moving:gps.speed>0.6))}
         return list+gps.roadPins
     }
@@ -249,7 +249,10 @@ struct CourierActive:View {
                 Capsule().fill(Color.secondary.opacity(0.35)).frame(width:42,height:5)
                 HStack{
                     Text(stageTitle).font(.system(size:25,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.75);Spacer(minLength:4)
-                    if let eta=etaText{Text(eta).font(.caption.bold()).monospacedDigit().foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,9).background(accent,in:Capsule())}
+                    if let eta=etaText{VStack(alignment:.trailing,spacing:2){Text(eta).font(.caption.bold()).monospacedDigit();if let deadline=o.elapsed<112 ? o.timeline?.restaurantDueAt:o.timeline?.deliveryDueAt,(o.elapsed<61 || o.elapsed>=112 && o.elapsed<208){TimelineView(.periodic(from:.now,by:1)){context in
+                        let seconds=Int(ceil(deadline/1000-context.date.timeIntervalSince1970))
+                        Text(seconds>=0 ? String(format:"%02d:%02d до прибытия",seconds/60,seconds%60):"Позже плана · "+String(format:"%02d:%02d",abs(seconds)/60,abs(seconds)%60)).font(.caption2.weight(.semibold)).monospacedDigit()
+                    }}}.foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,7).background(accent,in:RoundedRectangle(cornerRadius:13))}
                     else{Image(systemName:expanded ? "chevron.down":"chevron.up").font(.caption.bold()).foregroundStyle(.secondary)}
                 }
             }.foregroundStyle(.primary).padding(.horizontal,18).padding(.top,10).padding(.bottom,7).contentShape(Rectangle())}.buttonStyle(.plain)

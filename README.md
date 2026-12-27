@@ -35,5 +35,11 @@ Payment at receipt only (no payment processor), discounts/bonuses not applied by
 - Four-step tracking ring and estimated schedule; server-verified arrival within 80 m, GPS accuracy ≤45 m and age ≤30 s; entry and handover separately confirmed. Animated models are illustrative, not indoor tracking.
 - Courier navigation starts from overview; background location is active during authorized shifts. Map routing uses OSM road/path data. OSM markers are best-effort public infrastructure, not live signal phases or congestion measurements.
 - Restaurant iOS build adds staff-only dashboard, start/ready/delay controls. Admin must create a dedicated account via same-origin authenticated POST /api/velo/admin/restaurant-staff with email, password (12+ characters), city (moscow/kazan), restaurant (0–19). No public staff registration. Do not send passwords in URLs or store them in the repository.
-- Apply backend/delivery-migration.sql before deploying updated Edge modules. The committed index.ts expects a securely configured VELO_BRIDGE_SHA256; never commit the bridge token or service role key. Existing deployed function retains its gateway verifier. Preserve the existing adapter, migration, verification, zones and profile modules.
+- Apply backend/delivery-migration.sql before deploying updated Edge modules. The committed index.ts expects a securely configured VELO_BRIDGE_SHA256; never commit the bridge token or service role key. Existing deployed function retains its gateway verifier. The remaining server modules are included; do not overwrite the existing gateway verifier when deploying.
 - Run Node 22.18+ or 24: node --experimental-strip-types backend/delivery.test.mjs. GitHub Actions compiles the three independent unsigned arm64 iOS apps. Real-device tests are required for locked-screen GPS, map provider availability, and end-to-end staff/client/courier workflows.
+
+### 5.8.1
+- Route deadline countdown (seconds) is distinct from current route ETA. The server keeps original deadlines even after rerouting; durations are estimates, not penalties.
+- Free-delivery progress is shown directly in restaurant menus with the sticky cart.
+- Tap the order status header to expand/collapse the estimated schedule; drag remains finger-tracked.
+- The admin integration module backend/admin-restaurant-staff.ts is ready to mount inside the authenticated web admin cabinet with its existing authenticated request helper. It is not a standalone public admin page.

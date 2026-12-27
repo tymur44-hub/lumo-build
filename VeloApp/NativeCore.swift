@@ -63,7 +63,7 @@ struct DeliveryTimeline:Codable,Equatable {
     let assignedAt:Double?;let startedAt:Double?;let plannedStart:Double?;let plannedReady:Double?;let readyAt:Double?
     let restaurantArrival:Double?;let arrivedRestaurantAt:Double?;let pickup:Double?;let pickedAt:Double?
     let delivery:Double?;let deliveredAt:Double?;let arrivalAt:Double?;let enteredAt:Double?
-    let delayed:Bool?;let problem:String?
+    let delayed:Bool?;let problem:String?;let restaurantDueAt:Double?;let deliveryDueAt:Double?
 }
 struct GPSInfo:Codable,Equatable {let point:Point;let accuracy:Int;let heading:Int?;let recorded:Double;let route:[Point]?}
 struct Review:Codable,Equatable {let stars:Int;let review:String;let tags:[String]}

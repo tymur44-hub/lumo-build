@@ -178,9 +178,12 @@ export async function veloApi(req:Request,db:D1Database|undefined,user:string|nu
        requireValue(!g!.route_updated||now()-g!.route_updated>8000,"Маршрут уже обновлён",429);
        const routeDuration=int(body.duration,1,14400)?body.duration:estimatedTravel(route,c!.vehicle);
        await database.prepare("UPDATE velo_live_tracking SET route=?,route_updated=?,route_duration=? WHERE order_id=? AND courier=?").bind(JSON.stringify(route),now(),routeDuration,order.id,uid).run();
+       if(order.offset>=112&&order.offset<208&&routeDuration){
+         const due=now()+routeDuration*1000+120000;await pg.unsafe(`update velo.velo_orders set delivery_meta=delivery_meta || jsonb_build_object('deliveryDueAt',coalesce((delivery_meta->>'deliveryDueAt')::bigint,$1::bigint)) where id=$2 and courier=$3 and "offset">=112 and "offset"<208`,[due,order.id,uid]);
+       }
        if(order.offset<61&&routeDuration){
         const at=now(),prep=preparationMinutes(payload.bag)*60000,start=Math.max(at,at+routeDuration*1000-prep),ready=start+prep,ride=estimatedTravel(payload.route,c!.vehicle);
-        await pg.unsafe(`update velo.velo_orders set delivery_meta=delivery_meta || jsonb_build_object('plannedStart',$1::bigint,'plannedReady',$2::bigint,'promisedAt',coalesce((delivery_meta->>'promisedAt')::bigint,$3::bigint)) where id=$4 and courier=$5 and "offset"<61 and not (delivery_meta ? 'startedAt')`,[start,ready,Math.max(ready,at+routeDuration*1000)+((ride??600)+180)*1000,order.id,uid]);
+        await pg.unsafe(`update velo.velo_orders set delivery_meta=delivery_meta || jsonb_build_object('plannedStart',$1::bigint,'plannedReady',$2::bigint,'restaurantDueAt',coalesce((delivery_meta->>'restaurantDueAt')::bigint,$6::bigint),'promisedAt',coalesce((delivery_meta->>'promisedAt')::bigint,$3::bigint)) where id=$4 and courier=$5 and "offset"<61 and not (delivery_meta ? 'startedAt')`,[start,ready,Math.max(ready,at+routeDuration*1000)+((ride??600)+180)*1000,order.id,uid,at+routeDuration*1000+60_000]);
        }
        return response({ok:true});
      }
@@ -196,7 +199,11 @@ export async function veloApi(req:Request,db:D1Database|undefined,user:string|nu
        const recent=(v:number|undefined)=>!validFix&&typeof v==='number'&&at-v>=0&&at-v<=20*60_000;
        if(t===61||t===208)requireValue(close,"Подойдите к адресу (до 80 м). Нужен свежий точный GPS",409);
        if(t===86)requireValue(close||recent(meta.arrivedRestaurantAt),"Сначала подтвердите прибытие к ресторану",409);
-       if(t===112)requireValue(close||recent(meta.enteredRestaurantAt),"Получение заказа подтвердите у ресторана",409);
+       if(t===112){
+         requireValue(close||recent(meta.enteredRestaurantAt),"Получение заказа подтвердите у ресторана",409);
+         const [staff]=await pg.unsafe("select count(*)::int as count from velo.velo_restaurant_staff where city=$1 and restaurant_id=$2",[payload.city,payload.r]);
+         if(Number(staff.count)>0)requireValue(!!meta.readyAt,"Ресторан ещё не отметил готовность заказа",409);
+       }
        if(t===223)requireValue(close||recent(meta.arrivedHomeAt),"Сначала подтвердите прибытие к дому",409);
        if(t===235)requireValue(close||recent(meta.enteredHomeAt),"Завершите доставку у адреса клиента",409);
        const patch:DeliveryMeta=t===61?{arrivedRestaurantAt:at}:t===86?{enteredRestaurantAt:at}:t===112?{pickedAt:at,readyAt:meta.readyAt??at}:t===208?{arrivedHomeAt:at}:t===223?{enteredHomeAt:at}:t===235?{deliveredAt:at}:{};

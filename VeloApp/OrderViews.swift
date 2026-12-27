@@ -118,7 +118,7 @@ struct TrackingView:View {
             }
             .onEnded{v in
                 let points=stops(height),current=dragHeight ?? points[detent]
-                if tap && !dragMoved && abs(v.translation.height)<5{setDetent(detent==2 ? 1:detent+1);return}
+                if tap && !dragMoved && abs(v.translation.height)<5{planExpanded.toggle();setDetent(planExpanded ? 2:1);return}
                 let momentum=max(-95,min(95,v.predictedEndTranslation.height-v.translation.height))
                 let projected=min(points[2],max(points[0],current-momentum*0.55))
                 let next=points.indices.min(by:{abs(points[$0]-projected)<abs(points[$1]-projected)}) ?? detent
