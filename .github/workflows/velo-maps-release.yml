@@ -19,7 +19,12 @@ jobs:
           du -sh export/runtime export/source-data
       - name: Pack sparse runtime and open source data
         run: |
-          tar --sparse --hole-detection=raw -C export/runtime -czf velo-maps-runtime.tar.gz .
+          # BuildKit's local exporter expands sparse ELF library padding. Restore
+          # sparse zero blocks byte-for-byte before creating the GNU sparse archive.
+          cp -a --sparse=always --reflink=never export/runtime export/sparse-runtime
+          du -sh export/runtime export/sparse-runtime
+          test "$(du -sB1 export/sparse-runtime | cut -f1)" -lt 900000000
+          tar --sparse --hole-detection=raw -C export/sparse-runtime -czf velo-maps-runtime.tar.gz .
           tar -C export/source-data -czf velo-maps-osm-source.tar.gz .
           sha256sum velo-maps-runtime.tar.gz > velo-maps-runtime.sha256
           sha256sum -c velo-maps-runtime.sha256

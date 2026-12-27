@@ -14,6 +14,10 @@ cp tests/test_maps.py /export/runtime/tests/
 cp /usr/share/fonts/truetype/dejavu/{DejaVuSans,DejaVuSans-Bold}.ttf /export/runtime/fonts/
 cp -a --sparse=always --reflink=never /usr/local/lib/python3.12/site-packages/. /export/runtime/libs/
 rm -rf /export/runtime/libs/{pip,pip-*,setuptools,setuptools-*,osmium,osmium.libs,osmium-*,valhalla/bin,apsw/tests,numpy/tests}
+# CPython uses the C extension; alternate CFFI and optional SQLite extensions
+# are not part of the serving runtime.
+rm -f /export/runtime/libs/zstandard/_cffi*.so
+rm -rf /export/runtime/libs/apsw/sqlite_extra_binaries
 find /export/runtime/libs -type d -name __pycache__ -prune -exec rm -rf {} +
 # Runtime image does not need build tools; package common C++ shared libs if present.
 for lib in /usr/lib/x86_64-linux-gnu/libstdc++.so.6 /lib/x86_64-linux-gnu/libgcc_s.so.1; do
