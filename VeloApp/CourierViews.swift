@@ -113,26 +113,28 @@ struct RegisterCourier:View {
     @State private var alias=""
     @State private var city="moscow"
     @State private var vehicle="bike"
-    @State private var demo=false
+    @State private var consent=false
     @State private var uploading=false
+    var valid:Bool{(2...40).contains(alias.trimmingCharacters(in:.whitespacesAndNewlines).count) && consent && !uploading}
     var body:some View{
-        ScrollView{VStack(alignment:.leading,spacing:16){
-            Text("Анкета курьера").font(.largeTitle.bold())
-            Text("Тестовый профиль — не трудоустройство. Не отправляйте настоящие документы и персональные данные.").foregroundStyle(.secondary)
+        ScrollView{VStack(alignment:.leading,spacing:18){
+            Text("Стать курьером").font(.largeTitle.bold())
+            Text("Заполните тестовую анкету для проверки администратором. Это не трудоустройство.").foregroundStyle(.secondary)
             if let email=store.api.email{Text("Аккаунт: "+email).font(.subheadline).foregroundStyle(.secondary)}
             if let reason=reason{ConnectionNotice(text:"Анкету вернули: "+reason)}
             VeloCard{VStack(alignment:.leading,spacing:14){
-                VeloField(title:"Тестовый псевдоним",text:$alias,placeholder:"Например, Тестовый курьер")
-                Picker("Город",selection:$city){Text("Москва").tag("moscow");Text("Казань").tag("kazan")}
-                Picker("Транспорт",selection:$vehicle){Text("Велосипед").tag("bike");Text("Пешком").tag("walk");Text("Самокат").tag("scooter")}
-                Toggle("Понимаю, что это тестовая анкета",isOn:$demo)
+                VeloField(title:"Имя для тестовой анкеты",text:$alias,placeholder:"До 40 символов")
+                Text("Город").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                HStack{ForEach(["moscow","kazan"],id:\.self){value in Button{withAnimation(.spring(response:0.28,dampingFraction:0.8)){city=value}}label:{Text(value=="moscow" ? "Москва":"Казань").font(.subheadline.bold()).frame(maxWidth:.infinity).padding(12).background(city==value ? accent.opacity(0.13):Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:13)).foregroundStyle(city==value ? accent:Color.primary)}.buttonStyle(VeloPressStyle())}}
+                Text("Транспорт").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                ForEach(["bike","walk","scooter"],id:\.self){v in Button{withAnimation(.spring(response:0.26,dampingFraction:0.8)){vehicle=v}}label:{HStack{Image(systemName:v=="walk" ? "figure.walk":v=="scooter" ? "scooter":"bicycle").frame(width:25);Text(vehicleName(v));Spacer();Image(systemName:vehicle==v ? "checkmark.circle.fill":"circle")}.padding(13).foregroundStyle(vehicle==v ? accent:Color.primary).background(vehicle==v ? accent.opacity(0.10):Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:13))}.buttonStyle(VeloPressStyle())}
             }}
-            VeloButton(title:uploading ? "Отправляем…":"Отправить на рассмотрение",icon:"paperplane.fill",disabled:!demo || alias.trimmingCharacters(in:.whitespacesAndNewlines).count<2 || alias.count>40 || uploading){Task{await submit()}}
-            VeloButton(title:"Выйти",secondary:true){Task{await store.logout()}}
+            VeloCard{VStack(alignment:.leading,spacing:11){Label("Тестовая регистрация",systemImage:"lock.shield").font(.headline);Text("Сервер пока не принимает паспорта и селфи. Не вводите реальные паспортные данные. Анкета будет доступна администратору.").font(.subheadline).foregroundStyle(.secondary);Toggle("Понимаю, что анкета тестовая",isOn:$consent).font(.subheadline)}}
+            VeloButton(title:uploading ? "Отправляем…":"Отправить анкету",icon:"paperplane.fill",disabled:!valid){Task{await submit()}}
+            VeloButton(title:"Выйти из аккаунта",secondary:true,disabled:uploading){Task{await store.logout()}}
         }.padding(16)}
     }
-    func submit()async{
-      uploading=true;defer{uploading=false}
-      do{let _:ApplicationResponse=try await store.api.request("courier/register-demo",body:["alias":alias,"city":city,"vehicle":vehicle,"demo":demo]);await store.refresh()}catch{store.error=error.localizedDescription}
+    func submit()async{guard valid else{return};uploading=true;defer{uploading=false}
+        do{let _:ApplicationResponse=try await store.api.request("courier/register-demo",body:["alias":alias.trimmingCharacters(in:.whitespacesAndNewlines),"city":city,"vehicle":vehicle,"demo":true]);UINotificationFeedbackGenerator().notificationOccurred(.success);await store.refresh()}catch{store.error=error.localizedDescription}
     }
 }

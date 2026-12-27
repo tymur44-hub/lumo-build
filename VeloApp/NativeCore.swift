@@ -76,7 +76,8 @@ struct Message:Codable,Identifiable,Equatable {let id:Int;let text:String;let cr
 struct MessagesResponse:Codable {let messages:[Message]}
 struct ZonesResponse:Codable {let zones:[String:Bool]}
 struct CatalogResponse:Codable {let catalog:Catalog;let revision:Int}
-struct AccountProfile:Codable {
+struct Person:Codable,Equatable {var name="";var email="";var phone="";var note=""}
+struct AccountProfile:Decodable {
     let city:String?
     let theme:Int?
     let addresses:[Address]?
@@ -84,8 +85,19 @@ struct AccountProfile:Codable {
     let bag:[BagItem]?
     let favorites:[Int]?
     let favoriteDishes:[Int]?
+    let person:Person?
+    let hasSelection:Bool
+    enum CodingKeys:String,CodingKey{case city,theme,addresses,selectedAddressID,bag,favorites,favoriteDishes,person}
+    init(from decoder:Decoder)throws{
+        let c=try decoder.container(keyedBy:CodingKeys.self)
+        city=try c.decodeIfPresent(String.self,forKey:.city);theme=try c.decodeIfPresent(Int.self,forKey:.theme)
+        addresses=try c.decodeIfPresent([Address].self,forKey:.addresses);selectedAddressID=try c.decodeIfPresent(UUID.self,forKey:.selectedAddressID)
+        hasSelection=c.contains(.selectedAddressID);bag=try c.decodeIfPresent([BagItem].self,forKey:.bag)
+        favorites=try c.decodeIfPresent([Int].self,forKey:.favorites);favoriteDishes=try c.decodeIfPresent([Int].self,forKey:.favoriteDishes)
+        person=try c.decodeIfPresent(Person.self,forKey:.person)
+    }
 }
-struct ProfileResponse:Codable {let profile:AccountProfile;let revision:Int}
+struct ProfileResponse:Decodable {let profile:AccountProfile;let revision:Int}
 struct TokenResponse:Codable {let token:String;let expires:Double;let email:String;let role:String}
 struct AccountInfo:Decodable{let email:String;let role:String}
 struct OK:Decodable{let ok:Bool?}
@@ -195,7 +207,11 @@ enum AddressSearch {
     private var catalogRevision:Int?
     private var lastCatalogAttempt=Date.distantPast
     private var catalogLoading=false
-    private var profileReady=false
+    @Published private(set) var profileReady=false
+    @Published var person=Person(){didSet{persist(person,"person");profileChanged("person")}}
+    var accountEmail:String{api.email ?? ""}
+    private var profileDebounce:Task<Void,Never>?
+    private var loggingOut=false
     private var profileSyncing=false
     private var suppressProfileChanges=false
     private var dirtyProfile:Set<String>=[]
@@ -211,9 +227,18 @@ enum AddressSearch {
         return "profile-pending-"+hash
     }
     private func profileChanged(_ field:String){
-        guard signedIn,!suppressProfileChanges else{return}
+        guard signedIn,!suppressProfileChanges,!loggingOut,(appRole=="customer" || field=="theme") else{return}
         dirtyProfile.insert(field)
         recordDirty()
+        scheduleProfile()
+    }
+    private func scheduleProfile(){
+        profileDebounce?.cancel()
+        profileDebounce=Task{[weak self] in
+            do{try await Task.sleep(nanoseconds:500_000_000)}catch{return}
+            self?.profileDebounce=nil
+            await self?.syncProfile()
+        }
     }
     private func recordDirty(){
         if let key=pendingProfileKey{defaults.set(Array(dirtyProfile),forKey:key)}
@@ -239,13 +264,15 @@ enum AddressSearch {
     }
     private func applyProfile(_ p:AccountProfile){
         suppressProfileChanges=true;defer{suppressProfileChanges=false}
-        if !dirtyProfile.contains("city"),let v=p.city,catalog.cities[v] != nil{city=v}
         if !dirtyProfile.contains("theme"),let v=p.theme,(0...2).contains(v){theme=v}
+        guard appRole=="customer" else{return}
+        if !dirtyProfile.contains("city"),let v=p.city,catalog.cities[v] != nil{city=v}
         if !dirtyProfile.contains("addresses"),let v=p.addresses{addresses=v}
-        if !dirtyProfile.contains("selectedAddressID"),p.addresses != nil || p.selectedAddressID != nil{selectedAddressID=p.selectedAddressID}
+        if !dirtyProfile.contains("selectedAddressID"),p.hasSelection{selectedAddressID=p.selectedAddressID}
         if !dirtyProfile.contains("bag"),let v=p.bag{bag=v}
         if !dirtyProfile.contains("favorites"),let v=p.favorites{favorites=Set(v)}
         if !dirtyProfile.contains("favoriteDishes"),let v=p.favoriteDishes{favoriteDishes=Set(v)}
+        if !dirtyProfile.contains("person"),let v=p.person{person=v}
     }
     private func profileValue(_ field:String)->Any? {
         func encoded<T:Encodable>(_ value:T)->Any?{
@@ -260,16 +287,20 @@ enum AddressSearch {
         case "bag":return encoded(bag)
         case "favorites":return Array(favorites).sorted()
         case "favoriteDishes":return Array(favoriteDishes).sorted()
+        case "person":return encoded(Person(name:String(person.name.prefix(100)),email:String(person.email.prefix(120)),phone:String(person.phone.prefix(40)),note:String(person.note.prefix(160))))
         default:return nil
         }
     }
     private func syncProfile()async {
-        guard signedIn,!profileSyncing,let token=api.token else{return}
+        guard signedIn,!profileSyncing,!loggingOut,let token=api.token else{return}
         profileSyncing=true;defer{profileSyncing=false}
         do{
-            if !profileReady || (dirtyProfile.isEmpty && Date().timeIntervalSince(lastProfileRead)>35){
+            if !profileReady || (dirtyProfile.isEmpty && Date().timeIntervalSince(lastProfileRead)>10){
                 let remote:ProfileResponse=try await api.request("profile")
                 guard !Task.isCancelled,api.token==token else{return}
+                if !profileReady && remote.revision==0{
+                    dirtyProfile.formUnion(appRole=="customer" ? ["city","theme","addresses","selectedAddressID","bag","favorites","favoriteDishes","person"]:["theme"]);recordDirty()
+                }
                 applyProfile(remote.profile);profileReady=true;lastProfileRead=Date()
             }
             let sending=dirtyProfile
@@ -277,14 +308,16 @@ enum AddressSearch {
             var changes:[String:Any]=[:]
             for field in sending{if let v=profileValue(field){changes[field]=v}}
             guard !changes.isEmpty else{return}
-            let snapshot=try JSONSerialization.data(withJSONObject:changes,options:[.sortedKeys])
             let remote:ProfileResponse=try await api.request("profile",body:["changes":changes])
             guard !Task.isCancelled,api.token==token else{return}
-            var current:[String:Any]=[:]
-            for field in changes.keys{if let v=profileValue(field){current[field]=v}}
-            if try JSONSerialization.data(withJSONObject:current,options:[.sortedKeys])==snapshot{
-                dirtyProfile.subtract(sending);recordDirty()
+            for (field,previous) in changes{
+                if let current=profileValue(field),
+                   try JSONSerialization.data(withJSONObject:[current],options:[.sortedKeys])==JSONSerialization.data(withJSONObject:[previous],options:[.sortedKeys]){
+                    dirtyProfile.remove(field)
+                }
             }
+            recordDirty()
+
             applyProfile(remote.profile);lastProfileRead=Date();profileError=nil
         }catch{if !Task.isCancelled,api.token==token{profileError="Профиль пока не синхронизирован: "+error.localizedDescription}}
     }
@@ -292,9 +325,9 @@ enum AddressSearch {
         city=defaults.string(forKey:"city") ?? "moscow";addresses=read([Address].self,"addresses") ?? []
         selectedAddressID=defaults.string(forKey:"selected-address").flatMap(UUID.init(uuidString:))
         bag=read([BagItem].self,"bag") ?? [];favorites=Set(read([Int].self,"favorites") ?? []);favoriteDishes=Set(read([Int].self,"favorite-dishes") ?? [])
-        theme=defaults.integer(forKey:"theme");signedIn=api.signedIn
+        theme=defaults.integer(forKey:"theme");person=read(Person.self,"person") ?? Person();signedIn=api.signedIn
         if let cached=read(CatalogResponse.self,"server-catalog"){catalog=cached.catalog;catalogRevision=cached.revision}
-        if let key=pendingProfileKey{dirtyProfile=Set(defaults.stringArray(forKey:key) ?? [])}
+        if let key=pendingProfileKey{dirtyProfile=Set(defaults.stringArray(forKey:key) ?? []).intersection(appRole=="customer" ? ["city","theme","addresses","selectedAddressID","bag","favorites","favoriteDishes","person"]:["theme"])}
     }
     private func persist<T:Encodable>(_ v:T,_ k:String){if let d=try? JSONEncoder().encode(v){defaults.set(d,forKey:k)}}
     private func read<T:Decodable>(_ t:T.Type,_ k:String)->T?{defaults.data(forKey:k).flatMap{try? JSONDecoder().decode(t,from:$0)}}
@@ -309,7 +342,7 @@ enum AddressSearch {
     func add(_ dish:Dish,restaurant:Restaurant,quantity:Int=1,option:String="",extra:Int=0,replace:Bool=false)->Bool{
         if let r=bag.first?.r,r != restaurant.id{guard replace else{return false};bag=[]}
         let item=BagItem(d:dish.id,r:restaurant.id,n:quantity,price:dish.price+restaurant.id%4*10+extra,opt:option)
-        if let i=bag.firstIndex(where:{$0.id==item.id}){bag[i].n=min(30,bag[i].n+quantity)}else{bag.append(item)};return true
+        if let i=bag.firstIndex(where:{$0.id==item.id}){bag[i].n=min(30,bag[i].n+quantity)}else{guard bag.count<40 else{error="В корзине не больше 40 позиций";return false};bag.append(item)};return true
     }
     func change(_ item:BagItem,delta:Int){guard let i=bag.firstIndex(where:{$0.id==item.id})else{return};bag[i].n=min(30,bag[i].n+delta);if bag[i].n<=0{bag.remove(at:i)}}
     func delivery(_ pick:Bool)->Int{guard let r=bag.first?.r,!pick,subtotal<1200,r != 1,r%3 != 0 else{return 0};return 99}
@@ -317,14 +350,14 @@ enum AddressSearch {
     func logout()async{
         if signedIn,!profileSyncing{await syncProfile()}
         if let key=pendingProfileKey{defaults.removeObject(forKey:key)}
-        await api.logout();clearAccountState()
+        loggingOut=true;defer{loggingOut=false};profileDebounce?.cancel();await api.logout();clearAccountState()
     }
     private func clearAccountState(){
-        signedIn=false;orders=[];dashboard=nil;enabledZones=[:];profileReady=false;dirtyProfile=[];profileError=nil;connectionError=nil;failures=0
-        suppressProfileChanges=true;addresses=[];selectedAddressID=nil;bag=[];favorites=[];favoriteDishes=[];suppressProfileChanges=false
+        profileDebounce?.cancel();signedIn=false;orders=[];dashboard=nil;enabledZones=[:];profileReady=false;dirtyProfile=[];profileError=nil;connectionError=nil;failures=0
+        suppressProfileChanges=true;addresses=[];selectedAddressID=nil;bag=[];favorites=[];favoriteDishes=[];person=Person();suppressProfileChanges=false
     }
     func refresh()async {
-        guard signedIn,!polling else{return};polling=true;defer{polling=false}
+        guard signedIn,!polling,!loggingOut else{return};polling=true;defer{polling=false}
         let token=api.token
         do{
             try await api.loadAccount()
@@ -351,7 +384,7 @@ enum AddressSearch {
     }
     func action(_ work:()async throws->Void)async {guard !busy else{return};busy=true;defer{busy=false};do{try await work();await refresh()}catch{self.error=error.localizedDescription;if !api.signedIn{clearAccountState()}}}
     func checkout(pick:Bool,how:String,comment:String,pay:String)async throws->Order{
-        guard signedIn,let restaurant=bag.first?.r,let c=currentCity,c.hubs.count>0 else{throw VeloError(message:"Войдите и добавьте блюда")}
+        guard signedIn,profileReady,let restaurant=bag.first?.r,let c=currentCity,c.hubs.count>0 else{throw VeloError(message:"Войдите и добавьте блюда")}
         let h=c.hubs[restaurant%c.hubs.count],a=address,cart=bag,chosenCity=city
         let checkoutToken=api.token
         var route:[Point]?=nil
@@ -371,7 +404,7 @@ enum AddressSearch {
         defaults.removeObject(forKey:slot)
         guard api.token==checkoutToken else{throw VeloError(message:"Сеанс изменился. Откройте историю заказов.")}
         orders.removeAll{$0.key==result.order.key};orders.insert(result.order,at:0)
-        if bag==cart{bag=[]}
+        if bag==cart{bag=[]};await syncProfile()
         return result.order
     }
 }

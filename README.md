@@ -1,5 +1,5 @@
-# Velo 5.4 — native iOS
-Two app bundles built from Swift and SwiftUI, minimum iOS 16. No WebView and no HTML interface. Native MapKit, CoreLocation, PhotoKit, Keychain, URLSession. Velo uses its own email and password accounts via Supabase Auth; no ChatGPT sign-in in client or courier. Server: https://velo-food-supabase.acutesorrel65.chatgpt.site — new public gateway to Supabase, with authenticated account and order endpoints.
+# Velo 5.5 — native iOS
+Two app bundles built from Swift and SwiftUI, minimum iOS 16. No WebView and no HTML interface. Native MapKit, CoreLocation, Keychain, URLSession. Velo uses its own email and password accounts via Supabase Auth; no ChatGPT sign-in in client or courier. Server: https://velo-food-supabase.acutesorrel65.chatgpt.site — new public gateway to Supabase, with authenticated account and order endpoints.
 Build on macOS: bash scripts/build-ios.sh customer and bash scripts/build-ios.sh courier. IPAs are unsigned and need valid signing/provisioning to install.
 Routes are pedestrian/bike OSRM routes, not straight lines. GPS is collected only for an active delivery while the courier screen is foregrounded. No background GPS. Client uses adaptive foreground polling. Map pins use native animation.
 Courier registration submits a test alias, city and transport for administrator approval. Real passport and selfie uploads are disabled in this demo. The new admin panel is /velo/admin.html.
@@ -13,3 +13,9 @@ Payment at receipt only (no payment processor), discounts/bonuses not applied by
 - При повторном оформлении после сетевого сбоя используется тот же ключ заказа.
 - Supabase: рабочая схема `velo` закрыта от анонимных и обычных клиентских ролей; API проксируется доверенным сервером Velo. SQL-представления каталога в `supabase/migrations` выводят категории, города, точки выдачи, рестораны, блюда, зоны и меню из единственного канонического JSON.
 - База запущена с чистыми рабочими данными без импорта D1. До реального запуска требуется проверить `/api/velo/health`, `/api/velo/catalog`, `/api/velo/profile` с действующим сеансом, и полный заказ на реальном iPhone. Каталог демонстрационный; старая история и аккаунты не импортировались. Для новой базы используется отдельное пространство настроек и токенов.
+
+## Velo 5.5 — native motion
+- SwiftUI direct-add stepper with 600 ms image flight, native haptic feedback, basket spring and reduced-motion support. Dish and hero images are bundled as compressed native assets. Original site add-ons cost 50/70 RUB.
+- Synced person fields, nullable address selection, debounced field patches and per-field acknowledgement of concurrent edits; existing Velo 5.4 keychain namespace and server cache preserved.
+- Drag-responsive order status sheet, custom pickup/delivery selection, delivery progress, and revised courier enrollment. Existing SceneKit and map features retained.
+- No real documents or real card payment; no claim of complete web parity. Requires physical iPhone QA.

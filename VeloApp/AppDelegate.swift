@@ -36,7 +36,14 @@ struct BrandHeader:View {
 }
 struct VeloButton:View {
     var title:String;var icon:String?=nil;var secondary=false;var disabled=false;var action:()->Void
-    var body:some View {Button(action:action){HStack(spacing:9){if let icon=icon{Image(systemName:icon)};Text(title).font(.system(size:16,weight:.bold))}.frame(maxWidth:.infinity).padding(.vertical,15).foregroundStyle(secondary ? Color.primary:Color.white).background(secondary ? Color(uiColor:.tertiarySystemFill):accent,in:RoundedRectangle(cornerRadius:18,style:.continuous)).opacity(disabled ? 0.45:1)}.buttonStyle(.plain).disabled(disabled)}
+    var body:some View {Button(action:action){HStack(spacing:9){if let icon=icon{Image(systemName:icon)};Text(title).font(.system(size:16,weight:.bold))}.frame(maxWidth:.infinity).padding(.vertical,15).foregroundStyle(secondary ? Color.primary:Color.white).background(secondary ? Color(uiColor:.tertiarySystemFill):accent,in:RoundedRectangle(cornerRadius:18,style:.continuous)).opacity(disabled ? 0.45:1)}.buttonStyle(VeloPressStyle()).disabled(disabled)}
+}
+struct VeloPressStyle:ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    func makeBody(configuration:Configuration)->some View {
+        configuration.label.scaleEffect(configuration.isPressed && !reduceMotion ? 0.96:1).opacity(configuration.isPressed ? 0.85:1)
+            .animation(reduceMotion ? nil:.spring(response:0.24,dampingFraction:0.65),value:configuration.isPressed)
+    }
 }
 struct VeloCard<Content:View>:View { let content:Content
     init(@ViewBuilder content: () -> Content){self.content=content()}
@@ -45,11 +52,27 @@ struct VeloCard<Content:View>:View { let content:Content
 struct VeloField:View {var title:String;@Binding var text:String;var placeholder:String="";var keyboard:UIKeyboardType = .default
     var body:some View{VStack(alignment:.leading,spacing:7){Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary);TextField(placeholder.isEmpty ? title:placeholder,text:$text).keyboardType(keyboard).padding(13).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14,style:.continuous))}}
 }
+enum FoodImages {
+    static let tiles:[UIImage?] = {
+        guard let atlas=UIImage(named:"FoodAtlas")?.cgImage else{return []}
+        let w=atlas.width/6,h=atlas.height/4
+        return (0..<24).map{index in atlas.cropping(to:CGRect(x:(index%6)*w,y:(index/6)*h,width:w,height:h)).map{UIImage(cgImage:$0)}}
+    }()
+    static func image(_ asset:String)->UIImage?{
+        if asset=="hero.webp"{return UIImage(named:"HeroFood")}
+        guard asset.hasPrefix("d"),asset.hasSuffix(".webp"),let n=Int(asset.dropFirst().dropLast(5)),tiles.indices.contains(n) else{return nil}
+        return tiles[n]
+    }
+}
 struct ImageTile:View {
     let asset:String
-    var body:some View{GeometryReader{geo in AsyncImage(url:serviceURL.appendingPathComponent("velo/"+asset)){phase in
-        if let image=phase.image{image.resizable().scaledToFill()}else{ZStack{Color(uiColor:.tertiarySystemFill);Image(systemName:"fork.knife").font(.title2).foregroundStyle(.secondary)}}
-    }.frame(width:geo.size.width,height:geo.size.height).clipped()}.accessibilityHidden(true)}
+    var body:some View{GeometryReader{geo in
+        Group{if let cached=FoodImages.image(asset){Image(uiImage:cached).resizable().scaledToFill()}
+        else{AsyncImage(url:serviceURL.appendingPathComponent("velo/"+asset)){phase in
+            if let image=phase.image{image.resizable().scaledToFill()}else{ZStack{Color(uiColor:.tertiarySystemFill);Image(systemName:"fork.knife").font(.title2).foregroundStyle(.secondary)}}
+        }}}
+        .frame(width:geo.size.width,height:geo.size.height).clipped()
+    }.accessibilityHidden(true)}
 }
 struct EmptyVelo:View {
     let symbol:String;let title:String;let detail:String
@@ -62,26 +85,27 @@ struct ConnectionNotice:View{
 struct LoginCard:View {
     @EnvironmentObject var store:VeloStore
     var customer:Bool=true
-    @State private var register=false
     @State private var email=""
     @State private var password=""
+    @State private var registering=false
+    @State private var reveal=false
     @State private var confirmation=""
-    private var valid:Bool {email.contains("@") && email.contains(".") && password.utf8.count>=8 && password.utf8.count<=72 && (!register || password==confirmation)}
+    var valid:Bool{email.contains("@") && password.count>=8 && password.utf8.count<=72 && (!registering || password==confirmation) && !store.signingIn}
     var body:some View {
-      VeloCard{VStack(alignment:.leading,spacing:15){
-        Label(register ? "Создать аккаунт":(customer ? "Войдите в Velo":"Вход курьера"),systemImage:"person.crop.circle.badge.checkmark").font(.title2.bold())
-        Text(customer ? "Заказы и избранное в одном аккаунте.":"Создайте тестовый аккаунт и отправьте анкету на рассмотрение.").foregroundStyle(.secondary).font(.subheadline)
-        Picker("Режим входа",selection:$register){Text("Войти").tag(false);Text("Регистрация").tag(true)}.pickerStyle(.segmented)
-        VStack(alignment:.leading,spacing:7){Text("Почта").font(.caption.weight(.semibold)).foregroundStyle(.secondary);TextField("name@example.com",text:$email).textContentType(.username).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().padding(13).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14))}
-        passwordField("Пароль",text:$password)
-        if register{passwordField("Повторите пароль",text:$confirmation)}
-        if register && !confirmation.isEmpty && password != confirmation{Text("Пароли не совпадают").font(.caption).foregroundStyle(.red)}
-        Text("Тестовый сервис. Письмо подтверждения не отправляется. Не используйте пароль от другого аккаунта.").font(.caption).foregroundStyle(.secondary)
-        VeloButton(title:store.signingIn ? "Подключаемся…":(register ? "Зарегистрироваться":"Войти"),icon:"person.badge.key",disabled:!valid || store.signingIn){Task{await store.login(email:email,password:password,register:register);if store.signedIn{password="";confirmation=""}}}
-      }}
-    }
-    func passwordField(_ title:String,text:Binding<String>)->some View {
-      VStack(alignment:.leading,spacing:7){Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary);SecureField("Не менее 8 символов",text:text).textContentType(register ? .newPassword:.password).padding(13).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14))}
+        VeloCard{VStack(alignment:.leading,spacing:15){
+            Label(registering ? "Создайте аккаунт":(customer ? "Войдите в Velo":"Вход курьера"),systemImage:"person.crop.circle.badge.checkmark").font(.title2.bold())
+            Text(customer ? "Ваши адреса, корзина и заказы будут доступны в приложении и на сайте.":"Войдите в кабинет курьера и отправьте анкету на одобрение.").foregroundStyle(.secondary).font(.subheadline)
+            VeloField(title:"Электронная почта",text:$email,placeholder:"name@example.com",keyboard:.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.emailAddress)
+            VStack(alignment:.leading,spacing:7){
+                Text("Пароль").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                HStack{Group{if reveal{TextField("Не менее 8 символов",text:$password)}else{SecureField("Не менее 8 символов",text:$password)}}.textContentType(registering ? .newPassword:.password).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    Button{reveal.toggle()}label:{Image(systemName:reveal ? "eye.slash":"eye").foregroundStyle(.secondary)}.buttonStyle(.plain)
+                }.padding(13).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14))
+            }
+            if registering{VStack(alignment:.leading,spacing:7){Text("Повторите пароль").font(.caption.weight(.semibold)).foregroundStyle(.secondary);SecureField("Повторите пароль",text:$confirmation).textContentType(.newPassword).padding(13).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14));if !confirmation.isEmpty && password != confirmation{Text("Пароли не совпадают").font(.caption).foregroundStyle(.red)}};Text("Письмо подтверждения пока не отправляется. Используйте отдельный пароль для Velo.").font(.caption).foregroundStyle(.secondary)}
+            VeloButton(title:store.signingIn ? "Подключаемся…":(registering ? "Зарегистрироваться":"Войти"),icon:"arrow.right",disabled:!valid){Task{await store.login(email:email,password:password,register:registering);if store.signedIn{password="";confirmation=""}}}
+            Button{withAnimation(.easeInOut(duration:0.22)){registering.toggle()}}label:{Text(registering ? "Уже есть аккаунт? Войти":"Нет аккаунта? Зарегистрироваться").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4)}.buttonStyle(.plain).foregroundStyle(accent).disabled(store.signingIn)
+        }}
     }
 }
 struct Metric:View {let icon:String;let value:String;let title:String
