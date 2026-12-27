@@ -1,0 +1,40 @@
+name: Build compact Velo Maps package
+on:
+  push:
+    branches: [velo-ios]
+    paths:
+      - 'maps/**'
+      - '.github/workflows/velo-maps-release.yml'
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build map data and public runtime package
+        run: |
+          docker build --platform linux/amd64 --target release-bundle --output type=local,dest=export maps
+          du -sh export/runtime export/source-data
+      - name: Pack sparse runtime and open source data
+        run: |
+          tar --sparse --hole-detection=raw -C export/runtime -czf velo-maps-runtime.tar.gz .
+          tar -C export/source-data -czf velo-maps-osm-source.tar.gz .
+          sha256sum velo-maps-runtime.tar.gz > velo-maps-runtime.sha256
+          sha256sum -c velo-maps-runtime.sha256
+          du -h velo-maps-runtime.tar.gz velo-maps-osm-source.tar.gz
+      - name: Validate exact release extraction and routing under runtime image
+        run: |
+          mkdir -p test-runtime
+          docker run --rm -v "$PWD/velo-maps-runtime.tar.gz:/bundle.tar.gz:ro" -v "$PWD/test-runtime:/app" python:3.12-slim-bookworm python -c "import tarfile; t=tarfile.open('/bundle.tar.gz','r|gz'); t.extractall('/app', filter='data')"
+          du -sh test-runtime
+          test "$(du -sB1 test-runtime | cut -f1)" -lt 900000000
+          docker run --rm -m 1000m --cpus=1 -w /app -v "$PWD/test-runtime:/app:ro" -e PYTHONPATH=/app/libs -e LD_LIBRARY_PATH=/app/system -e VELO_FONT=/app/fonts/DejaVuSans.ttf -e VELO_FONT_BOLD=/app/fonts/DejaVuSans-Bold.ttf -e PYTHONDONTWRITEBYTECODE=1 python:3.12-slim-bookworm python -m unittest discover -s tests -v
+      - name: Publish open map data and verified runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="velo-maps-runtime-${GITHUB_SHA:0:12}"
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "Velo Maps — free runtime ${GITHUB_SHA:0:12}" --notes "OSM data for Moscow and Kazan, ODbL 1.0, public source extracts included. Runtime checksum verified. No personal data or credentials." velo-maps-runtime.tar.gz velo-maps-runtime.sha256 velo-maps-osm-source.tar.gz
+          cat velo-maps-runtime.sha256

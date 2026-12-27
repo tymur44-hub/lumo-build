@@ -2,6 +2,9 @@ name: Build native Velo iOS apps
 on:
   push:
     branches: [velo-ios]
+    paths-ignore:
+      - 'maps/**'
+      - '.github/workflows/velo-maps-release.yml'
   workflow_dispatch:
     inputs:
       runner:

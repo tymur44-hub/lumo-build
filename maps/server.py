@@ -19,8 +19,8 @@ ROOT=Path(__file__).resolve().parent
 REGIONS=json.loads((ROOT/'regions.json').read_text())
 ATTRIBUTION='© OpenStreetMap contributors · ODbL 1.0'
 DATA=ROOT/'data'
-FONT='/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
-FONT_BOLD='/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
+FONT=os.environ.get('VELO_FONT','/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
+FONT_BOLD=os.environ.get('VELO_FONT_BOLD','/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf')
 SQL='SELECT f.* FROM spatial s CROSS JOIN feature f ON f.id=s.id WHERE s.minx<=? AND s.maxx>=? AND s.miny<=? AND s.maxy>=?'
 MAX_Z=20
 MIN_Z=9
@@ -32,6 +32,10 @@ class MapError(Exception):
 def connection(city):
     if city not in REGIONS:raise MapError(400,'Unknown city')
     path=DATA/(city+'.sqlite')
+    packed=DATA/(city+'.vdb')
+    if packed.is_file():
+        import compact_db
+        return compact_db.connect(packed)
     if not path.is_file():raise MapError(503,'Map index is not ready')
     c=sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True);c.row_factory=sqlite3.Row
     return c
@@ -340,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(self.path)>4096:raise MapError(414,'Request too long')
             u=urlparse(self.path);q=parse_qs(u.query);pp=u.path.strip('/').split('/')
             if pp in (['health'],['']):
-                regions={c:{'map':(DATA/(c+'.sqlite')).is_file(),'routing':(DATA/(c+'-graph.ready')).is_file()} for c in REGIONS}
+                regions={c:{'map':((DATA/(c+'.sqlite')).is_file() or (DATA/(c+'.vdb')).is_file()),'routing':(DATA/(c+'-graph.ready')).is_file()} for c in REGIONS}
                 ready=all(r['map'] and r['routing'] for r in regions.values())
                 return self.send(200 if ready else 503,{'service':'Velo Maps','ready':ready,'regions':regions,'attribution':ATTRIBUTION,'source':'https://download.geofabrik.de/russia/'})
             if pp==['v1','data-info']:
