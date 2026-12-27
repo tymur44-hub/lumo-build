@@ -1,0 +1,7 @@
+data/
+fast-index/
+tools/
+.venv/
+__pycache__/
+*.zip
+*.log

@@ -155,6 +155,34 @@ enum SecureToken {
     func loadAccount()async throws {if email==nil{let a:AccountInfo=try await request("account");email=a.email}}
     func logout()async{if signedIn{let _:OK?=try? await request("auth/native/logout",body:[:])};SecureToken.clear();token=nil;email=nil}
 }
+// Only activate our own map/routing service when a real HTTPS deployment is configured.
+enum VeloMapsConfig {
+    static let base:URL? = {
+        guard let raw=Bundle.main.object(forInfoDictionaryKey:"VeloMapsURL") as? String,
+              let u=URL(string:raw),u.scheme=="https",u.host != nil else{return nil}
+        return u
+    }()
+    static func city(_ p:Point)->String? {
+        if p.lon>=36.68 && p.lon<=38.10 && p.lat>=55.07 && p.lat<=56.04{return "moscow"}
+        if p.lon>=48.70 && p.lon<=49.52 && p.lat>=55.53 && p.lat<=56.08{return "kazan"}
+        return nil
+    }
+    static func url(_ path:String,_ items:[URLQueryItem]=[])->URL? {
+        guard let base=base,var c=URLComponents(url:base.appendingPathComponent(path),resolvingAgainstBaseURL:false)else{return nil}
+        c.queryItems=items.isEmpty ? nil:items;return c.url
+    }
+    static func fetch<T:Decodable>(_ path:String,_ items:[URLQueryItem]=[])async throws->T{
+        guard let u=url(path,items)else{throw VeloError(message:"Карты Velo не настроены")}
+        var req=URLRequest(url:u);req.timeoutInterval=15
+        let (data,response)=try await URLSession.shared.data(for:req)
+        guard (response as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:"Картографический сервис недоступен или маршрут не найден")}
+        return try JSONDecoder().decode(T.self,from:data)
+    }
+}
+struct MappedEntrance:Codable,Identifiable,Equatable {let id:String;let point:Point;let kind:String;let ref:String?;let level:String?;let access:String?
+    var title:String{ref.map{"Подъезд "+$0} ?? (kind=="main" ? "Главный вход":"Вход")}
+}
+struct EntranceReply:Decodable{let entrances:[MappedEntrance]}
 struct RouteStep:Equatable {
     let point:Point
     let along:Double
@@ -172,22 +200,29 @@ enum Router {
     private struct Route:Decodable {let distance:Double;let duration:Double;let geometry:Geometry;let legs:[Leg]?}
     private struct Geometry:Decodable {let coordinates:[[Double]]}
     private struct Leg:Decodable {let steps:[Step]}
-    private struct Step:Decodable {let name:String?;let distance:Double;let maneuver:Maneuver}
+    private struct Step:Decodable {let name:String?;let distance:Double;let instruction:String?;let maneuver:Maneuver}
     private struct Maneuver:Decodable {let type:String;let modifier:String?;let location:[Double]?}
     static func get(_ from:Point,_ to:Point,vehicle:String="walk")async throws->RouteResult{
-        let mode=vehicle=="walk" ? "foot":"bike"
-        let endpoint="https://routing.openstreetmap.de/routed-\(mode)/route/v1/driving/\(from.lon),\(from.lat);\(to.lon),\(to.lat)?overview=full&geometries=geojson&steps=true&alternatives=false"
+        let mode=vehicle=="walk" ? "foot":vehicle=="car" ? "car":"bike"
+        let endpoint:String
+        if VeloMapsConfig.base != nil{
+            guard let u=VeloMapsConfig.url("v1/route",[
+                .init(name:"from_lat",value:String(from.lat)),.init(name:"from_lon",value:String(from.lon)),
+                .init(name:"to_lat",value:String(to.lat)),.init(name:"to_lon",value:String(to.lon)),.init(name:"mode",value:mode)])else{throw VeloError(message:"Не удалось построить маршрут Velo")}
+            endpoint=u.absoluteString
+        }else{endpoint="https://routing.openstreetmap.de/routed-\(mode)/route/v1/driving/\(from.lon),\(from.lat);\(to.lon),\(to.lat)?overview=full&geometries=geojson&steps=true&alternatives=false"}
         guard let u=URL(string:endpoint)else{throw VeloError(message:"Не удалось построить маршрут")}
         var req=URLRequest(url:u);req.timeoutInterval=18;req.setValue("VeloNative/5.7",forHTTPHeaderField:"User-Agent")
         let (data,res)=try await URLSession.shared.data(for:req)
-        guard (res as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:"Сервис маршрутов недоступен")}
+        guard (res as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:(res as? HTTPURLResponse)?.statusCode==422 ? "Нет разрешённого маршрута к точке. Уточните вход в здание.":"Сервис маршрутов недоступен")}
         let result=try JSONDecoder().decode(Result.self,from:data)
-        guard result.code=="Ok",let route=result.routes.first,result.waypoints.count>=2,result.waypoints[0].distance<=200,result.waypoints[1].distance<=150,route.distance<=25000 else{throw VeloError(message:"Маршрут не найден. Проверьте точку у входа")}
+        guard result.code=="Ok",let route=result.routes.first,result.waypoints.count>=2,result.waypoints[0].distance<=(VeloMapsConfig.base != nil ? 65:200),result.waypoints[1].distance<=(VeloMapsConfig.base != nil ? 35:150),route.distance<=25000 else{throw VeloError(message:"Маршрут не найден. Проверьте точку у входа")}
         let points=route.geometry.coordinates.compactMap{$0.count==2 ? Point($0[1],$0[0]):nil}
         guard points.count>=2,points.count<=5000,points.allSatisfy({$0.valid}) else{throw VeloError(message:"Маршрут некорректен")}
         let turns=["left":"Налево","right":"Направо","slight left":"Плавно налево","slight right":"Плавно направо","sharp left":"Резко налево","sharp right":"Резко направо","straight":"Прямо","uturn":"Разворот"]
         let raw=(route.legs ?? []).flatMap{$0.steps}
         func instruction(_ step:Step)->String{
+            if let text=step.instruction,!text.isEmpty{return text}
             let t=step.maneuver.type=="arrive" ? "Вы на месте":step.maneuver.type=="depart" ? "Начните движение":(turns[step.maneuver.modifier ?? ""] ?? "Продолжайте путь")
             return t+(step.name?.isEmpty==false ? " · "+(step.name ?? ""):"")
         }
@@ -207,7 +242,7 @@ enum Router {
         return RouteResult(points:points,distance:Int(route.distance),duration:Int(route.duration),instructions:instructions,steps:steps)
     }
 }
-struct LocationResult:Identifiable,Equatable {
+struct LocationResult:Identifiable,Equatable,Codable {
     var id:String{"\(name)|\(point.lat)|\(point.lon)"}
     let name:String;let caption:String;let point:Point;let street:String?;let house:String?
     var isHouse:Bool{house?.isEmpty==false}
@@ -219,6 +254,8 @@ actor AddressSearch {
     private var cache:[String:[LocationResult]]=[:]
     private var cacheKeys:[String]=[]
     private var lastManual=Date.distantPast
+    private struct VeloSearchReply:Decodable{let results:[LocationResult]}
+    private struct VeloReverseReply:Decodable{let result:LocationResult?}
     private struct Response:Decodable{let features:[Feature]}
     private struct Feature:Decodable{let geometry:Geometry;let properties:Properties}
     private struct Geometry:Decodable{let coordinates:[Double]}
@@ -284,6 +321,12 @@ actor AddressSearch {
         let q=text.trimmingCharacters(in:.whitespacesAndNewlines);guard q.count>=3,city.bbox.count==4 else{return []}
         let key=city.name+"|"+Self.normalize(q)+(explicit ? "|manual":"")
         if let found=cache[key],!found.isEmpty{return found}
+        if VeloMapsConfig.base != nil,let cityID=VeloMapsConfig.city(city.center){
+            let response:VeloSearchReply=try await VeloMapsConfig.fetch("v1/search",[.init(name:"city",value:cityID),.init(name:"q",value:q)])
+            let answer=dedupe(response.results.filter{city.includes($0.point)},query:q)
+            if !answer.isEmpty{remember(key,answer)}
+            return answer
+        }
         let full=Self.normalize(q).contains(Self.normalize(city.name)) ? q:q+", "+city.name
         let bounds=city.bbox.map{String($0)}.joined(separator:",")
         var collected:[LocationResult]=[];var primaryError:Error?
@@ -311,6 +354,10 @@ actor AddressSearch {
     }
     func reverse(_ point:Point,city:City)async throws->LocationResult?{
         guard city.includes(point)else{return nil}
+        if VeloMapsConfig.base != nil,let cityID=VeloMapsConfig.city(city.center){
+            let response:VeloReverseReply=try await VeloMapsConfig.fetch("v1/reverse",[.init(name:"city",value:cityID),.init(name:"lat",value:String(point.lat)),.init(name:"lon",value:String(point.lon))])
+            return response.result
+        }
         let data=try await request("https://photon.komoot.io/reverse",[.init(name:"lat",value:String(point.lat)),.init(name:"lon",value:String(point.lon)),.init(name:"lang",value:"ru"),.init(name:"limit",value:"3")]);return try decodePhoton(data,city:city).first(where:{$0.isHouse})
     }
 }

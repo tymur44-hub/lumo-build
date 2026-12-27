@@ -489,14 +489,14 @@ struct CourierActive:View {
     var body:some View{
         GeometryReader{geo in
             ZStack(alignment:.bottom){
-                VeloMap(center:target,pins:pins,route:routePoints,focusKey:focus,follow:follow && gps.gpsReady,threeD:threeD,progressPoint:gps.gpsReady ? gps.location:nil,bottomInset:bottomInset,followsHeading:true,navigationLookAhead:traveling ? 100:0)
+                VeloMap(center:target,pins:pins,route:routePoints,focusKey:focus,follow:follow && gps.gpsReady,threeD:threeD,progressPoint:gps.gpsReady ? gps.location:nil,bottomInset:bottomInset,followsHeading:true,navigationLookAhead:traveling ? 100:0,onUserInteraction:{if follow{follow=false}})
                     .ignoresSafeArea()
                 VStack(spacing:8){
                     HStack(alignment:.top,spacing:9){
                         maneuverCard
                         VStack(spacing:8){
                             MapCircleButton(icon:gps.sound ? "speaker.wave.2.fill":"speaker.slash",label:gps.sound ? "Выключить голосовые подсказки":"Включить голосовые подсказки"){gps.sound.toggle()}
-                            MapCircleButton(icon:follow ? "map":"location.fill",label:follow ? "Весь маршрут":"Вернуться к навигации"){toggleFollow()}
+                            MapCircleButton(icon:"map",label:"Показать весь маршрут"){if follow{follow=false};focus=UUID().uuidString}
                         }
                     }
                     if !gps.gpsReady{
@@ -510,8 +510,15 @@ struct CourierActive:View {
                     }
                     Spacer(minLength:0)
                 }.padding(.horizontal,13).padding(.top,8)
-                bottomDock
-                    .padding(.horizontal,12).padding(.bottom,5)
+                VStack(alignment:.trailing,spacing:10){
+                    if !detailsOpen{
+                        MapCircleButton(icon:follow ? "location.fill":"location",label:"Вернуться к моей геопозиции"){
+                            if gps.gpsReady{follow=true;focus=UUID().uuidString}else{gps.requestBackgroundPermission()}
+                        }.padding(.trailing,14)
+                    }
+                    bottomDock.padding(.horizontal,12).padding(.bottom,5)
+                }
+                .animation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.85),value:detailsOpen)
                 if detailsOpen{
                     Color.black.opacity(0.28).ignoresSafeArea().onTapGesture{closeDetails()}
                         .transition(.opacity)
@@ -572,6 +579,9 @@ struct CourierActive:View {
                 VStack(alignment:.leading,spacing:6){
                     Text(targetTitle).font(.headline).lineLimit(2)
                     if !targetAddress.isEmpty{Text(targetAddress).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
+                    if o.elapsed>=223,o.flat.count>=3,!o.flat[2].isEmpty{
+                        HStack(spacing:9){Image(systemName:"stairs").foregroundStyle(accent);VStack(alignment:.leading,spacing:3){Text("Этаж "+o.flat[2]+" · квартира "+o.flat[0]).font(.subheadline.bold());Text("Следуйте указанному подъезду и инструкции клиента").font(.caption2).foregroundStyle(.secondary)};Spacer()}
+                    }
                     if o.elapsed<53 && !routeAvailable{Text(gps.routing ? "Подготавливаем маршрут":"Для начала движения нужен построенный маршрут и GPS.").font(.caption).foregroundStyle(.secondary)}
                     if !gps.active{VeloButton(title:"Разрешить геопозицию",icon:"location",secondary:true){gps.requestBackgroundPermission()}}
                     if let error=gps.routeError,o.elapsed<53{ConnectionNotice(text:error);VeloButton(title:"Повторить построение",icon:"arrow.clockwise",secondary:true,disabled:gps.routing || !gps.gpsReady){gps.rebuildRoute()}}

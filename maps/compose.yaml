@@ -1,0 +1,13 @@
+services:
+  maps:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/app/data:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json,urllib.request; x=json.load(urllib.request.urlopen('http://127.0.0.1:8080/health')); assert all(v['map'] and v['routing'] for v in x['regions'].values())"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

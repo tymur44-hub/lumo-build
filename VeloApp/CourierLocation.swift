@@ -237,12 +237,26 @@ struct NavigationCue:Equatable {
 
 // Public OSM infrastructure; never infer the actual red/green signal phase.
 enum RoadInfrastructure{
+    private struct VeloReply:Decodable{let features:[VeloFeature]}
+    private struct VeloFeature:Decodable{let id:String;let point:Point;let kind:String}
+
     private struct Reply:Decodable{let elements:[Element]}
     private struct Element:Decodable{let id:Int;let lat:Double;let lon:Double;let tags:[String:String]?}
     static func pins(on route:[Point])async->[MapPin]{
         guard route.count>1 else{return []}
         let stride=max(1,route.count/18)
         let samples=route.enumerated().filter{$0.offset%stride==0}.prefix(20).map{$0.element}
+        if VeloMapsConfig.base != nil,let u=VeloMapsConfig.url("v1/infrastructure"){
+            var req=URLRequest(url:u);req.httpMethod="POST";req.timeoutInterval=13;req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            req.httpBody=try? JSONSerialization.data(withJSONObject:["points":samples.map{[$0.lat,$0.lon]}])
+            guard let (data,response)=try? await URLSession.shared.data(for:req),(response as? HTTPURLResponse)?.statusCode==200,let decoded=try? JSONDecoder().decode(VeloReply.self,from:data),!Task.isCancelled else{return []}
+            return decoded.features.compactMap{f in
+                guard let p=RouteProgress.locate(f.point,on:route),p.offset<=28 else{return nil}
+                let signal=f.kind=="signal"
+                let title=signal ? "Светофор":f.kind=="underpass" ? "Подземный переход":f.kind=="elevator" ? "Лифт":"Пешеходный переход"
+                return MapPin(id:"road-"+f.id,title:title+" · Velo Maps",point:f.point,symbol:signal ? "trafficlight":"figure.walk",orange:false)
+            }.prefix(30).map{$0}
+        }
         let coordinates=samples.map{"\($0.lat),\($0.lon)"}.joined(separator:",")
         guard let url=URL(string:"https://overpass-api.de/api/interpreter")else{return []}
         let query="[out:json][timeout:10];(node(around:120,\(coordinates))[\"highway\"=\"traffic_signals\"];node(around:120,\(coordinates))[\"highway\"=\"crossing\"][\"crossing\"=\"traffic_signals\"];node(around:120,\(coordinates))[\"entrance\"][\"subway\"=\"yes\"];node(around:120,\(coordinates))[\"highway\"=\"steps\"][\"tunnel\"=\"yes\"];);out 100;"

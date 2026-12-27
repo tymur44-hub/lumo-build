@@ -551,6 +551,7 @@ struct AddressForm:View {
     @State private var city:String;@State private var query:String
     @State private var title:String;@State private var flat:String;@State private var entrance:String;@State private var floor:String;@State private var label:String
     @State private var results:[LocationResult]=[];@State private var loading=false;@State private var errorText:String?
+    @State private var mappedEntrances:[MappedEntrance]=[]
     @State private var point:Point?;@State private var focus=UUID().uuidString;@State private var confirmedQuery:String?;@State private var manualPin=false
     @State private var nonce=0;@State private var explicit=false;@State private var reverseTask:Task<Void,Never>?
     init(existing:Address?,defaultCity:String,onSave:@escaping(Address)->Void){self.existing=existing;self.onSave=onSave
@@ -570,11 +571,12 @@ struct AddressForm:View {
             if let e=errorText{ConnectionNotice(text:e)}
             if !results.isEmpty{VStack(spacing:0){ForEach(results){r in resultRow(r);if r.id != results.last?.id{Divider().padding(.leading,50)}}}.background(surface,in:RoundedRectangle(cornerRadius:19))}
             if let c=c{map(c)}
-            if point != nil{addressSummary;details}else{Text("Введите улицу и номер дома или выберите точку на карте.").font(.subheadline).foregroundStyle(.secondary)}
-            Text("Поиск адресов: OpenStreetMap · Photon, при ручном поиске — Nominatim.").font(.caption2).foregroundStyle(.secondary)
+            if point != nil{addressSummary;mappedEntrancePicker;details}else{Text("Введите улицу и номер дома или выберите точку на карте.").font(.subheadline).foregroundStyle(.secondary)}
+            Text(VeloMapsConfig.base != nil ? "Velo Maps · © OpenStreetMap, ODbL":"Поиск адресов: OpenStreetMap · Photon, при ручном поиске — Nominatim.").font(.caption2).foregroundStyle(.secondary)
         }.padding(16)}.scrollDismissesKeyboard(.interactively).background(appBackground).toolbar(.hidden,for:.navigationBar)
         .safeAreaInset(edge:.bottom,spacing:0){VeloButton(title:"Сохранить адрес",icon:"checkmark",disabled:!valid){save()}.padding(14).background(surface)}
         .task(id:searchID){await runSearch()}
+        .task(id:point){await loadEntrances()}
         .onDisappear{reverseTask?.cancel()}
     }
     var searchBox:some View{
@@ -589,7 +591,7 @@ struct AddressForm:View {
     }
     func map(_ c:City)->some View{
         ZStack(alignment:.bottomTrailing){
-            VeloMap(center:point ?? c.center,pins:point.map{[MapPin(id:"address",title:title.isEmpty ? "Адрес доставки":title,point:$0,symbol:"mappin")] } ?? [],focusKey:focus,pick:{p in placePin(p)},threeD:false,areas:[],singlePinMeters:point==nil ? 4800:330).frame(height:255)
+            VeloMap(center:point ?? c.center,pins:(point.map{[MapPin(id:"address",title:title.isEmpty ? "Адрес доставки":title,point:$0,symbol:"mappin")] } ?? [])+mappedEntrances.map{MapPin(id:$0.id,title:$0.title,point:$0.point,symbol:"door.left.hand.open",orange:false)},focusKey:focus,pick:{p in placePin(p)},threeD:false,areas:[],singlePinMeters:point==nil ? 4800:330).frame(height:255)
             MapCircleButton(icon:"scope",label:"Показать выбранный адрес"){focus=UUID().uuidString}.padding(9)
         }.clipShape(RoundedRectangle(cornerRadius:23))
     }
@@ -598,6 +600,32 @@ struct AddressForm:View {
             if !allowed{Label(zone==nil ? "Точка вне зоны доставки":"Зона временно закрыта",systemImage:"exclamationmark.triangle").font(.subheadline).foregroundStyle(accent)}
             Text(manualPin ? "Метка поставлена вручную. Координаты сохранятся точно в выбранной точке.":"Можно уточнить вход касанием карты.").font(.caption).foregroundStyle(.secondary)
         }
+    }
+    @ViewBuilder var mappedEntrancePicker:some View{
+        if !mappedEntrances.isEmpty{
+            VStack(alignment:.leading,spacing:8){
+                Text("Вход в здание").font(.headline)
+                Text("Выберите точный вход на карте. Номер подъезда можно уточнить вручную.").font(.caption).foregroundStyle(.secondary)
+                ForEach(mappedEntrances.prefix(8)){e in
+                    Button{
+                        reverseTask?.cancel();point=e.point;manualPin=true
+                        if let ref=e.ref,!ref.isEmpty{entrance=ref}
+                        focus=UUID().uuidString;UISelectionFeedbackGenerator().selectionChanged()
+                    }label:{
+                        HStack{Image(systemName:"door.left.hand.open").foregroundStyle(accent);Text(e.title).font(.subheadline.weight(.semibold));Spacer()
+                            if point==e.point{Image(systemName:"checkmark.circle.fill").foregroundStyle(accent)}
+                            else{Image(systemName:"chevron.right").foregroundStyle(.secondary)}
+                        }.padding(9).contentShape(Rectangle())
+                    }.buttonStyle(VeloPressStyle())
+                }
+            }.padding(14).background(surface,in:RoundedRectangle(cornerRadius:20))
+        }
+    }
+    func loadEntrances()async{
+        guard let p=point,VeloMapsConfig.base != nil else{mappedEntrances=[];return}
+        let result:EntranceReply?=try? await VeloMapsConfig.fetch("v1/entrances",[.init(name:"city",value:city),.init(name:"lat",value:String(p.lat)),.init(name:"lon",value:String(p.lon))])
+        guard !Task.isCancelled,point==p else{return}
+        mappedEntrances=(result?.entrances ?? []).filter{$0.point.valid}
     }
     var details:some View{
         VStack(alignment:.leading,spacing:13){

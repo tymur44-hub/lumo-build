@@ -11,6 +11,7 @@
  <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
  <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
  <key>LSRequiresIPhoneOS</key><true/>
+ <key>VeloMapsURL</key><string>$(VELO_MAPS_URL)</string>
  <key>VeloRole</key><string>$(VELO_ROLE)</string>
  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string><key>CFBundleURLSchemes</key><array><string>$(VELO_SCHEME)</string></array></dict></array>
  <key>NSLocationWhenInUseUsageDescription</key><string>Velo использует геопозицию только с вашего разрешения для определения адреса доставки.</string>

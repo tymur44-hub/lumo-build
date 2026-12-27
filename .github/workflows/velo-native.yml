@@ -21,6 +21,8 @@ jobs:
     name: Build Velo Food, Courier and Restaurant sequentially
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 35
+    env:
+      VELO_MAPS_URL: ${{ vars.VELO_MAPS_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

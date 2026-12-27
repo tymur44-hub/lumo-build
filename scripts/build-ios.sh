@@ -14,7 +14,7 @@ mkdir -p "$build/products" "$build/package/Payload" "$root/artifacts"
 xcodebuild -project VeloApp.xcodeproj -target VeloApp -configuration Release -sdk iphoneos \
   "CONFIGURATION_BUILD_DIR=$build/products" "OBJROOT=$build/obj" "SYMROOT=$build/sym" \
   "PRODUCT_NAME=$product" "PRODUCT_BUNDLE_IDENTIFIER=$bundle" "VELO_DISPLAY_NAME=$display" \
-  "VELO_ROLE=$role" "VELO_SCHEME=$scheme" "INFOPLIST_FILE=$info" \
+  "VELO_MAPS_URL=${VELO_MAPS_URL:-}" "VELO_ROLE=$role" "VELO_SCHEME=$scheme" "INFOPLIST_FILE=$info" \
   "ASSETCATALOG_COMPILER_APPICON_NAME=$icon" "CODE_SIGNING_ALLOWED=NO" "CODE_SIGNING_REQUIRED=NO" \
   "CODE_SIGN_IDENTITY=" "ARCHS=arm64" "ONLY_ACTIVE_ARCH=NO" build
 app="$build/products/$product.app"

@@ -65,6 +65,7 @@ struct VeloMap:UIViewRepresentable {
     var navigationLookAhead:Double=0
     var singlePinMeters:Double=2100
     var areaFocus:String?=nil
+    var onUserInteraction:(()->Void)?=nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->MKMapView {
@@ -72,13 +73,16 @@ struct VeloMap:UIViewRepresentable {
         let config=MKStandardMapConfiguration(elevationStyle:.realistic)
         config.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration=config
+        context.coordinator.configureBaseMap(map,center:center)
         map.setRegion(MKCoordinateRegion(center:center.coordinate,latitudinalMeters:2400,longitudinalMeters:2400),animated:false)
         let tap=UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tapped(_:)));tap.delegate=context.coordinator;tap.cancelsTouchesInView=false;map.addGestureRecognizer(tap)
+        let pan=UIPanGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.manuallyMoved(_:)))
+        pan.delegate=context.coordinator;pan.cancelsTouchesInView=false;map.addGestureRecognizer(pan)
         return map
     }
     static func dismantleUIView(_ uiView:MKMapView,coordinator:Coordinator){coordinator.stopAnimations();uiView.delegate=nil}
     func updateUIView(_ map:MKMapView,context:Context){
-        let c=context.coordinator;c.parent=self;c.map=map
+        let c=context.coordinator;c.parent=self;c.map=map;c.configureBaseMap(map,center:center)
         let live=Set(pins.map{$0.id})
         for key in Array(c.markers.keys) where !live.contains(key){
             c.tweens.removeValue(forKey:key)
@@ -143,6 +147,36 @@ struct VeloMap:UIViewRepresentable {
     final class Coordinator:NSObject,MKMapViewDelegate,UIGestureRecognizerDelegate {
         struct Tween{let from:Point;let to:Point;let started:CFTimeInterval;let duration:Double}
         var parent:VeloMap;weak var map:MKMapView?
+        private var mapCity:String?
+        private var veloTile:MKTileOverlay?
+        private var attribution:UIButton?
+        private var attributionBottom:NSLayoutConstraint?
+        func configureBaseMap(_ map:MKMapView,center:Point){
+            guard let base=VeloMapsConfig.base,let city=VeloMapsConfig.city(center)else{return}
+            if city != mapCity{
+                if let old=veloTile{map.removeOverlay(old)}
+                let address=base.appendingPathComponent("v1/tiles/\(city)").absoluteString
+                let t=MKTileOverlay(urlTemplate:address+"/{z}/{x}/{y}.png")
+                t.minimumZ=9;t.maximumZ=20;t.canReplaceMapContent=true
+                veloTile=t;mapCity=city;map.insertOverlay(t,at:0,level:.aboveRoads)
+            }
+            if attribution==nil{
+                let b=UIButton(type:.system)
+                b.setTitle("Velo Maps · © OpenStreetMap",for:.normal)
+                b.titleLabel?.font = .systemFont(ofSize:10,weight:.medium)
+                b.setTitleColor(.label,for:.normal);b.backgroundColor=UIColor.systemBackground.withAlphaComponent(0.90)
+                b.layer.cornerRadius=7;b.contentEdgeInsets=UIEdgeInsets(top:3,left:6,bottom:3,right:6)
+                b.addTarget(self,action:#selector(openAttribution),for:.touchUpInside)
+                b.translatesAutoresizingMaskIntoConstraints=false;map.addSubview(b)
+                let bottom=b.bottomAnchor.constraint(equalTo:map.safeAreaLayoutGuide.bottomAnchor,constant:-max(12,parent.bottomInset+12))
+                attributionBottom=bottom
+                NSLayoutConstraint.activate([b.leadingAnchor.constraint(equalTo:map.safeAreaLayoutGuide.leadingAnchor,constant:8),bottom])
+                attribution=b
+            }
+            attributionBottom?.constant = -max(12,parent.bottomInset+12)
+        }
+        @objc func manuallyMoved(_ g:UIPanGestureRecognizer){if g.state == .began{parent.onUserInteraction?()}}
+        @objc private func openAttribution(){if let u=URL(string:"https://www.openstreetmap.org/copyright"){UIApplication.shared.open(u)}}
         var markers:[String:VeloAnnotation]=[:]
         var tweens:[String:Tween]=[:]
         private var displayLink:CADisplayLink?
@@ -240,6 +274,7 @@ struct VeloMap:UIViewRepresentable {
             return v
         }
         func mapView(_ mapView:MKMapView,rendererFor overlay:MKOverlay)->MKOverlayRenderer{
+            if let tile=overlay as? MKTileOverlay{return MKTileOverlayRenderer(tileOverlay:tile)}
             if let p=overlay as? MKPolyline{
                 let r=MKPolylineRenderer(polyline:p)
                 r.strokeColor=UIColor(red:1,green:0.325,blue:0.11,alpha:p.title=="traveled" ? 0.30:0.98)
