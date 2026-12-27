@@ -32,6 +32,10 @@ struct OrdersView:View {
         }.padding(12).background(surface,in:RoundedRectangle(cornerRadius:23))
     }
 }
+// A sheet that reaches the home-indicator area has square bottom corners.
+struct TrackingSheetShape:Shape{
+    func path(in rect:CGRect)->Path{Path(UIBezierPath(roundedRect:rect,byRoundingCorners:[.topLeft,.topRight],cornerRadii:CGSize(width:29,height:29)).cgPath)}
+}
 struct TrackingView:View {
     @EnvironmentObject var store:VeloStore
     @Environment(\.dismiss) var dismiss
@@ -96,14 +100,14 @@ struct TrackingView:View {
         return o.status
     }
     private func stops(_ h:CGFloat)->[CGFloat]{
-        let low=min(max(180,h*0.25),h*0.39),middle=min(max(low+52,h*0.51),h*0.66),full=max(middle,h*0.85)
+        let low=min(148,max(118,h*0.29)),middle=min(max(low+100,h*0.51),h*0.66),full=max(middle,h*0.85)
         return [low,middle,full]
     }
     private func sheetHeight(_ h:CGFloat)->CGFloat{let values=stops(h);return min(values[2],max(values[0],dragHeight ?? values[detent]))}
     private func setDetent(_ i:Int){
         let next=max(0,min(2,i));let changed=next != detent
-        withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.85)){detent=next;dragHeight=nil;dragStart=nil}
-        if changed{UISelectionFeedbackGenerator().selectionChanged()}
+        withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.85)){detent=next;dragHeight=nil;dragStart=nil;if next==0{planExpanded=false}}
+        if changed{if next != 2{focus=UUID().uuidString};UISelectionFeedbackGenerator().selectionChanged()}
     }
     // Global coordinates keep translation stable as the sheet itself moves. No
     // spring or implicit animation is applied while the finger is on the screen.
@@ -118,7 +122,7 @@ struct TrackingView:View {
             }
             .onEnded{v in
                 let points=stops(height),current=dragHeight ?? points[detent]
-                if tap && !dragMoved && abs(v.translation.height)<5{planExpanded.toggle();setDetent(planExpanded ? 2:1);return}
+                if tap && !dragMoved && abs(v.translation.height)<5{if detent==0{setDetent(1)}else if detent==2{setDetent(1)}else{planExpanded=true;setDetent(2)};return}
                 let momentum=max(-95,min(95,v.predictedEndTranslation.height-v.translation.height))
                 let projected=min(points[2],max(points[0],current-momentum*0.55))
                 let next=points.indices.min(by:{abs(points[$0]-projected)<abs(points[$1]-projected)}) ?? detent
@@ -129,8 +133,7 @@ struct TrackingView:View {
         GeometryReader{geo in
             let h=sheetHeight(geo.size.height),room=geo.size.height-h
             ZStack(alignment:.bottom){
-                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:route,focusKey:focus,follow:follow && gpsFresh,threeD:threeD,progressPoint:gpsFresh ? o.gps?.point:nil,bottomInset:stops(geo.size.height)[1])
-                    .ignoresSafeArea(edges:.bottom)
+                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:route,focusKey:focus,follow:follow && gpsFresh,threeD:threeD,progressPoint:gpsFresh ? o.gps?.point:nil,bottomInset:stops(geo.size.height)[min(detent,1)])
                 VStack(spacing:8){
                     HStack{MapCircleButton(icon:"chevron.left",label:"Назад"){dismiss()};Spacer(minLength:8)
                         Text("Заказ №\(o.id)").font(.headline.weight(.bold)).padding(.horizontal,18).frame(height:46).background(.regularMaterial,in:Capsule());Spacer(minLength:8)
@@ -142,8 +145,16 @@ struct TrackingView:View {
                 if let event=sceneEvent,room>140,!reduceMotion{
                     DeliveryMilestone(event:event).frame(width:190,height:128).padding(.bottom,h+18).transition(.scale.combined(with:.opacity)).allowsHitTesting(false)
                 }
-                sheet(total:geo.size.height).frame(height:h).background(surface,in:RoundedRectangle(cornerRadius:30,style:.continuous)).clipShape(RoundedRectangle(cornerRadius:30,style:.continuous)).shadow(color:.black.opacity(0.13),radius:16,x:0,y:-4)
-            }.background(appBackground)
+                Rectangle().fill(surface).frame(height:geo.safeAreaInsets.bottom+2).offset(y:geo.safeAreaInsets.bottom).allowsHitTesting(false)
+                sheet(total:geo.size.height,height:h)
+                    .frame(height:h,alignment:.top)
+                    .clipShape(TrackingSheetShape())
+                    .background {
+                        TrackingSheetShape().fill(surface).ignoresSafeArea(edges:.bottom)
+                    }
+                    .shadow(color:.black.opacity(0.13),radius:16,x:0,y:-4)
+
+            }.background(surface.ignoresSafeArea(edges:.bottom))
         }
         .toolbar(.hidden,for:.navigationBar)
         .task(id:route){roadPins=[];let features=await RoadInfrastructure.pins(on:route);if !Task.isCancelled{roadPins=features}}
@@ -159,21 +170,24 @@ struct TrackingView:View {
         .sheet(isPresented:$review){ReviewView(key:key,existing:o.review)}
         .confirmationDialog("Отменить заказ?",isPresented:$cancel,titleVisibility:.visible){Button("Отменить",role:.destructive){Task{await store.action{let _:OrderResponse=try await store.api.request("orders/"+key+"/cancel",body:[:])}}};Button("Оставить заказ",role:.cancel){}}
     }
-    func sheet(total:CGFloat)->some View{
-        VStack(spacing:0){
+    func sheet(total:CGFloat,height:CGFloat)->some View{
+        let points=stops(total)
+        let expand=max(0,min(1,(height-points[0])/max(1,points[1]-points[0])))
+        return VStack(spacing:0){
             VStack(alignment:.leading,spacing:9){
                 Capsule().fill(Color.secondary.opacity(0.34)).frame(width:42,height:5).frame(maxWidth:.infinity).padding(.vertical,4)
                 HStack(alignment:.top,spacing:8){
                     if !o.cancelled{progressRing.frame(width:61,height:61)}
-                    VStack(alignment:.leading,spacing:4){Text(statusTitle).font(.system(size:24,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.70);Text(o.pick ? o.restaurantAddress:o.address).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)}
+                    VStack(alignment:.leading,spacing:4){Text(statusTitle).font(.system(size:detent==0 ? 21:24,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.70);Text(o.pick ? o.restaurantAddress:o.address).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)}
                     Spacer(minLength:1)
                     if let eta=estimatedTime{Text(eta).font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,9).background(accent,in:Capsule())}
                     else{Image(systemName:detent==2 ? "chevron.down":"chevron.up").font(.caption.bold()).foregroundStyle(.secondary).padding(.top,8)}
                 }
                 
-            }.padding(.horizontal,19).padding(.top,8).padding(.bottom,6).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+            }.padding(.horizontal,19).padding(.top,8).padding(.bottom,6).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true).contentShape(Rectangle())
                 .gesture(drag(total,tap:true)).accessibilityElement(children:.combine).accessibilityAddTraits(.isButton).accessibilityLabel("\(statusTitle). Высота панели. Перетащите или измените положение.").accessibilityAdjustableAction{direction in switch direction{case .increment:setDetent(detent+1);case .decrement:setDetent(detent-1);@unknown default:break}}
-            ScrollView(showsIndicators:false){
+            ZStack(alignment:.top){
+                ScrollView(showsIndicators:false){
                 VStack(alignment:.leading,spacing:13){
                     if !o.cancelled{
                         Button{withAnimation(.spring(response:0.35,dampingFraction:0.85)){planExpanded.toggle()};if planExpanded{setDetent(2)}}label:{HStack{Image(systemName:"clock");Text("Этапы и время заказа");Spacer();Image(systemName:planExpanded ? "chevron.up":"chevron.down")}.font(.subheadline.weight(.semibold)).foregroundStyle(accent).padding(.vertical,9)}.buttonStyle(.plain)
@@ -186,9 +200,17 @@ struct TrackingView:View {
                     if detent<2{SheetMemoRow(title:"Состав заказа",icon:"bag"){setDetent(2)};SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"}}
                     details
                 }.padding(.horizontal,18).padding(.top,6).padding(.bottom,22)
-            }.scrollDisabled(detent != 2 || dragStart != nil)
-                .simultaneousGesture(drag(total,minimum:8),including:detent==2 ? .none:.all)
+                }.scrollDisabled(detent != 2 || dragStart != nil)
+                    .opacity(Double(expand)).allowsHitTesting(detent != 0 || dragStart != nil)
+                    .accessibilityHidden(detent==0)
+                    .simultaneousGesture(drag(total,minimum:8),including:detent==2 ? .none:.all)
+                Button{setDetent(1)}label:{
+                    HStack(spacing:8){Image(systemName:"chevron.up").font(.caption.bold());Text("Подробнее о заказе").font(.subheadline.weight(.semibold));Spacer();Image(systemName:"arrow.up.right").font(.caption.bold())}
+                        .foregroundStyle(accent).padding(.horizontal,20).frame(height:39)
+                }.buttonStyle(.plain).opacity(Double(1-expand)).allowsHitTesting(detent==0 && dragStart==nil).accessibilityHidden(detent != 0)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top).clipped()
         }
+        .background(surface)
     }
     var progressRing:some View{
         ZStack{

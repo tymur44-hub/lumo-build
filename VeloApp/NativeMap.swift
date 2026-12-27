@@ -92,7 +92,7 @@ struct VeloMap:UIViewRepresentable {
         }
         c.updateOverlays()
         if c.lastFocus != focusKey{
-            c.lastFocus=focusKey;c.fit()
+            c.lastFocus=focusKey;c.lastFollow=nil;c.fit()
         }
         if c.lastThreeD != threeD{
             c.lastThreeD=threeD
@@ -105,7 +105,18 @@ struct VeloMap:UIViewRepresentable {
             let first=c.lastFollow==nil;c.lastFollow=p.point
             if followsHeading{
                 let camera=map.camera.copy() as! MKMapCamera;camera.centerCoordinate=p.point.coordinate;camera.heading=p.heading ?? camera.heading;camera.pitch=threeD ? 48:0;if first{camera.centerCoordinateDistance=520};map.setCamera(camera,animated:!reduceMotion)
-            }else{map.setCenter(p.point.coordinate,animated:!reduceMotion)}
+            }else{
+                // Keep the courier in the visible area above a tracking sheet rather than under it.
+                var center=p.point.coordinate
+                if bottomInset>0,map.bounds.height>100{
+                    let delta=min(bottomInset,map.bounds.height*0.55)/2
+                    let below=map.convert(CGPoint(x:map.bounds.midX,y:map.bounds.midY+delta),toCoordinateFrom:map)
+                    let middle=map.convert(CGPoint(x:map.bounds.midX,y:map.bounds.midY),toCoordinateFrom:map)
+                    let lat=center.latitude+below.latitude-middle.latitude,lon=center.longitude+below.longitude-middle.longitude
+                    if lat.isFinite,lon.isFinite,abs(lat)<=90,abs(lon)<=180{center=CLLocationCoordinate2D(latitude:lat,longitude:lon)}
+                }
+                map.setCenter(center,animated:!reduceMotion)
+            }
         }else if !follow{c.lastFollow=nil}
     }
     final class Coordinator:NSObject,MKMapViewDelegate,UIGestureRecognizerDelegate {
@@ -177,7 +188,7 @@ struct VeloMap:UIViewRepresentable {
         func fit(){
             guard let map=map else{return}
             var rect=MKMapRect.null
-            for p in parent.route+parent.pins.map({$0.point}){
+            for p in parent.route+parent.pins.filter({!$0.id.hasPrefix("road-")}).map({$0.point}){
                 let q=MKMapPoint(p.coordinate)
                 rect=rect.union(MKMapRect(x:q.x-50,y:q.y-50,width:100,height:100))
             }

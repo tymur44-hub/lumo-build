@@ -9,10 +9,15 @@ func vehicleName(_ s:String)->String{switch s{case "walk":return "Пешком";
 struct CourierRoot:View {
     @EnvironmentObject var store:VeloStore
     @EnvironmentObject var gps:CourierGPS
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State private var page=0
-    @State private var selected:AvailableOrder?
+    @State private var locallyResolvedOffer:String?
     @State private var focus="shift"
     @State private var threeD=true
+    var pendingOffer:AvailableOrder?{
+        guard store.signedIn,store.activeCourierOrder==nil,let d=store.dashboard,d.courier?.online==true,d.courier?.status=="approved",d.application?.status=="approved" else{return nil}
+        return d.available.first(where:{o in (o.offerId ?? o.key) != locallyResolvedOffer})
+    }
     var body:some View {
         NavigationStack {
             Group{
@@ -46,8 +51,24 @@ struct CourierRoot:View {
                     VStack(spacing:16){header;if let e=store.connectionError{ConnectionNotice(text:e);VeloButton(title:"Повторить"){Task{await store.refresh()}}}else{ProgressView("Загружаем кабинет…")};VeloButton(title:"Выйти",secondary:true){Task{await store.logout()}};Spacer()}.padding(.horizontal,16)
                 }
             }.background(appBackground)
+            .allowsHitTesting(pendingOffer==nil)
+            .accessibilityHidden(pendingOffer != nil)
+            .overlay{
+                if let offer=pendingOffer{
+                    ZStack{
+                        Color.black.opacity(0.36).ignoresSafeArea()
+                        IncomingOffer(order:offer,accept:{accept(offer)},decline:{reason in decline(offer,reason:reason)})
+                            .id(offer.offerId ?? offer.key)
+                            .padding(.horizontal,15)
+                            .transition(.move(edge:.bottom).combined(with:.opacity))
+                    }.transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil:.spring(response:0.42,dampingFraction:0.86),value:pendingOffer?.offerId ?? pendingOffer?.key)
+            .onChange(of:pendingOffer?.offerId ?? pendingOffer?.key){id in
+                if id != nil{UINotificationFeedbackGenerator().notificationOccurred(.warning)}
+            }
             .toolbar(.hidden,for:.navigationBar)
-            .sheet(item:$selected){a in NavigationStack{AvailableDetail(order:a){selected=nil;page=0}}.environmentObject(store).environmentObject(gps)}
             .onChange(of:gps.location != nil){ready in if ready{focus=UUID().uuidString}}
         }
     }
@@ -81,7 +102,7 @@ struct CourierRoot:View {
                 Toggle(isOn:Binding(get:{online},set:{v in changeOnline(v)})){
                     VStack(alignment:.leading,spacing:4){
                         Text(online ? "На линии":"Не на линии").font(.system(size:27,weight:.heavy)).foregroundStyle(online ? Color.green:Color.primary)
-                        Text(online ? "Ищем заказы рядом":"Начните рабочую смену").font(.subheadline).foregroundStyle(.secondary)
+                        Text(online ? ((d.courier?.pausedUntil ?? 0)>Date().timeIntervalSince1970*1000 ? "Пауза в распределении заказов":"Ищем заказы рядом"):"Начните рабочую смену").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }.disabled(store.busy).tint(.green)
                 HStack{
@@ -91,15 +112,19 @@ struct CourierRoot:View {
                     else if online && gps.canRequestAlways{Button("Фоновый GPS"){gps.requestBackgroundPermission()}.font(.caption.bold()).foregroundStyle(accent)}
                 }
             }.padding(17).frame(maxWidth:.infinity,alignment:.leading).background(online ? Color.green.opacity(0.10):surface,in:RoundedRectangle(cornerRadius:23))
+            if let until=d.courier?.pausedUntil,until>Date().timeIntervalSince1970*1000{
+                TimelineView(.periodic(from:.now,by:1)){context in
+                    let seconds=max(0,Int(ceil(until/1000-context.date.timeIntervalSince1970)))
+                    if seconds>0{VeloCard{HStack(spacing:12){Image(systemName:"clock.badge.exclamationmark").font(.title2).foregroundStyle(accent)
+                        VStack(alignment:.leading,spacing:4){Text("Заказы на паузе").font(.headline);Text("Продолжим поиск автоматически").font(.caption).foregroundStyle(.secondary)};Spacer();Text(String(format:"%02d:%02d",seconds/60,seconds%60)).font(.title3.bold()).monospacedDigit().foregroundStyle(accent)}}}
+                }
+            }
             ZStack(alignment:.bottomTrailing){
                 VeloMap(center:center,pins:pins,focusKey:focus,follow:gps.gpsReady && online,threeD:threeD,areas:areas).frame(height:265)
                 HStack(spacing:6){Button{withAnimation(.easeInOut(duration:0.24)){threeD.toggle()}}label:{Text(threeD ? "2D":"3D").font(.subheadline.bold()).frame(width:43,height:43).background(.regularMaterial,in:Circle())}.buttonStyle(VeloPressStyle());MapCircleButton(icon:"location",label:"Показать местоположение"){focus=UUID().uuidString}}.padding(10)
             }.clipShape(RoundedRectangle(cornerRadius:24))
-            HStack{Text("Новые заказы").font(.system(size:25,weight:.heavy));Spacer();if !d.available.isEmpty{Text("\(d.available.count)").font(.caption.bold()).foregroundStyle(accent).padding(8).background(accent.opacity(0.12),in:Capsule())}}
-            if d.available.isEmpty{
-                EmptyVelo(symbol:online ? "tray":"power",title:online ? "Пока нет заказов":"Вы вне линии",detail:online ? "Новый заказ автоматически появится здесь.":"Включите смену для поиска заказов.")
-            }
-            ForEach(d.available){o in orderOffer(o)}
+            HStack{Text("Новые заказы").font(.system(size:25,weight:.heavy));Spacer();if let score=d.courier?.dispatchScore{Label("\(score) баллов",systemImage:"star.fill").font(.caption.bold()).foregroundStyle(accent)}}
+            EmptyVelo(symbol:online ? "tray":"power",title:online ? "Ожидаем заказ":"Вы вне линии",detail:online ? "Предложение появится автоматически на экране.":"Включите смену для поиска заказов.")
         }
     }
     func changeOnline(_ online:Bool){
@@ -109,28 +134,30 @@ struct CourierRoot:View {
             UIImpactFeedbackGenerator(style:.medium).impactOccurred()
         }}
     }
-    func orderOffer(_ o:AvailableOrder)->some View{
-        VeloCard{VStack(alignment:.leading,spacing:13){
-            HStack(alignment:.top,spacing:11){
-                Image(systemName:"fork.knife").font(.system(size:17,weight:.semibold)).frame(width:37,height:37).background(accent,in:Circle()).foregroundStyle(.white)
-                VStack(alignment:.leading,spacing:4){Text(o.restaurant).font(.headline);Text(o.restaurantAddress).font(.subheadline).foregroundStyle(.secondary)}
-                Spacer()
-            }
-            HStack(alignment:.top,spacing:11){
-                Image(systemName:"mappin").font(.system(size:17,weight:.heavy)).frame(width:37,height:37).background(accent,in:Circle()).foregroundStyle(.white)
-                VStack(alignment:.leading,spacing:5){Text(o.address).font(.headline);if let distance=o.distance{Text(String(format:"%.1f км от ресторана",distance/1000)).font(.caption.weight(.medium)).padding(.horizontal,9).padding(.vertical,6).background(Color(uiColor:.tertiarySystemFill),in:Capsule())}}
-                Spacer()
-            }
-            VeloButton(title:store.busy ? "Подключаем…":"Принять заказ",icon:"arrow.right",disabled:store.busy || !gps.active){accept(o)}
-            Button{selected=o}label:{Text("Подробнее").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.vertical,4)}.buttonStyle(VeloPressStyle())
-        }}
-    }
     func accept(_ o:AvailableOrder){
         guard gps.active else{gps.requestBackgroundPermission();return}
-        Task{await store.action{
-            let r:OrderResponse=try await store.api.request("courier/accept",body:["key":o.key])
-            store.applyCourierOrder(r.order);gps.synchronize(store);page=0;UINotificationFeedbackGenerator().notificationOccurred(.success)
-        }}
+        Task{
+            await store.action{
+                var body:[String:Any]=["key":o.key]
+                if let id=o.offerId{body["offerId"]=id}
+                let r:OrderResponse=try await store.api.request("courier/accept",body:body)
+                locallyResolvedOffer=o.offerId ?? o.key;store.applyCourierOrder(r.order);gps.synchronize(store)
+                withAnimation(reduceMotion ? nil:.spring(response:0.38,dampingFraction:0.83)){page=0}
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+            await store.refresh()
+        }
+    }
+    func decline(_ o:AvailableOrder,reason:String){
+        guard let id=o.offerId else{return}
+        Task{
+            await store.action{
+                let r:CourierResponse=try await store.api.request("courier/decline",body:["key":o.key,"offerId":id,"reason":reason])
+                locallyResolvedOffer=o.offerId ?? o.key;store.applyCourierState(r.courier,clearOffers:true);gps.synchronize(store);page=0
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            }
+            await store.refresh()
+        }
     }
     func history(_ d:Dashboard)->some View{VStack(alignment:.leading,spacing:14){
         Text("Заказы").font(.largeTitle.bold())
@@ -143,6 +170,7 @@ struct CourierRoot:View {
             Label(d.courier?.alias ?? "Курьер",systemImage:"person.crop.circle.fill").font(.title2.bold())
             if let email=store.api.email{Text(email).font(.subheadline).foregroundStyle(.secondary)}
             Label("Анкета одобрена",systemImage:"checkmark.seal.fill").foregroundStyle(.green);Label(vehicleName(d.courier?.vehicle ?? ""),systemImage:"bicycle");Label(store.catalog.cities[d.application?.city ?? "moscow"]?.name ?? "Москва",systemImage:"location")
+            if let score=d.courier?.dispatchScore{Divider();HStack{Label("Баллы смены",systemImage:"star.fill").foregroundStyle(accent);Spacer();Text("\(score) / 100").font(.headline.monospacedDigit())};ProgressView(value:Double(score),total:100).tint(accent);Text("Обычный отказ — 5 баллов и 3 минуты паузы. Успешная доставка возвращает 1 балл.").font(.caption).foregroundStyle(.secondary)}
         }}
         VeloCard{VStack(alignment:.leading,spacing:12){Text("Геопозиция").font(.headline);Text("Во время рабочей смены GPS работает в фоне. Сервер получает координаты только по активному заказу. Вне смены геопозиция не передаётся.").font(.caption).foregroundStyle(.secondary);GPSBadge(active:gps.gpsReady,title:gps.status);if d.courier?.online==true{VeloButton(title:"Настроить разрешение GPS",icon:"location",secondary:true){gps.requestBackgroundPermission()}};Toggle("Голосовые подсказки",isOn:$gps.sound)}}
         VeloCard{Picker("Оформление",selection:$store.theme){Text("Системное").tag(0);Text("Светлое").tag(1);Text("Тёмное").tag(2)}}
@@ -152,24 +180,81 @@ struct CourierRoot:View {
         if store.activeCourierOrder != nil{Text("Завершите доставку перед выходом.").font(.caption).foregroundStyle(.secondary)}
     }}
 }
-struct AvailableDetail:View {
+struct IncomingOffer:View{
     @EnvironmentObject var store:VeloStore
     @EnvironmentObject var gps:CourierGPS
-    @Environment(\.dismiss) var dismiss
-    let order:AvailableOrder;let accepted:()->Void
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
+    let order:AvailableOrder
+    let accept:()->Void
+    let decline:(String)->Void
+    @State private var reasoning=false
+    var pins:[MapPin]{
+        var result=[MapPin(id:"restaurant",title:"Ресторан",point:order.restaurantPoint,symbol:"fork.knife")]
+        if let d=order.destination{result.append(MapPin(id:"destination",title:"Клиент",point:d,symbol:"house.fill",orange:false))}
+        if let p=gps.location{result.append(MapPin(id:"me",title:"Вы",point:p,symbol:"bicycle"))}
+        return result
+    }
     var body:some View{
-        VStack(spacing:0){
-            VeloMap(center:order.restaurantPoint,pins:[MapPin(id:"restaurant",title:"Ресторан",point:order.restaurantPoint,symbol:"fork.knife")],threeD:true).frame(minHeight:230)
-            VStack(alignment:.leading,spacing:13){
-                Text(order.restaurant).font(.title.bold())
-                Label(order.restaurantAddress,systemImage:"storefront");Label(order.address,systemImage:"mappin.circle")
-                if let d=order.distance{Text("От ресторана до клиента: "+String(format:"%.1f км",d/1000)).foregroundStyle(.secondary).font(.subheadline)}
-                if !gps.active{VeloButton(title:"Разрешить GPS",icon:"location",secondary:true){gps.requestBackgroundPermission()}}
-                VeloButton(title:"Принять заказ",icon:"checkmark",disabled:store.busy || !gps.active){Task{await store.action{
-                    let r:OrderResponse=try await store.api.request("courier/accept",body:["key":order.key]);store.applyCourierOrder(r.order);gps.synchronize(store);accepted()
-                }}}
-            }.padding(18)
-        }.background(appBackground).navigationTitle("Заказ №\(order.id)").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
+        GeometryReader{geo in
+            VStack{
+                Spacer(minLength:12)
+                ScrollView(showsIndicators:false){
+                    VStack(alignment:.leading,spacing:14){
+                        TimelineView(.periodic(from:.now,by:1)){context in
+                            let seconds=max(0,Int(ceil((order.expiresAt ?? context.date.timeIntervalSince1970*1000+90_000)/1000-context.date.timeIntervalSince1970)))
+                            offerContent(seconds:seconds)
+                        }
+                    }.padding(17)
+                }.frame(maxHeight:max(120,min(geo.size.height-24,650)))
+                    .background(surface,in:RoundedRectangle(cornerRadius:28,style:.continuous))
+                    .shadow(color:.black.opacity(0.20),radius:24,x:0,y:8)
+                    .accessibilityElement(children:.contain)
+                Spacer(minLength:12)
+            }
+        }
+        // No tap-outside or swipe-to-dismiss: the courier must choose an action.
+    }
+    func offerContent(seconds:Int)->some View{
+        VStack(alignment:.leading,spacing:12){
+            HStack(alignment:.top){
+                VStack(alignment:.leading,spacing:4){Text("Новый заказ").font(.system(size:29,weight:.heavy));Text("№\(order.id) · \(order.city=="kazan" ? "Казань":"Москва")").font(.subheadline).foregroundStyle(.secondary)}
+                Spacer()
+                if order.expiresAt != nil{ZStack{Circle().stroke(accent.opacity(0.15),lineWidth:4);Circle().trim(from:0,to:CGFloat(min(90,seconds))/90).stroke(accent,style:StrokeStyle(lineWidth:4,lineCap:.round)).rotationEffect(.degrees(-90)).animation(reduceMotion ? nil:.linear(duration:0.3),value:seconds);Text(String(format:"%02d:%02d",seconds/60,seconds%60)).font(.caption.bold()).monospacedDigit()}.frame(width:53,height:53)}
+            }
+            VeloMap(center:order.restaurantPoint,pins:pins,route:order.route ?? [],focusKey:order.key,threeD:true).frame(height:174).clipShape(RoundedRectangle(cornerRadius:19))
+            VStack(alignment:.leading,spacing:10){
+                routeRow("Забрать заказ",title:order.restaurant,subtitle:order.restaurantAddress,symbol:"storefront.fill")
+                HStack{Rectangle().fill(accent.opacity(0.26)).frame(width:2,height:13).padding(.leading,19);Spacer();if let d=order.distance{Text(String(format:"%.1f км от ресторана",d/1000)).font(.caption.weight(.medium)).foregroundStyle(.secondary)}}
+                routeRow("Доставить",title:order.address,subtitle:"Адрес клиента",symbol:"mappin.circle.fill")
+            }
+            if let error=store.connectionError{ConnectionNotice(text:error)}
+            if seconds==0 && order.expiresAt != nil{
+                ConnectionNotice(text:"Время предложения истекло. Обновляем заказы; баллы не списываются.")
+                VeloButton(title:"Обновить",icon:"arrow.clockwise",disabled:store.busy){Task{await store.refresh()}}
+            }else if reasoning{
+                VStack(alignment:.leading,spacing:9){
+                    Text("Почему не можете принять?").font(.headline)
+                    Button{decline("unavailable")}label:{reasonRow("Не могу выполнить заказ",detail:"−5 баллов · пауза 3 минуты",icon:"pause.circle")}.buttonStyle(VeloPressStyle()).disabled(store.busy)
+                    Button{decline("safety")}label:{reasonRow("Небезопасно продолжать",detail:"Завершить смену без списания",icon:"shield.lefthalf.filled")}.buttonStyle(VeloPressStyle()).disabled(store.busy)
+                    Button{decline("technical")}label:{reasonRow("Техническая проблема",detail:"Завершить смену без списания",icon:"wrench.and.screwdriver")}.buttonStyle(VeloPressStyle()).disabled(store.busy)
+                    VeloButton(title:"Назад к заказу",secondary:true,disabled:store.busy){withAnimation(reduceMotion ? nil:.easeInOut(duration:0.2)){reasoning=false}}
+                }.transition(.opacity)
+            }else{
+                Text("Заказ закреплён за вами. Примите его, чтобы начать доставку.").font(.caption).foregroundStyle(.secondary)
+                if !gps.active{VeloButton(title:"Разрешить геопозицию",icon:"location.fill",secondary:true){gps.requestBackgroundPermission()}}
+                VeloButton(title:store.busy ? "Подключаем…":"Принять заказ",icon:"arrow.right",disabled:store.busy || !gps.active){accept()}
+                if order.offerId != nil{Button{withAnimation(reduceMotion ? nil:.spring(response:0.35,dampingFraction:0.87)){reasoning=true}}label:{Text("Не могу принять").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.vertical,7)}.buttonStyle(.plain).disabled(store.busy)}
+            }
+        }
+    }
+    func routeRow(_ label:String,title:String,subtitle:String,symbol:String)->some View{
+        HStack(alignment:.top,spacing:11){
+            Image(systemName:symbol).font(.system(size:19,weight:.semibold)).foregroundStyle(accent).frame(width:40,height:40).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:13))
+            VStack(alignment:.leading,spacing:3){Text(label).font(.caption).foregroundStyle(.secondary);Text(title).font(.subheadline.bold()).lineLimit(2);Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)};Spacer(minLength:0)
+        }
+    }
+    func reasonRow(_ title:String,detail:String,icon:String)->some View{
+        HStack(spacing:9){Image(systemName:icon).font(.title3).foregroundStyle(accent);VStack(alignment:.leading,spacing:4){Text(title).font(.subheadline.bold());Text(detail).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)}.foregroundStyle(.primary).padding(10).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:13))
     }
 }
 struct CourierActive:View {

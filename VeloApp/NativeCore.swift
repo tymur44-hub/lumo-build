@@ -76,8 +76,8 @@ struct Order:Codable,Identifiable,Equatable {
     var canFinish:Bool{!cancelled && !completed && elapsed >= (pick ? 14 : 235)}
     var nextDestination:Point{elapsed>=112 ? (destination ?? restaurantPoint):restaurantPoint}
 }
-struct AvailableOrder:Codable,Identifiable,Equatable {let key:String;let id:Int;let restaurant:String;let restaurantAddress:String;let address:String;let restaurantPoint:Point;let distance:Double?;let city:String;let status:String}
-struct Courier:Codable,Equatable {let id:String;let alias:String;let vehicle:String;let status:String;let online:Bool}
+struct AvailableOrder:Codable,Identifiable,Equatable {let key:String;let id:Int;let restaurant:String;let restaurantAddress:String;let address:String;let restaurantPoint:Point;let distance:Double?;let city:String;let status:String;let destination:Point?;let route:[Point]?;let offerId:String?;let expiresAt:Double?}
+struct Courier:Codable,Equatable {let id:String;let alias:String;let vehicle:String;let status:String;let online:Bool;let dispatchScore:Int?;let pausedUntil:Double?}
 struct Application:Codable,Equatable {let status:String;let city:String;let documents:Bool;let reason:String?;let demo:Bool?}
 struct SessionInfo:Codable {let connected:Bool;let admin:Bool;let courier:Courier?;let application:Application?}
 struct Dashboard:Codable,Equatable {let courier:Courier?;let application:Application?;let available:[AvailableOrder];let mine:[Order]}
@@ -562,9 +562,9 @@ private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:U
         var mine=d.mine.filter{$0.key != order.key};mine.insert(order,at:0)
         dashboard=Dashboard(courier:d.courier,application:d.application,available:d.available.filter{$0.key != order.key},mine:mine)
     }
-    func applyCourierState(_ courier:Courier){
+    func applyCourierState(_ courier:Courier,clearOffers:Bool=false){
         guard let d=dashboard else{return}
-        dashboard=Dashboard(courier:courier,application:d.application,available:courier.online ? d.available:[],mine:d.mine)
+        dashboard=Dashboard(courier:courier,application:d.application,available:courier.online && !clearOffers ? d.available:[],mine:d.mine)
     }
     func action(_ work:()async throws->Void)async {guard !busy else{return};busy=true;defer{busy=false};do{try await work();await refresh()}catch{self.error=error.localizedDescription;if !api.signedIn{clearAccountState()}}}
     func checkout(pick:Bool,how:String,comment:String,pay:String)async throws->Order{

@@ -1,4 +1,6 @@
 import {pg} from "./adapter.ts";
+import {reserveOffer,claimOffer,declineOffer,releaseOffer} from "./dispatch.ts";
+import {validReason} from "./dispatch-rules.ts";
 import {near,nextStep,plan,preparationMinutes,estimatedTravel,type DeliveryMeta} from "./delivery.ts";
 import type {D1Database,R2Bucket} from "./adapter.ts";
 import { zones, zoneAt, cities } from "./zones.ts";
@@ -22,7 +24,7 @@ const response=(data:unknown,status=200)=>new Response(JSON.stringify(data),{sta
 class ApiError extends Error{status:number;constructor(message:string,status=400){super(message);this.status=status;}}
 const requireValue=(ok:unknown,message:string,status=400)=>{if(!ok)throw new ApiError(message,status)};
 type Row = {id:number;order_key:string;customer:string;payload:string;mode:string;offset:number;speed:number;stage_limit:number;courier:string|null;cancelled:number;complete:number;review:string|null;created:number;updated:number;alias?:string;vehicle?:string;live_point?:string;live_accuracy?:number;live_heading?:number;live_recorded?:number;live_route?:string;live_route_updated?:number;live_route_duration?:number;contact_phone?:string;delivery_meta?:DeliveryMeta};
-type Courier={user_id:string;alias:string;vehicle:string;status:string;online:number;created:number};
+type Courier={user_id:string;alias:string;vehicle:string;status:string;online:number;created:number;dispatch_score?:number;dispatch_paused_until?:number};
 function progress(o:Row){return Math.max(0,Math.min(o.stage_limit,o.offset+Math.max(0,now()-o.updated)/1000*o.speed))}
 function out(o:Row){
   const payload=JSON.parse(o.payload),p=progress(o),stage=TIMES.findLastIndex(t=>p>=t);
@@ -58,7 +60,7 @@ function payloadFor(b:any){
 async function event(db:D1Database,id:number,detail:string){await db.prepare("INSERT INTO velo_events(order_id, detail, created) VALUES (?, ?, ?)").bind(id,detail,now()).run();}
 const select="SELECT o.*, c.alias, c.vehicle, g.point AS live_point,g.accuracy AS live_accuracy,g.heading AS live_heading,g.recorded AS live_recorded,g.route AS live_route,g.route_updated AS live_route_updated,g.route_duration AS live_route_duration,a.phone AS contact_phone FROM velo_orders o LEFT JOIN velo_couriers c ON c.user_id=o.courier LEFT JOIN velo_live_tracking g ON g.order_id=o.id AND g.courier=o.courier LEFT JOIN velo_applications a ON a.user_id=o.courier AND a.status='approved'";
 async function getOrder(db:D1Database,key:string){return db.prepare(select+" WHERE o.order_key=?").bind(key).first<Row>()}
-const courierPublic=(c:Courier)=>({id:c.user_id,alias:c.alias,vehicle:c.vehicle,status:c.status,online:!!c.online,created:c.created});
+const courierPublic=(c:Courier)=>({id:c.user_id,alias:c.alias,vehicle:c.vehicle,status:c.status,online:!!c.online,created:c.created,dispatchScore:c.dispatch_score??100,pausedUntil:c.dispatch_paused_until??0});
 const safeKey=(v:unknown)=>typeof v==="string"&&/^[a-f0-9-]{36}$/i.test(v);
 const stageLimit=(t:number,pick:boolean)=>pick?14:t===20?52:t===112?207: t;
 export async function veloApi(req:Request,db:D1Database|undefined,user:string|null,bucket?:R2Bucket,adminEmail?:string){
@@ -146,18 +148,33 @@ export async function veloApi(req:Request,db:D1Database|undefined,user:string|nu
      const app=await application(database,uid);
      if(action==="dashboard"&&req.method==="GET"){
        if(!c||c.status!=="approved")return response({courier:c?courierPublic(c):null,application:appPublic(app),available:[],mine:[]});
-       const [available,mine]=await Promise.all([database.prepare(select+" WHERE o.mode='manual' AND o.courier IS NULL AND o.cancelled=0 AND o.complete=0 AND json_extract(o.payload,'$.pick')=0 ORDER BY o.id DESC LIMIT 60").all<Row>(),database.prepare(select+" WHERE o.courier=? ORDER BY o.id DESC LIMIT 80").bind(uid).all<Row>()]);
-       return response({courier:courierPublic(c),application:appPublic(app),available:available.results.filter(o=>c.online&&app?.status==="approved"&&progress(o)<235&&(JSON.parse(o.payload).city||"moscow")===app.city).map(o=>{const x=out(o);return {key:x.key,id:x.id,restaurant:x.restaurant,restaurantAddress:x.restaurantAddress,address:x.address,city:x.city,zone:x.zone,restaurantPoint:x.restaurantPoint,distance:x.route?x.route.slice(1).reduce((sum:number,p:number[],i:number)=>sum+meters(x.route[i],p),0):null,created:x.created,status:x.status}}),mine:mine.results.map(out)});
+       const mine=await database.prepare(select+" WHERE o.courier=? ORDER BY o.id DESC LIMIT 80").bind(uid).all<Row>();
+       const offer=c.online&&app?.status==="approved"?await reserveOffer(uid,app.city):null;
+       let available:any[]=[];
+       if(offer){
+         const row=await database.prepare(select+" WHERE o.id=? AND o.courier IS NULL AND o.cancelled=0 AND o.complete=0").bind(offer.order_id).first<Row>();
+         if(row){const x=out(row);available=[{key:x.key,id:x.id,restaurant:x.restaurant,restaurantAddress:x.restaurantAddress,address:x.address,city:x.city,zone:x.zone,restaurantPoint:x.restaurantPoint,destination:x.destination,route:x.route,distance:x.route?x.route.slice(1).reduce((sum:number,p:number[],i:number)=>sum+meters(x.route[i],p),0):null,created:x.created,status:x.status,offerId:offer.id,expiresAt:offer.expires_at}];}
+       }
+       return response({courier:courierPublic((await self())!),application:appPublic(app),available,mine:mine.results.map(out)});
      }
      requireValue(c?.status==="approved","Дождитесь одобрения администратора",403);
      if(action==="online"&&req.method==="POST"){
        requireValue(typeof body.online==="boolean","Неверное состояние смены");if(body.online)requireValue(app?.status==="approved","Дождитесь одобрения заявки",403);
        if(!body.online){const active=await database.prepare("SELECT id FROM velo_orders WHERE courier=? AND cancelled=0 AND complete=0 AND offset<235 LIMIT 1").bind(uid).first();requireValue(!active,"Сначала завершите текущую доставку",409)}
-       await database.prepare("UPDATE velo_couriers SET online=? WHERE user_id=?").bind(body.online?1:0,uid).run();return response({courier:courierPublic((await self())!)})}
+       await database.prepare("UPDATE velo_couriers SET online=? WHERE user_id=?").bind(body.online?1:0,uid).run();if(!body.online)await releaseOffer(uid);return response({courier:courierPublic((await self())!)})}
      if(action==="accept"&&req.method==="POST"){
-       requireValue(c!.online,"Сначала выйдите на смену");requireValue(app?.status==="approved","Дождитесь одобрения заявки",403);requireValue(safeKey(body.key),"Неверный заказ");const o=await getOrder(database,body.key);requireValue(o&&o.mode==="manual"&&!o.cancelled&&!o.complete&&!o.courier&&!JSON.parse(o.payload).pick&&progress(o)<235,"Заказ уже недоступен",409);
-       requireValue((JSON.parse(o!.payload).city||"moscow")===app?.city,"Заказ в другом городе",409);const busy=await database.prepare("SELECT id FROM velo_orders WHERE courier=? AND cancelled=0 AND complete=0 AND offset<235 LIMIT 1").bind(uid).first();requireValue(!busy,"Сначала завершите текущую доставку",409);
-       const result=await database.prepare("UPDATE velo_orders SET courier=?,mode='manual',offset=20,speed=0,stage_limit=20,updated=?,delivery_meta=jsonb_build_object('assignedAt',?::bigint) WHERE id=? AND courier IS NULL AND cancelled=0 AND complete=0 AND NOT EXISTS (SELECT 1 FROM velo_orders WHERE courier=? AND cancelled=0 AND complete=0 AND offset<235)").bind(uid,now(),now(),o!.id,uid).run();requireValue(result.meta.changes===1,"Заказ уже принят",409);await event(database,o!.id,"Курьер принял заказ");return response({order:out((await getOrder(database,body.key))!)})
+       requireValue(c!.online,"Сначала выйдите на смену");requireValue(app?.status==="approved","Дождитесь одобрения заявки",403);requireValue(safeKey(body.key),"Неверный заказ");
+       requireValue(body.offerId===undefined||typeof body.offerId==="string"&&/^[a-f0-9-]{36}$/i.test(body.offerId),"Неверное предложение");
+       const oid=await claimOffer(uid,body.key,body.offerId,app!.city);
+       requireValue(oid,"Предложение истекло или заказ уже недоступен. Обновите список",409);
+       await event(database,oid!,"Курьер принял заказ");return response({order:out((await getOrder(database,body.key))!)});
+     }
+     if(action==="decline"&&req.method==="POST"){
+       requireValue(app?.status==="approved"&&safeKey(body.key),"Заказ недоступен",403);
+       requireValue(validReason(body.reason),"Укажите причину отказа");
+       requireValue(typeof body.offerId==="string"&&/^[a-f0-9-]{36}$/i.test(body.offerId),"Неверное предложение");
+       requireValue(await declineOffer(uid,body.key,body.offerId,body.reason),"Предложение уже изменилось или истекло",409);
+       return response({courier:courierPublic((await self())!)});
      }
      if((action==="location"||action==="route")&&req.method==="POST"){
        requireValue(c!.online&&safeKey(body.key),"Активная смена необходима",403);const o=await getOrder(database,body.key);
@@ -210,7 +227,7 @@ export async function veloApi(req:Request,db:D1Database|undefined,user:string|nu
        const labels:Record<number,string>={53:"Курьер начал движение",61:"Курьер у ресторана",86:"Курьер вошёл в ресторан",112:"Курьер забрал заказ",208:"Курьер у дома",223:"Курьер вошёл в дом",235:"Заказ передан"};
        const result=await database.prepare("UPDATE velo_orders SET mode='manual',offset=?,speed=0,stage_limit=?,updated=?,delivery_meta=delivery_meta || ?::jsonb WHERE id=? AND offset=? AND courier=? AND cancelled=0 AND complete=0").bind(t,t,at,JSON.stringify(patch),order.id,order.offset,uid).run();
        requireValue(result.meta.changes===1,"Статус изменился, обновите страницу",409);
-       if(t===235)await database.prepare("DELETE FROM velo_live_tracking WHERE order_id=?").bind(order.id).run();else if(t===112)await database.prepare("UPDATE velo_live_tracking SET route=NULL,route_updated=NULL,route_duration=NULL WHERE order_id=?").bind(order.id).run();
+       if(t===235){await database.prepare("DELETE FROM velo_live_tracking WHERE order_id=?").bind(order.id).run();await pg.unsafe("UPDATE velo.velo_couriers SET dispatch_score=least(100,dispatch_score+1) WHERE user_id=$1",[uid]);}else if(t===112)await database.prepare("UPDATE velo_live_tracking SET route=NULL,route_updated=NULL,route_duration=NULL WHERE order_id=?").bind(order.id).run();
        await event(database,order.id,labels[t!]);return response({order:out((await getOrder(database,body.key))!)});
      }throw new ApiError("Неизвестная операция",404);
    }

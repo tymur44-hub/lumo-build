@@ -14,7 +14,7 @@ export function allowedPortalRoute(role:string,path:string,method:string):boolea
     return method==='POST'&&['finish','review','cancel'].includes(action);
   }
   if(role==='courier'){
-    if(area==='courier'&&!action){if(key==='dashboard')return method==='GET';return method==='POST'&&['register-demo','online','accept','advance','location','route'].includes(key);}
+    if(area==='courier'&&!action){if(key==='dashboard')return method==='GET';return method==='POST'&&['register-demo','online','accept','decline','advance','location','route'].includes(key);}
     return area==='orders'&&!!key&&!extra.length&&(!action&&method==='GET'||action==='messages'&&(method==='GET'||method==='POST'));
   }
   if(role==='admin'){

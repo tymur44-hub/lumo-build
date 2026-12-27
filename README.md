@@ -43,3 +43,9 @@ Payment at receipt only (no payment processor), discounts/bonuses not applied by
 - Free-delivery progress is shown directly in restaurant menus with the sticky cart.
 - Tap the order status header to expand/collapse the estimated schedule; drag remains finger-tracked.
 - The admin integration module backend/admin-restaurant-staff.ts is ready to mount inside the authenticated web admin cabinet with its existing authenticated request helper. It is not a standalone public admin page.
+
+### 5.9
+- Client map is bounded above the home-indicator area. The tracking surface extends to the bottom with square lower corners; compact, middle and expanded states keep a stable header, and the map camera refits when the sheet settles.
+- Server reserves one outstanding offer per courier and order for 90 seconds using row locks and partial unique indexes. A courier must explicitly accept. The native custom modal cannot be dismissed by tapping outside; the offer is revalidated on the backend, including expiry, approval, city and active delivery.
+- A normal explicit refusal deducts 5 of 100 points and pauses matching for three minutes. Safety/technical refusals end the shift without points loss. Expiry/network loss does not deduct points; a successful handover restores one point. No forced assignment or pay deduction.
+- Apply backend/dispatch-migration.sql to Supabase before deploying dispatch.ts, dispatch-rules.ts and the updated velo-api/portal-policy modules. The existing gateway verifier remains private.
