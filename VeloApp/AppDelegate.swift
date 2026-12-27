@@ -7,7 +7,7 @@ import UIKit
     @Environment(\.scenePhase) private var scene
     var body:some Scene {
         WindowGroup {
-            Group { if appRole=="courier"{CourierRoot()}else{CustomerRoot()} }
+            Group { if appRole=="courier"{CourierRoot()}else if appRole=="restaurant"{RestaurantRoot()}else{CustomerRoot()} }
             .environmentObject(store)
             .environmentObject(courierGPS)
             .onAppear{if appRole=="courier"{courierGPS.synchronize(store)}}
@@ -118,8 +118,8 @@ struct LoginCard:View {
     var valid:Bool{email.contains("@") && password.count>=8 && password.utf8.count<=72 && (!registering || password==confirmation) && !store.signingIn}
     var body:some View {
         VeloCard{VStack(alignment:.leading,spacing:15){
-            if customer{VStack(spacing:6){ZStack(alignment:.center){ImageTile(asset:"hero.webp").frame(height:166).clipShape(RoundedRectangle(cornerRadius:23));LinearGradient(colors:[.clear,.black.opacity(0.28)],startPoint:.top,endPoint:.bottom).clipShape(RoundedRectangle(cornerRadius:23));Text("Velo").font(.system(size:43,weight:.black,design:.rounded)).foregroundStyle(.white).shadow(color:.black.opacity(0.35),radius:8)};Text(registering ? "Создать аккаунт":"Войти в Velo").font(.system(size:31,weight:.heavy)).frame(maxWidth:.infinity,alignment:.leading).padding(.top,9)}}else{Label(registering ? "Создайте аккаунт":"Вход курьера",systemImage:"person.crop.circle.badge.checkmark").font(.title2.bold())}
-            Text(customer ? "Ваши адреса, корзина и заказы будут доступны в приложении и на сайте.":"Войдите в кабинет курьера и отправьте анкету на одобрение.").foregroundStyle(.secondary).font(.subheadline)
+            if customer{VStack(spacing:6){ZStack(alignment:.center){ImageTile(asset:"hero.webp").frame(height:166).clipShape(RoundedRectangle(cornerRadius:23));LinearGradient(colors:[.clear,.black.opacity(0.28)],startPoint:.top,endPoint:.bottom).clipShape(RoundedRectangle(cornerRadius:23));Text("Velo").font(.system(size:43,weight:.black,design:.rounded)).foregroundStyle(.white).shadow(color:.black.opacity(0.35),radius:8)};Text(registering ? "Создать аккаунт":"Войти в Velo").font(.system(size:31,weight:.heavy)).frame(maxWidth:.infinity,alignment:.leading).padding(.top,9)}}else{Label(appRole=="restaurant" ? "Вход ресторана":registering ? "Создайте аккаунт":"Вход курьера",systemImage:"person.crop.circle.badge.checkmark").font(.title2.bold())}
+            Text(customer ? "Ваши адреса, корзина и заказы будут доступны в приложении и на сайте.":appRole=="restaurant" ? "Доступ выдаёт администратор Velo.":"Войдите в кабинет курьера и отправьте анкету на одобрение.").foregroundStyle(.secondary).font(.subheadline)
             VeloField(title:"Электронная почта",text:$email,placeholder:"name@example.com",keyboard:.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().textContentType(.emailAddress)
             VStack(alignment:.leading,spacing:7){
                 Text("Пароль").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -129,10 +129,44 @@ struct LoginCard:View {
             }
             if registering{VStack(alignment:.leading,spacing:7){Text("Повторите пароль").font(.caption.weight(.semibold)).foregroundStyle(.secondary);SecureField("Повторите пароль",text:$confirmation).textContentType(.newPassword).padding(13).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14));if !confirmation.isEmpty && password != confirmation{Text("Пароли не совпадают").font(.caption).foregroundStyle(.red)}};Text("Письмо подтверждения пока не отправляется. Используйте отдельный пароль для Velo.").font(.caption).foregroundStyle(.secondary)}
             VeloButton(title:store.signingIn ? "Подключаемся…":(registering ? "Зарегистрироваться":"Войти"),icon:"arrow.right",disabled:!valid){Task{await store.login(email:email,password:password,register:registering);if store.signedIn{password="";confirmation=""}}}
-            Button{withAnimation(.easeInOut(duration:0.22)){registering.toggle()}}label:{Text(registering ? "Уже есть аккаунт? Войти":"Создать аккаунт").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4)}.buttonStyle(.plain).foregroundStyle(accent).disabled(store.signingIn)
+            if appRole != "restaurant"{Button{withAnimation(.easeInOut(duration:0.22)){registering.toggle()}}label:{Text(registering ? "Уже есть аккаунт? Войти":"Создать аккаунт").font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,4)}.buttonStyle(.plain).foregroundStyle(accent).disabled(store.signingIn)}
         }}
     }
 }
 struct Metric:View {let icon:String;let value:String;let title:String
     var body:some View{VeloCard{VStack(alignment:.leading,spacing:8){Image(systemName:icon).foregroundStyle(accent);Text(value).font(.title2.bold());Text(title).font(.caption).foregroundStyle(.secondary)}}}
+}
+
+struct RestaurantRoot:View {
+    @EnvironmentObject var store:VeloStore
+    var body:some View{NavigationStack{
+        ScrollView{VStack(alignment:.leading,spacing:15){
+            HStack{VeloScreenHeader(title:"Velo Ресторан");if store.signedIn{Button{Task{await store.logout()}}label:{Image(systemName:"rectangle.portrait.and.arrow.right").font(.title2).foregroundStyle(accent).padding(10)}}}
+            if !store.signedIn{LoginCard(customer:false)}
+            else{
+                HStack{Metric(icon:"bag",value:"\(store.kitchen.count)",title:"Заказы");Metric(icon:"flame",value:"\(store.kitchen.filter{$0.timeline?.startedAt != nil && $0.timeline?.readyAt == nil}.count)",title:"Готовятся")}
+                if let error=store.connectionError{ConnectionNotice(text:error)}
+                if store.kitchen.isEmpty{EmptyVelo(symbol:"takeoutbag.and.cup.and.straw",title:"Нет заказов",detail:"Новые заказы будут появляться здесь.")}
+                ForEach(store.kitchen){order in kitchenCard(order)}
+            }
+        }.padding(16)}.background(appBackground).toolbar(.hidden,for:.navigationBar).refreshable{await store.refresh()}
+    }}
+    func kitchenCard(_ o:KitchenOrder)->some View{
+        VeloCard{VStack(alignment:.leading,spacing:12){
+            HStack{VStack(alignment:.leading,spacing:4){Text("Заказ №\(o.id)").font(.title2.bold());Text(o.restaurant).font(.subheadline).foregroundStyle(.secondary)};Spacer();Text(o.status).font(.caption.bold()).foregroundStyle(accent)}
+            ForEach(o.bag){b in HStack{Text("\(b.n) × "+(store.catalog.dish(b.d)?.name ?? b.name)).font(.subheadline);Spacer()}}
+            if let arrival=o.timeline?.restaurantArrival{Label("Курьер около "+Date(timeIntervalSince1970:arrival/1000).formatted(date:.omitted,time:.shortened),systemImage:"bicycle").font(.caption).foregroundStyle(.secondary)}
+            if let ready=o.timeline?.plannedReady,o.timeline?.readyAt==nil{Label("Готовность около "+Date(timeIntervalSince1970:ready/1000).formatted(date:.omitted,time:.shortened),systemImage:"clock").font(.caption).foregroundStyle(.secondary)}
+            if o.timeline?.readyAt != nil{Label("Готов к выдаче",systemImage:"checkmark.circle.fill").font(.headline).foregroundStyle(accent)}
+            else if !o.assigned{Label("Ожидаем курьера · пока не готовим",systemImage:"hourglass").font(.subheadline).foregroundStyle(.secondary)}
+            else{
+                VeloButton(title:o.timeline?.startedAt==nil ? "Начать приготовление":"Заказ готов",icon:o.timeline?.startedAt==nil ? "flame":"checkmark.circle",disabled:store.busy){update(o,o.timeline?.startedAt==nil ? "start":"ready")}
+                VeloButton(title:"Нужно ещё 5 минут",icon:"clock",secondary:true,disabled:store.busy){update(o,"delay")}
+            }
+        }}
+    }
+    func update(_ o:KitchenOrder,_ action:String){Task{await store.action{
+        let r:KitchenUpdate=try await store.api.request("restaurant/update",body:["key":o.key,"action":action,"minutes":5])
+        if let i=store.kitchen.firstIndex(where:{$0.key==r.order.key}){store.kitchen[i]=r.order}
+    }}}
 }

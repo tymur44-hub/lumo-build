@@ -59,13 +59,19 @@ struct Address:Codable,Identifiable,Equatable {var id=UUID();var city:String="mo
     var details:String{"Кв. \(flat) · Подъезд \(entrance) · Этаж \(floor)"}
 }
 struct BagItem:Codable,Identifiable,Equatable {var d:Int;var r:Int;var n:Int;var price:Int;var opt:String="";var id:String{"\(r)-\(d)-\(opt)-\(price)"};var name:String{Catalog.shared.dish(d)?.name ?? "Блюдо"}}
+struct DeliveryTimeline:Codable,Equatable {
+    let assignedAt:Double?;let startedAt:Double?;let plannedStart:Double?;let plannedReady:Double?;let readyAt:Double?
+    let restaurantArrival:Double?;let arrivedRestaurantAt:Double?;let pickup:Double?;let pickedAt:Double?
+    let delivery:Double?;let deliveredAt:Double?;let arrivalAt:Double?;let enteredAt:Double?
+    let delayed:Bool?;let problem:String?
+}
 struct GPSInfo:Codable,Equatable {let point:Point;let accuracy:Int;let heading:Int?;let recorded:Double;let route:[Point]?}
 struct Review:Codable,Equatable {let stars:Int;let review:String;let tags:[String]}
 struct Order:Codable,Identifiable,Equatable {
     let key:String;let id:Int;let r:Int;let bag:[BagItem];let restaurant:String;let restaurantAddress:String;let restaurantPoint:Point
     let city:String;let address:String;let destination:Point?;let route:[Point]?;let flat:[String];let status:String;let pick:Bool;let total:Int;let fee:Int?;let pay:String;let how:String;let comment:String;let created:Double
-    let elapsed:Double;let stage:Int;let cancelled:Bool;let completed:Bool;let assigned:Bool;let courier:String?;let vehicle:String?;let gps:GPSInfo?;let courierPhone:String?;let customerPhone:String?;let review:Review?
-    enum CodingKeys:String,CodingKey {case key,id,r,bag,restaurant,restaurantAddress,restaurantPoint,city,address,destination,route,flat,status,pick,total,pay,how,comment,created,elapsed,stage,cancelled,completed,assigned,courier,vehicle,gps,courierPhone,customerPhone,review;case fee="f"}
+    let elapsed:Double;let stage:Int;let cancelled:Bool;let completed:Bool;let assigned:Bool;let courier:String?;let vehicle:String?;let gps:GPSInfo?;let courierPhone:String?;let customerPhone:String?;let review:Review?;let timeline:DeliveryTimeline?
+    enum CodingKeys:String,CodingKey {case key,id,r,bag,restaurant,restaurantAddress,restaurantPoint,city,address,destination,route,flat,status,pick,total,pay,how,comment,created,elapsed,stage,cancelled,completed,assigned,courier,vehicle,gps,courierPhone,customerPhone,review,timeline;case fee="f"}
     var active:Bool{!cancelled && !completed}
     var canFinish:Bool{!cancelled && !completed && elapsed >= (pick ? 14 : 235)}
     var nextDestination:Point{elapsed>=112 ? (destination ?? restaurantPoint):restaurantPoint}
@@ -76,10 +82,15 @@ struct Application:Codable,Equatable {let status:String;let city:String;let docu
 struct SessionInfo:Codable {let connected:Bool;let admin:Bool;let courier:Courier?;let application:Application?}
 struct Dashboard:Codable,Equatable {let courier:Courier?;let application:Application?;let available:[AvailableOrder];let mine:[Order]}
 struct Event:Codable {let detail:String;let created:Double}
+struct KitchenOrder:Codable,Identifiable,Equatable {
+    let key:String;let id:Int;let restaurant:String;let bag:[BagItem];let city:String;let assigned:Bool;let pick:Bool;let elapsed:Double;let timeline:DeliveryTimeline?;let status:String;let created:Double
+}
+struct KitchenResponse:Codable {let orders:[KitchenOrder]}
+struct KitchenUpdate:Codable {let order:KitchenOrder}
 struct OrdersResponse:Codable {let orders:[Order]}
 struct OrderResponse:Codable {let order:Order;let events:[Event]?}
 struct Message:Codable,Identifiable,Equatable {let id:Int;let text:String;let created:Double;let mine:Bool;let from:String}
-struct MessagesResponse:Codable {let messages:[Message]}
+struct MessagesResponse:Codable {let messages:[Message];let unread:Int?}
 struct ZonesResponse:Codable {let zones:[String:Bool]}
 struct CatalogResponse:Codable {let catalog:Catalog;let revision:Int}
 struct Person:Codable,Equatable {var name="";var email="";var phone="";var note=""}
@@ -112,7 +123,7 @@ enum SecureToken {
     static let service="app.velo.native.session.password"
     static var query:[String:Any]{[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:service,kSecAttrAccount as String:appRole]}
     static func read()->String?{var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne;var item:CFTypeRef?;guard SecItemCopyMatching(q as CFDictionary,&item)==errSecSuccess,let d=item as? Data else{return nil};return String(data:d,encoding:.utf8)}
-    static func save(_ token:String)->Bool{clear();var q=query;q[kSecValueData as String]=Data(token.utf8);q[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly;return SecItemAdd(q as CFDictionary,nil)==errSecSuccess}
+    static func save(_ token:String)->Bool{clear();var q=query;q[kSecValueData as String]=Data(token.utf8);q[kSecAttrAccessible as String]=appRole=="courier" ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly:kSecAttrAccessibleWhenUnlockedThisDeviceOnly;return SecItemAdd(q as CFDictionary,nil)==errSecSuccess}
     static func clear(){SecItemDelete(query as CFDictionary)}
 }
 @MainActor final class API:ObservableObject {
@@ -315,7 +326,11 @@ private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:U
     @Published var favorites:Set<Int> = []{didSet{persist(Array(favorites),"favorites");profileChanged("favorites")}}
     @Published var favoriteDishes:Set<Int> = []{didSet{persist(Array(favoriteDishes),"favorite-dishes");profileChanged("favoriteDishes")}}
     @Published var orders:[Order]=[]
+    @Published var unread:[String:Int]=[:]
+    func unreadCount(_ key:String,_ channel:String)->Int{unread[key+"|"+channel] ?? 0}
+    func updateUnread(_ key:String,_ channel:String,_ count:Int){let k=key+"|"+channel;if unread[k] != count{unread[k]=count}}
     @Published var dashboard:Dashboard?
+    @Published var kitchen:[KitchenOrder]=[]
     @Published var enabledZones:[String:Bool]=[:]
     @Published var error:String?
     @Published var connectionError:String?
@@ -414,7 +429,7 @@ private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:U
         }
     }
     private func syncProfile()async {
-        guard signedIn,!profileSyncing,!loggingOut,let token=api.token else{return}
+        guard appRole != "restaurant",signedIn,!profileSyncing,!loggingOut,let token=api.token else{return}
         profileSyncing=true;defer{profileSyncing=false}
         do{
             if !profileReady || (dirtyProfile.isEmpty && Date().timeIntervalSince(lastProfileRead)>10){
@@ -498,7 +513,7 @@ private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:U
         loggingOut=true;defer{loggingOut=false};profileDebounce?.cancel();await api.logout();clearAccountState()
     }
     private func clearAccountState(){
-        profileDebounce?.cancel();signedIn=false;orders=[];dashboard=nil;enabledZones=[:];profileReady=false;dirtyProfile=[];profileError=nil;connectionError=nil;failures=0
+        profileDebounce?.cancel();signedIn=false;orders=[];unread=[:];dashboard=nil;kitchen=[];enabledZones=[:];profileReady=false;dirtyProfile=[];profileError=nil;connectionError=nil;failures=0
         suppressProfileChanges=true;addresses=[];selectedAddressID=nil;bag=[];favorites=[];favoriteDishes=[];person=Person();suppressProfileChanges=false
     }
     func refresh()async {
@@ -506,6 +521,12 @@ private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:U
         let token=api.token
         do{
             try await api.loadAccount()
+            if appRole=="restaurant"{
+                let response:KitchenResponse=try await api.request("restaurant/dashboard")
+                guard api.token==token,!Task.isCancelled else{return}
+                if kitchen != response.orders{kitchen=response.orders}
+                connectionError=nil;failures=0;return
+            }
             async let zonesRequest:ZonesResponse=api.request("zones")
             if appRole=="courier"{
                 let value:Dashboard=try await api.request("courier/dashboard")
@@ -520,6 +541,15 @@ private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:U
             guard api.token==token,!Task.isCancelled else{return}
             if enabledZones != zones.zones{enabledZones=zones.zones}
             connectionError=nil;failures=0
+            let current=appRole=="courier" ? activeCourierOrder:activeOrder
+            if let order=current{
+                let channels=appRole=="courier" ? ["courier"]:(order.assigned ? ["courier","support"]:["support"])
+                for channel in channels{
+                    if let response:MessagesResponse=try? await api.request("orders/"+order.key+"/messages?channel="+channel),api.token==token{
+                        updateUnread(order.key,channel,response.unread ?? 0)
+                    }
+                }
+            }
             await syncProfile()
         }catch{
             if Task.isCancelled{return}

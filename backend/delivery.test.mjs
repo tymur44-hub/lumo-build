@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {near,nextStep,roadLength,plan} from './delivery.ts';
+import {allowedPortalRoute} from './portal-policy.ts';
+const now=1700000000000, a=[55.75,37.61],b=[55.7504,37.61],far=[55.752,37.61];
+assert(near(a,b,15,now-3000,now));
+assert(!near(a,far,10,now-3000,now));
+assert(!near(a,b,46,now-3000,now));
+assert(!near(a,b,10,now-31000,now));
+assert.equal(nextStep(53),61);assert.equal(nextStep(61),86);assert.equal(nextStep(208),223);assert.equal(nextStep(235),undefined);
+assert(roadLength([a,b])>40);
+assert.equal(plan({},0,now,{bag:[{n:2}]},'bike',null,now).plannedStart,null);
+assert.equal(plan({assignedAt:now},20,now,{bag:[{n:2}]},'bike',null,now).plannedStart,now);
+assert.equal(plan({assignedAt:now,plannedReady:now-600000},61,now,{bag:[{n:2}]},'bike',null,now).delayed,true);
+assert(allowedPortalRoute('restaurant','/api/velo/restaurant/dashboard','GET'));
+assert(!allowedPortalRoute('customer','/api/velo/restaurant/update','POST'));
+assert(!allowedPortalRoute('restaurant','/api/velo/admin/dashboard','GET'));
+console.log('Delivery state, location, delay and role tests passed');

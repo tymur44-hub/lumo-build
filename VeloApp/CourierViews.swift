@@ -178,7 +178,7 @@ struct CourierActive:View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     let initial:Order
     let onBack:()->Void
-    @State private var follow=true
+    @State private var follow=false
     @State private var threeD=true
     @State private var focus="initial"
     @State private var chat=false
@@ -190,10 +190,11 @@ struct CourierActive:View {
         var list=[MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife",orange:false,moving:o.elapsed>=53 && o.elapsed<112)]
         if let dest=o.destination{list.append(MapPin(id:"destination",title:"Адрес клиента",point:dest,symbol:"house.fill",moving:o.elapsed>=208))}
         if let p=gps.location{list.append(MapPin(id:"me",title:"Вы",point:p,symbol:"bicycle",heading:gps.heading,vehicle:store.dashboard?.courier?.vehicle ?? "bike",moving:gps.speed>0.6))}
-        return list
+        return list+gps.roadPins
     }
-    var stageButton:String{switch o.elapsed{case ..<53:return "Выехал в ресторан";case ..<86:return "Я в ресторане";case ..<112:return "Забрал заказ";case ..<208:return "Я на месте";default:return "Завершить доставку"}}
-    var stageTitle:String{switch o.elapsed{case ..<86:return "В ресторан";case ..<112:return "Заберите заказ";case ..<208:return "К клиенту";default:return "У клиента"}}
+    var stageButton:String{switch o.elapsed{case ..<53:return "Начать движение";case ..<61:return "Я у ресторана";case ..<86:return "Войти в ресторан";case ..<112:return "Забрал заказ";case ..<208:return "Я у дома";case ..<223:return "Войти в дом";default:return "Передал заказ"}}
+    var stageTitle:String{switch o.elapsed{case ..<53:return "Маршрут до ресторана";case ..<61:return "В ресторан";case ..<86:return "У ресторана";case ..<112:return "Заберите заказ";case ..<208:return "К клиенту";case ..<223:return "У дома";default:return "Передайте заказ"}}
+    var arrivalRequired:Bool{(o.elapsed>=53 && o.elapsed<61)||(o.elapsed>=112 && o.elapsed<208)}
     var addressDetails:String{
         guard o.flat.count>=3 else{return o.flat.joined(separator:" · ")}
         return "Подъезд \(o.flat[1]) · этаж \(o.flat[2]) · кв. \(o.flat[0])"
@@ -218,6 +219,7 @@ struct CourierActive:View {
                         MapCircleButton(icon:gps.sound ? "speaker.wave.2.fill":"speaker.slash",label:"Голосовые подсказки"){gps.sound.toggle()}
                     }
                     GPSBadge(active:gps.gpsReady,title:gps.status)
+                    if let notice=gps.roadNotice,follow{GPSBadge(active:true,title:notice)}
                     instruction
                     Spacer()
                     HStack{Spacer();VStack(spacing:8){MapModeSwitch(threeD:$threeD);MapCircleButton(icon:follow ? "location.fill":"location",label:"Центрировать карту"){follow.toggle();focus=UUID().uuidString}}}.padding(.bottom,h+9)
@@ -227,15 +229,15 @@ struct CourierActive:View {
         }
         .toolbar(.hidden,for:.navigationBar)
         .sheet(isPresented:$chat){ChatView(key:o.key,channel:"courier").environmentObject(store)}
-        .onAppear{gps.synchronize(store)}
+        .onAppear{follow=(o.elapsed>=53 && o.elapsed<61)||(o.elapsed>=112 && o.elapsed<208);gps.synchronize(store)}
         .onChange(of:gps.route?.points){_ in if !follow{focus=UUID().uuidString}}
-        .onChange(of:o.elapsed>=112){_ in focus=UUID().uuidString;gps.synchronize(store)}
+        .onChange(of:o.elapsed>=112){_ in follow=o.elapsed<208;focus=UUID().uuidString;gps.synchronize(store)}
     }
     var instruction:some View{
         HStack(spacing:11){
             Image(systemName:gps.cue?.symbol ?? "arrow.triangle.turn.up.right.diamond").font(.system(size:30,weight:.semibold)).foregroundStyle(.white).frame(width:61,height:61).background(accent,in:RoundedRectangle(cornerRadius:17))
             VStack(alignment:.leading,spacing:3){
-                Text(gps.cue?.title ?? (gps.routing ? "Строим маршрут":"Навигация")).font(.system(size:22,weight:.heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(o.elapsed<53 ? "Маршрут готовится":(gps.cue?.title ?? (gps.routing ? "Строим маршрут":"Навигация"))).font(.system(size:22,weight:.heavy)).lineLimit(1).minimumScaleFactor(0.7)
                 Text(gps.cue?.detail ?? (gps.active ? "Ожидаем координаты и маршрут":"Разрешите доступ к GPS")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength:0)
@@ -270,7 +272,7 @@ struct CourierActive:View {
                 if !gps.active{VeloButton(title:"Разрешить GPS",icon:"location",secondary:true){gps.requestBackgroundPermission()}}
                 if let error=gps.routeError{ConnectionNotice(text:error)}
                 HStack(spacing:8){
-                    DeliveryAction(title:"Написать",icon:"message"){chat=true}
+                    DeliveryAction(title:"Написать",icon:"message",unread:store.unreadCount(o.key,"courier")){chat=true}
                     DeliveryAction(title:"Позвонить",icon:"phone",disabled:o.customerPhone==nil){if let phone=o.customerPhone,let url=URL(string:"tel:"+phone){UIApplication.shared.open(url)}}
                 }
                 if expanded{
@@ -284,15 +286,16 @@ struct CourierActive:View {
                 }
             }.padding(.horizontal,18).padding(.bottom,8)}
             VStack(spacing:5){
-                VeloButton(title:store.busy ? "Обновляем…":stageButton,icon:"checkmark.circle",disabled:store.busy){advance()}
+                if arrivalRequired && !gps.canConfirmArrival(target){Text("Подойдите к адресу на 80 м. Нужен свежий точный GPS.").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)}
+                VeloButton(title:store.busy ? "Обновляем…":stageButton,icon:o.elapsed<53 ? "location.fill":"checkmark.circle",disabled:store.busy || arrivalRequired && !gps.canConfirmArrival(target) || o.elapsed>=235){advance()}
                 Button{toggleSheet()}label:{Text(expanded ? "Свернуть":"Детали заказа").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.vertical,5).frame(maxWidth:.infinity)}.buttonStyle(VeloPressStyle())
             }.padding(.horizontal,16).padding(.top,7).padding(.bottom,7)
         }
     }
     func toggleSheet(){withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.83)){expanded.toggle()}}
     func advance(){Task{await store.action{
-        let result:OrderResponse=try await store.api.request("courier/advance",body:["key":o.key])
-        store.applyCourierOrder(result.order);gps.synchronize(store);UINotificationFeedbackGenerator().notificationOccurred(.success)
+        let result:OrderResponse=try await store.api.request("courier/advance",body:["key":o.key,"expected":Int(o.elapsed)])
+        store.applyCourierOrder(result.order);withAnimation(.spring(response:0.35,dampingFraction:0.8)){follow=(result.order.elapsed>=53 && result.order.elapsed<61)||(result.order.elapsed>=112 && result.order.elapsed<208)};gps.synchronize(store);UINotificationFeedbackGenerator().notificationOccurred(.success)
     }}}
 }
 struct RegisterCourier:View {

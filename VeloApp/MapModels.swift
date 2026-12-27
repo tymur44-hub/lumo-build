@@ -244,3 +244,31 @@ final class VeloModelAnnotationView:MKAnnotationView {
     }
     override func prepareForReuse(){super.prepareForReuse();model?.motion(false);sceneView.isPlaying=false;sceneView.rendersContinuously=false;sceneView.scene=nil;model=nil;kind="";lastAngle=nil;last3D=nil;lastMotion=false}
 }
+
+import SwiftUI
+
+struct DeliveryMilestone:View {
+    let event:Int
+    var title:String{switch event{case 86:return "Курьер вошёл в ресторан";case 112:return "Заказ у курьера";case 223:return "Курьер вошёл в дом";default:return "Заказ передан"}}
+    var body:some View{VStack(spacing:3){MilestoneScene(event:event).id(event).frame(height:96);Text(title).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.7)}.padding(9).background(.regularMaterial,in:RoundedRectangle(cornerRadius:20))}
+}
+struct MilestoneScene:UIViewRepresentable{
+    let event:Int
+    func makeUIView(context:Context)->SCNView{
+        let view=SCNView();view.backgroundColor = .clear;view.isOpaque=false;view.antialiasingMode = .multisampling2X
+        let building=VeloMiniature(kind:event<200 ? "restaurant":"destination",vehicle:"walk")
+        let person=VeloMiniature(kind:"courier",vehicle:"walk")
+        let (scene,camera)=building.makeScene();scene.rootNode.addChildNode(person.root)
+        camera.camera?.orthographicScale=3.9;camera.position=SCNVector3(3.2,3.8,6.6);camera.look(at:SCNVector3(0,0.9,0.6))
+        let entering=event==86 || event==223
+        person.root.scale=SCNVector3(0.53,0.53,0.53);person.root.eulerAngles.y=entering ? Float.pi/2:-Float.pi/2
+        person.root.position=SCNVector3(0,0,entering ? 2.0:0.72)
+        person.motion(true);building.motion(true)
+        let move=SCNAction.move(to:SCNVector3(0,0,entering ? 0.53:2.0),duration:1.75);move.timingMode = .easeInEaseOut
+        person.root.runAction(.sequence([.wait(duration:0.3),move,entering ? .fadeOut(duration:0.3):.wait(duration:0.3)]))
+        view.scene=scene;view.pointOfView=camera;view.isPlaying=true;view.rendersContinuously=true
+        return view
+    }
+    func updateUIView(_ uiView:SCNView,context:Context){}
+    static func dismantleUIView(_ uiView:SCNView,coordinator:()){uiView.isPlaying=false;uiView.scene=nil}
+}

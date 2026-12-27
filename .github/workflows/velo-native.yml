@@ -18,11 +18,14 @@ permissions:
   contents: read
 jobs:
   build:
-    name: Build Velo Food and Velo Courier sequentially
+    name: Build Velo Food, Courier and Restaurant sequentially
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
       - name: Show machine and Xcode
         run: |
           uname -m
@@ -35,6 +38,7 @@ jobs:
           ! grep -ER "import WebKit|WKWebView|UIWebView" VeloApp --include="*.swift"
           xcrun swiftc -frontend -parse VeloApp/*.swift
           bash scripts/test-address.sh
+          node --experimental-strip-types backend/delivery.test.mjs
           python3 -c 'import json; d=json.load(open("VeloApp/catalog.json")); assert len(d["restaurants"])==20 and len(d["dishes"])==24 and len(d["zones"])==14'
       - name: Build Velo Food
         id: customer
@@ -57,5 +61,18 @@ jobs:
         with:
           name: velo-native-courier
           path: artifacts/Velo-Courier-Native-*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Build Velo Restaurant
+        id: restaurant
+        if: ${{ !cancelled() && steps.validate.conclusion == 'success' }}
+        run: bash scripts/build-ios.sh restaurant
+      - name: Upload Velo Restaurant IPA
+        if: ${{ !cancelled() && steps.restaurant.conclusion == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: velo-native-restaurant
+          path: artifacts/Velo-Restaurant-Native-*-unsigned.ipa
           if-no-files-found: error
           retention-days: 7

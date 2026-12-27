@@ -47,6 +47,9 @@ struct TrackingView:View {
     @State private var cancel=false
     @State private var review=false
     @State private var focus="initial"
+    @State private var planExpanded=false
+    @State private var sceneEvent:Int?
+    @State private var roadPins:[MapPin]=[]
     var o:Order{store.orders.first{$0.key==key} ?? initial}
     var gpsFresh:Bool{
         guard o.active,let gps=o.gps else{return false}
@@ -60,30 +63,36 @@ struct TrackingView:View {
         return o.route ?? []
     }
     var pins:[MapPin]{
-        var list=[MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife",orange:false,moving:o.active && o.elapsed>=53 && o.elapsed<112)]
-        if let d=o.destination{list.append(MapPin(id:"destination",title:"Ваш адрес",point:d,symbol:"house.fill",moving:o.active && o.elapsed>=208))}
+        var list=[MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife",orange:false,moving:o.active && o.elapsed>=86 && o.elapsed<112)]
+        if let d=o.destination{list.append(MapPin(id:"destination",title:"Ваш адрес",point:d,symbol:"house.fill",moving:o.active && o.elapsed>=223))}
         if o.active,let gps=o.gps{
             list.append(MapPin(id:"courier",title:"Курьер",point:gps.point,symbol:"bicycle",heading:gps.heading.map(Double.init),vehicle:o.vehicle ?? "bike"))
         }
-        return list
+        return list+roadPins
     }
     var progressStage:Int{
-        if o.completed || o.canFinish{return 3}
-        if o.elapsed>=112{return 2}
-        if o.elapsed>=5 || o.assigned{return 1}
+        if o.elapsed>=112 && !o.pick || o.completed{return 3}
+        if o.timeline?.readyAt != nil || o.pick && o.elapsed>=14{return 2}
+        if o.timeline?.startedAt != nil || o.pick && o.elapsed>=5{return 1}
+        if o.timeline==nil && o.assigned{return 1}
         return 0
     }
     var estimatedTime:String?{
-        guard gpsFresh,o.elapsed>=112,let p=o.gps?.point,let live=o.gps?.route,let projection=RouteProgress.locate(p,on:live),projection.offset<=70 else{return nil}
-        let metersPerMinute:Double=o.vehicle=="walk" ? 75:(o.vehicle=="scooter" ? 210:190)
-        return "~ \(max(1,Int(ceil(projection.remaining/metersPerMinute)))) мин"
+        guard o.active,!o.canFinish,let eta=o.timeline?.delivery else{return nil}
+        return timeLabel(eta)
+    }
+    func timeLabel(_ ms:Double)->String{
+        let f=DateFormatter();f.locale=Locale(identifier:"ru_RU");f.timeZone=TimeZone(identifier:"Europe/Moscow");f.dateFormat="HH:mm"
+        return f.string(from:Date(timeIntervalSince1970:ms/1000))
     }
     var statusTitle:String{
         if o.cancelled || o.completed || o.canFinish{return o.status}
         if o.pick{return o.status}
+        if o.elapsed>=223{return "Курьер вошёл в дом"}
         if o.elapsed>=208{return "Курьер у адреса"}
         if o.elapsed>=112{return "Курьер едет к вам"}
-        if o.assigned{return o.status}
+        if o.timeline?.readyAt != nil{return "Заказ собран"}
+        if o.timeline?.startedAt != nil{return "Готовим заказ"}
         return o.status
     }
     private func stops(_ h:CGFloat)->[CGFloat]{
@@ -130,12 +139,22 @@ struct TrackingView:View {
                     Spacer(minLength:0)
                 }.padding(.horizontal,14).padding(.top,10)
                 if room>235{VStack(spacing:8){MapModeSwitch(threeD:$threeD);MapCircleButton(icon:follow ? "location.fill":"location",label:"Показать маршрут"){if gpsFresh{follow.toggle()}else{follow=false};focus=UUID().uuidString}}.frame(maxWidth:.infinity,alignment:.trailing).padding(.trailing,14).padding(.bottom,h+12).transition(.opacity)}
+                if let event=sceneEvent,room>140,!reduceMotion{
+                    DeliveryMilestone(event:event).frame(width:190,height:128).padding(.bottom,h+18).transition(.scale.combined(with:.opacity)).allowsHitTesting(false)
+                }
                 sheet(total:geo.size.height).frame(height:h).background(surface,in:RoundedRectangle(cornerRadius:30,style:.continuous)).clipShape(RoundedRectangle(cornerRadius:30,style:.continuous)).shadow(color:.black.opacity(0.13),radius:16,x:0,y:-4)
             }.background(appBackground)
         }
         .toolbar(.hidden,for:.navigationBar)
+        .task(id:route){roadPins=[];let features=await RoadInfrastructure.pins(on:route);if !Task.isCancelled{roadPins=features}}
         .onChange(of:o.gps?.route){_ in if !follow{focus=UUID().uuidString}}
         .onChange(of:o.elapsed>=112){_ in focus=UUID().uuidString}
+        .onChange(of:o.elapsed){old in
+            guard !o.pick,!o.cancelled else{return}
+            let event=Int(old)
+            if [86,112,223,235].contains(event){withAnimation(.spring(response:0.35,dampingFraction:0.8)){sceneEvent=event}}
+        }
+        .task(id:sceneEvent){if sceneEvent != nil{try? await Task.sleep(nanoseconds:3_100_000_000);if !Task.isCancelled{withAnimation(.easeOut(duration:0.25)){sceneEvent=nil}}}}
         .sheet(isPresented:Binding(get:{chatChannel != nil},set:{if !$0{chatChannel=nil}})){if let channel=chatChannel{ChatView(key:key,channel:channel)}}
         .sheet(isPresented:$review){ReviewView(key:key,existing:o.review)}
         .confirmationDialog("Отменить заказ?",isPresented:$cancel,titleVisibility:.visible){Button("Отменить",role:.destructive){Task{await store.action{let _:OrderResponse=try await store.api.request("orders/"+key+"/cancel",body:[:])}}};Button("Оставить заказ",role:.cancel){}}
@@ -145,16 +164,23 @@ struct TrackingView:View {
             VStack(alignment:.leading,spacing:9){
                 Capsule().fill(Color.secondary.opacity(0.34)).frame(width:42,height:5).frame(maxWidth:.infinity).padding(.vertical,4)
                 HStack(alignment:.top,spacing:8){
+                    if !o.cancelled{progressRing.frame(width:61,height:61)}
                     VStack(alignment:.leading,spacing:4){Text(statusTitle).font(.system(size:24,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.70);Text(o.pick ? o.restaurantAddress:o.address).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)}
                     Spacer(minLength:1)
                     if let eta=estimatedTime{Text(eta).font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,9).background(accent,in:Capsule())}
                     else{Image(systemName:detent==2 ? "chevron.down":"chevron.up").font(.caption.bold()).foregroundStyle(.secondary).padding(.top,8)}
                 }
-                if !o.cancelled{timeline.padding(.vertical,6)}
+                
             }.padding(.horizontal,19).padding(.top,8).padding(.bottom,6).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
                 .gesture(drag(total,tap:true)).accessibilityElement(children:.combine).accessibilityAddTraits(.isButton).accessibilityLabel("\(statusTitle). Высота панели. Перетащите или измените положение.").accessibilityAdjustableAction{direction in switch direction{case .increment:setDetent(detent+1);case .decrement:setDetent(detent-1);@unknown default:break}}
             ScrollView(showsIndicators:false){
                 VStack(alignment:.leading,spacing:13){
+                    if !o.cancelled{
+                        Button{withAnimation(.spring(response:0.35,dampingFraction:0.85)){planExpanded.toggle()};if planExpanded{setDetent(2)}}label:{HStack{Image(systemName:"clock");Text("Этапы и время заказа");Spacer();Image(systemName:planExpanded ? "chevron.up":"chevron.down")}.font(.subheadline.weight(.semibold)).foregroundStyle(accent).padding(.vertical,9)}.buttonStyle(.plain)
+                        if planExpanded{timeline}
+                        if o.timeline?.delayed==true{ConnectionNotice(text:"Извините, немного опаздываем. Обновили ожидаемое время доставки.")}
+                        if let problem=o.timeline?.problem{ConnectionNotice(text:problem)}
+                    }
                     if o.active && !o.canFinish && !o.pick{Divider().opacity(0.7);courierRow}
                     Divider().opacity(0.7)
                     if detent<2{SheetMemoRow(title:"Состав заказа",icon:"bag"){setDetent(2)};SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"}}
@@ -164,27 +190,37 @@ struct TrackingView:View {
                 .simultaneousGesture(drag(total,minimum:8),including:detent==2 ? .none:.all)
         }
     }
+    var progressRing:some View{
+        ZStack{
+            ForEach(0..<4){i in
+                Circle().trim(from:Double(i)/4+0.014,to:Double(i+1)/4-0.014)
+                    .stroke(i<=progressStage ? accent:Color.secondary.opacity(0.17),style:StrokeStyle(lineWidth:5,lineCap:.round))
+                    .rotationEffect(.degrees(-90))
+            }
+            Image(systemName:o.completed || o.canFinish ? "checkmark": ["bag.badge.plus","flame.fill","takeoutbag.and.cup.and.straw.fill","bicycle"][progressStage])
+                .font(.system(size:25,weight:.semibold)).foregroundStyle(accent).id(progressStage)
+                .transition(.scale.combined(with:.opacity))
+        }.animation(reduceMotion ? nil:.spring(response:0.4,dampingFraction:0.75),value:progressStage)
+    }
     var timeline:some View{
-        let titles=["Принят","Готовим","В пути","Доставка"]
-        return VStack(spacing:5){
-            HStack(spacing:0){
-                ForEach(0..<4){i in
-                    VStack(spacing:0){
-                        HStack(spacing:0){
-                            if i>0{Capsule().fill(i<=progressStage ? accent:Color.secondary.opacity(0.18)).frame(height:3)}
-                            else{Color.clear.frame(height:3)}
-                            ZStack{
-                                Circle().fill(i<=progressStage ? accent:Color(uiColor:.tertiarySystemFill)).frame(width:23,height:23)
-                                Image(systemName:i<=progressStage ? "checkmark":"circle").font(.system(size:i<=progressStage ? 11:10,weight:.bold)).foregroundStyle(i<=progressStage ? Color.white:Color.secondary)
-                            }
-                            if i<3{Capsule().fill(i<progressStage ? accent:Color.secondary.opacity(0.18)).frame(height:3)}
-                            else{Color.clear.frame(height:3)}
-                        }
-                        Text(titles[i]).font(.caption2.weight(i==progressStage ? .bold:.medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(i==progressStage ? Color.primary:Color.secondary).padding(.top,5)
-                    }.frame(maxWidth:.infinity)
+        let t=o.timeline
+        let rows:[(String,Double?,Double?)]=[
+            ("Заказ создан",o.created,nil),("Курьер найден",t?.assignedAt,nil),
+            ("Начало приготовления",t?.startedAt,t?.plannedStart),("Курьер у ресторана",t?.arrivedRestaurantAt,t?.restaurantArrival),
+            ("Заказ готов",t?.readyAt,t?.plannedReady),("Заказ у курьера",t?.pickedAt,t?.pickup),
+            ("Доставка",t?.deliveredAt,t?.delivery)]
+        return VStack(alignment:.leading,spacing:11){
+            if !o.assigned && !o.pick{Text("Сначала найдём курьера, затем ресторан начнёт готовить, чтобы заказ приехал тёплым.").font(.caption).foregroundStyle(.secondary)}
+            ForEach(Array(rows.enumerated()),id:\.offset){_,row in
+                HStack(spacing:9){Image(systemName:row.1 != nil ? "checkmark.circle.fill":"circle").foregroundStyle(row.1 != nil ? accent:Color.secondary)
+                    Text(row.0).font(.subheadline);Spacer()
+                    if let at=row.1{Text(timeLabel(at)).font(.caption.bold()).monospacedDigit()}
+                    else if let at=row.2{Text("≈ "+timeLabel(at)).font(.caption).monospacedDigit().foregroundStyle(.secondary)}
+                    else{Text("—").foregroundStyle(.secondary)}
                 }
             }
-        }.animation(reduceMotion ? nil:.easeInOut(duration:0.35),value:progressStage)
+            Text("Время приблизительное, обновляется по маршруту и готовности заказа.").font(.caption2).foregroundStyle(.secondary)
+        }.padding(12).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:17))
     }
     var courierRow:some View{
         VStack(alignment:.leading,spacing:10){
@@ -197,7 +233,7 @@ struct TrackingView:View {
                 Spacer()
             }
             HStack(spacing:8){
-                DeliveryAction(title:"Написать",icon:"message",disabled:!o.assigned){chatChannel="courier"}
+                DeliveryAction(title:"Написать",icon:"message",disabled:!o.assigned,unread:store.unreadCount(key,"courier")){chatChannel="courier"}
                 DeliveryAction(title:"Позвонить",icon:"phone",disabled:o.courierPhone==nil){if let phone=o.courierPhone,let u=URL(string:"tel:"+phone){UIApplication.shared.open(u)}}
             }
         }
@@ -239,7 +275,7 @@ struct ChatView:View {
         }.background(appBackground).toolbar(.hidden,for:.navigationBar)
         .task{while !Task.isCancelled{await refresh();do{try await Task.sleep(nanoseconds:2_500_000_000)}catch{break}}}
     }}
-    func refresh()async{do{let r:MessagesResponse=try await store.api.request("orders/"+key+"/messages?channel="+channel);messages=r.messages;error=nil}catch{self.error=error.localizedDescription}}
+    func refresh()async{do{let r:MessagesResponse=try await store.api.request("orders/"+key+"/messages?channel="+channel);messages=r.messages;store.updateUnread(key,channel,r.unread ?? 0);if (r.unread ?? 0)>0,let last=r.messages.last?.id,!Task.isCancelled{let read:MessagesResponse=try await store.api.request("orders/"+key+"/messages",body:["channel":channel,"readThrough":last]);store.updateUnread(key,channel,read.unread ?? 0)};error=nil}catch{self.error=error.localizedDescription}}
     func send()async{guard !sending else{return};let text=value.trimmingCharacters(in:.whitespacesAndNewlines);guard !text.isEmpty else{return};sending=true;defer{sending=false};do{let r:MessagesResponse=try await store.api.request("orders/"+key+"/messages",body:["channel":channel,"text":String(text.prefix(500))]);messages=r.messages;value="";error=nil}catch{self.error=error.localizedDescription}}
 }
 struct ReviewView:View {

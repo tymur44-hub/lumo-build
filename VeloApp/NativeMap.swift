@@ -102,9 +102,9 @@ struct VeloMap:UIViewRepresentable {
             for a in c.markers.values{c.updateModel(a)}
         }
         if follow,let p=pins.first(where:{$0.id=="courier" || $0.id=="me"}),c.lastFollow.map({$0.distance(p.point)>4}) ?? true{
-            c.lastFollow=p.point
-            if followsHeading,threeD,let heading=p.heading{
-                let camera=map.camera.copy() as! MKMapCamera;camera.centerCoordinate=p.point.coordinate;camera.heading=heading;camera.pitch=48;map.setCamera(camera,animated:!reduceMotion)
+            let first=c.lastFollow==nil;c.lastFollow=p.point
+            if followsHeading{
+                let camera=map.camera.copy() as! MKMapCamera;camera.centerCoordinate=p.point.coordinate;camera.heading=p.heading ?? camera.heading;camera.pitch=threeD ? 48:0;if first{camera.centerCoordinateDistance=520};map.setCamera(camera,animated:!reduceMotion)
             }else{map.setCenter(p.point.coordinate,animated:!reduceMotion)}
         }else if !follow{c.lastFollow=nil}
     }
@@ -200,7 +200,7 @@ struct VeloMap:UIViewRepresentable {
                 v.annotation=a;v.configure(a.pin,threeD:parent.threeD,mapHeading:mapView.camera.heading,moving:a.pin.moving,reduceMotion:parent.reduceMotion);return v
             }
             let reuse="velo-pin",v=(mapView.dequeueReusableAnnotationView(withIdentifier:reuse) as? MKMarkerAnnotationView) ?? MKMarkerAnnotationView(annotation:a,reuseIdentifier:reuse)
-            v.annotation=a;v.canShowCallout=true;v.markerTintColor=a.pin.orange ? UIColor(red:1,green:0.325,blue:0.11,alpha:1):UIColor(red:0.14,green:0.17,blue:0.15,alpha:1);v.glyphImage=UIImage(systemName:a.pin.symbol);v.titleVisibility = .adaptive;v.displayPriority = .required
+            v.annotation=a;v.canShowCallout=true;v.markerTintColor=a.pin.orange ? UIColor(red:1,green:0.325,blue:0.11,alpha:1):UIColor(red:0.14,green:0.17,blue:0.15,alpha:1);v.glyphImage=UIImage(systemName:a.pin.symbol);v.titleVisibility = .adaptive;v.displayPriority = a.pin.id.hasPrefix("road-") ? .defaultLow:.required
             return v
         }
         func mapView(_ mapView:MKMapView,rendererFor overlay:MKOverlay)->MKOverlayRenderer{
@@ -236,8 +236,9 @@ struct GPSBadge:View {
 struct DeliveryAction:View {
     let title:String;let icon:String
     var disabled=false
+    var unread=0
     let action:()->Void
-    var body:some View{Button(action:action){HStack(spacing:7){Image(systemName:icon);Text(title).lineLimit(1).minimumScaleFactor(0.78)}.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,14).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:17)).foregroundStyle(Color.primary).opacity(disabled ? 0.44:1)}.buttonStyle(VeloPressStyle()).disabled(disabled)}
+    var body:some View{Button(action:action){HStack(spacing:7){Image(systemName:icon);Text(title).lineLimit(1).minimumScaleFactor(0.78)}.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,14).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:17)).foregroundStyle(Color.primary).opacity(disabled ? 0.44:1).overlay(alignment:.topTrailing){if unread>0{Text(unread>99 ? "99+":"\(unread)").font(.caption2.bold()).foregroundStyle(.white).padding(5).background(accent,in:Capsule()).offset(x:2,y:-4).transition(.scale.combined(with:.opacity))}}.animation(.spring(response:0.3,dampingFraction:0.7),value:unread)}.buttonStyle(VeloPressStyle()).disabled(disabled)}
 }
 struct SheetMemoRow:View{
     let title:String;let icon:String

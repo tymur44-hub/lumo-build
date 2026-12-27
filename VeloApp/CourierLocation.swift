@@ -29,6 +29,10 @@ struct NavigationCue:Equatable {
     @Published private(set) var speed:Double=0
     @Published private(set) var route:RouteResult?
     @Published private(set) var routeError:String?
+    @Published private(set) var roadPins:[MapPin]=[]
+    private var roadTask:Task<Void,Never>?
+    private var stoppedSince:Date?
+    var roadNotice:String?{guard let p=location,let since=stoppedSince,Date().timeIntervalSince(since)>=5,roadPins.contains(where:{$0.symbol=="trafficlight" && $0.point.distance(p)<27}) else{return nil};return "Остановка рядом со светофором"}
     @Published private(set) var routing=false
     @Published private(set) var lastSent:Date?
     @Published private(set) var authorization:CLAuthorizationStatus = .notDetermined
@@ -53,6 +57,10 @@ struct NavigationCue:Equatable {
         authorization=manager.authorizationStatus
     }
     var gpsReady:Bool{active && location != nil && lastLocation.map{abs($0.timestamp.timeIntervalSinceNow)<45}==true}
+    func canConfirmArrival(_ target:Point)->Bool{
+        guard let last=lastLocation,let p=location,active,last.horizontalAccuracy>=0,last.horizontalAccuracy<=45,abs(last.timestamp.timeIntervalSinceNow)<=30,let sent=lastSent,Date().timeIntervalSince(sent)<=30 else{return false}
+        return p.distance(target)<=80
+    }
     var canRequestAlways:Bool{authorization == .authorizedWhenInUse}
     var remainingMeters:Int?{
         guard let route=route,let p=route.progress(location),p.offset<=95 else{return nil}
@@ -79,7 +87,7 @@ struct NavigationCue:Equatable {
         let order=store.activeCourierOrder,newMode=order != nil
         let changed=order?.key != orderKey || order?.nextDestination != orderTarget
         if changed{
-            epoch=UUID();routeTask?.cancel();routeTask=nil;routing=false;route=nil;routeError=nil;spokenKey=nil
+            epoch=UUID();roadTask?.cancel();roadPins=[];stoppedSince=nil;routeTask?.cancel();routeTask=nil;routing=false;route=nil;routeError=nil;spokenKey=nil
             orderKey=order?.key;orderTarget=order?.nextDestination;lastSent=nil;lastSendAttempt = .distantPast;lastRouteAttempt = .distantPast;blockedUntil = .distantPast
         }
         let modeChanged=mode != newMode
@@ -114,7 +122,7 @@ struct NavigationCue:Equatable {
         guard mode != nil || active || location != nil || orderKey != nil else{return}
         epoch=UUID();mode=nil;orderKey=nil;orderTarget=nil
         manager.stopUpdatingLocation();if backgroundAllowed{manager.allowsBackgroundLocationUpdates=false}
-        routeTask?.cancel();routeTask=nil;routing=false;route=nil;routeError=nil;lastSent=nil;lastLocation=nil;previousLocation=nil;location=nil;heading=nil;speed=0;active=false;status="GPS выключен";speaker.stopSpeaking(at:.immediate);spokenKey=nil
+        roadTask?.cancel();roadPins=[];stoppedSince=nil;routeTask?.cancel();routeTask=nil;routing=false;route=nil;routeError=nil;lastSent=nil;lastLocation=nil;previousLocation=nil;location=nil;heading=nil;speed=0;active=false;status="GPS выключен";speaker.stopSpeaking(at:.immediate);spokenKey=nil
     }
     func locationManagerDidChangeAuthorization(_ manager:CLLocationManager){
         authorization=manager.authorizationStatus
@@ -124,7 +132,7 @@ struct NavigationCue:Equatable {
         guard mode != nil,active,let sample=locations.last,sample.horizontalAccuracy>=0,sample.horizontalAccuracy<=120,abs(sample.timestamp.timeIntervalSinceNow)<20 else{return}
         if let last=lastLocation,sample.timestamp<last.timestamp{return}
         previousLocation=lastLocation;lastLocation=sample;location=Point(sample.coordinate)
-        speed=max(0,sample.speed)
+        speed=max(0,sample.speed);if sample.speed>=0 && sample.speed<0.7{if stoppedSince==nil{stoppedSince=Date()}}else{stoppedSince=nil}
         if sample.course>=0 && sample.course<360{heading=sample.course}
         else if let last=previousLocation,last.distance(from:sample)>5{
             let a=last.coordinate,b=sample.coordinate,dy=(b.latitude-a.latitude),dx=(b.longitude-a.longitude)*cos(a.latitude*Double.pi/180)
@@ -185,14 +193,20 @@ struct NavigationCue:Equatable {
                 let result=try await Router.get(p,destination,vehicle:vehicle)
                 guard !Task.isCancelled,self.epoch==generation,self.orderKey==key,store.activeCourierOrder?.nextDestination==destination,store.api.signedIn else{return}
                 // Keep routing and GPS uploads independent: valid samples continue during routing.
-                let _:OK=try await store.api.request("courier/route",body:["key":key,"route":result.points.map{[$0.lat,$0.lon]}])
+                let _:OK=try await store.api.request("courier/route",body:["key":key,"route":result.points.map{[$0.lat,$0.lon]},"duration":result.duration])
                 guard !Task.isCancelled,self.epoch==generation else{return}
                 self.route=result;self.routeError=nil;self.spokenKey=nil;self.speakIfNeeded()
+                self.roadTask?.cancel();self.roadPins=[]
+                self.roadTask=Task{[weak self] in
+                    let features=await RoadInfrastructure.pins(on:result.points)
+                    guard let self=self,!Task.isCancelled,self.epoch==generation,self.route?.points==result.points else{return}
+                    self.roadPins=features
+                }
             }catch{if !Task.isCancelled,self.epoch==generation{self.routeError=error.localizedDescription}}
         }
     }
     private func speakIfNeeded(){
-        guard sound,mode==true,let cue=cue,cue.distance<=170 else{return}
+        guard sound,mode==true,let order=store?.activeCourierOrder,(order.elapsed>=53 && order.elapsed<61)||(order.elapsed>=112 && order.elapsed<208),let cue=cue,cue.distance<=170 else{return}
         let zone=cue.distance<=35 ? 1:0
         let key="\(cue.stepIndex)-\(zone)"
         guard spokenKey != key else{return}
@@ -201,5 +215,28 @@ struct NavigationCue:Equatable {
         let speech=AVSpeechUtterance(string:message);speech.voice=AVSpeechSynthesisVoice(language:"ru-RU");speech.rate=AVSpeechUtteranceDefaultSpeechRate*0.94
         if speaker.isSpeaking{speaker.stopSpeaking(at:.word)}
         speaker.speak(speech)
+    }
+}
+
+// Public OSM infrastructure; never infer the actual red/green signal phase.
+enum RoadInfrastructure{
+    private struct Reply:Decodable{let elements:[Element]}
+    private struct Element:Decodable{let id:Int;let lat:Double;let lon:Double;let tags:[String:String]?}
+    static func pins(on route:[Point])async->[MapPin]{
+        guard route.count>1 else{return []}
+        let stride=max(1,route.count/18)
+        let samples=route.enumerated().filter{$0.offset%stride==0}.prefix(20).map{$0.element}
+        let coordinates=samples.map{"\($0.lat),\($0.lon)"}.joined(separator:",")
+        guard let url=URL(string:"https://overpass-api.de/api/interpreter")else{return []}
+        let query="[out:json][timeout:10];(node(around:120,\(coordinates))[\"highway\"=\"traffic_signals\"];node(around:120,\(coordinates))[\"highway\"=\"crossing\"][\"crossing\"=\"traffic_signals\"];node(around:120,\(coordinates))[\"entrance\"][\"subway\"=\"yes\"];node(around:120,\(coordinates))[\"highway\"=\"steps\"][\"tunnel\"=\"yes\"];);out 100;"
+        var req=URLRequest(url:url);req.httpMethod="POST";req.timeoutInterval=13;req.setValue("application/x-www-form-urlencoded",forHTTPHeaderField:"Content-Type")
+        var form=URLComponents();form.queryItems=[URLQueryItem(name:"data",value:query)];req.httpBody=form.percentEncodedQuery?.data(using:.utf8)
+        guard let (data,response)=try? await URLSession.shared.data(for:req),let http=response as? HTTPURLResponse,http.statusCode==200,let decoded=try? JSONDecoder().decode(Reply.self,from:data),!Task.isCancelled else{return []}
+        var seen=Set<Int>()
+        return decoded.elements.compactMap{e->MapPin? in
+            let p=Point(e.lat,e.lon);guard seen.insert(e.id).inserted,let progress=RouteProgress.locate(p,on:route),progress.offset<=28 else{return nil}
+            let signal=e.tags?["highway"]=="traffic_signals" || e.tags?["crossing"]=="traffic_signals"
+            return MapPin(id:"road-\(e.id)",title:signal ? "Светофор · OSM":"Подземный переход · OSM",point:p,symbol:signal ? "trafficlight":"figure.walk",orange:false)
+        }.prefix(30).map{$0}
     }
 }
