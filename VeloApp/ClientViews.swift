@@ -363,6 +363,6 @@ struct ProfileView:View {
         Button{showAddress=true}label:{VeloCard{HStack{Label("Мои адреса",systemImage:"mappin.and.ellipse");Spacer();Text("\(store.addresses.count)").foregroundStyle(.secondary);Image(systemName:"chevron.right")}}}.buttonStyle(.plain)
         VeloCard{VStack(alignment:.leading,spacing:10){Text("Оформление").font(.headline);Picker("Тема",selection:$store.theme){Text("Системная").tag(0);Text("Светлая").tag(1);Text("Тёмная").tag(2)}.pickerStyle(.segmented)}}
         if store.signedIn{VeloCard{VStack(alignment:.leading,spacing:8){Label("История",systemImage:"receipt").font(.headline);Text("Заказов в аккаунте: \(store.orders.count)").foregroundStyle(.secondary)} };VeloButton(title:"Выйти из аккаунта",icon:"rectangle.portrait.and.arrow.right",secondary:true){confirm=true}}
-        Text("Velo 5.5 · нативное приложение").font(.caption).foregroundStyle(.secondary)
+        Text("Velo 5.6 · нативное приложение").font(.caption).foregroundStyle(.secondary)
     }.padding(17)}.confirmationDialog("Выйти из Velo?",isPresented:$confirm){Button("Выйти",role:.destructive){Task{await store.logout()}};Button("Отмена",role:.cancel){}}}
 }

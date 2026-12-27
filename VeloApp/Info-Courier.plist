@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+ <key>CFBundleDevelopmentRegion</key><string>ru</string>
+ <key>CFBundleDisplayName</key><string>$(VELO_DISPLAY_NAME)</string>
+ <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+ <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+ <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+ <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+ <key>CFBundlePackageType</key><string>APPL</string>
+ <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+ <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+ <key>LSRequiresIPhoneOS</key><true/>
+ <key>VeloRole</key><string>$(VELO_ROLE)</string>
+ <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string><key>CFBundleURLSchemes</key><array><string>$(VELO_SCHEME)</string></array></dict></array>
+ <key>NSLocationWhenInUseUsageDescription</key><string>Velo Курьер использует геопозицию во время включённой смены для навигации и передачи местоположения по активному заказу.</string>
+ <key>NSLocationAlwaysAndWhenInUseUsageDescription</key><string>Во время включённой рабочей смены GPS продолжает работать при блокировке экрана. Координаты передаются серверу только по активному заказу; вне смены отслеживание прекращается.</string>
+ <key>UIBackgroundModes</key><array><string>location</string></array>
+ <key>UILaunchScreen</key><dict/>
+ <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
+ <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+ <key>UIApplicationSupportsIndirectInputEvents</key><true/>
+</dict></plist>

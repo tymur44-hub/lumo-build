@@ -58,8 +58,8 @@ struct Review:Codable,Equatable {let stars:Int;let review:String;let tags:[Strin
 struct Order:Codable,Identifiable,Equatable {
     let key:String;let id:Int;let r:Int;let bag:[BagItem];let restaurant:String;let restaurantAddress:String;let restaurantPoint:Point
     let city:String;let address:String;let destination:Point?;let route:[Point]?;let flat:[String];let status:String;let pick:Bool;let total:Int;let fee:Int?;let pay:String;let how:String;let comment:String;let created:Double
-    let elapsed:Double;let stage:Int;let cancelled:Bool;let completed:Bool;let assigned:Bool;let courier:String?;let vehicle:String?;let gps:GPSInfo?;let courierPhone:String?;let review:Review?
-    enum CodingKeys:String,CodingKey {case key,id,r,bag,restaurant,restaurantAddress,restaurantPoint,city,address,destination,route,flat,status,pick,total,pay,how,comment,created,elapsed,stage,cancelled,completed,assigned,courier,vehicle,gps,courierPhone,review;case fee="f"}
+    let elapsed:Double;let stage:Int;let cancelled:Bool;let completed:Bool;let assigned:Bool;let courier:String?;let vehicle:String?;let gps:GPSInfo?;let courierPhone:String?;let customerPhone:String?;let review:Review?
+    enum CodingKeys:String,CodingKey {case key,id,r,bag,restaurant,restaurantAddress,restaurantPoint,city,address,destination,route,flat,status,pick,total,pay,how,comment,created,elapsed,stage,cancelled,completed,assigned,courier,vehicle,gps,courierPhone,customerPhone,review;case fee="f"}
     var active:Bool{!cancelled && !completed}
     var canFinish:Bool{!cancelled && !completed && elapsed >= (pick ? 14 : 235)}
     var nextDestination:Point{elapsed>=112 ? (destination ?? restaurantPoint):restaurantPoint}
@@ -138,7 +138,17 @@ enum SecureToken {
     func loadAccount()async throws {if email==nil{let a:AccountInfo=try await request("account");email=a.email}}
     func logout()async{if signedIn{let _:OK?=try? await request("auth/native/logout",body:[:])};SecureToken.clear();token=nil;email=nil}
 }
-struct RouteResult:Equatable {let points:[Point];let distance:Int;let duration:Int;let instructions:[String]}
+struct RouteStep:Equatable {
+    let point:Point
+    let along:Double
+    let text:String
+    let symbol:String
+}
+struct RouteResult:Equatable {
+    let points:[Point];let distance:Int;let duration:Int;let instructions:[String]
+    let steps:[RouteStep]
+    func progress(_ p:Point?)->RouteProgress?{guard let p=p else{return nil};return RouteProgress.locate(p,on:points)}
+}
 enum Router {
     private struct Result:Decodable {let code:String;let routes:[Route];let waypoints:[Waypoint]}
     private struct Waypoint:Decodable {let distance:Double}
@@ -146,12 +156,12 @@ enum Router {
     private struct Geometry:Decodable {let coordinates:[[Double]]}
     private struct Leg:Decodable {let steps:[Step]}
     private struct Step:Decodable {let name:String?;let distance:Double;let maneuver:Maneuver}
-    private struct Maneuver:Decodable {let type:String;let modifier:String?}
+    private struct Maneuver:Decodable {let type:String;let modifier:String?;let location:[Double]?}
     static func get(_ from:Point,_ to:Point,vehicle:String="walk")async throws->RouteResult{
         let mode=vehicle=="walk" ? "foot":"bike"
         let endpoint="https://routing.openstreetmap.de/routed-\(mode)/route/v1/driving/\(from.lon),\(from.lat);\(to.lon),\(to.lat)?overview=full&geometries=geojson&steps=true&alternatives=false"
         guard let u=URL(string:endpoint)else{throw VeloError(message:"Не удалось построить маршрут")}
-        var req=URLRequest(url:u);req.timeoutInterval=18;req.setValue("VeloNative/5.1",forHTTPHeaderField:"User-Agent")
+        var req=URLRequest(url:u);req.timeoutInterval=18;req.setValue("VeloNative/5.6",forHTTPHeaderField:"User-Agent")
         let (data,res)=try await URLSession.shared.data(for:req)
         guard (res as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:"Сервис маршрутов недоступен")}
         let result=try JSONDecoder().decode(Result.self,from:data)
@@ -159,11 +169,25 @@ enum Router {
         let points=route.geometry.coordinates.compactMap{$0.count==2 ? Point($0[1],$0[0]):nil}
         guard points.count>=2,points.count<=5000,points.allSatisfy({$0.valid}) else{throw VeloError(message:"Маршрут некорректен")}
         let turns=["left":"Налево","right":"Направо","slight left":"Плавно налево","slight right":"Плавно направо","sharp left":"Резко налево","sharp right":"Резко направо","straight":"Прямо","uturn":"Разворот"]
-        let steps=(route.legs ?? []).flatMap{$0.steps}.map{step in
+        let raw=(route.legs ?? []).flatMap{$0.steps}
+        func instruction(_ step:Step)->String{
             let t=step.maneuver.type=="arrive" ? "Вы на месте":step.maneuver.type=="depart" ? "Начните движение":(turns[step.maneuver.modifier ?? ""] ?? "Продолжайте путь")
-            return t+(step.name?.isEmpty==false ? " · "+(step.name ?? ""):"")+(step.distance>=1 ? " · \(Int(step.distance)) м":"")
+            return t+(step.name?.isEmpty==false ? " · "+(step.name ?? ""):"")
         }
-        return RouteResult(points:points,distance:Int(route.distance),duration:Int(route.duration),instructions:steps)
+        let instructions=raw.map{step in instruction(step)+(step.distance>=1 ? " · \(Int(step.distance)) м":"")}
+        let steps:[RouteStep]=raw.compactMap{step in
+            guard let l=step.maneuver.location,l.count==2 else{return nil}
+            let point=Point(l[1],l[0])
+            guard let progress=RouteProgress.locate(point,on:points)else{return nil}
+            let symbol:String
+            if step.maneuver.type=="arrive"{symbol="mappin.circle.fill"}
+            else if step.maneuver.modifier?.contains("right")==true{symbol="arrow.turn.up.right"}
+            else if step.maneuver.modifier?.contains("left")==true{symbol="arrow.turn.up.left"}
+            else if step.maneuver.modifier=="uturn"{symbol="arrow.uturn.down"}
+            else{symbol="arrow.up"}
+            return RouteStep(point:point,along:progress.along,text:instruction(step),symbol:symbol)
+        }.sorted{$0.along<$1.along}
+        return RouteResult(points:points,distance:Int(route.distance),duration:Int(route.duration),instructions:instructions,steps:steps)
     }
 }
 struct LocationResult:Identifiable {let id=UUID();let name:String;let caption:String;let point:Point}
@@ -381,6 +405,15 @@ enum AddressSearch {
             if !api.signedIn{clearAccountState();return}
             if api.token==token{connectionError=error.localizedDescription;failures=min(4,failures+1)}
         }
+    }
+    func applyCourierOrder(_ order:Order){
+        guard let d=dashboard else{return}
+        var mine=d.mine.filter{$0.key != order.key};mine.insert(order,at:0)
+        dashboard=Dashboard(courier:d.courier,application:d.application,available:d.available.filter{$0.key != order.key},mine:mine)
+    }
+    func applyCourierState(_ courier:Courier){
+        guard let d=dashboard else{return}
+        dashboard=Dashboard(courier:courier,application:d.application,available:courier.online ? d.available:[],mine:d.mine)
     }
     func action(_ work:()async throws->Void)async {guard !busy else{return};busy=true;defer{busy=false};do{try await work();await refresh()}catch{self.error=error.localizedDescription;if !api.signedIn{clearAccountState()}}}
     func checkout(pick:Bool,how:String,comment:String,pay:String)async throws->Order{

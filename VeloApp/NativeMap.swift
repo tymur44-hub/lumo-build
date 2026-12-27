@@ -2,14 +2,52 @@ import SwiftUI
 import MapKit
 import CoreLocation
 import SceneKit
-import simd
+import QuartzCore
 
-struct MapPin:Equatable,Identifiable { let id:String;let title:String;let point:Point;let symbol:String;var orange:Bool=true }
+struct RouteProgress {
+    let along:Double
+    let remaining:Double
+    let total:Double
+    let offset:Double
+    let segment:Int
+    let snapped:Point
+    static func locate(_ p:Point,on path:[Point])->RouteProgress?{
+        guard path.count>1,p.valid else{return nil}
+        var total=0.0,best=Double.infinity,along=0.0,index=0,snapped=path[0]
+        let k=111320*cos(p.lat*Double.pi/180)
+        for i in 0..<(path.count-1){
+            let a=path[i],b=path[i+1],dx=(b.lon-a.lon)*k,dy=(b.lat-a.lat)*111320
+            let length=hypot(dx,dy)
+            guard length>0.001 else{continue}
+            let x=(p.lon-a.lon)*k,y=(p.lat-a.lat)*111320
+            let t=max(0,min(1,(x*dx+y*dy)/(length*length)))
+            let dist=hypot(x-dx*t,y-dy*t)
+            if dist<best{best=dist;along=total+length*t;index=i;snapped=Point(a.lat+(b.lat-a.lat)*t,a.lon+(b.lon-a.lon)*t)}
+            total+=length
+        }
+        guard best.isFinite,total>0 else{return nil}
+        return RouteProgress(along:along,remaining:max(0,total-along),total:total,offset:best,segment:index,snapped:snapped)
+    }
+}
+struct MapPin:Equatable,Identifiable {
+    let id:String;let title:String;let point:Point;let symbol:String
+    var orange:Bool=true
+    var heading:Double?=nil
+    var vehicle:String="bike"
+    var moving:Bool=false
+    var isModel:Bool{["restaurant","destination","courier","me"].contains(id)}
+}
+struct ServiceArea:Equatable {
+    let id:String
+    let polygon:[Point]
+    let enabled:Bool
+}
 final class VeloAnnotation:NSObject,MKAnnotation {
-    let identity:String;let symbol:String;let orange:Bool
+    let identity:String
+    var pin:MapPin
     @objc dynamic var coordinate:CLLocationCoordinate2D
-    var title:String?
-    init(_ pin:MapPin){identity=pin.id;title=pin.title;coordinate=pin.point.coordinate;symbol=pin.symbol;orange=pin.orange}
+    @objc dynamic var title:String?
+    init(_ p:MapPin){identity=p.id;pin=p;title=p.title;coordinate=p.point.coordinate}
 }
 struct VeloMap:UIViewRepresentable {
     let center:Point
@@ -19,10 +57,14 @@ struct VeloMap:UIViewRepresentable {
     var pick:((Point)->Void)?=nil
     var follow:Bool=false
     var threeD:Bool=false
+    var progressPoint:Point?=nil
+    var areas:[ServiceArea]=[]
+    var bottomInset:CGFloat=0
+    var followsHeading=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->MKMapView {
-        let map=MKMapView();map.delegate=context.coordinator;map.showsCompass=true;map.showsScale=true;map.isPitchEnabled=true
+        let map=MKMapView();map.delegate=context.coordinator;map.showsCompass=false;map.showsScale=true;map.isPitchEnabled=true
         let config=MKStandardMapConfiguration(elevationStyle:.realistic)
         config.pointOfInterestFilter = .excludingAll
         map.preferredConfiguration=config
@@ -30,153 +72,172 @@ struct VeloMap:UIViewRepresentable {
         let tap=UITapGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tapped(_:)));tap.delegate=context.coordinator;tap.cancelsTouchesInView=false;map.addGestureRecognizer(tap)
         return map
     }
+    static func dismantleUIView(_ uiView:MKMapView,coordinator:Coordinator){coordinator.stopAnimations();uiView.delegate=nil}
     func updateUIView(_ map:MKMapView,context:Context){
-        let c=context.coordinator;c.parent=self
+        let c=context.coordinator;c.parent=self;c.map=map
         let live=Set(pins.map{$0.id})
-        for key in Array(c.markers.keys) where !live.contains(key){if let a=c.markers.removeValue(forKey:key){map.removeAnnotation(a)}}
+        for key in Array(c.markers.keys) where !live.contains(key){
+            c.tweens.removeValue(forKey:key)
+            if let a=c.markers.removeValue(forKey:key){map.removeAnnotation(a)}
+        }
         for p in pins{
             if let a=c.markers[p.id]{
-                if Point(a.coordinate).distance(p.point)>1{
-                    UIView.animate(withDuration:reduceMotion ? 0:0.85,delay:0,options:[.beginFromCurrentState,.allowUserInteraction,.curveEaseInOut],animations:{a.coordinate=p.point.coordinate},completion:nil)
-                }
-                a.title=p.title
+                let old=a.pin
+                if old.point != p.point{c.move(a,to:p.point,animated:!reduceMotion && (p.id=="courier" || p.id=="me"))}
+                a.pin=p;a.title=p.title
+                c.updateModel(a)
+            }else{
+                let a=VeloAnnotation(p);c.markers[p.id]=a;map.addAnnotation(a)
             }
-            else{let a=VeloAnnotation(p);c.markers[p.id]=a;map.addAnnotation(a)}
         }
-        let changedRoute=c.lastRoute != route
-        if changedRoute{if let overlay=c.line{map.removeOverlay(overlay)};c.lastRoute=route
-            if route.count>1{let coords=route.map{$0.coordinate};let line=MKPolyline(coordinates:coords,count:coords.count);c.line=line;map.addOverlay(line)}else{c.line=nil}}
+        c.updateOverlays()
         if c.lastFocus != focusKey{
-            c.lastFocus=focusKey
-            if let line=c.line,route.count>1{map.setVisibleMapRect(line.boundingMapRect,edgePadding:UIEdgeInsets(top:80,left:45,bottom:100,right:45),animated:!reduceMotion)}
-            else if pins.count>1{map.showAnnotations(Array(c.markers.values),animated:!reduceMotion)}
-            else{map.setRegion(MKCoordinateRegion(center:center.coordinate,latitudinalMeters:2100,longitudinalMeters:2100),animated:!reduceMotion)}
+            c.lastFocus=focusKey;c.fit()
         }
         if c.lastThreeD != threeD{
             c.lastThreeD=threeD
             let camera=map.camera.copy() as! MKMapCamera
             camera.pitch=threeD ? 48:0
             map.setCamera(camera,animated:!reduceMotion)
+            for a in c.markers.values{c.updateModel(a)}
         }
-        if follow,let p=pins.first(where:{$0.id=="courier" || $0.id=="me"}),c.lastFollow.map({$0.distance(p.point)>3}) ?? true{
-            c.lastFollow=p.point;map.setCenter(p.point.coordinate,animated:!reduceMotion)
+        if follow,let p=pins.first(where:{$0.id=="courier" || $0.id=="me"}),c.lastFollow.map({$0.distance(p.point)>4}) ?? true{
+            c.lastFollow=p.point
+            if followsHeading,threeD,let heading=p.heading{
+                let camera=map.camera.copy() as! MKMapCamera;camera.centerCoordinate=p.point.coordinate;camera.heading=heading;camera.pitch=48;map.setCamera(camera,animated:!reduceMotion)
+            }else{map.setCenter(p.point.coordinate,animated:!reduceMotion)}
         }else if !follow{c.lastFollow=nil}
     }
     final class Coordinator:NSObject,MKMapViewDelegate,UIGestureRecognizerDelegate {
-        var parent:VeloMap;var markers:[String:VeloAnnotation]=[:];var lastRoute:[Point]=[];var line:MKPolyline?;var lastFocus:String?;var lastFollow:Point?;var lastThreeD=false
+        struct Tween{let from:Point;let to:Point;let started:CFTimeInterval;let duration:Double}
+        var parent:VeloMap;weak var map:MKMapView?
+        var markers:[String:VeloAnnotation]=[:]
+        var tweens:[String:Tween]=[:]
+        private var displayLink:CADisplayLink?
+        var lastRoute:[Point]=[];var line:MKPolyline?;var completedLine:MKPolyline?
+        private var lastProgress:Point?
+        private var lastAreas:[ServiceArea]=[]
+        private var polygons:[MKPolygon]=[]
+        var lastFocus:String?;var lastFollow:Point?;var lastThreeD:Bool?
         init(_ p:VeloMap){parent=p}
+        func move(_ a:VeloAnnotation,to point:Point,animated:Bool){
+            let from=Point(a.coordinate),distance=from.distance(point)
+            guard distance>0.8 else{return}
+            if !animated || distance>200{tweens.removeValue(forKey:a.identity);a.coordinate=point.coordinate;return}
+            tweens[a.identity]=Tween(from:from,to:point,started:CACurrentMediaTime(),duration:1.55)
+            if displayLink==nil{
+                let l=CADisplayLink(target:self,selector:#selector(tick));l.preferredFramesPerSecond=30;l.add(to:.main,forMode:.common);displayLink=l
+            }
+        }
+        @objc private func tick(){
+            let now=CACurrentMediaTime()
+            for id in Array(tweens.keys){
+                guard let t=tweens[id],let a=markers[id]else{tweens.removeValue(forKey:id);continue}
+                let f=max(0,min(1,(now-t.started)/t.duration));let u=f*f*(3-2*f)
+                a.coordinate=Point(t.from.lat+(t.to.lat-t.from.lat)*u,t.from.lon+(t.to.lon-t.from.lon)*u).coordinate
+                if f>=1{tweens.removeValue(forKey:id);updateModel(a)}
+            }
+            if tweens.isEmpty{displayLink?.invalidate();displayLink=nil}
+        }
+        func stopAnimations(){displayLink?.invalidate();displayLink=nil;tweens.removeAll()}
+        func updateModel(_ a:VeloAnnotation){
+            guard let map=map,let v=map.view(for:a) as? VeloModelAnnotationView else{return}
+            v.configure(a.pin,threeD:parent.threeD,mapHeading:map.camera.heading,moving:a.pin.moving || tweens[a.identity] != nil,reduceMotion:parent.reduceMotion)
+        }
+        private func polyline(_ coords:[Point],title:String)->MKPolyline?{
+            guard coords.count>1 else{return nil}
+            let points=coords.map{$0.coordinate}
+            let p=MKPolyline(coordinates:points,count:points.count);p.title=title;return p
+        }
+        func updateOverlays(){
+            guard let map=map else{return}
+            if parent.areas != lastAreas{
+                map.removeOverlays(polygons);polygons=[];lastAreas=parent.areas
+                for a in parent.areas where a.polygon.count>=3{
+                    let coords=a.polygon.map{$0.coordinate};let poly=MKPolygon(coordinates:coords,count:coords.count)
+                    poly.title=a.enabled ? "zone-open":"zone-closed";polygons.append(poly);map.addOverlay(poly,level:.aboveRoads)
+                }
+            }
+            let routeChanged=lastRoute != parent.route
+            let progressChanged:Bool
+            if let p=parent.progressPoint,let q=lastProgress{progressChanged=p.distance(q)>7}
+            else{progressChanged=parent.progressPoint != lastProgress}
+            guard routeChanged || progressChanged else{return}
+            if let old=line{map.removeOverlay(old)}
+            if let old=completedLine{map.removeOverlay(old)}
+            lastRoute=parent.route;lastProgress=parent.progressPoint;line=nil;completedLine=nil
+            var remaining=parent.route
+            if let p=parent.progressPoint,let progress=RouteProgress.locate(p,on:parent.route),progress.offset<=70{
+                let completed=Array(parent.route.prefix(progress.segment+1))+[progress.snapped]
+                remaining=[progress.snapped]+Array(parent.route.dropFirst(progress.segment+1))
+                if let path=polyline(completed,title:"traveled"){completedLine=path;map.addOverlay(path,level:.aboveRoads)}
+            }
+            if let path=polyline(remaining,title:"route"){line=path;map.addOverlay(path,level:.aboveRoads)}
+        }
+        func fit(){
+            guard let map=map else{return}
+            var rect=MKMapRect.null
+            for p in parent.route+parent.pins.map({$0.point}){
+                let q=MKMapPoint(p.coordinate)
+                rect=rect.union(MKMapRect(x:q.x-50,y:q.y-50,width:100,height:100))
+            }
+            if !rect.isNull,(!parent.route.isEmpty || parent.pins.count>1){
+                let bottom=min(max(100,parent.bottomInset+36),max(100,map.bounds.height*0.58))
+                map.setVisibleMapRect(rect,edgePadding:UIEdgeInsets(top:112,left:54,bottom:bottom,right:54),animated:!parent.reduceMotion)
+                if parent.threeD{let cam=map.camera.copy() as! MKMapCamera;cam.pitch=48;map.setCamera(cam,animated:!parent.reduceMotion)}
+            }else{map.setRegion(MKCoordinateRegion(center:parent.center.coordinate,latitudinalMeters:2100,longitudinalMeters:2100),animated:!parent.reduceMotion)}
+        }
         @objc func tapped(_ g:UITapGestureRecognizer){guard let map=g.view as? MKMapView,let pick=parent.pick,g.state == .ended else{return};let p=map.convert(g.location(in:map),toCoordinateFrom:map);pick(Point(p))}
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool{true}
+        func mapView(_ mapView:MKMapView,regionDidChangeAnimated animated:Bool){for a in markers.values{updateModel(a)}}
         func mapView(_ mapView:MKMapView,viewFor annotation:MKAnnotation)->MKAnnotationView?{
             guard let a=annotation as? VeloAnnotation else{return nil}
+            if a.pin.isModel{
+                let reuse="velo-model",v=(mapView.dequeueReusableAnnotationView(withIdentifier:reuse) as? VeloModelAnnotationView) ?? VeloModelAnnotationView(annotation:a,reuseIdentifier:reuse)
+                v.annotation=a;v.configure(a.pin,threeD:parent.threeD,mapHeading:mapView.camera.heading,moving:a.pin.moving,reduceMotion:parent.reduceMotion);return v
+            }
             let reuse="velo-pin",v=(mapView.dequeueReusableAnnotationView(withIdentifier:reuse) as? MKMarkerAnnotationView) ?? MKMarkerAnnotationView(annotation:a,reuseIdentifier:reuse)
-            v.annotation=a;v.canShowCallout=true;v.markerTintColor=a.orange ? UIColor(red:1,green:0.325,blue:0.11,alpha:1):UIColor(red:0.14,green:0.17,blue:0.15,alpha:1);v.glyphImage=UIImage(systemName:a.symbol);v.titleVisibility = .adaptive;v.displayPriority = .required
+            v.annotation=a;v.canShowCallout=true;v.markerTintColor=a.pin.orange ? UIColor(red:1,green:0.325,blue:0.11,alpha:1):UIColor(red:0.14,green:0.17,blue:0.15,alpha:1);v.glyphImage=UIImage(systemName:a.pin.symbol);v.titleVisibility = .adaptive;v.displayPriority = .required
             return v
         }
         func mapView(_ mapView:MKMapView,rendererFor overlay:MKOverlay)->MKOverlayRenderer{
-            if let p=overlay as? MKPolyline{let r=MKPolylineRenderer(polyline:p);r.strokeColor=UIColor(red:1,green:0.325,blue:0.11,alpha:0.96);r.lineWidth=5;r.lineCap = .round;r.lineJoin = .round;return r};return MKOverlayRenderer(overlay:overlay)
+            if let p=overlay as? MKPolyline{
+                let r=MKPolylineRenderer(polyline:p)
+                r.strokeColor=UIColor(red:1,green:0.325,blue:0.11,alpha:p.title=="traveled" ? 0.30:0.98)
+                r.lineWidth=p.title=="traveled" ? 6:7;r.lineCap = .round;r.lineJoin = .round;return r
+            }
+            if let p=overlay as? MKPolygon{
+                let r=MKPolygonRenderer(polygon:p),color=p.title=="zone-open" ? UIColor(red:1,green:0.325,blue:0.11,alpha:1):UIColor.systemGray
+                r.fillColor=color.withAlphaComponent(0.08);r.strokeColor=color.withAlphaComponent(0.42);r.lineWidth=1.5;return r
+            }
+            return MKOverlayRenderer(overlay:overlay)
         }
     }
-}
-@MainActor final class CourierGPS:NSObject,ObservableObject,CLLocationManagerDelegate {
-    private let manager=CLLocationManager()
-    @Published var location:Point?
-    @Published var status="GPS выключен"
-    @Published var active=false
-    @Published var heading:Double=0
-    var onLocation:((CLLocation)->Void)?
-    override init(){super.init();manager.delegate=self;manager.desiredAccuracy=kCLLocationAccuracyBest;manager.distanceFilter=5;manager.activityType = .otherNavigation;manager.pausesLocationUpdatesAutomatically=true}
-    func start(){active=true;status="Получаем GPS…";switch manager.authorizationStatus{case .notDetermined:manager.requestWhenInUseAuthorization();case .authorizedWhenInUse,.authorizedAlways:manager.startUpdatingLocation();default:status="Разрешите GPS в настройках iPhone";active=false}}
-    func stop(){manager.stopUpdatingLocation();active=false;location=nil;status="GPS выключен"}
-    func locationManagerDidChangeAuthorization(_ manager:CLLocationManager){if active{if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse{manager.startUpdatingLocation()}else if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted{active=false;status="Нет разрешения на GPS"}}}
-    func locationManager(_ manager:CLLocationManager,didUpdateLocations locations:[CLLocation]){guard active,let p=locations.last,p.horizontalAccuracy>=0,p.horizontalAccuracy<=200,abs(p.timestamp.timeIntervalSinceNow)<20 else{return};location=Point(p.coordinate);heading=max(0,p.course);status="GPS · точность \(Int(p.horizontalAccuracy)) м";onLocation?(p)}
-    func locationManager(_ manager:CLLocationManager,didFailWithError error:Error){status="GPS недоступен: "+error.localizedDescription}
 }
 
-// Lightweight original courier model for the expanded tracking sheet.
-// Geometry is constructed locally; no downloaded model or background rendering.
-struct CourierModelPreview:UIViewRepresentable {
-    let vehicle:String
-    final class Coordinator {var vehicle=""}
-    func makeCoordinator()->Coordinator{Coordinator()}
-    func makeUIView(context:Context)->SCNView{
-        let view=SCNView()
-        view.backgroundColor = .clear
-        view.autoenablesDefaultLighting=true
-        view.allowsCameraControl=true
-        view.rendersContinuously=false
-        view.antialiasingMode = .multisampling2X
-        configure(view)
-        context.coordinator.vehicle=vehicle
-        return view
-    }
-    func updateUIView(_ view:SCNView,context:Context){
-        if context.coordinator.vehicle != vehicle{configure(view);context.coordinator.vehicle=vehicle}
-    }
-    private func configure(_ view:SCNView){
-        let scene=SCNScene()
-        scene.background.contents=UIColor.clear
-        let model=SCNNode();scene.rootNode.addChildNode(model)
-        let orange=UIColor(red:1,green:0.325,blue:0.11,alpha:1)
-        let graphite=UIColor(red:0.17,green:0.20,blue:0.21,alpha:1)
-        let silver=UIColor(red:0.65,green:0.68,blue:0.70,alpha:1)
-        func add(_ geometry:SCNGeometry,_ color:UIColor,_ x:Float,_ y:Float,_ z:Float=0)->SCNNode{
-            geometry.firstMaterial?.diffuse.contents=color
-            let node=SCNNode(geometry:geometry);node.position=SCNVector3(x,y,z);model.addChildNode(node);return node
-        }
-        func rod(_ a:SIMD3<Float>,_ b:SIMD3<Float>,_ radius:CGFloat,_ color:UIColor){
-            let delta=b-a,length=simd_length(delta)
-            guard length>0.001 else{return}
-            let midpoint=(a+b)/2
-            let node=add(SCNCylinder(radius:radius,height:CGFloat(length)),color,midpoint.x,midpoint.y,midpoint.z)
-            node.simdOrientation=simd_quatf(from:SIMD3<Float>(0,1,0),to:simd_normalize(delta))
-        }
-        func wheel(_ x:Float,_ y:Float,_ radius:CGFloat){
-            let wheel=add(SCNTorus(ringRadius:radius,pipeRadius:0.045),graphite,x,y)
-            wheel.eulerAngles.x=Float.pi/2
-            let hub=add(SCNCylinder(radius:0.07,height:0.10),silver,x,y)
-            hub.eulerAngles.x=Float.pi/2
-            for i in 0..<6{
-                let angle=Float(i)*Float.pi/3
-                rod(SIMD3<Float>(x,y,0),SIMD3<Float>(x+Float(radius)*cos(angle),y+Float(radius)*sin(angle),0),0.012,silver)
-            }
-        }
-        let bike=vehicle=="bike",scooter=vehicle=="scooter"
-        if bike{
-            wheel(-0.74,0.42,0.36);wheel(0.74,0.42,0.36)
-            rod(SIMD3<Float>(-0.74,0.42,0),SIMD3<Float>(-0.30,1.02,0),0.048,orange)
-            rod(SIMD3<Float>(-0.30,1.02,0),SIMD3<Float>(0.12,0.45,0),0.048,orange)
-            rod(SIMD3<Float>(0.12,0.45,0),SIMD3<Float>(-0.74,0.42,0),0.048,orange)
-            rod(SIMD3<Float>(0.12,0.45,0),SIMD3<Float>(0.54,0.98,0),0.048,orange)
-            rod(SIMD3<Float>(-0.30,1.02,0),SIMD3<Float>(0.54,0.98,0),0.048,orange)
-            rod(SIMD3<Float>(0.54,0.98,0),SIMD3<Float>(0.74,0.42,0),0.045,silver)
-            _=add(SCNBox(width:0.28,height:0.08,length:0.18,chamferRadius:0.035),graphite,-0.30,1.05)
-        }else if scooter{
-            wheel(-0.56,0.22,0.16);wheel(0.66,0.22,0.16)
-            _=add(SCNBox(width:1.04,height:0.09,length:0.25,chamferRadius:0.03),graphite,-0.04,0.26)
-            rod(SIMD3<Float>(0.66,0.25,0),SIMD3<Float>(0.51,1.18,0),0.055,orange)
-            rod(SIMD3<Float>(0.51,1.18,-0.21),SIMD3<Float>(0.51,1.18,0.21),0.035,graphite)
-        }
-        let hip:Float=bike ? 1.10:scooter ? 0.96:0.87
-        let bodyX:Float=bike ? -0.22:0
-        _=add(SCNCapsule(capRadius:0.16,height:0.54),orange,bodyX,hip+0.27)
-        _=add(SCNSphere(radius:0.16),UIColor(red:0.78,green:0.57,blue:0.40,alpha:1),bodyX,hip+0.68)
-        _=add(SCNSphere(radius:0.175),graphite,bodyX,hip+0.76)
-        _=add(SCNBox(width:0.38,height:0.43,length:0.39,chamferRadius:0.07),orange,bodyX-0.25,hip+0.30)
-        for z in [Float(-0.11),Float(0.11)]{
-            let ankle=SIMD3<Float>(bike ? 0.12 : (scooter ? 0.02:0.05),bike ? 0.49:(scooter ? 0.30:0.10),z)
-            let knee=SIMD3<Float>(bike ? 0.13:0.04,(hip+ankle.y)/2,z)
-            rod(SIMD3<Float>(bodyX,hip,z),knee,0.065,graphite)
-            rod(knee,ankle,0.06,graphite)
-            let hand=SIMD3<Float>(bike || scooter ? 0.48:0.14,hip+(bike || scooter ? 0.18:0.03),z*1.6)
-            rod(SIMD3<Float>(bodyX,hip+0.45,z*1.5),hand,0.055,orange)
-        }
-        let camera=SCNNode()
-        camera.camera=SCNCamera();camera.camera?.usesOrthographicProjection=true
-        camera.camera?.orthographicScale=2.65
-        camera.position=SCNVector3(3.2,2.4,4.0)
-        scene.rootNode.addChildNode(camera)
-        camera.look(at:SCNVector3(0,0.88,0))
-        view.scene=scene;view.pointOfView=camera
-    }
+// Common, compact map controls and drag sheet used by both app roles.
+struct MapCircleButton:View {
+    let icon:String
+    let label:String
+    var action:()->Void
+    var body:some View{Button(action:action){Image(systemName:icon).font(.system(size:20,weight:.semibold)).foregroundStyle(.primary).frame(width:46,height:46).background(.regularMaterial,in:Circle()).shadow(color:.black.opacity(0.08),radius:7,y:3)}.buttonStyle(VeloPressStyle()).accessibilityLabel(label)}
+}
+struct MapModeSwitch:View {
+    @Binding var threeD:Bool
+    var body:some View{VStack(spacing:3){ForEach([true,false],id:\.self){value in Button{withAnimation(.easeInOut(duration:0.25)){threeD=value}}label:{Text(value ? "3D":"2D").font(.subheadline.bold()).frame(width:43,height:38).foregroundStyle(threeD==value ? Color.white:Color.primary).background(threeD==value ? accent:Color.clear,in:RoundedRectangle(cornerRadius:13))}.buttonStyle(VeloPressStyle()).accessibilityLabel(value ? "Объёмная карта":"Плоская карта")}}.padding(4).background(.regularMaterial,in:RoundedRectangle(cornerRadius:19))}
+}
+struct GPSBadge:View {
+    let active:Bool;let title:String
+    var body:some View{HStack(spacing:6){Circle().fill(active ? Color.green:Color.secondary).frame(width:9,height:9);Text(title).font(.caption.weight(.semibold)).lineLimit(1)}.padding(.horizontal,10).padding(.vertical,7).background(.regularMaterial,in:Capsule())}
+}
+struct DeliveryAction:View {
+    let title:String;let icon:String
+    var disabled=false
+    let action:()->Void
+    var body:some View{Button(action:action){HStack(spacing:7){Image(systemName:icon);Text(title).lineLimit(1).minimumScaleFactor(0.78)}.font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,14).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:17)).foregroundStyle(Color.primary).opacity(disabled ? 0.44:1)}.buttonStyle(VeloPressStyle()).disabled(disabled)}
+}
+struct SheetMemoRow:View{
+    let title:String;let icon:String
+    var action:()->Void
+    var body:some View{Button(action:action){HStack(spacing:13){Image(systemName:icon).font(.system(size:20,weight:.medium)).frame(width:24);Text(title).font(.subheadline.weight(.semibold));Spacer();Image(systemName:"chevron.right").font(.caption.weight(.bold)).foregroundStyle(.secondary)}.foregroundStyle(Color.primary).frame(minHeight:43,alignment:.leading)}.buttonStyle(VeloPressStyle())}
 }

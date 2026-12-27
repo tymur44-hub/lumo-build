@@ -1,9 +1,9 @@
-# Velo 5.5 — native iOS
+# Velo 5.6 — native iOS
 Two app bundles built from Swift and SwiftUI, minimum iOS 16. No WebView and no HTML interface. Native MapKit, CoreLocation, Keychain, URLSession. Velo uses its own email and password accounts via Supabase Auth; no ChatGPT sign-in in client or courier. Server: https://velo-food-supabase.acutesorrel65.chatgpt.site — new public gateway to Supabase, with authenticated account and order endpoints.
 Build on macOS: bash scripts/build-ios.sh customer and bash scripts/build-ios.sh courier. IPAs are unsigned and need valid signing/provisioning to install.
-Routes are pedestrian/bike OSRM routes, not straight lines. GPS is collected only for an active delivery while the courier screen is foregrounded. No background GPS. Client uses adaptive foreground polling. Map pins use native animation.
+Routes are pedestrian/bike OSRM routes, not straight lines. GPS runs during an online courier shift (including iOS background location mode); coordinates are sent only for assigned active deliveries. Client uses adaptive foreground polling. Map pins use native animation.
 Courier registration submits a test alias, city and transport for administrator approval. Real passport and selfie uploads are disabled in this demo. The new admin panel is /velo/admin.html.
-Payment at receipt only (no payment processor), discounts/bonuses not applied by this native version, no real-time traffic signal phase data; the expanded tracking sheet supports a local 3D courier model. The bundled catalog is the offline fallback; the server catalog, profile, orders, zones, auth and GPS require the Velo gateway. Location, sign-in, and continuity need real-iPhone acceptance testing.
+Payment at receipt only (no payment processor), discounts/bonuses not applied by this native version, no real-time traffic signal phase data; the tracking map displays native georeferenced SceneKit courier, restaurant and home models. The bundled catalog is the offline fallback; the server catalog, profile, orders, zones, auth and GPS require the Velo gateway. Location, sign-in, and continuity need real-iPhone acceptance testing.
 
 
 ## Velo 5.2 — Supabase и карта
@@ -19,3 +19,8 @@ Payment at receipt only (no payment processor), discounts/bonuses not applied by
 - Synced person fields, nullable address selection, debounced field patches and per-field acknowledgement of concurrent edits; existing Velo 5.4 keychain namespace and server cache preserved.
 - Drag-responsive order status sheet, custom pickup/delivery selection, delivery progress, and revised courier enrollment. Existing SceneKit and map features retained.
 - No real documents or real card payment; no claim of complete web parity. Requires physical iPhone QA.
+
+## Velo 5.6 — delivery and shift
+- Customer: full-screen map, collapsible progress sheet, real coordinates, georeferenced SceneKit miniatures, animated GPS, remaining route and estimate, contact and order actions.
+- Courier: shift control, assigned zone, offer details, turn-by-turn route, spoken maneuvers, contextual delivery actions. CoreLocation service persists outside the view and uses courier-only iOS background mode. Force termination, permission revocation and network conditions can interrupt tracking. Live traffic signal phases and regional 3D map geometry are not guaranteed. Physical-device permission, background and route testing remains required.
+- No server migration or production data modification; no fabricated location or contact number.

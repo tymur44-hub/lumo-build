@@ -3,11 +3,16 @@ import UIKit
 
 @main struct VeloNativeApp:App {
     @StateObject private var store=VeloStore()
+    @StateObject private var courierGPS=CourierGPS()
     @Environment(\.scenePhase) private var scene
     var body:some Scene {
         WindowGroup {
             Group { if appRole=="courier"{CourierRoot()}else{CustomerRoot()} }
             .environmentObject(store)
+            .environmentObject(courierGPS)
+            .onAppear{if appRole=="courier"{courierGPS.synchronize(store)}}
+            .onChange(of:store.dashboard){_ in if appRole=="courier"{courierGPS.synchronize(store)}}
+            .onChange(of:store.signedIn){_ in if appRole=="courier"{courierGPS.synchronize(store)}}
             .tint(accent)
             .preferredColorScheme(store.theme==1 ? .light:store.theme==2 ? .dark:nil)
             .alert("Velo",isPresented:Binding(get:{store.error != nil},set:{if !$0{store.error=nil}})){Button("Понятно",role:.cancel){store.error=nil}}message:{Text(store.error ?? "")}

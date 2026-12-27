@@ -15,53 +15,188 @@ struct OrdersView:View {
     }}.padding(17)}.refreshable{await store.refresh()}}
 }
 struct TrackingView:View {
-    @EnvironmentObject var store:VeloStore;@Environment(\.dismiss) var dismiss
+    @EnvironmentObject var store:VeloStore
+    @Environment(\.dismiss) var dismiss
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     let key:String;let initial:Order
     @State private var follow=false
-    @State private var threeD=false
+    @State private var threeD=true
     @State private var expanded=false
     @GestureState private var sheetDrag:CGFloat=0
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State private var chatChannel:String?
     @State private var cancel=false
     @State private var review=false
     @State private var focus="initial"
     var o:Order{store.orders.first{$0.key==key} ?? initial}
     var gpsFresh:Bool{
-        guard let gps=o.gps else{return false}
+        guard o.active,let gps=o.gps else{return false}
         let age=Date().timeIntervalSince1970*1000-gps.recorded
-        return age>=0 && age<120_000
+        return age>=0 && age<35_000
     }
-    var pins:[MapPin]{var list=[MapPin(id:"restaurant",title:o.restaurant,point:o.restaurantPoint,symbol:"fork.knife",orange:false)]
-        if let d=o.destination{list.append(MapPin(id:"destination",title:"Ваш адрес",point:d,symbol:"house.fill"))};if let gps=o.gps{list.append(MapPin(id:"courier",title:o.courier ?? "Курьер",point:gps.point,symbol:"bicycle"))};return list}
-    var stage:Int{if o.cancelled{return 0};if o.canFinish || o.completed{return 5};if o.elapsed>=112{return 4};if o.elapsed>=86{return 3};if o.assigned{return 2};if o.elapsed>=5{return 1};return 0}
+    var route:[Point]{
+        if let live=o.gps?.route,!live.isEmpty{return live}
+        // While the courier approaches the restaurant, avoid rendering the delivery route as the courier's actual approach.
+        if o.assigned && o.elapsed<112{return []}
+        return o.route ?? []
+    }
+    var pins:[MapPin]{
+        var list=[MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife",orange:false,moving:o.active && o.elapsed>=53 && o.elapsed<112)]
+        if let d=o.destination{list.append(MapPin(id:"destination",title:"Ваш адрес",point:d,symbol:"house.fill",moving:o.active && o.elapsed>=208))}
+        if o.active,let gps=o.gps{
+            list.append(MapPin(id:"courier",title:"Курьер",point:gps.point,symbol:"bicycle",heading:gps.heading.map(Double.init),vehicle:o.vehicle ?? "bike"))
+        }
+        return list
+    }
+    var progressStage:Int{
+        if o.completed || o.canFinish{return 3}
+        if o.elapsed>=112{return 2}
+        if o.elapsed>=5 || o.assigned{return 1}
+        return 0
+    }
+    var estimatedTime:String?{
+        guard gpsFresh,o.elapsed>=112,let p=o.gps?.point,let live=o.gps?.route,let projection=RouteProgress.locate(p,on:live),projection.offset<=70 else{return nil}
+        let metersPerMinute:Double=o.vehicle=="walk" ? 75:(o.vehicle=="scooter" ? 210:190)
+        return "~ \(max(1,Int(ceil(projection.remaining/metersPerMinute)))) мин"
+    }
+    var statusTitle:String{
+        if o.cancelled || o.completed || o.canFinish{return o.status}
+        if o.pick{return o.status}
+        if o.elapsed>=208{return "Курьер у адреса"}
+        if o.elapsed>=112{return "Курьер едет к вам"}
+        if o.assigned{return o.status}
+        return o.status
+    }
+    private func sheetHeight(_ height:CGFloat)->CGFloat{
+        let collapsed=min(height*0.52,405)
+        let full=max(collapsed,height*0.87)
+        return max(collapsed,min(full,(expanded ? full:collapsed)-sheetDrag))
+    }
     var body:some View{
         GeometryReader{geo in
+            let h=sheetHeight(geo.size.height)
             ZStack(alignment:.bottom){
-                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:o.gps?.route ?? o.route ?? [],focusKey:focus,follow:follow && gpsFresh,threeD:threeD).ignoresSafeArea(edges:.bottom)
-                VStack{HStack{Label(gpsFresh ? "GPS онлайн":o.gps != nil ? "Последняя позиция":"№\(o.id)",systemImage:gpsFresh ? "location.fill":"shippingbox").font(.subheadline.weight(.semibold)).padding(11).background(.regularMaterial,in:Capsule());Spacer();Button{threeD.toggle()}label:{Text(threeD ? "2D":"3D").font(.subheadline.bold()).frame(width:44,height:44).background(.regularMaterial,in:Circle())}.accessibilityLabel(threeD ? "Плоская карта":"Объёмная карта");Button{follow.toggle();focus=UUID().uuidString}label:{Image(systemName:follow ? "location.fill":"location").frame(width:44,height:44).background(.regularMaterial,in:Circle())}}.padding(14);Spacer()}
-                VStack(spacing:0){
-                    Button{withAnimation(.spring(response:0.35,dampingFraction:0.86)){expanded.toggle()}}label:{VStack(spacing:8){Capsule().fill(Color.secondary.opacity(0.35)).frame(width:41,height:5);HStack{VStack(alignment:.leading,spacing:4){Text(o.status).font(.system(size:25,weight:.bold));Text(o.address).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)};Spacer();Image(systemName:expanded ? "chevron.down":"chevron.up").foregroundStyle(.secondary)}}.padding(16).foregroundStyle(.primary)}.buttonStyle(.plain).gesture(DragGesture(minimumDistance:8).updating($sheetDrag){v,state,_ in state=v.translation.height}.onEnded{v in withAnimation(reduceMotion ? nil:.spring(response:0.35,dampingFraction:0.85)){if abs(v.predictedEndTranslation.height)>35{expanded=v.predictedEndTranslation.height<0}}})
-                    ScrollView{VStack(alignment:.leading,spacing:15){
-                        if !o.cancelled{HStack(spacing:4){ForEach(0..<6){i in Capsule().fill(i<=stage ? accent:Color.secondary.opacity(0.18)).frame(height:5)}}.animation(reduceMotion ? nil:.easeInOut(duration:0.35),value:stage)}
-                        HStack(alignment:.top){Image(systemName:o.assigned ? "bicycle":"clock").font(.title2).foregroundStyle(accent);VStack(alignment:.leading,spacing:5){Text(o.assigned ? (o.courier ?? "Курьер"):"Ожидаем курьера").font(.headline);Text(gpsFresh ? "GPS · точность \(o.gps?.accuracy ?? 0) м":o.gps != nil ? "Показана последняя известная позиция":o.pick ? "Самовывоз":"Местоположение появится, когда курьер включит GPS").foregroundStyle(.secondary).font(.caption)};Spacer()}
-                        if expanded && o.assigned && o.active{
-                            CourierModelPreview(vehicle:o.vehicle ?? "bike").frame(height:132).background(surface,in:RoundedRectangle(cornerRadius:20)).accessibilityLabel("Объёмная модель транспорта курьера")
-                        }
-                        if o.active && !o.canFinish{HStack{VeloButton(title:"Написать",icon:"message",secondary:true,disabled:!o.assigned){chatChannel="courier"};VeloButton(title:"Позвонить",icon:"phone",secondary:true,disabled:o.courierPhone==nil){if let phone=o.courierPhone,let u=URL(string:"tel:"+phone){UIApplication.shared.open(u)}}}}
-                        VeloCard{VStack(alignment:.leading,spacing:11){Label(o.restaurantAddress,systemImage:"storefront");Divider();Label(o.address,systemImage:"mappin.circle.fill");if !o.flat.isEmpty{Text(o.flat.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)};Text(o.how).font(.subheadline);if !o.comment.isEmpty{Text(o.comment).font(.caption).foregroundStyle(.secondary)}}}
-                        Text("Состав заказа").font(.title3.bold());ForEach(o.bag){b in HStack{Text("\(b.n) × "+(store.catalog.dish(b.d)?.name ?? b.name));Spacer();Text(rub(b.n*b.price)).fontWeight(.semibold)}.font(.subheadline)}
-                        Divider();HStack{Text("Итого").font(.headline);Spacer();Text(rub(o.total)).font(.title3.bold())}
-                        if o.active && !o.canFinish{VeloButton(title:"Поддержка",icon:"headphones",secondary:true){chatChannel="support"};VeloButton(title:"Отменить заказ",secondary:true){cancel=true}}
-                        if o.canFinish{VeloButton(title:"Подтвердить получение",icon:"checkmark.circle"){Task{await store.action{let _:OrderResponse=try await store.api.request("orders/"+key+"/finish",body:[:])}}}}
-                        if o.completed{VeloButton(title:o.review==nil ? "Оценить доставку":"Ваша оценка: \(o.review?.stars ?? 0) ★",icon:"star",secondary:true){review=true}}
-                    }.padding(.horizontal,16).padding(.bottom,25)}
-                }.frame(height:max(min(300,geo.size.height*0.43),min(max(300,geo.size.height*0.84),(expanded ? max(300,geo.size.height*0.84):min(300,geo.size.height*0.43))-sheetDrag))).background(.regularMaterial,in:RoundedRectangle(cornerRadius:30,style:.continuous)).shadow(color:.black.opacity(0.16),radius:14,y:-3)
-            }
-        }.navigationTitle("Доставка").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Готово"){dismiss()}}}
+                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:route,focusKey:focus,follow:follow && gpsFresh,threeD:threeD,progressPoint:gpsFresh ? o.gps?.point:nil,bottomInset:h)
+                    .ignoresSafeArea(edges:.bottom)
+                VStack(spacing:9){
+                    HStack{
+                        MapCircleButton(icon:"chevron.left",label:"Назад"){dismiss()}
+                        Spacer(minLength:8)
+                        Text("Заказ №\(o.id)").font(.headline.weight(.bold)).padding(.horizontal,18).frame(height:46).background(.regularMaterial,in:Capsule())
+                        Spacer(minLength:8)
+                        MapCircleButton(icon:"headphones",label:"Поддержка"){chatChannel="support"}
+                    }
+                    GPSBadge(active:gpsFresh,title:gpsFresh ? "GPS онлайн":o.gps != nil ? "Последняя позиция":o.assigned ? "Ожидаем GPS":"Отслеживание")
+                    Spacer()
+                    HStack{Spacer();VStack(spacing:8){MapModeSwitch(threeD:$threeD);MapCircleButton(icon:follow ? "location.fill":"location",label:"Показать маршрут"){if gpsFresh{follow.toggle()}else{follow=false};focus=UUID().uuidString}}}
+                    .padding(.bottom,h+10)
+                }.padding(.horizontal,14).padding(.top,10)
+                sheet
+                    .frame(height:h)
+                    .background(surface,in:RoundedRectangle(cornerRadius:30,style:.continuous))
+                    .shadow(color:.black.opacity(0.13),radius:16,x:0,y:-4)
+            }.background(appBackground)
+        }
+        .toolbar(.hidden,for:.navigationBar)
+        .onChange(of:o.gps?.route){_ in if !follow{focus=UUID().uuidString}}
+        .onChange(of:o.elapsed>=112){_ in focus=UUID().uuidString}
         .sheet(isPresented:Binding(get:{chatChannel != nil},set:{if !$0{chatChannel=nil}})){if let channel=chatChannel{ChatView(key:key,channel:channel)}}
         .sheet(isPresented:$review){ReviewView(key:key,existing:o.review)}
         .confirmationDialog("Отменить заказ?",isPresented:$cancel,titleVisibility:.visible){Button("Отменить",role:.destructive){Task{await store.action{let _:OrderResponse=try await store.api.request("orders/"+key+"/cancel",body:[:])}}};Button("Оставить заказ",role:.cancel){}}
+    }
+    var sheet:some View{
+        VStack(spacing:0){
+            Button{toggleSheet()}label:{
+                VStack(spacing:10){
+                    Capsule().fill(Color.secondary.opacity(0.35)).frame(width:42,height:5)
+                    HStack(alignment:.top,spacing:9){
+                        VStack(alignment:.leading,spacing:4){
+                            Text(statusTitle).font(.system(size:24,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.75)
+                            Text(o.pick ? o.restaurantAddress:o.address).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength:1)
+                        if let eta=estimatedTime{Text(eta).font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,9).background(accent,in:Capsule())}
+                        else{Image(systemName:expanded ? "chevron.down":"chevron.up").font(.caption.bold()).foregroundStyle(.secondary).padding(.top,8)}
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,19).padding(.top,11).padding(.bottom,9).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .gesture(DragGesture(minimumDistance:6).updating($sheetDrag){v,state,_ in state=v.translation.height}
+                    .onEnded{v in withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.83)){if abs(v.predictedEndTranslation.height)>35{expanded=v.predictedEndTranslation.height<0}}})
+            ScrollView(showsIndicators:false){
+                VStack(alignment:.leading,spacing:12){
+                    if !o.cancelled{timeline}
+                    if o.active && !o.canFinish && !o.pick{
+                        Divider().opacity(0.7)
+                        courierRow
+                    }
+                    if !expanded{
+                        Divider().opacity(0.7)
+                        SheetMemoRow(title:"Состав заказа",icon:"bag"){toggleSheet()}
+                        Divider().opacity(0.6)
+                        SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"}
+                    }
+                    if expanded || o.canFinish || o.completed{
+                        details
+                    }
+                }.padding(.horizontal,18).padding(.top,6).padding(.bottom,18)
+            }
+        }
+    }
+    func toggleSheet(){withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.83)){expanded.toggle()}}
+    var timeline:some View{
+        let titles=["Принят","Готовим","В пути","Доставка"]
+        return VStack(spacing:5){
+            HStack(spacing:0){
+                ForEach(0..<4){i in
+                    VStack(spacing:0){
+                        HStack(spacing:0){
+                            if i>0{Capsule().fill(i<=progressStage ? accent:Color.secondary.opacity(0.18)).frame(height:3)}
+                            else{Color.clear.frame(height:3)}
+                            ZStack{
+                                Circle().fill(i<=progressStage ? accent:Color(uiColor:.tertiarySystemFill)).frame(width:23,height:23)
+                                Image(systemName:i<=progressStage ? "checkmark":"circle").font(.system(size:i<=progressStage ? 11:10,weight:.bold)).foregroundStyle(i<=progressStage ? Color.white:Color.secondary)
+                            }
+                            if i<3{Capsule().fill(i<progressStage ? accent:Color.secondary.opacity(0.18)).frame(height:3)}
+                            else{Color.clear.frame(height:3)}
+                        }
+                        Text(titles[i]).font(.caption2.weight(i==progressStage ? .bold:.medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(i==progressStage ? Color.primary:Color.secondary).padding(.top,5)
+                    }.frame(maxWidth:.infinity)
+                }
+            }
+        }.animation(reduceMotion ? nil:.easeInOut(duration:0.35),value:progressStage)
+    }
+    var courierRow:some View{
+        VStack(alignment:.leading,spacing:10){
+            HStack(spacing:10){
+                Image(systemName:o.assigned ? "person.crop.circle.fill":"bicycle").font(.system(size:42,weight:.light)).foregroundStyle(accent).frame(width:46,height:46)
+                VStack(alignment:.leading,spacing:3){
+                    Text(o.assigned ? (o.courier ?? "Курьер"):"Ищем курьера").font(.headline).lineLimit(1)
+                    Text(o.assigned ? gpsFresh ? "Ваш курьер · GPS онлайн":"Ваш курьер · ожидаем GPS":"Сообщим, когда он найдётся").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer()
+            }
+            HStack(spacing:8){
+                DeliveryAction(title:"Написать",icon:"message",disabled:!o.assigned){chatChannel="courier"}
+                DeliveryAction(title:"Позвонить",icon:"phone",disabled:o.courierPhone==nil){if let phone=o.courierPhone,let u=URL(string:"tel:"+phone){UIApplication.shared.open(u)}}
+            }
+        }
+    }
+    var details:some View{
+        VStack(alignment:.leading,spacing:12){
+            Divider()
+            Label(o.restaurantAddress,systemImage:"storefront").font(.subheadline)
+            Label(o.address,systemImage:"mappin.circle.fill").font(.subheadline.weight(.semibold))
+            if !o.flat.isEmpty{Text(o.flat.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)}
+            Text(o.how).font(.subheadline)
+            if !o.comment.isEmpty{Text(o.comment).font(.caption).foregroundStyle(.secondary)}
+            Divider()
+            Text("Состав заказа").font(.title3.bold())
+            ForEach(o.bag){b in HStack{Text("\(b.n) × "+(store.catalog.dish(b.d)?.name ?? b.name));Spacer();Text(rub(b.n*b.price)).fontWeight(.semibold)}.font(.subheadline)}
+            Divider()
+            HStack{Text("Итого").font(.headline);Spacer();Text(rub(o.total)).font(.title3.bold())}
+            if o.active && !o.canFinish{SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"};VeloButton(title:"Отменить заказ",secondary:true){cancel=true}}
+            if o.canFinish{VeloButton(title:"Подтвердить получение",icon:"checkmark.circle"){Task{await store.action{let _:OrderResponse=try await store.api.request("orders/"+key+"/finish",body:[:])}}}}
+            if o.completed{VeloButton(title:o.review==nil ? "Оценить доставку":"Ваша оценка: \(o.review?.stars ?? 0) ★",icon:"star",secondary:true){review=true}}
+        }
     }
 }
 struct ChatView:View {

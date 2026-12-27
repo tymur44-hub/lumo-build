@@ -13,7 +13,7 @@
  <key>LSRequiresIPhoneOS</key><true/>
  <key>VeloRole</key><string>$(VELO_ROLE)</string>
  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string><key>CFBundleURLSchemes</key><array><string>$(VELO_SCHEME)</string></array></dict></array>
- <key>NSLocationWhenInUseUsageDescription</key><string>Velo использует геопозицию при открытом приложении, чтобы показать точное местоположение и маршрут активной доставки.</string>
+ <key>NSLocationWhenInUseUsageDescription</key><string>Velo использует геопозицию только с вашего разрешения для определения адреса доставки.</string>
  <key>UILaunchScreen</key><dict/>
  <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
  <key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
