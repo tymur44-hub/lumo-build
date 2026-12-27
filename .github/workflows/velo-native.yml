@@ -38,6 +38,7 @@ jobs:
           ! grep -ER "import WebKit|WKWebView|UIWebView" VeloApp --include="*.swift"
           xcrun swiftc -frontend -parse VeloApp/*.swift
           bash scripts/test-address.sh
+          bash scripts/test-navigation.sh
           node --experimental-strip-types backend/delivery.test.mjs
           python3 -c 'import json; d=json.load(open("VeloApp/catalog.json")); assert len(d["restaurants"])==20 and len(d["dishes"])==24 and len(d["zones"])==14'
       - name: Build Velo Food

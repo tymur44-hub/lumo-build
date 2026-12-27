@@ -61,6 +61,7 @@ struct VeloMap:UIViewRepresentable {
     var areas:[ServiceArea]=[]
     var bottomInset:CGFloat=0
     var followsHeading=false
+    var navigationLookAhead:Double=0
     var singlePinMeters:Double=2100
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeCoordinator()->Coordinator{Coordinator(self)}
@@ -92,7 +93,7 @@ struct VeloMap:UIViewRepresentable {
         }
         c.updateOverlays()
         if c.lastFocus != focusKey{
-            c.lastFocus=focusKey;c.lastFollow=nil;c.fit()
+            c.lastFocus=focusKey;c.lastFollow=nil;c.lastFollowHeading=nil;if !follow || !followsHeading{c.fit()}
         }
         if c.lastThreeD != threeD{
             c.lastThreeD=threeD
@@ -101,10 +102,28 @@ struct VeloMap:UIViewRepresentable {
             map.setCamera(camera,animated:!reduceMotion)
             for a in c.markers.values{c.updateModel(a)}
         }
-        if follow,let p=pins.first(where:{$0.id=="courier" || $0.id=="me"}),c.lastFollow.map({$0.distance(p.point)>4}) ?? true{
-            let first=c.lastFollow==nil;c.lastFollow=p.point
+        if follow,let p=pins.first(where:{$0.id=="courier" || $0.id=="me"}){
+            let changedHeading:Bool
+            if followsHeading,let heading=p.heading,let old=c.lastFollowHeading{
+                let delta=abs((heading-old).truncatingRemainder(dividingBy:360));changedHeading=min(delta,360-delta)>=8
+            }else{changedHeading=followsHeading && p.heading != nil && c.lastFollowHeading==nil}
+            let first=c.lastFollow==nil
+            guard first || (c.lastFollow.map{$0.distance(p.point)>4} ?? true) || changedHeading else{return}
+            c.lastFollow=p.point;c.lastFollowHeading=p.heading
             if followsHeading{
-                let camera=map.camera.copy() as! MKMapCamera;camera.centerCoordinate=p.point.coordinate;camera.heading=p.heading ?? camera.heading;camera.pitch=threeD ? 48:0;if first{camera.centerCoordinateDistance=520};map.setCamera(camera,animated:!reduceMotion)
+                let camera=map.camera.copy() as! MKMapCamera
+                let heading=p.heading ?? camera.heading
+                var center=p.point.coordinate
+                // Anchor the courier a little below center and reveal the road ahead.
+                if navigationLookAhead>0,heading.isFinite{
+                    let radians=heading*Double.pi/180,lonScale=max(0.1,abs(cos(p.point.lat*Double.pi/180)))
+                    let lat=p.point.lat+cos(radians)*navigationLookAhead/111320
+                    let lon=p.point.lon+sin(radians)*navigationLookAhead/(111320*lonScale)
+                    if abs(lat)<=90,abs(lon)<=180{center=CLLocationCoordinate2D(latitude:lat,longitude:lon)}
+                }
+                camera.centerCoordinate=center;camera.heading=heading;camera.pitch=threeD ? 48:0
+                if first{camera.centerCoordinateDistance=navigationLookAhead>0 ? 470:520}
+                map.setCamera(camera,animated:!reduceMotion)
             }else{
                 // Keep the courier in the visible area above a tracking sheet rather than under it.
                 var center=p.point.coordinate
@@ -117,7 +136,7 @@ struct VeloMap:UIViewRepresentable {
                 }
                 map.setCenter(center,animated:!reduceMotion)
             }
-        }else if !follow{c.lastFollow=nil}
+        }else if !follow{c.lastFollow=nil;c.lastFollowHeading=nil}
     }
     final class Coordinator:NSObject,MKMapViewDelegate,UIGestureRecognizerDelegate {
         struct Tween{let from:Point;let to:Point;let started:CFTimeInterval;let duration:Double}
@@ -129,7 +148,7 @@ struct VeloMap:UIViewRepresentable {
         private var lastProgress:Point?
         private var lastAreas:[ServiceArea]=[]
         private var polygons:[MKPolygon]=[]
-        var lastFocus:String?;var lastFollow:Point?;var lastThreeD:Bool?
+        var lastFocus:String?;var lastFollow:Point?;var lastFollowHeading:Double?;var lastThreeD:Bool?
         init(_ p:VeloMap){parent=p}
         func move(_ a:VeloAnnotation,to point:Point,animated:Bool){
             let from=Point(a.coordinate),distance=from.distance(point)

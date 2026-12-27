@@ -9,6 +9,17 @@ import UIKit
     func end(){if id != .invalid{UIApplication.shared.endBackgroundTask(id);id = .invalid}}
 }
 
+// A single estimate derived from one route projection, rather than separately
+// calculating distance and time for each widget.
+struct CourierRouteEstimate:Equatable{
+    let meters:Int
+    let seconds:Int
+    static func calculate(distance:Int,duration:Int,remaining:Double,total:Double,offset:Double)->CourierRouteEstimate?{
+        guard distance>=0,duration>=0,remaining.isFinite,total.isFinite,total>0,offset.isFinite,offset>=0,offset<=95 else{return nil}
+        let fraction=max(0,min(1,remaining/total))
+        return CourierRouteEstimate(meters:Int((Double(distance)*fraction).rounded()),seconds:Int((Double(duration)*fraction).rounded(.up)))
+    }
+}
 struct NavigationCue:Equatable {
     let title:String
     let detail:String
@@ -62,16 +73,22 @@ struct NavigationCue:Equatable {
         return p.distance(target)<=80
     }
     var canRequestAlways:Bool{authorization == .authorizedWhenInUse}
-    var remainingMeters:Int?{
-        guard let route=route,let p=route.progress(location),p.offset<=95 else{return nil}
-        return max(0,Int(Double(route.distance)*(p.remaining/max(1,p.total))))
+    var routeEstimate:CourierRouteEstimate?{
+        guard gpsReady,let sample=lastLocation,sample.horizontalAccuracy>=0,sample.horizontalAccuracy<=65,let route=route,let p=route.progress(location) else{return nil}
+        return CourierRouteEstimate.calculate(distance:route.distance,duration:route.duration,remaining:p.remaining,total:p.total,offset:p.offset)
     }
-    var remainingMinutes:Int?{
-        guard let route=route,let p=route.progress(location),p.offset<=95 else{return nil}
-        return max(1,Int(ceil(Double(route.duration)*(p.remaining/max(1,p.total))/60)))
+    var remainingMeters:Int?{routeEstimate?.meters}
+    var remainingMinutes:Int?{routeEstimate.map{max(1,Int(ceil(Double($0.seconds)/60)))}}
+    var navigationHeading:Double?{
+        if speed>0.7,let value=heading,value.isFinite{return value}
+        guard gpsReady,let route=route,let p=route.progress(location),p.offset<=95,p.remaining>8 else{return heading}
+        let next=route.points.dropFirst(p.segment+1).first(where:{$0.distance(p.snapped)>6})
+        guard let next=next else{return heading}
+        let dy=next.lat-p.snapped.lat,dx=(next.lon-p.snapped.lon)*cos(p.snapped.lat*Double.pi/180)
+        return (atan2(dx,dy)*180/Double.pi+360).truncatingRemainder(dividingBy:360)
     }
     var cue:NavigationCue?{
-        guard let route=route,let p=route.progress(location),p.offset<100 else{return nil}
+        guard gpsReady,let sample=lastLocation,sample.horizontalAccuracy>=0,sample.horizontalAccuracy<=65,let route=route,let p=route.progress(location),p.offset<=95 else{return nil}
         if p.remaining<18{return NavigationCue(title:"Вы рядом",detail:"Найдите вход по адресу",symbol:"mappin.circle.fill",distance:Int(p.remaining),stepIndex:route.steps.count)}
         if let pair=route.steps.enumerated().first(where:{$0.offset>0 && $0.element.along>=p.along-8}){
             let d=max(0,Int(pair.element.along-p.along)),rounded=(d/10)*10

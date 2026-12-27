@@ -267,124 +267,235 @@ struct CourierActive:View {
     @State private var threeD=true
     @State private var focus="initial"
     @State private var chat=false
-    @State private var expanded=false
-    @GestureState private var sheetDrag:CGFloat=0
+    @State private var detailsOpen=false
+    @GestureState private var detailsDrag:CGFloat=0
     var o:Order{store.dashboard?.mine.first{$0.key==initial.key} ?? initial}
     var target:Point{o.nextDestination}
-    var pins:[MapPin]{
-        var list=[MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife",orange:false,moving:o.elapsed>=86 && o.elapsed<112)]
-        if let dest=o.destination{list.append(MapPin(id:"destination",title:"Адрес клиента",point:dest,symbol:"house.fill",moving:o.elapsed>=223))}
-        if let p=gps.location{list.append(MapPin(id:"me",title:"Вы",point:p,symbol:"bicycle",heading:gps.heading,vehicle:store.dashboard?.courier?.vehicle ?? "bike",moving:gps.speed>0.6))}
-        return list+gps.roadPins
-    }
+    var traveling:Bool{(o.elapsed>=53 && o.elapsed<61)||(o.elapsed>=112 && o.elapsed<208)}
+    var nearTarget:Bool{gps.canConfirmArrival(target)}
     var stageButton:String{switch o.elapsed{case ..<53:return "Начать движение";case ..<61:return "Я у ресторана";case ..<86:return "Войти в ресторан";case ..<112:return "Забрал заказ";case ..<208:return "Я у дома";case ..<223:return "Войти в дом";default:return "Передал заказ"}}
-    var stageTitle:String{switch o.elapsed{case ..<53:return "Маршрут до ресторана";case ..<61:return "В ресторан";case ..<86:return "У ресторана";case ..<112:return "Заберите заказ";case ..<208:return "К клиенту";case ..<223:return "У дома";default:return "Передайте заказ"}}
-    var arrivalRequired:Bool{(o.elapsed>=53 && o.elapsed<61)||(o.elapsed>=112 && o.elapsed<208)}
+    var stageTitle:String{switch o.elapsed{case ..<53:return "Маршрут до ресторана";case ..<61:return "Едем в ресторан";case ..<86:return "У ресторана";case ..<112:return "Заберите заказ";case ..<208:return "Едем к клиенту";case ..<223:return "У дома";default:return "Передайте заказ"}}
+    var targetTitle:String{o.elapsed<112 ? o.restaurant:o.address}
+    var targetAddress:String{o.elapsed<112 ? o.restaurantAddress:addressDetails}
     var addressDetails:String{
         guard o.flat.count>=3 else{return o.flat.joined(separator:" · ")}
         return "Подъезд \(o.flat[1]) · этаж \(o.flat[2]) · кв. \(o.flat[0])"
     }
-    var etaText:String?{
-        guard let m=gps.remainingMinutes,let d=gps.remainingMeters else{return nil}
-        return "\(m) мин · "+(d>=1000 ? String(format:"%.1f км",Double(d)/1000):"\(d) м")
+    var routePoints:[Point]{gps.route?.points ?? o.gps?.route ?? []}
+    var pins:[MapPin]{
+        // During the active leg, don't clutter the map with the other destination or remote road features.
+        var list:[MapPin]=[]
+        if o.elapsed<112 || !traveling{
+            list.append(MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife",orange:false,moving:o.elapsed>=86 && o.elapsed<112))
+        }
+        if let dest=o.destination,o.elapsed>=112 || !traveling{
+            list.append(MapPin(id:"destination",title:"Адрес клиента",point:dest,symbol:"house.fill",moving:o.elapsed>=223))
+        }
+        if let p=gps.location{
+            list.append(MapPin(id:"me",title:"Вы",point:p,symbol:"bicycle",heading:gps.navigationHeading,vehicle:store.dashboard?.courier?.vehicle ?? "bike",moving:gps.speed>0.6))
+            let nearby=gps.roadPins.filter{$0.point.distance(p)<240}.sorted{$0.point.distance(p)<$1.point.distance(p)}
+            list.append(contentsOf:nearby.prefix(6))
+        }
+        return list
     }
-    func height(_ total:CGFloat)->CGFloat{
-        let low=min(total*0.49,390),high=max(low,total*0.84)
-        return max(low,min(high,(expanded ? high:low)-sheetDrag))
-    }
+    var legDeadline:Double?{o.elapsed<112 ? o.timeline?.restaurantDueAt:o.timeline?.deliveryDueAt}
+    var routeAvailable:Bool{gps.route != nil && gps.gpsReady}
+    var primaryDisabled:Bool{store.busy || o.elapsed>=235 || (traveling && !nearTarget) || (o.elapsed<53 && !routeAvailable)}
+    var bottomInset:CGFloat{traveling && !nearTarget ? 132:202}
     var body:some View{
         GeometryReader{geo in
-            let h=height(geo.size.height)
             ZStack(alignment:.bottom){
-                VeloMap(center:target,pins:pins,route:gps.route?.points ?? o.gps?.route ?? [],focusKey:focus,follow:follow && gps.gpsReady,threeD:threeD,progressPoint:gps.location,bottomInset:h,followsHeading:true).ignoresSafeArea(edges:.bottom)
-                VStack(spacing:9){
-                    HStack{
-                        MapCircleButton(icon:"chevron.left",label:"Назад к смене",action:onBack)
-                        Spacer(minLength:4);Text("Заказ №\(o.id)").font(.headline.bold()).padding(.horizontal,16).frame(height:44).background(.regularMaterial,in:Capsule());Spacer(minLength:4)
-                        MapCircleButton(icon:gps.sound ? "speaker.wave.2.fill":"speaker.slash",label:"Голосовые подсказки"){gps.sound.toggle()}
+                VeloMap(center:target,pins:pins,route:routePoints,focusKey:focus,follow:follow && gps.gpsReady,threeD:threeD,progressPoint:gps.gpsReady ? gps.location:nil,bottomInset:bottomInset,followsHeading:true,navigationLookAhead:traveling ? 100:0)
+                    .ignoresSafeArea()
+                VStack(spacing:8){
+                    HStack(alignment:.top,spacing:9){
+                        maneuverCard
+                        VStack(spacing:8){
+                            MapCircleButton(icon:gps.sound ? "speaker.wave.2.fill":"speaker.slash",label:gps.sound ? "Выключить голосовые подсказки":"Включить голосовые подсказки"){gps.sound.toggle()}
+                            MapCircleButton(icon:follow ? "map":"location.fill",label:follow ? "Весь маршрут":"Вернуться к навигации"){toggleFollow()}
+                        }
                     }
-                    GPSBadge(active:gps.gpsReady,title:gps.status)
-                    if let notice=gps.roadNotice,follow{GPSBadge(active:true,title:notice)}
-                    instruction
-                    Spacer()
-                    HStack{Spacer();VStack(spacing:8){MapModeSwitch(threeD:$threeD);MapCircleButton(icon:follow ? "location.fill":"location",label:"Центрировать карту"){follow.toggle();focus=UUID().uuidString}}}.padding(.bottom,h+9)
-                }.padding(.horizontal,14).padding(.top,9)
-                sheet.frame(height:h).background(surface,in:RoundedRectangle(cornerRadius:30,style:.continuous)).shadow(color:.black.opacity(0.13),radius:16,x:0,y:-4)
+                    if !gps.gpsReady{
+                        if gps.active{statusPill(icon:"location.slash",text:"Ожидаем точный GPS",warning:true)}else{Button{gps.requestBackgroundPermission()}label:{statusPill(icon:"location.slash",text:"Разрешить GPS",warning:true)}.buttonStyle(.plain)}
+                    }else if gps.routing{
+                        statusPill(icon:"arrow.triangle.2.circlepath",text:"Обновляем маршрут",warning:false)
+                    }else if gps.routeError != nil && traveling{
+                        Button{gps.rebuildRoute()}label:{statusPill(icon:"arrow.clockwise",text:"Повторить построение маршрута",warning:true)}.buttonStyle(.plain)
+                    }else if let notice=gps.roadNotice,traveling{
+                        statusPill(icon:"trafficlight",text:notice,warning:false)
+                    }
+                    Spacer(minLength:0)
+                }.padding(.horizontal,13).padding(.top,8)
+                bottomDock
+                    .padding(.horizontal,12).padding(.bottom,5)
+                if detailsOpen{
+                    Color.black.opacity(0.28).ignoresSafeArea().onTapGesture{closeDetails()}
+                        .transition(.opacity)
+                    detailsPanel
+                        .frame(maxHeight:min(geo.size.height*0.84,660))
+                        .background{TrackingSheetShape().fill(surface).ignoresSafeArea(edges:.bottom)}
+                        .clipShape(TrackingSheetShape())
+                        .background(alignment:.bottom){Rectangle().fill(surface).frame(height:1).ignoresSafeArea(edges:.bottom)}
+                        .shadow(color:.black.opacity(0.18),radius:20,x:0,y:-4)
+                        .offset(y:max(0,detailsDrag))
+                        .transition(.move(edge:.bottom).combined(with:.opacity))
+                }
             }.background(appBackground)
         }
         .toolbar(.hidden,for:.navigationBar)
         .sheet(isPresented:$chat){ChatView(key:o.key,channel:"courier").environmentObject(store)}
-        .onAppear{follow=(o.elapsed>=53 && o.elapsed<61)||(o.elapsed>=112 && o.elapsed<208);gps.synchronize(store)}
+        .onAppear{follow=traveling;gps.synchronize(store)}
         .onChange(of:gps.route?.points){_ in if !follow{focus=UUID().uuidString}}
-        .onChange(of:o.elapsed>=112){_ in follow=o.elapsed<208;focus=UUID().uuidString;gps.synchronize(store)}
+        .onChange(of:traveling){moving in
+            withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.87)){follow=moving;detailsOpen=false}
+            focus=UUID().uuidString
+        }
+        .onChange(of:o.elapsed>=112){_ in focus=UUID().uuidString;gps.synchronize(store)}
     }
-    var instruction:some View{
-        HStack(spacing:11){
-            Image(systemName:gps.cue?.symbol ?? "arrow.triangle.turn.up.right.diamond").font(.system(size:30,weight:.semibold)).foregroundStyle(.white).frame(width:61,height:61).background(accent,in:RoundedRectangle(cornerRadius:17))
-            VStack(alignment:.leading,spacing:3){
-                Text(o.elapsed<53 ? "Маршрут готовится":(gps.cue?.title ?? (gps.routing ? "Строим маршрут":"Навигация"))).font(.system(size:22,weight:.heavy)).lineLimit(1).minimumScaleFactor(0.7)
-                Text(gps.cue?.detail ?? (gps.active ? "Ожидаем координаты и маршрут":"Разрешите доступ к GPS")).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+    var maneuverCard:some View{
+        let cue=traveling && gps.gpsReady ? gps.cue:nil
+        let title=traveling ? (cue?.title ?? (gps.routing ? "Строим маршрут":"Ожидаем маршрут")):stageTitle
+        let detail=traveling ? (cue?.detail ?? (gps.gpsReady ? "Продолжаем поиск пути":"Проверьте геопозицию")):targetTitle
+        return HStack(alignment:.center,spacing:12){
+            Image(systemName:cue?.symbol ?? (traveling ? "location.north.fill":o.elapsed<53 ? "arrow.triangle.turn.up.right.diamond.fill":"mappin.circle.fill"))
+                .font(.system(size:32,weight:.semibold)).foregroundStyle(.white)
+                .frame(width:58,height:65).background(accent,in:RoundedRectangle(cornerRadius:17))
+            VStack(alignment:.leading,spacing:4){
+                Text(title).font(.system(size:25,weight:.heavy)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                Text(detail).font(.subheadline.weight(.semibold)).lineLimit(3).minimumScaleFactor(0.85)
             }
             Spacer(minLength:0)
-        }.padding(10).background(.regularMaterial,in:RoundedRectangle(cornerRadius:22)).shadow(color:.black.opacity(0.08),radius:10,y:3)
+        }.padding(11).frame(maxWidth:.infinity,alignment:.leading).background(surface,in:RoundedRectangle(cornerRadius:23,style:.continuous)).shadow(color:.black.opacity(0.12),radius:12,x:0,y:4)
+        .accessibilityElement(children:.combine)
     }
-    var sheet:some View{
+    func statusPill(icon:String,text:String,warning:Bool)->some View{
+        HStack(spacing:6){Image(systemName:icon).foregroundStyle(warning ? accent:Color.secondary);Text(text).font(.caption.weight(.semibold))}
+            .padding(.horizontal,11).padding(.vertical,8).background(surface,in:Capsule()).frame(maxWidth:.infinity,alignment:.leading)
+    }
+    var bottomDock:some View{
+        VStack(spacing:10){
+            if o.elapsed<53 || traveling{
+                TimelineView(.periodic(from:.now,by:10)){context in
+                    estimateRow(at:context.date)
+                }
+            }
+            if traveling && nearTarget{
+                VStack(alignment:.leading,spacing:7){
+                    HStack(spacing:6){Image(systemName:"mappin.circle.fill").foregroundStyle(accent);Text(o.elapsed<112 ? "Ресторан рядом":"Адрес рядом").font(.subheadline.bold());Spacer()}
+                    VeloButton(title:store.busy ? "Подтверждаем…":stageButton,icon:"checkmark.circle",disabled:primaryDisabled){advance()}
+                }.transition(.move(edge:.bottom).combined(with:.opacity))
+            }else if !traveling{
+                VStack(alignment:.leading,spacing:6){
+                    Text(targetTitle).font(.headline).lineLimit(2)
+                    if !targetAddress.isEmpty{Text(targetAddress).font(.caption).foregroundStyle(.secondary).lineLimit(2)}
+                    if o.elapsed<53 && !routeAvailable{Text(gps.routing ? "Подготавливаем маршрут":"Для начала движения нужен построенный маршрут и GPS.").font(.caption).foregroundStyle(.secondary)}
+                    if !gps.active{VeloButton(title:"Разрешить геопозицию",icon:"location",secondary:true){gps.requestBackgroundPermission()}}
+                    if let error=gps.routeError,o.elapsed<53{ConnectionNotice(text:error);VeloButton(title:"Повторить построение",icon:"arrow.clockwise",secondary:true,disabled:gps.routing || !gps.gpsReady){gps.rebuildRoute()}}
+                    VeloButton(title:store.busy ? "Обновляем…":stageButton,icon:o.elapsed<53 ? "location.fill":"checkmark.circle",disabled:primaryDisabled){advance()}
+                }
+            }
+            HStack(spacing:9){
+                Button{openDetails()}label:{
+                    HStack(spacing:8){Image(systemName:"list.bullet.rectangle.portrait");Text("Детали заказа").font(.subheadline.bold()).lineLimit(1);Spacer();Image(systemName:"chevron.up").font(.caption.bold())}
+                        .foregroundStyle(.primary).padding(.horizontal,12).frame(height:43).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:14))
+                }.buttonStyle(VeloPressStyle())
+                Button{chat=true}label:{
+                    Image(systemName:"message").font(.system(size:20,weight:.semibold)).foregroundStyle(accent).frame(width:47,height:43).background(accent.opacity(0.11),in:RoundedRectangle(cornerRadius:14))
+                        .overlay(alignment:.topTrailing){let unread=store.unreadCount(o.key,"courier");if unread>0{Text(unread>99 ? "99+":"\(unread)").font(.caption2.bold()).foregroundStyle(.white).padding(5).background(accent,in:Capsule()).offset(x:2,y:-3)}}
+                }.buttonStyle(VeloPressStyle()).accessibilityLabel("Написать клиенту")
+            }
+        }.padding(13).frame(maxWidth:.infinity).background(surface,in:RoundedRectangle(cornerRadius:25,style:.continuous))
+            .shadow(color:.black.opacity(0.15),radius:14,x:0,y:4)
+            .animation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.85),value:traveling && nearTarget)
+    }
+    func estimateRow(at date:Date)->some View{
+        let estimate=gps.routeEstimate
+        let arrival=estimate.map{date.addingTimeInterval(Double($0.seconds))}
+        return HStack(spacing:6){
+            metric(estimate.map{$0.seconds<60 ? "< 1":"\(Int(ceil(Double($0.seconds)/60)))"} ?? "—",label:"мин осталось",highlight:true)
+            Divider().frame(height:31)
+            metric(arrival.map{clockTime($0)} ?? "—",label:"прибытие ≈",highlight:false)
+            Divider().frame(height:31)
+            metric(estimate.map{formatDistance($0.meters)} ?? "—",label:"осталось",highlight:false)
+        }.padding(.vertical,4).accessibilityElement(children:.combine)
+    }
+    func metric(_ value:String,label:String,highlight:Bool)->some View{
+        VStack(spacing:3){Text(value).font(.system(size:highlight ? 28:23,weight:.heavy)).monospacedDigit().foregroundStyle(highlight ? accent:Color.primary).lineLimit(1).minimumScaleFactor(0.65)
+            Text(label).font(.caption2.weight(.medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.75)
+        }.frame(maxWidth:.infinity)
+    }
+    func clockTime(_ date:Date)->String{
+        let f=DateFormatter();f.locale=Locale(identifier:"ru_RU");f.timeZone=TimeZone(identifier:"Europe/Moscow");f.dateFormat="HH:mm";return f.string(from:date)
+    }
+    func formatDistance(_ meters:Int)->String{
+        meters>=1000 ? String(format:"%.1f км",Double(meters)/1000).replacingOccurrences(of:".",with:","):"\(meters) м"
+    }
+    var detailsPanel:some View{
         VStack(spacing:0){
-            Button{toggleSheet()}label:{VStack(spacing:9){
+            VStack(spacing:8){
                 Capsule().fill(Color.secondary.opacity(0.35)).frame(width:42,height:5)
-                HStack{
-                    Text(stageTitle).font(.system(size:25,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.75);Spacer(minLength:4)
-                    if let eta=etaText{VStack(alignment:.trailing,spacing:2){Text(eta).font(.caption.bold()).monospacedDigit();if let deadline=o.elapsed<112 ? o.timeline?.restaurantDueAt:o.timeline?.deliveryDueAt,(o.elapsed<61 || o.elapsed>=112 && o.elapsed<208){TimelineView(.periodic(from:.now,by:1)){context in
-                        let seconds=Int(ceil(deadline/1000-context.date.timeIntervalSince1970))
-                        Text(seconds>=0 ? String(format:"%02d:%02d до прибытия",seconds/60,seconds%60):"Позже плана · "+String(format:"%02d:%02d",abs(seconds)/60,abs(seconds)%60)).font(.caption2.weight(.semibold)).monospacedDigit()
-                    }}}.foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,7).background(accent,in:RoundedRectangle(cornerRadius:13))}
-                    else{Image(systemName:expanded ? "chevron.down":"chevron.up").font(.caption.bold()).foregroundStyle(.secondary)}
+                HStack{VStack(alignment:.leading,spacing:3){Text("Заказ №\(o.id)").font(.title2.bold());Text(stageTitle).font(.caption).foregroundStyle(.secondary)};Spacer()
+                    MapCircleButton(icon:"xmark",label:"Закрыть детали"){closeDetails()}
                 }
-            }.foregroundStyle(.primary).padding(.horizontal,18).padding(.top,10).padding(.bottom,7).contentShape(Rectangle())}.buttonStyle(.plain)
-                .gesture(DragGesture(minimumDistance:6).updating($sheetDrag){v,state,_ in state=v.translation.height}
-                    .onEnded{v in withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.83)){if abs(v.predictedEndTranslation.height)>35{expanded=v.predictedEndTranslation.height<0}}})
-            ScrollView(showsIndicators:false){VStack(alignment:.leading,spacing:11){
-                HStack(alignment:.top,spacing:9){
-                    Image(systemName:o.elapsed<112 ? "storefront.fill":"mappin.circle.fill").font(.title2).foregroundStyle(accent)
-                    VStack(alignment:.leading,spacing:4){
-                        Text(o.elapsed<112 ? o.restaurantAddress:o.address).font(.headline)
-                        if o.elapsed<112{Text(o.restaurant).font(.caption).foregroundStyle(.secondary)}
-                        else if !o.flat.isEmpty{Text(addressDetails).font(.subheadline).foregroundStyle(.secondary)}
+            }.padding(.horizontal,16).padding(.top,9).padding(.bottom,10).contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance:6).updating($detailsDrag){v,state,_ in state=max(0,v.translation.height)}.onEnded{v in if v.predictedEndTranslation.height>85{closeDetails()}})
+            ScrollView(showsIndicators:false){
+                VStack(alignment:.leading,spacing:14){
+                    detailAddress(title:"Забрать в ресторане",address:o.restaurantAddress,subtitle:o.restaurant,symbol:"storefront.fill")
+                    detailAddress(title:"Доставить клиенту",address:o.address,subtitle:addressDetails,symbol:"mappin.circle.fill")
+                    if !o.how.isEmpty{Label(o.how,systemImage:o.how.contains("двер") ? "door.left.hand.closed":"person.fill").font(.subheadline.weight(.semibold))}
+                    if !o.comment.isEmpty{Text(o.comment).font(.subheadline).foregroundStyle(.secondary)}
+                    HStack(spacing:8){
+                        DeliveryAction(title:"Написать",icon:"message",unread:store.unreadCount(o.key,"courier")){closeDetails();chat=true}
+                        DeliveryAction(title:"Позвонить",icon:"phone",disabled:o.customerPhone==nil){if let phone=o.customerPhone,let url=URL(string:"tel:"+phone){UIApplication.shared.open(url)}}
                     }
-                    Spacer()
-                }
-                if o.elapsed>=112{
-                    HStack{Image(systemName:o.how.contains("двер") ? "door.left.hand.closed":"person");Text(o.how).font(.subheadline.weight(.medium));Spacer()}.padding(11).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:13))
-                    if !o.comment.isEmpty{Text(o.comment).font(.caption).foregroundStyle(.secondary)}
-                }
-                if !gps.active{VeloButton(title:"Разрешить GPS",icon:"location",secondary:true){gps.requestBackgroundPermission()}}
-                if let error=gps.routeError{ConnectionNotice(text:error)}
-                HStack(spacing:8){
-                    DeliveryAction(title:"Написать",icon:"message",unread:store.unreadCount(o.key,"courier")){chat=true}
-                    DeliveryAction(title:"Позвонить",icon:"phone",disabled:o.customerPhone==nil){if let phone=o.customerPhone,let url=URL(string:"tel:"+phone){UIApplication.shared.open(url)}}
-                }
-                if expanded{
                     Divider()
                     Text("Состав заказа").font(.headline)
                     ForEach(o.bag){b in Text("\(b.n) × "+(store.catalog.dish(b.d)?.name ?? b.name)).font(.subheadline)}
                     Text("Оплата: "+o.pay).font(.subheadline.bold())
-                    Text("Статус: "+o.status).font(.caption).foregroundStyle(.secondary)
-                    VeloButton(title:gps.routing ? "Строим маршрут…":"Перестроить маршрут",icon:"arrow.triangle.turn.up.right.diamond",secondary:true,disabled:gps.routing || !gps.gpsReady){gps.rebuildRoute()}
-                    if let r=gps.route{ForEach(Array(r.instructions.enumerated()),id:\.offset){idx,s in HStack(alignment:.top,spacing:7){Text("\(idx+1).").foregroundStyle(.secondary);Text(s)}.font(.caption)}}
-                }
-            }.padding(.horizontal,18).padding(.bottom,8)}
-            VStack(spacing:5){
-                if arrivalRequired && !gps.canConfirmArrival(target){Text("Подойдите к адресу на 80 м. Нужен свежий точный GPS.").font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)}
-                VeloButton(title:store.busy ? "Обновляем…":stageButton,icon:o.elapsed<53 ? "location.fill":"checkmark.circle",disabled:store.busy || arrivalRequired && !gps.canConfirmArrival(target) || o.elapsed>=235){advance()}
-                Button{toggleSheet()}label:{Text(expanded ? "Свернуть":"Детали заказа").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.vertical,5).frame(maxWidth:.infinity)}.buttonStyle(VeloPressStyle())
-            }.padding(.horizontal,16).padding(.top,7).padding(.bottom,7)
+                    if let deadline=legDeadline{
+                        TimelineView(.periodic(from:.now,by:1)){context in
+                            let seconds=Int(ceil(deadline/1000-context.date.timeIntervalSince1970))
+                            HStack{Text("Плановое прибытие").font(.subheadline);Spacer();Text(clockTime(Date(timeIntervalSince1970:deadline/1000))).font(.subheadline.bold()).monospacedDigit()}
+                            if traveling{Text(seconds>=0 ? "До планового времени: "+String(format:"%02d:%02d",seconds/60,seconds%60):"Позже плана: "+String(format:"%02d:%02d",abs(seconds)/60,abs(seconds)%60)).font(.caption).foregroundStyle(seconds>=0 ? Color.secondary:accent)}
+                        }
+                    }
+                    Divider()
+                    if let error=gps.routeError{ConnectionNotice(text:error)}
+                    if !gps.active{VeloButton(title:"Разрешить геопозицию",icon:"location",secondary:true){gps.requestBackgroundPermission()}}
+                    Button{withAnimation(reduceMotion ? nil:.easeInOut(duration:0.24)){threeD.toggle();focus=UUID().uuidString}}label:{HStack{Label("Вид карты",systemImage:"map");Spacer();Text(threeD ? "3D":"2D").font(.subheadline.bold()).foregroundStyle(accent)}}.buttonStyle(.plain)
+                    Toggle("Голосовые подсказки",isOn:$gps.sound).tint(accent)
+                    VeloButton(title:gps.routing ? "Строим маршрут…":"Перестроить маршрут",icon:"arrow.triangle.turn.up.right.diamond",secondary:true,disabled:gps.routing || !gps.gpsReady){gps.rebuildRoute();closeDetails()}
+                    if let r=gps.route,!r.instructions.isEmpty{
+                        DisclosureGroup("Все манёвры"){
+                            ForEach(Array(r.instructions.enumerated()),id:\.offset){idx,s in HStack(alignment:.top,spacing:7){Text("\(idx+1).").foregroundStyle(.secondary);Text(s)}.font(.caption).frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,5)}
+                        }.font(.subheadline.weight(.semibold))
+                    }
+                    VeloButton(title:"К списку заказов",icon:"chevron.left",secondary:true){closeDetails();onBack()}
+                    Text("GPS и доставка продолжат работать.").font(.caption2).foregroundStyle(.secondary)
+                }.padding(.horizontal,16).padding(.bottom,18)
+            }
+        }.background(surface)
+    }
+    func detailAddress(title:String,address:String,subtitle:String,symbol:String)->some View{
+        HStack(alignment:.top,spacing:11){Image(systemName:symbol).font(.title3).foregroundStyle(accent).frame(width:39,height:39).background(accent.opacity(0.10),in:RoundedRectangle(cornerRadius:12))
+            VStack(alignment:.leading,spacing:4){Text(title).font(.caption).foregroundStyle(.secondary);Text(address).font(.headline);if !subtitle.isEmpty{Text(subtitle).font(.caption).foregroundStyle(.secondary)}};Spacer(minLength:0)
         }
     }
-    func toggleSheet(){withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.83)){expanded.toggle()}}
-    func advance(){Task{await store.action{
-        let result:OrderResponse=try await store.api.request("courier/advance",body:["key":o.key,"expected":Int(o.elapsed)])
-        store.applyCourierOrder(result.order);withAnimation(.spring(response:0.35,dampingFraction:0.8)){follow=(result.order.elapsed>=53 && result.order.elapsed<61)||(result.order.elapsed>=112 && result.order.elapsed<208)};gps.synchronize(store);UINotificationFeedbackGenerator().notificationOccurred(.success)
-    }}}
+    func toggleFollow(){
+        withAnimation(reduceMotion ? nil:.easeInOut(duration:0.25)){follow.toggle();focus=UUID().uuidString}
+    }
+    func openDetails(){withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.85)){detailsOpen=true}}
+    func closeDetails(){withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.86)){detailsOpen=false}}
+    func advance(){
+        guard !primaryDisabled else{return}
+        Task{await store.action{
+            let result:OrderResponse=try await store.api.request("courier/advance",body:["key":o.key,"expected":Int(o.elapsed)])
+            store.applyCourierOrder(result.order)
+            withAnimation(reduceMotion ? nil:.spring(response:0.35,dampingFraction:0.8)){follow=(result.order.elapsed>=53 && result.order.elapsed<61)||(result.order.elapsed>=112 && result.order.elapsed<208);detailsOpen=false;focus=UUID().uuidString}
+            gps.synchronize(store);UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }}
+    }
 }
 struct RegisterCourier:View {
     @EnvironmentObject var store:VeloStore

@@ -49,3 +49,9 @@ Payment at receipt only (no payment processor), discounts/bonuses not applied by
 - Server reserves one outstanding offer per courier and order for 90 seconds using row locks and partial unique indexes. A courier must explicitly accept. The native custom modal cannot be dismissed by tapping outside; the offer is revalidated on the backend, including expiry, approval, city and active delivery.
 - A normal explicit refusal deducts 5 of 100 points and pauses matching for three minutes. Safety/technical refusals end the shift without points loss. Expiry/network loss does not deduct points; a successful handover restores one point. No forced assignment or pay deduction.
 - Apply backend/dispatch-migration.sql to Supabase before deploying dispatch.ts, dispatch-rules.ts and the updated velo-api/portal-policy modules. The existing gateway verifier remains private.
+
+### 5.10 — Full-screen courier navigation
+- After starting the first leg (and after pickup), the courier sees the map in navigation mode with a compact next-maneuver card and bottom distance / remaining minutes / approximate local arrival time. The previous persistent half-screen sheet is removed.
+- The camera follows the courier's direction with a forward road preview; the map can switch between whole-route overview and tracking. Remote map infrastructure markers are filtered while navigating.
+- Order information, addresses, contact actions, planned deadline, route maneuvers, 2D/3D and settings live in a separate Velo detail panel. Opening it does not stop GPS or route tracking.
+- Arrival confirmation appears only when the existing location/accuracy/time rules allow it; new delivery legs use their own route. Estimated arrival is calculated from actual GPS projection and routing service duration, not a live traffic feed. Invalid or stale route data is shown as unavailable.
