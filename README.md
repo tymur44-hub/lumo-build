@@ -61,3 +61,9 @@ Payment at receipt only (no payment processor), discounts/bonuses not applied by
 - Tap a zone on the map or open the zone list to inspect it; select a listed zone to frame it. City overview and GPS recenter are separate controls.
 - Native slide-to-confirm with proportional drag, threshold haptics, spring reset, VoiceOver activation, duplicate-submission protection and existing server guards. Accepting an offer and each delivery transition use the same component. Safety/technical refusal paths remain available.
 - Existing GPS tracking and route navigation remain independent of the screen; order details can also open with an upward drag. 
+
+### 5.12 — Customer catalog, menu and compact cart
+- Sticky address/search and cart target, combined category/sort/free-delivery filters, token-based Russian search, visual restaurant grid and real catalog-based shortcuts. No external proprietary graphics or cloned UI.
+- Restaurant menu has a pinned category/search bar, delivery/rating/time facts, consistent dish cards and shared quantity controls. Favourite and customised dish flows remain available.
+- Cart shows the real delivery threshold before items; price/quantity, pickup, checkout details and payment are kept consistent. Active order still opens tracking. Tracking retains GPS, 3D models and milestone animations with a less crowded intermediate sheet.
+- Native automated tests cover search normalization, threshold and progress, and the previous navigation tests remain enabled.

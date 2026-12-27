@@ -39,6 +39,7 @@ jobs:
           xcrun swiftc -frontend -parse VeloApp/*.swift
           bash scripts/test-address.sh
           bash scripts/test-navigation.sh
+          bash scripts/test-catalog.sh
           node --experimental-strip-types backend/delivery.test.mjs
           python3 -c 'import json; d=json.load(open("VeloApp/catalog.json")); assert len(d["restaurants"])==20 and len(d["dishes"])==24 and len(d["zones"])==14'
       - name: Build Velo Food
@@ -54,7 +55,7 @@ jobs:
           retention-days: 7
       - name: Build Velo Courier
         id: courier
-        if: ${{ !cancelled() && steps.validate.conclusion == 'success' }}
+        if: ${{ !cancelled() && steps.validate.conclusion == 'success' && steps.customer.conclusion == 'success' }}
         run: bash scripts/build-ios.sh courier
       - name: Upload Velo Courier IPA
         if: ${{ !cancelled() && steps.courier.conclusion == 'success' }}
@@ -67,7 +68,7 @@ jobs:
 
       - name: Build Velo Restaurant
         id: restaurant
-        if: ${{ !cancelled() && steps.validate.conclusion == 'success' }}
+        if: ${{ !cancelled() && steps.validate.conclusion == 'success' && steps.courier.conclusion == 'success' }}
         run: bash scripts/build-ios.sh restaurant
       - name: Upload Velo Restaurant IPA
         if: ${{ !cancelled() && steps.restaurant.conclusion == 'success' }}

@@ -485,6 +485,7 @@ private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:U
     var address:Address?{addresses.first{$0.id==selectedAddressID && $0.city==city}}
     var currentCity:City?{catalog.cities[city]}
     var subtotal:Int{bag.reduce(0){$0+$1.price*$1.n}}
+    var bagCount:Int{bag.reduce(0){$0+$1.n}}
     var activeOrder:Order?{orders.first{$0.active && !$0.canFinish} ?? orders.first{$0.canFinish}}
     var activeCourierOrder:Order?{dashboard?.mine.first{$0.active && $0.elapsed<235}}
     func saveAddress(_ a:Address){if let i=addresses.firstIndex(where:{$0.id==a.id}){addresses[i]=a}else{addresses.append(a)};selectAddress(a)}
@@ -498,7 +499,7 @@ private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:U
         if let i=bag.firstIndex(where:{$0.id==item.id}){bag[i].n=min(30,bag[i].n+quantity)}else{guard bag.count<40 else{error="В корзине не больше 40 позиций";return false};bag.append(item)};return true
     }
     func change(_ item:BagItem,delta:Int){guard let i=bag.firstIndex(where:{$0.id==item.id})else{return};bag[i].n=min(30,bag[i].n+delta);if bag[i].n<=0{bag.remove(at:i)}}
-    func delivery(_ pick:Bool)->Int{guard let r=bag.first?.r,!pick,subtotal<1200,r != 1,r%3 != 0 else{return 0};return 99}
+    func delivery(_ pick:Bool)->Int{guard let r=bag.first?.r,!pick,subtotal<CatalogSearch.freeDeliveryMinimum,!CatalogSearch.freeDelivery(r) else{return 0};return 99}
     func login(email:String,password:String,register:Bool)async{
         guard !signingIn else{return};let guest=GuestAddressDraft(addresses:signedIn ? []:addresses,selected:selectedAddressID)
         signingIn=true;defer{signingIn=false};do{

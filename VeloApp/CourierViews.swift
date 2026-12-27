@@ -305,22 +305,51 @@ struct CourierShiftMap:View{
     }
     var zonesPanel:some View{
         VStack(spacing:0){
-            VStack(spacing:9){
-                Capsule().fill(Color.secondary.opacity(0.35)).frame(width:40,height:5)
-                HStack{VStack(alignment:.leading,spacing:3){Text("Зоны доставки").font(.title2.bold());Text(cityName+" · "+(knownCount==zones.count ? String(activeCount)+" открыто из "+String(zones.count):"Обновляем зоны")).font(.caption).foregroundStyle(.secondary)};Spacer();MapCircleButton(icon:"xmark",label:"Закрыть"){closeZones()}}
-            }.padding(15).contentShape(Rectangle()).gesture(DragGesture(minimumDistance:6).updating($sheetDrag){v,state,_ in state=max(0,v.translation.height)}.onEnded{v in if v.predictedEndTranslation.height>85{closeZones()}})
+            zoneSheetHeader
             ScrollView(showsIndicators:false){
                 VStack(spacing:9){
-                    ForEach(zones){z in
-                        Button{selected=z.id;areaFocus=z.id;focus=UUID().uuidString;closeZones()}label:{
-                            HStack(spacing:12){Image(systemName:store.enabledZones[z.id]==true ? "checkmark.circle.fill":store.enabledZones[z.id]==false ? "lock.fill":"questionmark.circle").font(.system(size:20,weight:.semibold)).foregroundStyle(store.enabledZones[z.id]==true ? accent:Color.secondary).frame(width:40,height:40).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:12));VStack(alignment:.leading,spacing:3){Text(z.name).font(.subheadline.bold());Text(zoneStatus(z)).font(.caption).foregroundStyle(.secondary)};Spacer();Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)}
-                                .padding(10).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:15))
-                        }.buttonStyle(VeloPressStyle()).foregroundStyle(.primary)
-                    }
+                    ForEach(zones){zone in zoneRow(zone)}
                     if knownCount<zones.count{Text("Ожидаем актуальные данные сервера").font(.caption).foregroundStyle(.secondary)}
                 }.padding(.horizontal,15).padding(.bottom,18)
             }
         }.background(surface)
+    }
+    var zoneSheetSubtitle:String{
+        let status=knownCount==zones.count ? "\(activeCount) открыто из \(zones.count)":"Обновляем зоны"
+        return cityName+" · "+status
+    }
+    var zoneSheetHeader:some View{
+        VStack(spacing:9){
+            Capsule().fill(Color.secondary.opacity(0.35)).frame(width:40,height:5)
+            HStack{
+                VStack(alignment:.leading,spacing:3){
+                    Text("Зоны доставки").font(.title2.bold())
+                    Text(zoneSheetSubtitle).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                MapCircleButton(icon:"xmark",label:"Закрыть"){closeZones()}
+            }
+        }.padding(15).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance:6).updating($sheetDrag){value,state,_ in state=max(0,value.translation.height)}.onEnded{value in if value.predictedEndTranslation.height>85{closeZones()}})
+    }
+    func zoneRow(_ z:Zone)->some View{
+        let status=store.enabledZones[z.id]
+        let symbol=status==true ? "checkmark.circle.fill":status==false ? "lock.fill":"questionmark.circle"
+        let color:Color=status==true ? accent:.secondary
+        return Button{
+            selected=z.id;areaFocus=z.id;focus=UUID().uuidString;closeZones()
+        }label:{
+            HStack(spacing:12){
+                Image(systemName:symbol).font(.system(size:20,weight:.semibold)).foregroundStyle(color)
+                    .frame(width:40,height:40).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:12))
+                VStack(alignment:.leading,spacing:3){
+                    Text(z.name).font(.subheadline.bold()).foregroundStyle(Color.primary)
+                    Text(zoneStatus(z)).font(.caption).foregroundStyle(Color.secondary)
+                }
+                Spacer(minLength:0)
+                Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(Color.secondary)
+            }.padding(10).background(Color(uiColor:.tertiarySystemFill),in:RoundedRectangle(cornerRadius:15))
+        }.buttonStyle(VeloPressStyle())
     }
     func zoneStatus(_ zone:Zone)->String{switch store.enabledZones[zone.id]{case true?:return "Открыта";case false?:return "Закрыта";case nil:return "Нет данных"}}
     func openZones(){withAnimation(reduceMotion ? nil:.spring(response:0.35,dampingFraction:0.86)){zonesOpen=true}}

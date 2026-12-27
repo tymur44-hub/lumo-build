@@ -180,7 +180,7 @@ struct TrackingView:View {
                     if !o.cancelled{progressRing.frame(width:61,height:61)}
                     VStack(alignment:.leading,spacing:4){Text(statusTitle).font(.system(size:detent==0 ? 21:24,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.70);Text(o.pick ? o.restaurantAddress:o.address).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)}
                     Spacer(minLength:1)
-                    if let eta=estimatedTime{Text(eta).font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,9).background(accent,in:Capsule())}
+                    if let eta=estimatedTime{VStack(spacing:1){Text("Примерно").font(.system(size:9,weight:.medium));Text(eta).font(.subheadline.bold()).monospacedDigit()}.foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,7).background(accent,in:RoundedRectangle(cornerRadius:14))}
                     else{Image(systemName:detent==2 ? "chevron.down":"chevron.up").font(.caption.bold()).foregroundStyle(.secondary).padding(.top,8)}
                 }
                 
@@ -197,8 +197,10 @@ struct TrackingView:View {
                     }
                     if o.active && !o.canFinish && !o.pick{Divider().opacity(0.7);courierRow}
                     Divider().opacity(0.7)
-                    if detent<2{SheetMemoRow(title:"Состав заказа",icon:"bag"){setDetent(2)};SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"}}
-                    details
+                    if detent<2{
+                        SheetMemoRow(title:"Состав заказа · "+rub(o.total),icon:"bag"){setDetent(2)}
+                        SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"}
+                    }else{details}
                 }.padding(.horizontal,18).padding(.top,6).padding(.bottom,22)
                 }.scrollDisabled(detent != 2 || dragStart != nil)
                     .opacity(Double(expand)).allowsHitTesting(detent != 0 || dragStart != nil)
