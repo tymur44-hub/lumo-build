@@ -346,7 +346,7 @@ struct AddressForm:View {
     var c:City?{store.catalog.cities[city]}
     var zone:Zone?{guard let p=point else{return nil};return store.catalog.zones.first{$0.city==city && $0.contains(p)}}
     var allowed:Bool{zone.map{store.enabledZones[$0.id] != false}==true}
-    var valid:Bool{point != nil && allowed && [title,flat,entrance,floor].allSatisfy{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}}
+    var valid:Bool{point != nil && allowed && (!manualPin || AddressSearch.queryParts(title) != nil) && [title,flat,entrance,floor].allSatisfy{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}}
     var searchID:String{"\(city)|\(query)|\(nonce)"}
     var body:some View{
         ScrollView{VStack(alignment:.leading,spacing:15){
@@ -388,7 +388,7 @@ struct AddressForm:View {
     }
     var details:some View{
         VStack(alignment:.leading,spacing:13){
-            if manualPin{VeloField(title:"Улица и дом",text:$title,placeholder:"Уточните адрес")}
+            if manualPin{VeloField(title:"Улица и дом",text:$title,placeholder:"Уточните адрес");if AddressSearch.queryParts(title)==nil{Text("Укажите улицу и номер дома.").font(.caption).foregroundStyle(accent)}}
             HStack(spacing:8){VeloField(title:"Квартира",text:$flat);VeloField(title:"Подъезд",text:$entrance);VeloField(title:"Этаж",text:$floor)}
             Text("Если квартира, подъезд или этаж не нужны, укажите «нет».").font(.caption).foregroundStyle(.secondary)
             HStack(spacing:8){ForEach(["Дом","Работа","Другое"],id:\.self){name in Button{label=name=="Другое" ? "":name}label:{Text(name).font(.subheadline.weight(.semibold)).frame(maxWidth:.infinity).padding(.vertical,10).background(label==name || (name=="Другое" && label != "Дом" && label != "Работа") ? accent:Color(uiColor:.tertiarySystemFill),in:Capsule()).foregroundStyle(label==name || (name=="Другое" && label != "Дом" && label != "Работа") ? Color.white:Color.primary)}.buttonStyle(VeloPressStyle())}}
@@ -411,7 +411,7 @@ struct AddressForm:View {
     }
     func runSearch()async{
         let q=query.trimmingCharacters(in:.whitespacesAndNewlines),id=searchID,manual=explicit
-        guard q.count>=3,let c=c,(confirmedQuery != query || manual),!manualPin else{loading=false;return}
+        guard q.count>=3,let c=c,confirmedQuery != query,!manualPin else{loading=false;explicit=false;return}
         do{if !manual{try await Task.sleep(nanoseconds:750_000_000)};guard searchID==id,!Task.isCancelled else{return};loading=true;errorText=nil
             let found=try await AddressSearch.shared.find(q,city:c,explicit:manual)
             guard !Task.isCancelled,searchID==id,confirmedQuery != query,!manualPin else{return};loading=false;explicit=false

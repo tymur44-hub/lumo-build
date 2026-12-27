@@ -303,6 +303,7 @@ actor AddressSearch {
         let data=try await request("https://photon.komoot.io/reverse",[.init(name:"lat",value:String(point.lat)),.init(name:"lon",value:String(point.lon)),.init(name:"lang",value:"ru"),.init(name:"limit",value:"3")]);return try decodePhoton(data,city:city).first(where:{$0.isHouse})
     }
 }
+private struct GuestAddressDraft:Codable {let addresses:[Address];let selected:UUID?}
 @MainActor final class VeloStore:ObservableObject {
     let api=API()
     @Published var signedIn=false
@@ -422,7 +423,7 @@ actor AddressSearch {
                 if !profileReady && remote.revision==0{
                     dirtyProfile.formUnion(appRole=="customer" ? ["city","theme","addresses","selectedAddressID","bag","favorites","favoriteDishes","person"]:["theme"]);recordDirty()
                 }
-                applyProfile(remote.profile);profileReady=true;lastProfileRead=Date()
+                applyProfile(remote.profile);profileReady=true;lastProfileRead=Date();mergeGuestAddresses()
             }
             let sending=dirtyProfile
             guard !sending.isEmpty else{profileError=nil;return}
@@ -450,6 +451,20 @@ actor AddressSearch {
         if let cached=read(CatalogResponse.self,"server-catalog"){catalog=cached.catalog;catalogRevision=cached.revision}
         if let key=pendingProfileKey{dirtyProfile=Set(defaults.stringArray(forKey:key) ?? []).intersection(appRole=="customer" ? ["city","theme","addresses","selectedAddressID","bag","favorites","favoriteDishes","person"]:["theme"])}
     }
+    // A guest may enter an address before signing in to checkout. Merge it with
+    // the authenticated address book instead of replacing that book or losing
+    // the locally chosen delivery point. The draft is scoped to the new session.
+    private func mergeGuestAddresses(){
+        guard appRole=="customer",let key=pendingProfileKey.map({$0+"-guest-addresses"}),let draft=read(GuestAddressDraft.self,key)else{return}
+        var merged=addresses,chosen:Address?
+        for a in draft.addresses{
+            let known=merged.first{$0.id==a.id || ($0.city==a.city && $0.point.distance(a.point)<3 && $0.flat==a.flat && $0.entrance==a.entrance && $0.floor==a.floor && AddressSearch.normalize($0.title)==AddressSearch.normalize(a.title))}
+            if let known=known{if draft.selected==a.id{chosen=known}}else{merged.append(a);if draft.selected==a.id{chosen=a}}
+        }
+        if merged != addresses{addresses=merged}
+        if let chosen=chosen{selectAddress(chosen)}
+        defaults.removeObject(forKey:key)
+    }
     private func persist<T:Encodable>(_ v:T,_ k:String){if let d=try? JSONEncoder().encode(v){defaults.set(d,forKey:k)}}
     private func read<T:Decodable>(_ t:T.Type,_ k:String)->T?{defaults.data(forKey:k).flatMap{try? JSONDecoder().decode(t,from:$0)}}
     var address:Address?{addresses.first{$0.id==selectedAddressID && $0.city==city}}
@@ -469,10 +484,17 @@ actor AddressSearch {
     }
     func change(_ item:BagItem,delta:Int){guard let i=bag.firstIndex(where:{$0.id==item.id})else{return};bag[i].n=min(30,bag[i].n+delta);if bag[i].n<=0{bag.remove(at:i)}}
     func delivery(_ pick:Bool)->Int{guard let r=bag.first?.r,!pick,subtotal<1200,r != 1,r%3 != 0 else{return 0};return 99}
-    func login(email:String,password:String,register:Bool)async{guard !signingIn else{return};signingIn=true;defer{signingIn=false};do{try await api.signIn(email:email,password:password,register:register);signedIn=api.signedIn;profileReady=false;dirtyProfile=[];lastProfileRead = .distantPast;await refresh()}catch{self.error=error.localizedDescription}}
+    func login(email:String,password:String,register:Bool)async{
+        guard !signingIn else{return};let guest=GuestAddressDraft(addresses:signedIn ? []:addresses,selected:selectedAddressID)
+        signingIn=true;defer{signingIn=false};do{
+            try await api.signIn(email:email,password:password,register:register);signedIn=api.signedIn;profileReady=false;dirtyProfile=[];lastProfileRead = .distantPast
+            if appRole=="customer",!guest.addresses.isEmpty,let key=pendingProfileKey{persist(guest,key+"-guest-addresses")}
+            await refresh()
+        }catch{self.error=error.localizedDescription}
+    }
     func logout()async{
         if signedIn,!profileSyncing{await syncProfile()}
-        if let key=pendingProfileKey{defaults.removeObject(forKey:key)}
+        if let key=pendingProfileKey{defaults.removeObject(forKey:key);defaults.removeObject(forKey:key+"-guest-addresses")}
         loggingOut=true;defer{loggingOut=false};profileDebounce?.cancel();await api.logout();clearAccountState()
     }
     private func clearAccountState(){

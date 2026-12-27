@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 python3 - "$tmp/address-tests.swift" <<'PY'
 import sys,pathlib
 s=pathlib.Path('VeloApp/NativeCore.swift').read_text()
-a=s.index('struct LocationResult:');b=s.index('@MainActor final class VeloStore',a)
+a=s.index('struct LocationResult:');b=s.index('private struct GuestAddressDraft:',a)
 header='''import Foundation
 struct VeloError:LocalizedError {let message:String;var errorDescription:String?{message}}
 struct Point:Equatable {let lat:Double;let lon:Double;init(_ a:Double,_ b:Double){lat=a;lon=b};var valid:Bool{lat.isFinite && lon.isFinite};func distance(_ p:Point)->Double{hypot(lat-p.lat,lon-p.lon)*100000}}

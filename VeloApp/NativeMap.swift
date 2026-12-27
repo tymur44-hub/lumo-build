@@ -182,8 +182,11 @@ struct VeloMap:UIViewRepresentable {
                 rect=rect.union(MKMapRect(x:q.x-50,y:q.y-50,width:100,height:100))
             }
             if !rect.isNull,(!parent.route.isEmpty || parent.pins.count>1){
-                let bottom=min(max(100,parent.bottomInset+36),max(100,map.bounds.height*0.58))
-                map.setVisibleMapRect(rect,edgePadding:UIEdgeInsets(top:112,left:54,bottom:bottom,right:54),animated:!parent.reduceMotion)
+                let h=map.bounds.height,w=map.bounds.width
+                guard h>60,w>60 else{DispatchQueue.main.async{[weak self] in if let self=self,let m=self.map,m.bounds.height>60,m.bounds.width>60{self.fit()}};return}
+                let top=min(112,h*0.23),side=min(54,w*0.16)
+                let bottom=min(max(h*0.12,parent.bottomInset+22),h*0.55)
+                map.setVisibleMapRect(rect,edgePadding:UIEdgeInsets(top:top,left:side,bottom:bottom,right:side),animated:!parent.reduceMotion)
                 if parent.threeD{let cam=map.camera.copy() as! MKMapCamera;cam.pitch=48;map.setCamera(cam,animated:!parent.reduceMotion)}
             }else{map.setRegion(MKCoordinateRegion(center:parent.center.coordinate,latitudinalMeters:parent.singlePinMeters,longitudinalMeters:parent.singlePinMeters),animated:!parent.reduceMotion)}
         }
