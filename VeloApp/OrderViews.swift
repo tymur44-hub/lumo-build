@@ -2,17 +2,35 @@ import SwiftUI
 import UIKit
 
 struct OrderRow:View{let order:Order
-    var body:some View{VeloCard{HStack(spacing:12){ImageTile(asset:"d\(order.r%12).webp").frame(width:66,height:66).clipShape(RoundedRectangle(cornerRadius:15));VStack(alignment:.leading,spacing:4){Text(order.restaurant).font(.headline);Text("№\(order.id) · "+order.status).font(.subheadline).foregroundStyle(order.cancelled ? Color.secondary:accent);Text(rub(order.total)).font(.subheadline.bold())};Spacer();Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)}}}
+    var body:some View{VeloCard{HStack(spacing:12){ImageTile(asset:"d\(order.r%12).webp").frame(width:64,height:64).clipShape(RoundedRectangle(cornerRadius:15));VStack(alignment:.leading,spacing:4){Text(order.restaurant).font(.headline).foregroundStyle(.primary);Text("№\(order.id) · "+order.status).font(.caption).foregroundStyle(order.cancelled ? Color.secondary:accent);Text(Date(timeIntervalSince1970:order.created/1000),format:.dateTime.day().month(.abbreviated).hour().minute()).font(.caption2).foregroundStyle(.secondary)};Spacer(minLength:4);Text(rub(order.total)).font(.subheadline.bold()).foregroundStyle(.primary);Image(systemName:"chevron.right").font(.caption.bold()).foregroundStyle(.secondary)}}}
 }
 struct OrdersView:View {
-    @EnvironmentObject var store:VeloStore
-    var body:some View{ScrollView{VStack(alignment:.leading,spacing:15){Text("Заказы").font(.largeTitle.bold());if !store.signedIn{LoginCard()}else{
-        if store.orders.isEmpty{EmptyVelo(symbol:"receipt",title:"Заказов пока нет",detail:"Здесь будут текущие и завершённые заказы.")}
-        if let message=store.connectionError{ConnectionNotice(text:message)}
-        let active=store.orders.filter{$0.active};let history=store.orders.filter{!$0.active}
-        if !active.isEmpty{Text("Сейчас").font(.title2.bold());ForEach(active){o in NavigationLink{TrackingView(key:o.key,initial:o)}label:{OrderRow(order:o)}.buttonStyle(.plain)}}
-        if !history.isEmpty{Text("История").font(.title2.bold());ForEach(history){o in NavigationLink{TrackingView(key:o.key,initial:o)}label:{OrderRow(order:o)}.buttonStyle(.plain)}}
-    }}.padding(17)}.refreshable{await store.refresh()}}
+    @EnvironmentObject var store:VeloStore;@Environment(\.dismiss) var dismiss
+    var showBack=false
+    @State private var section=0;@State private var selected:Order?
+    var body:some View{ScrollView{VStack(alignment:.leading,spacing:15){
+        if showBack{VeloScreenHeader(title:"Заказы",icon:"chevron.left",action:{dismiss()})}else{VeloScreenHeader(title:"Заказы")}
+        if !store.signedIn{LoginCard()}else{
+            VeloSegments(labels:["Текущие","История"],selection:$section)
+            if let message=store.connectionError{ConnectionNotice(text:message)}
+            let active=store.orders.filter{$0.active},history=store.orders.filter{!$0.active}
+            if section==0{
+                if active.isEmpty{EmptyVelo(symbol:"bag",title:"Нет активных заказов",detail:"Здесь можно отслеживать доставку в реальном времени.")}
+                ForEach(active){o in currentCard(o)}
+                if !history.isEmpty{HStack{Text("История заказов").font(.title2.bold());Spacer();Button("Все"){withAnimation{section=1}}.font(.subheadline.bold()).foregroundStyle(accent)};ForEach(Array(history.prefix(3))){o in orderButton(o)}}
+            }else{if history.isEmpty{EmptyVelo(symbol:"clock",title:"История заказов пуста",detail:"Завершённые заказы появятся здесь.")};ForEach(history){o in orderButton(o)}}
+        }
+    }.padding(17)}.background(appBackground).toolbar(.hidden,for:.navigationBar).refreshable{await store.refresh()}.fullScreenCover(item:$selected){o in NavigationStack{TrackingView(key:o.key,initial:o)}}}
+    func orderButton(_ o:Order)->some View{Button{selected=o}label:{OrderRow(order:o)}.buttonStyle(VeloPressStyle())}
+    func currentCard(_ o:Order)->some View{
+        var pins=[MapPin(id:"restaurant",title:"Ресторан",point:o.restaurantPoint,symbol:"fork.knife")]
+        if let d=o.destination{pins.append(MapPin(id:"destination",title:"Адрес",point:d,symbol:"house.fill"))};if let gps=o.gps{pins.append(MapPin(id:"courier",title:"Курьер",point:gps.point,symbol:"bicycle",heading:gps.heading.map(Double.init),vehicle:o.vehicle ?? "bike"))}
+        let route=o.gps?.route ?? (o.assigned && o.elapsed<112 ? []:o.route ?? [])
+        return VStack(alignment:.leading,spacing:11){HStack{Text("Заказ №\(o.id)").font(.title2.bold());Spacer();if o.gps != nil{GPSBadge(active:Date().timeIntervalSince1970*1000-(o.gps?.recorded ?? 0)<35_000,title:"GPS")}};Text(o.status).font(.subheadline).foregroundStyle(.secondary)
+            if !o.pick{VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:route,focusKey:o.key,threeD:true,progressPoint:o.gps?.point).frame(height:164).clipShape(RoundedRectangle(cornerRadius:17)).allowsHitTesting(false)}else{ImageTile(asset:"d\(o.r%12).webp").frame(height:145).clipShape(RoundedRectangle(cornerRadius:17))}
+            VeloButton(title:o.canFinish ? "Открыть заказ":"Отследить",icon:o.pick ? "bag":"mappin.circle.fill"){selected=o}
+        }.padding(12).background(surface,in:RoundedRectangle(cornerRadius:23))
+    }
 }
 struct TrackingView:View {
     @EnvironmentObject var store:VeloStore
@@ -21,8 +39,10 @@ struct TrackingView:View {
     let key:String;let initial:Order
     @State private var follow=false
     @State private var threeD=true
-    @State private var expanded=false
-    @GestureState private var sheetDrag:CGFloat=0
+    @State private var detent=1
+    @State private var dragHeight:CGFloat?
+    @State private var dragStart:CGFloat?
+    @State private var dragMoved=false
     @State private var chatChannel:String?
     @State private var cancel=false
     @State private var review=false
@@ -66,34 +86,51 @@ struct TrackingView:View {
         if o.assigned{return o.status}
         return o.status
     }
-    private func sheetHeight(_ height:CGFloat)->CGFloat{
-        let collapsed=min(height*0.52,405)
-        let full=max(collapsed,height*0.87)
-        return max(collapsed,min(full,(expanded ? full:collapsed)-sheetDrag))
+    private func stops(_ h:CGFloat)->[CGFloat]{
+        let low=min(max(180,h*0.25),h*0.39),middle=min(max(low+52,h*0.51),h*0.66),full=max(middle,h*0.85)
+        return [low,middle,full]
+    }
+    private func sheetHeight(_ h:CGFloat)->CGFloat{let values=stops(h);return min(values[2],max(values[0],dragHeight ?? values[detent]))}
+    private func setDetent(_ i:Int){
+        let next=max(0,min(2,i));let changed=next != detent
+        withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.85)){detent=next;dragHeight=nil;dragStart=nil}
+        if changed{UISelectionFeedbackGenerator().selectionChanged()}
+    }
+    // Global coordinates keep translation stable as the sheet itself moves. No
+    // spring or implicit animation is applied while the finger is on the screen.
+    private func drag(_ height:CGFloat,minimum:CGFloat=0,tap:Bool=false)->some Gesture{
+        DragGesture(minimumDistance:minimum,coordinateSpace:.global)
+            .onChanged{v in
+                let points=stops(height)
+                if dragStart==nil{dragStart=dragHeight ?? points[detent];dragMoved=false}
+                if abs(v.translation.height)>4{dragMoved=true}
+                var t=Transaction(animation:nil);t.disablesAnimations=true
+                withTransaction(t){dragHeight=min(points[2],max(points[0],(dragStart ?? points[detent])-v.translation.height))}
+            }
+            .onEnded{v in
+                let points=stops(height),current=dragHeight ?? points[detent]
+                if tap && !dragMoved && abs(v.translation.height)<5{setDetent(detent==2 ? 1:detent+1);return}
+                let momentum=max(-95,min(95,v.predictedEndTranslation.height-v.translation.height))
+                let projected=min(points[2],max(points[0],current-momentum*0.55))
+                let next=points.indices.min(by:{abs(points[$0]-projected)<abs(points[$1]-projected)}) ?? detent
+                setDetent(next)
+            }
     }
     var body:some View{
         GeometryReader{geo in
-            let h=sheetHeight(geo.size.height)
+            let h=sheetHeight(geo.size.height),room=geo.size.height-h
             ZStack(alignment:.bottom){
-                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:route,focusKey:focus,follow:follow && gpsFresh,threeD:threeD,progressPoint:gpsFresh ? o.gps?.point:nil,bottomInset:h)
+                VeloMap(center:o.destination ?? o.restaurantPoint,pins:pins,route:route,focusKey:focus,follow:follow && gpsFresh,threeD:threeD,progressPoint:gpsFresh ? o.gps?.point:nil,bottomInset:stops(geo.size.height)[1])
                     .ignoresSafeArea(edges:.bottom)
-                VStack(spacing:9){
-                    HStack{
-                        MapCircleButton(icon:"chevron.left",label:"Назад"){dismiss()}
-                        Spacer(minLength:8)
-                        Text("Заказ №\(o.id)").font(.headline.weight(.bold)).padding(.horizontal,18).frame(height:46).background(.regularMaterial,in:Capsule())
-                        Spacer(minLength:8)
-                        MapCircleButton(icon:"headphones",label:"Поддержка"){chatChannel="support"}
-                    }
+                VStack(spacing:8){
+                    HStack{MapCircleButton(icon:"chevron.left",label:"Назад"){dismiss()};Spacer(minLength:8)
+                        Text("Заказ №\(o.id)").font(.headline.weight(.bold)).padding(.horizontal,18).frame(height:46).background(.regularMaterial,in:Capsule());Spacer(minLength:8)
+                        MapCircleButton(icon:"headphones",label:"Поддержка"){chatChannel="support"}}
                     GPSBadge(active:gpsFresh,title:gpsFresh ? "GPS онлайн":o.gps != nil ? "Последняя позиция":o.assigned ? "Ожидаем GPS":"Отслеживание")
-                    Spacer()
-                    HStack{Spacer();VStack(spacing:8){MapModeSwitch(threeD:$threeD);MapCircleButton(icon:follow ? "location.fill":"location",label:"Показать маршрут"){if gpsFresh{follow.toggle()}else{follow=false};focus=UUID().uuidString}}}
-                    .padding(.bottom,h+10)
+                    Spacer(minLength:0)
                 }.padding(.horizontal,14).padding(.top,10)
-                sheet
-                    .frame(height:h)
-                    .background(surface,in:RoundedRectangle(cornerRadius:30,style:.continuous))
-                    .shadow(color:.black.opacity(0.13),radius:16,x:0,y:-4)
+                if room>235{VStack(spacing:8){MapModeSwitch(threeD:$threeD);MapCircleButton(icon:follow ? "location.fill":"location",label:"Показать маршрут"){if gpsFresh{follow.toggle()}else{follow=false};focus=UUID().uuidString}}.frame(maxWidth:.infinity,alignment:.trailing).padding(.trailing,14).padding(.bottom,h+12).transition(.opacity)}
+                sheet(total:geo.size.height).frame(height:h).background(surface,in:RoundedRectangle(cornerRadius:30,style:.continuous)).clipShape(RoundedRectangle(cornerRadius:30,style:.continuous)).shadow(color:.black.opacity(0.13),radius:16,x:0,y:-4)
             }.background(appBackground)
         }
         .toolbar(.hidden,for:.navigationBar)
@@ -103,45 +140,30 @@ struct TrackingView:View {
         .sheet(isPresented:$review){ReviewView(key:key,existing:o.review)}
         .confirmationDialog("Отменить заказ?",isPresented:$cancel,titleVisibility:.visible){Button("Отменить",role:.destructive){Task{await store.action{let _:OrderResponse=try await store.api.request("orders/"+key+"/cancel",body:[:])}}};Button("Оставить заказ",role:.cancel){}}
     }
-    var sheet:some View{
+    func sheet(total:CGFloat)->some View{
         VStack(spacing:0){
-            Button{toggleSheet()}label:{
-                VStack(spacing:10){
-                    Capsule().fill(Color.secondary.opacity(0.35)).frame(width:42,height:5)
-                    HStack(alignment:.top,spacing:9){
-                        VStack(alignment:.leading,spacing:4){
-                            Text(statusTitle).font(.system(size:24,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.75)
-                            Text(o.pick ? o.restaurantAddress:o.address).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength:1)
-                        if let eta=estimatedTime{Text(eta).font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,9).background(accent,in:Capsule())}
-                        else{Image(systemName:expanded ? "chevron.down":"chevron.up").font(.caption.bold()).foregroundStyle(.secondary).padding(.top,8)}
-                    }
-                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,19).padding(.top,11).padding(.bottom,9).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .gesture(DragGesture(minimumDistance:6).updating($sheetDrag){v,state,_ in state=v.translation.height}
-                    .onEnded{v in withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.83)){if abs(v.predictedEndTranslation.height)>35{expanded=v.predictedEndTranslation.height<0}}})
+            VStack(alignment:.leading,spacing:9){
+                Capsule().fill(Color.secondary.opacity(0.34)).frame(width:42,height:5).frame(maxWidth:.infinity).padding(.vertical,4)
+                HStack(alignment:.top,spacing:8){
+                    VStack(alignment:.leading,spacing:4){Text(statusTitle).font(.system(size:24,weight:.heavy)).lineLimit(2).minimumScaleFactor(0.70);Text(o.pick ? o.restaurantAddress:o.address).font(.subheadline).lineLimit(1).foregroundStyle(.secondary)}
+                    Spacer(minLength:1)
+                    if let eta=estimatedTime{Text(eta).font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white).padding(.horizontal,10).padding(.vertical,9).background(accent,in:Capsule())}
+                    else{Image(systemName:detent==2 ? "chevron.down":"chevron.up").font(.caption.bold()).foregroundStyle(.secondary).padding(.top,8)}
+                }
+                if !o.cancelled{timeline.padding(.vertical,6)}
+            }.padding(.horizontal,19).padding(.top,8).padding(.bottom,6).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
+                .gesture(drag(total,tap:true)).accessibilityElement(children:.combine).accessibilityAddTraits(.isButton).accessibilityLabel("\(statusTitle). Высота панели. Перетащите или измените положение.").accessibilityAdjustableAction{direction in switch direction{case .increment:setDetent(detent+1);case .decrement:setDetent(detent-1);@unknown default:break}}
             ScrollView(showsIndicators:false){
-                VStack(alignment:.leading,spacing:12){
-                    if !o.cancelled{timeline}
-                    if o.active && !o.canFinish && !o.pick{
-                        Divider().opacity(0.7)
-                        courierRow
-                    }
-                    if !expanded{
-                        Divider().opacity(0.7)
-                        SheetMemoRow(title:"Состав заказа",icon:"bag"){toggleSheet()}
-                        Divider().opacity(0.6)
-                        SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"}
-                    }
-                    if expanded || o.canFinish || o.completed{
-                        details
-                    }
-                }.padding(.horizontal,18).padding(.top,6).padding(.bottom,18)
-            }
+                VStack(alignment:.leading,spacing:13){
+                    if o.active && !o.canFinish && !o.pick{Divider().opacity(0.7);courierRow}
+                    Divider().opacity(0.7)
+                    if detent<2{SheetMemoRow(title:"Состав заказа",icon:"bag"){setDetent(2)};SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"}}
+                    details
+                }.padding(.horizontal,18).padding(.top,6).padding(.bottom,22)
+            }.scrollDisabled(detent != 2 || dragStart != nil)
+                .simultaneousGesture(drag(total,minimum:8),including:detent==2 ? .none:.all)
         }
     }
-    func toggleSheet(){withAnimation(reduceMotion ? nil:.spring(response:0.36,dampingFraction:0.83)){expanded.toggle()}}
     var timeline:some View{
         let titles=["Принят","Готовим","В пути","Доставка"]
         return VStack(spacing:5){
@@ -185,12 +207,12 @@ struct TrackingView:View {
             Divider()
             Label(o.restaurantAddress,systemImage:"storefront").font(.subheadline)
             Label(o.address,systemImage:"mappin.circle.fill").font(.subheadline.weight(.semibold))
-            if !o.flat.isEmpty{Text(o.flat.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)}
+            if o.flat.count>=3{Text("Кв. \(o.flat[0]) · подъезд \(o.flat[1]) · этаж \(o.flat[2])").font(.caption).foregroundStyle(.secondary)}else if !o.flat.isEmpty{Text(o.flat.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)}
             Text(o.how).font(.subheadline)
             if !o.comment.isEmpty{Text(o.comment).font(.caption).foregroundStyle(.secondary)}
             Divider()
             Text("Состав заказа").font(.title3.bold())
-            ForEach(o.bag){b in HStack{Text("\(b.n) × "+(store.catalog.dish(b.d)?.name ?? b.name));Spacer();Text(rub(b.n*b.price)).fontWeight(.semibold)}.font(.subheadline)}
+            ForEach(o.bag){b in HStack(spacing:10){ImageTile(asset:"d\(b.d).webp").frame(width:45,height:45).clipShape(RoundedRectangle(cornerRadius:10));VStack(alignment:.leading,spacing:2){Text(store.catalog.dish(b.d)?.name ?? b.name).fontWeight(.medium);Text("\(b.n) шт.").font(.caption).foregroundStyle(.secondary)};Spacer();Text(rub(b.n*b.price)).fontWeight(.semibold)}.font(.subheadline)}
             Divider()
             HStack{Text("Итого").font(.headline);Spacer();Text(rub(o.total)).font(.title3.bold())}
             if o.active && !o.canFinish{SheetMemoRow(title:"Поддержка",icon:"headphones"){chatChannel="support"};VeloButton(title:"Отменить заказ",secondary:true){cancel=true}}
@@ -206,12 +228,16 @@ struct ChatView:View {
     @State private var value=""
     @State private var error:String?
     @State private var sending=false
+    var order:Order?{store.orders.first{$0.key==key} ?? store.dashboard?.mine.first{$0.key==key}}
     var body:some View{NavigationStack{
-        VStack(spacing:0){if let e=error{ConnectionNotice(text:e).padding(10)}
-            ScrollViewReader{proxy in ScrollView{LazyVStack(spacing:12){if messages.isEmpty{EmptyVelo(symbol:"message",title:"Начните диалог",detail:"Сообщения появятся здесь.")};ForEach(messages){m in HStack{if m.mine{Spacer(minLength:40)};VStack(alignment:.leading,spacing:5){if !m.mine{Text(m.from).font(.caption.bold()).foregroundStyle(accent)};Text(m.text).font(.body).foregroundStyle(m.mine ? Color.white:Color.primary);Text(Date(timeIntervalSince1970:m.created/1000),style:.time).font(.caption2).foregroundStyle(m.mine ? Color.white.opacity(0.72):Color.secondary)}.padding(12).background(m.mine ? accent:surface,in:RoundedRectangle(cornerRadius:18));if !m.mine{Spacer(minLength:40)}}.id(m.id)}}.padding(16)}.onChange(of:messages.count){_ in if let id=messages.last?.id{withAnimation{proxy.scrollTo(id,anchor:.bottom)}}}}
-            HStack{TextField("Сообщение",text:$value,axis:.vertical).lineLimit(1...4).padding(13).background(surface,in:RoundedRectangle(cornerRadius:18));Button{Task{await send()}}label:{Image(systemName:"arrow.up").font(.system(size:18,weight:.bold)).foregroundStyle(.white).frame(width:46,height:46).background(accent,in:Circle())}.disabled(value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || sending)}.padding(13).background(.regularMaterial)
-        }.background(appBackground).navigationTitle(channel=="support" ? "Поддержка":"Переписка").navigationBarTitleDisplayMode(.inline).toolbar{ToolbarItem(placement:.navigationBarTrailing){Button("Закрыть"){dismiss()}}}
-        .task{while !Task.isCancelled{await refresh();try? await Task.sleep(nanoseconds:2_500_000_000)}}
+        VStack(spacing:8){
+            VeloScreenHeader(title:channel=="support" ? "Поддержка":"Переписка",icon:"xmark",action:{dismiss()}).padding(.horizontal,16)
+            if let o=order{HStack(spacing:11){ImageTile(asset:"d\(o.r%12).webp").frame(width:58,height:58).clipShape(RoundedRectangle(cornerRadius:13));VStack(alignment:.leading,spacing:4){Text("Заказ №\(o.id)").font(.headline);Text(o.status).font(.subheadline).foregroundStyle(.secondary)};Spacer();Text(rub(o.total)).font(.subheadline.bold())}.padding(11).background(surface,in:RoundedRectangle(cornerRadius:20)).padding(.horizontal,16)}
+            if let e=error{ConnectionNotice(text:e).padding(.horizontal,16)}
+            ScrollViewReader{proxy in ScrollView{LazyVStack(spacing:12){if messages.isEmpty{EmptyVelo(symbol:channel=="support" ? "headphones":"message",title:"Начните диалог",detail:"Сообщения появятся здесь.")};ForEach(messages){m in HStack(alignment:.bottom,spacing:7){if m.mine{Spacer(minLength:40)}else{Image(systemName:channel=="support" ? "headphones":"person.crop.circle.fill").font(.system(size:20,weight:.medium)).foregroundStyle(accent).frame(width:31,height:31).background(surface,in:Circle())};VStack(alignment:.leading,spacing:5){if !m.mine{Text(m.from).font(.caption.bold()).foregroundStyle(accent)};Text(m.text).font(.body).foregroundStyle(.primary);Text(Date(timeIntervalSince1970:m.created/1000),style:.time).font(.caption2).foregroundStyle(.secondary).frame(maxWidth:.infinity,alignment:.trailing)}.padding(12).background(m.mine ? accent.opacity(0.17):surface,in:RoundedRectangle(cornerRadius:19));if !m.mine{Spacer(minLength:40)}}.id(m.id)}}.padding(16)}.onAppear{if let id=messages.last?.id{proxy.scrollTo(id,anchor:.bottom)}}.onChange(of:messages.count){_ in if let id=messages.last?.id{withAnimation(.easeInOut(duration:0.22)){proxy.scrollTo(id,anchor:.bottom)}}}}
+            HStack(spacing:9){TextField("Сообщение",text:$value,axis:.vertical).lineLimit(1...4).padding(13).background(Color(uiColor:.tertiarySystemFill),in:Capsule());Button{Task{await send()}}label:{Image(systemName:"paperplane.fill").font(.system(size:18,weight:.bold)).foregroundStyle(.white).frame(width:46,height:46).background(accent,in:Circle())}.buttonStyle(VeloPressStyle()).disabled(value.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || sending)}.padding(12).background(surface,in:RoundedRectangle(cornerRadius:24)).padding(.horizontal,10)
+        }.background(appBackground).toolbar(.hidden,for:.navigationBar)
+        .task{while !Task.isCancelled{await refresh();do{try await Task.sleep(nanoseconds:2_500_000_000)}catch{break}}}
     }}
     func refresh()async{do{let r:MessagesResponse=try await store.api.request("orders/"+key+"/messages?channel="+channel);messages=r.messages;error=nil}catch{self.error=error.localizedDescription}}
     func send()async{guard !sending else{return};let text=value.trimmingCharacters(in:.whitespacesAndNewlines);guard !text.isEmpty else{return};sending=true;defer{sending=false};do{let r:MessagesResponse=try await store.api.request("orders/"+key+"/messages",body:["channel":channel,"text":String(text.prefix(500))]);messages=r.messages;value="";error=nil}catch{self.error=error.localizedDescription}}

@@ -9,8 +9,14 @@ let serviceURL = URL(string:"https://velo-food-supabase.acutesorrel65.chatgpt.si
 let appRole = Bundle.main.object(forInfoDictionaryKey:"VeloRole") as? String ?? "customer"
 let accent = Color(red:1,green:0.325,blue:0.11)
 let ink = Color(red:0.14,green:0.17,blue:0.15)
-let surface = Color(uiColor:.secondarySystemGroupedBackground)
-let appBackground = Color(uiColor:.systemGroupedBackground)
+let surface = Color(uiColor:UIColor { t in
+    if appRole == "courier" { return UIColor.secondarySystemGroupedBackground.resolvedColor(with:t) }
+    return t.userInterfaceStyle == .dark ? UIColor(red:0.14,green:0.13,blue:0.13,alpha:1):UIColor(red:1,green:0.993,blue:0.982,alpha:1)
+})
+let appBackground = Color(uiColor:UIColor { t in
+    if appRole == "courier" { return UIColor.systemGroupedBackground.resolvedColor(with:t) }
+    return t.userInterfaceStyle == .dark ? UIColor(red:0.075,green:0.07,blue:0.065,alpha:1):UIColor(red:0.973,green:0.963,blue:0.95,alpha:1)
+})
 func rub(_ n:Int)->String { "\(n.formatted(.number.locale(Locale(identifier:"ru_RU")))) ₽" }
 struct VeloError: LocalizedError { let message:String; var errorDescription:String?{message} }
 struct Point: Codable, Equatable, Hashable {
@@ -161,7 +167,7 @@ enum Router {
         let mode=vehicle=="walk" ? "foot":"bike"
         let endpoint="https://routing.openstreetmap.de/routed-\(mode)/route/v1/driving/\(from.lon),\(from.lat);\(to.lon),\(to.lat)?overview=full&geometries=geojson&steps=true&alternatives=false"
         guard let u=URL(string:endpoint)else{throw VeloError(message:"Не удалось построить маршрут")}
-        var req=URLRequest(url:u);req.timeoutInterval=18;req.setValue("VeloNative/5.6",forHTTPHeaderField:"User-Agent")
+        var req=URLRequest(url:u);req.timeoutInterval=18;req.setValue("VeloNative/5.7",forHTTPHeaderField:"User-Agent")
         let (data,res)=try await URLSession.shared.data(for:req)
         guard (res as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:"Сервис маршрутов недоступен")}
         let result=try JSONDecoder().decode(Result.self,from:data)
@@ -190,20 +196,111 @@ enum Router {
         return RouteResult(points:points,distance:Int(route.distance),duration:Int(route.duration),instructions:instructions,steps:steps)
     }
 }
-struct LocationResult:Identifiable {let id=UUID();let name:String;let caption:String;let point:Point}
-enum AddressSearch {
-    struct Response:Decodable {let features:[Feature]}
-    struct Feature:Decodable {let geometry:Geometry;let properties:Properties}
-    struct Geometry:Decodable{let coordinates:[Double]}
-    struct Properties:Decodable{let name:String?;let street:String?;let housenumber:String?;let city:String?;let district:String?;let countrycode:String?}
-    static func find(_ text:String,city:City)async throws->[LocationResult]{
-        guard text.trimmingCharacters(in:.whitespacesAndNewlines).count>=3 else{return []}
-        var c=URLComponents(string:"https://photon.komoot.io/api/")!
-        c.queryItems=[.init(name:"q",value:city.name+", "+text),.init(name:"lang",value:"ru"),.init(name:"limit",value:"8"),.init(name:"lat",value:String(city.center.lat)),.init(name:"lon",value:String(city.center.lon))]
-        var req=URLRequest(url:c.url!);req.timeoutInterval=15
-        let (data,res)=try await URLSession.shared.data(for:req);guard (res as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:"Поиск адресов недоступен")}
-        let r=try JSONDecoder().decode(Response.self,from:data)
-        return r.features.compactMap{f in guard f.geometry.coordinates.count==2,f.properties.countrycode=="RU"else{return nil};let p=Point(f.geometry.coordinates[1],f.geometry.coordinates[0]);guard city.includes(p)else{return nil};let name=[f.properties.street,f.properties.housenumber].compactMap{$0}.joined(separator:", ");return LocationResult(name:name.isEmpty ? f.properties.name ?? "Точка на карте":name,caption:[f.properties.district,f.properties.city].compactMap{$0}.joined(separator:" · "),point:p)}
+struct LocationResult:Identifiable,Equatable {
+    var id:String{"\(name)|\(point.lat)|\(point.lon)"}
+    let name:String;let caption:String;let point:Point;let street:String?;let house:String?
+    var isHouse:Bool{house?.isEmpty==false}
+}
+// Autocomplete uses OpenStreetMap/Photon. The public Nominatim endpoint is only
+// used for an explicit Search submission, never on every keystroke.
+actor AddressSearch {
+    static let shared=AddressSearch()
+    private var cache:[String:[LocationResult]]=[:]
+    private var cacheKeys:[String]=[]
+    private var lastManual=Date.distantPast
+    private struct Response:Decodable{let features:[Feature]}
+    private struct Feature:Decodable{let geometry:Geometry;let properties:Properties}
+    private struct Geometry:Decodable{let coordinates:[Double]}
+    private struct Properties:Decodable{let name:String?;let street:String?;let housenumber:String?;let city:String?;let district:String?;let state:String?;let countrycode:String?;let type:String?}
+    private struct Nom:Decodable{let lat:String;let lon:String;let display_name:String;let address:[String:String]?}
+    static func normalize(_ value:String)->String{
+        value.lowercased().replacingOccurrences(of:"ё",with:"е").replacingOccurrences(of:#"[^а-яa-z0-9/]+"#,with:" ",options:.regularExpression).trimmingCharacters(in:.whitespacesAndNewlines)
+    }
+    static func streetKey(_ value:String)->String{
+        let stop:Set<String>=["ул","улица","пер","переулок","проспект","пр","бульвар","бул","площадь","пл","наб","набережная","город","г","дом","д","москва","казань"]
+        return normalize(value).split(separator:" ").map(String.init).filter{!stop.contains($0)}.joined(separator:" ")
+    }
+    static func queryParts(_ value:String)->(String,String)?{
+        let text=value.trimmingCharacters(in:.whitespacesAndNewlines)
+        // A trailing house number may contain a slash, letter, корпус or строение.
+        guard let range=text.range(of:#"(?:[,\s]+(?:д(?:ом)?\.?\s*)?)(\d+[а-яa-z]?(?:/\d+[а-яa-z]?)?(?:\s*(?:к(?:орпус)?\.?|с(?:тр(?:оение)?)?\.?)\s*\d+[а-яa-z]?)?)\s*$"#,options:[.regularExpression,.caseInsensitive])else{return nil}
+        let street=streetKey(String(text[..<range.lowerBound]));let raw=String(text[range]).trimmingCharacters(in:CharacterSet(charactersIn:" ,"))
+        let house=raw.replacingOccurrences(of:#"^д(?:ом)?\.?\s*"#,with:"",options:[.regularExpression,.caseInsensitive])
+        return street.isEmpty ? nil:(street,houseKey(house))
+    }
+    static func houseKey(_ value:String)->String{
+        normalize(value).replacingOccurrences(of:"корпус",with:"к").replacingOccurrences(of:"строение",with:"с").replacingOccurrences(of:"стр",with:"с").replacingOccurrences(of:" ",with:"")
+    }
+    static func exact(_ q:String,_ r:LocationResult)->Bool{
+        guard let parts=queryParts(q),let s=r.street,let h=r.house,houseKey(h)==parts.1 else{return false}
+        return streetKey(s)==parts.0
+    }
+    static func uniqueExact(_ q:String,_ values:[LocationResult])->LocationResult?{
+        let matched=values.filter{exact(q,$0)}
+        guard let first=matched.first,matched.allSatisfy({$0.point.distance(first.point)<35})else{return nil}
+        return first
+    }
+    private func request(_ base:String,_ params:[URLQueryItem])async throws->Data{
+        guard var c=URLComponents(string:base)else{throw VeloError(message:"Поиск адресов недоступен")};c.queryItems=params
+        guard let url=c.url else{throw VeloError(message:"Проверьте адрес")}
+        var req=URLRequest(url:url);req.timeoutInterval=10;req.setValue("VeloNative/5.7 (address search)",forHTTPHeaderField:"User-Agent");req.setValue("ru",forHTTPHeaderField:"Accept-Language")
+        let (data,res)=try await URLSession.shared.data(for:req)
+        guard (res as? HTTPURLResponse)?.statusCode==200 else{throw VeloError(message:"Сервис поиска адресов временно недоступен")};return data
+    }
+    private func decodePhoton(_ data:Data,city:City)throws->[LocationResult]{
+        let response=try JSONDecoder().decode(Response.self,from:data)
+        return response.features.compactMap{f in
+            let props=f.properties,coord=f.geometry.coordinates
+            guard coord.count>=2 else{return nil};let p=Point(coord[1],coord[0]);guard p.valid,city.includes(p)else{return nil}
+            if let cc=props.countrycode,!cc.isEmpty,cc.uppercased() != "RU"{return nil}
+            let street=props.street ?? ((props.type=="street" || props.housenumber != nil) ? props.name:nil)
+            let h=props.housenumber;let title=[street,h].compactMap{$0}.filter{!$0.isEmpty}.joined(separator:", ")
+            guard !title.isEmpty || props.name?.isEmpty==false else{return nil}
+            return LocationResult(name:title.isEmpty ? props.name! : title,caption:[props.district,props.city ?? props.state ?? city.name].compactMap{$0}.joined(separator:" · "),point:p,street:street,house:h)
+        }
+    }
+    private func dedupe(_ a:[LocationResult],query:String)->[LocationResult]{
+        let sorted=a.sorted{lhs,rhs in let l=Self.exact(query,lhs),r=Self.exact(query,rhs);if l != r{return l};if lhs.isHouse != rhs.isHouse{return lhs.isHouse};return false}
+        var result:[LocationResult]=[]
+        for v in sorted where !result.contains(where:{Self.normalize($0.name)==Self.normalize(v.name) && $0.point.distance(v.point)<35}){result.append(v)}
+        return Array(result.prefix(8))
+    }
+    private func remember(_ key:String,_ items:[LocationResult]){
+        if cache[key]==nil{cacheKeys.append(key)};cache[key]=items
+        if cacheKeys.count>80{cache.removeValue(forKey:cacheKeys.removeFirst())}
+    }
+    func find(_ text:String,city:City,explicit:Bool=false)async throws->[LocationResult]{
+        let q=text.trimmingCharacters(in:.whitespacesAndNewlines);guard q.count>=3,city.bbox.count==4 else{return []}
+        let key=city.name+"|"+Self.normalize(q)+(explicit ? "|manual":"")
+        if let found=cache[key],!found.isEmpty{return found}
+        let full=Self.normalize(q).contains(Self.normalize(city.name)) ? q:q+", "+city.name
+        let bounds=city.bbox.map{String($0)}.joined(separator:",")
+        var collected:[LocationResult]=[];var primaryError:Error?
+        do{
+            let data=try await request("https://photon.komoot.io/api/",[.init(name:"q",value:full),.init(name:"lang",value:"ru"),.init(name:"limit",value:"10"),.init(name:"bbox",value:bounds),.init(name:"lat",value:String(city.center.lat)),.init(name:"lon",value:String(city.center.lon))]);collected=try decodePhoton(data,city:city)
+        }catch{primaryError=error}
+        try Task.checkCancellation()
+        if explicit,Self.uniqueExact(q,collected)==nil,(collected.isEmpty || Self.queryParts(q) != nil){
+            // Explicit search button only, with local rate limiting and cache.
+            let delay=1.1-Date().timeIntervalSince(lastManual);if delay>0{try await Task.sleep(nanoseconds:UInt64(delay*1_000_000_000))};try Task.checkCancellation();lastManual=Date()
+            do{
+                let box="\(city.bbox[0]),\(city.bbox[3]),\(city.bbox[2]),\(city.bbox[1])"
+                let data=try await request("https://nominatim.openstreetmap.org/search",[.init(name:"q",value:full),.init(name:"format",value:"jsonv2"),.init(name:"addressdetails",value:"1"),.init(name:"countrycodes",value:"ru"),.init(name:"viewbox",value:box),.init(name:"bounded",value:"1"),.init(name:"limit",value:"8")])
+                let records=try JSONDecoder().decode([Nom].self,from:data)
+                collected += records.compactMap{r in
+                    guard let lat=Double(r.lat),let lon=Double(r.lon)else{return nil};let p=Point(lat,lon);guard p.valid,city.includes(p)else{return nil}
+                    let a=r.address ?? [:],street=a["road"] ?? a["pedestrian"] ?? a["residential"] ?? a["footway"],house=a["house_number"]
+                    let title=[street,house].compactMap{$0}.joined(separator:", ")
+                    return LocationResult(name:title.isEmpty ? (r.display_name.components(separatedBy:",").first ?? r.display_name):title,caption:[a["suburb"],a["city"] ?? city.name].compactMap{$0}.joined(separator:" · "),point:p,street:street,house:house)
+                }
+            }catch{if collected.isEmpty{primaryError=error}}
+        }
+        try Task.checkCancellation();let answer=dedupe(collected,query:q)
+        if answer.isEmpty,let error=primaryError{throw error};if !answer.isEmpty{remember(key,answer)};return answer
+    }
+    func reverse(_ point:Point,city:City)async throws->LocationResult?{
+        guard city.includes(point)else{return nil}
+        let data=try await request("https://photon.komoot.io/reverse",[.init(name:"lat",value:String(point.lat)),.init(name:"lon",value:String(point.lon)),.init(name:"lang",value:"ru"),.init(name:"limit",value:"3")]);return try decodePhoton(data,city:city).first(where:{$0.isHouse})
     }
 }
 @MainActor final class VeloStore:ObservableObject {
@@ -360,7 +457,9 @@ enum AddressSearch {
     var subtotal:Int{bag.reduce(0){$0+$1.price*$1.n}}
     var activeOrder:Order?{orders.first{$0.active && !$0.canFinish} ?? orders.first{$0.canFinish}}
     var activeCourierOrder:Order?{dashboard?.mine.first{$0.active && $0.elapsed<235}}
-    func saveAddress(_ a:Address){if let i=addresses.firstIndex(where:{$0.id==a.id}){addresses[i]=a}else{addresses.append(a)};city=a.city;selectedAddressID=a.id}
+    func saveAddress(_ a:Address){if let i=addresses.firstIndex(where:{$0.id==a.id}){addresses[i]=a}else{addresses.append(a)};selectAddress(a)}
+    func selectAddress(_ a:Address){city=a.city;selectedAddressID=a.id}
+    func removeAddress(_ a:Address){addresses.removeAll{$0.id==a.id};if selectedAddressID==a.id{if let next=addresses.first{selectAddress(next)}else{selectedAddressID=nil}}}
     func setFavorite(_ id:Int){if favorites.contains(id){favorites.remove(id)}else{favorites.insert(id)}}
     func setDishFavorite(_ id:Int){if favoriteDishes.contains(id){favoriteDishes.remove(id)}else{favoriteDishes.insert(id)}}
     func add(_ dish:Dish,restaurant:Restaurant,quantity:Int=1,option:String="",extra:Int=0,replace:Bool=false)->Bool{

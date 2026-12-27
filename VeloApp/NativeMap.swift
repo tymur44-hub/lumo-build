@@ -61,6 +61,7 @@ struct VeloMap:UIViewRepresentable {
     var areas:[ServiceArea]=[]
     var bottomInset:CGFloat=0
     var followsHeading=false
+    var singlePinMeters:Double=2100
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeUIView(context:Context)->MKMapView {
@@ -84,8 +85,7 @@ struct VeloMap:UIViewRepresentable {
             if let a=c.markers[p.id]{
                 let old=a.pin
                 if old.point != p.point{c.move(a,to:p.point,animated:!reduceMotion && (p.id=="courier" || p.id=="me"))}
-                a.pin=p;a.title=p.title
-                c.updateModel(a)
+                if old != p{a.pin=p;a.title=p.title;c.updateModel(a)}
             }else{
                 let a=VeloAnnotation(p);c.markers[p.id]=a;map.addAnnotation(a)
             }
@@ -185,7 +185,7 @@ struct VeloMap:UIViewRepresentable {
                 let bottom=min(max(100,parent.bottomInset+36),max(100,map.bounds.height*0.58))
                 map.setVisibleMapRect(rect,edgePadding:UIEdgeInsets(top:112,left:54,bottom:bottom,right:54),animated:!parent.reduceMotion)
                 if parent.threeD{let cam=map.camera.copy() as! MKMapCamera;cam.pitch=48;map.setCamera(cam,animated:!parent.reduceMotion)}
-            }else{map.setRegion(MKCoordinateRegion(center:parent.center.coordinate,latitudinalMeters:2100,longitudinalMeters:2100),animated:!parent.reduceMotion)}
+            }else{map.setRegion(MKCoordinateRegion(center:parent.center.coordinate,latitudinalMeters:parent.singlePinMeters,longitudinalMeters:parent.singlePinMeters),animated:!parent.reduceMotion)}
         }
         @objc func tapped(_ g:UITapGestureRecognizer){guard let map=g.view as? MKMapView,let pick=parent.pick,g.state == .ended else{return};let p=map.convert(g.location(in:map),toCoordinateFrom:map);pick(Point(p))}
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool{true}

@@ -1,4 +1,4 @@
-# Velo 5.6 — native iOS
+# Velo 5.7 — native iOS
 Two app bundles built from Swift and SwiftUI, minimum iOS 16. No WebView and no HTML interface. Native MapKit, CoreLocation, Keychain, URLSession. Velo uses its own email and password accounts via Supabase Auth; no ChatGPT sign-in in client or courier. Server: https://velo-food-supabase.acutesorrel65.chatgpt.site — new public gateway to Supabase, with authenticated account and order endpoints.
 Build on macOS: bash scripts/build-ios.sh customer and bash scripts/build-ios.sh courier. IPAs are unsigned and need valid signing/provisioning to install.
 Routes are pedestrian/bike OSRM routes, not straight lines. GPS runs during an online courier shift (including iOS background location mode); coordinates are sent only for assigned active deliveries. Client uses adaptive foreground polling. Map pins use native animation.
@@ -24,3 +24,8 @@ Payment at receipt only (no payment processor), discounts/bonuses not applied by
 - Customer: full-screen map, collapsible progress sheet, real coordinates, georeferenced SceneKit miniatures, animated GPS, remaining route and estimate, contact and order actions.
 - Courier: shift control, assigned zone, offer details, turn-by-turn route, spoken maneuvers, contextual delivery actions. CoreLocation service persists outside the view and uses courier-only iOS background mode. Force termination, permission revocation and network conditions can interrupt tracking. Live traffic signal phases and regional 3D map geometry are not guaranteed. Physical-device permission, background and route testing remains required.
 - No server migration or production data modification; no fabricated location or contact number.
+
+## Velo 5.7 — native customer redesign
+- Redesigned storefront, search, dish and restaurant, favorites, two-step checkout, saved addresses, orders, tracking, account, login and chat. Existing Velo session, basket, profile and API contract preserved. No new payment provider or new backend storage.
+- Saved addresses are shown first and selected/edited/deleted individually. Search uses OpenStreetMap via Photon with debouncing, city bounds, tolerant country parsing and exact street/house identification; explicit search can use Nominatim as a fallback. Only unambiguous exact matches are automatically selected; ambiguous matches require selection. Manual pin coordinates are preserved independently of reverse-geocoded labels. Public geocoders have usage limits and no production SLA; use an owned/licensed endpoint before scaling. Search queries and manually selected map points are sent to the respective provider, not apartment/entrance details.
+- Tracking sheet uses global drag coordinates, three detents, no spring during finger movement, separate full-screen presentation, and native scroll only after full expansion. Actual iPhone interaction and live geocoder availability require acceptance testing.
