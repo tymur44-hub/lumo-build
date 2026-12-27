@@ -148,21 +148,22 @@ struct VeloMap:UIViewRepresentable {
         struct Tween{let from:Point;let to:Point;let started:CFTimeInterval;let duration:Double}
         var parent:VeloMap;weak var map:MKMapView?
         private var mapCity:String?
+        private var pendingCity:String?
+        private var healthTask:Task<Void,Never>?
+        private var lastHealthAttempt=Date.distantPast
         private var veloTile:MKTileOverlay?
         private var attribution:UIButton?
         private var attributionBottom:NSLayoutConstraint?
-        func configureBaseMap(_ map:MKMapView,center:Point){
-            guard let base=VeloMapsConfig.base,let city=VeloMapsConfig.city(center)else{return}
-            if city != mapCity{
-                if let old=veloTile{map.removeOverlay(old)}
-                let address=base.appendingPathComponent("v1/tiles/\(city)").absoluteString
-                let t=MKTileOverlay(urlTemplate:address+"/{z}/{x}/{y}.png")
-                t.minimumZ=9;t.maximumZ=20;t.canReplaceMapContent=true
-                veloTile=t;mapCity=city;map.insertOverlay(t,at:0,level:.aboveRoads)
+        func configureBaseMap(_ map:MKMapView,center:Point,force:Bool=false){
+            guard let base=VeloMapsConfig.base,let city=VeloMapsConfig.city(center)else{
+                healthTask?.cancel();healthTask=nil;pendingCity=nil;mapCity=nil
+                if let old=veloTile{map.removeOverlay(old);veloTile=nil}
+                attribution?.isHidden=true;return
             }
+            attribution?.isHidden=false
             if attribution==nil{
                 let b=UIButton(type:.system)
-                b.setTitle("Velo Maps · © OpenStreetMap",for:.normal)
+                b.setTitle("Подключаем карты Velo",for:.normal)
                 b.titleLabel?.font = .systemFont(ofSize:10,weight:.medium)
                 b.setTitleColor(.label,for:.normal);b.backgroundColor=UIColor.systemBackground.withAlphaComponent(0.90)
                 b.layer.cornerRadius=7;b.contentEdgeInsets=UIEdgeInsets(top:3,left:6,bottom:3,right:6)
@@ -174,9 +175,39 @@ struct VeloMap:UIViewRepresentable {
                 attribution=b
             }
             attributionBottom?.constant = -max(12,parent.bottomInset+12)
+            guard city != mapCity else{return}
+            if pendingCity != city{
+                healthTask?.cancel();healthTask=nil;pendingCity=city;lastHealthAttempt=Date.distantPast
+                if let old=veloTile{map.removeOverlay(old);veloTile=nil;mapCity=nil}
+            }
+            guard healthTask==nil,force || Date().timeIntervalSince(lastHealthAttempt)>15 else{return}
+            lastHealthAttempt=Date()
+            attribution?.setTitle("Подключаем карты Velo",for:.normal)
+            // Serverless instances can wake up slowly. Keep the existing basemap visible
+            // until the complete local graph is ready; never show an empty grey map.
+            healthTask=Task { @MainActor [weak self,weak map] in
+                while !Task.isCancelled{
+                    let healthy=await VeloMapsConfig.ready()
+                    guard let self=self,let map=map,!Task.isCancelled,self.pendingCity==city else{return}
+                    if healthy{
+                        let address=base.appendingPathComponent("v1/tiles/\(city)").absoluteString
+                        let t=MKTileOverlay(urlTemplate:address+"/{z}/{x}/{y}.png")
+                        t.minimumZ=9;t.maximumZ=20;t.canReplaceMapContent=false
+                        self.veloTile=t;self.mapCity=city;map.insertOverlay(t,at:0,level:.aboveRoads)
+                        self.attribution?.setTitle("Velo Maps · © OpenStreetMap",for:.normal)
+                        self.healthTask=nil;return
+                    }
+                    self.attribution?.setTitle("Резервная карта · повторить",for:.normal)
+                    // Automatically switch when the server becomes available.
+                    do{try await Task.sleep(nanoseconds:30_000_000_000)}catch{return}
+                }
+            }
         }
         @objc func manuallyMoved(_ g:UIPanGestureRecognizer){if g.state == .began{parent.onUserInteraction?()}}
-        @objc private func openAttribution(){if let u=URL(string:"https://www.openstreetmap.org/copyright"){UIApplication.shared.open(u)}}
+        @objc private func openAttribution(){
+            if veloTile==nil,let map=map{healthTask?.cancel();healthTask=nil;configureBaseMap(map,center:parent.center,force:true);return}
+            if let u=URL(string:"https://www.openstreetmap.org/copyright"){UIApplication.shared.open(u)}
+        }
         var markers:[String:VeloAnnotation]=[:]
         var tweens:[String:Tween]=[:]
         private var displayLink:CADisplayLink?
@@ -205,7 +236,7 @@ struct VeloMap:UIViewRepresentable {
             }
             if tweens.isEmpty{displayLink?.invalidate();displayLink=nil}
         }
-        func stopAnimations(){displayLink?.invalidate();displayLink=nil;tweens.removeAll()}
+        func stopAnimations(){healthTask?.cancel();healthTask=nil;displayLink?.invalidate();displayLink=nil;tweens.removeAll()}
         func updateModel(_ a:VeloAnnotation){
             guard let map=map,let v=map.view(for:a) as? VeloModelAnnotationView else{return}
             v.configure(a.pin,threeD:parent.threeD,mapHeading:map.camera.heading,moving:a.pin.moving || tweens[a.identity] != nil,reduceMotion:parent.reduceMotion)

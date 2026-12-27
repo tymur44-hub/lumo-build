@@ -32,6 +32,9 @@ else
 fi
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")" = "$bundle"
 test "$(/usr/libexec/PlistBuddy -c 'Print VeloRole' "$app/Info.plist")" = "$role"
+if [[ -n "${VELO_MAPS_URL:-}" ]]; then
+  test "$(/usr/libexec/PlistBuddy -c 'Print VeloMapsURL' "$app/Info.plist")" = "$VELO_MAPS_URL"
+fi
 file "$app/$product" | grep 'arm64'
 ditto "$app" "$build/package/Payload/$product.app"
 cd "$build/package"

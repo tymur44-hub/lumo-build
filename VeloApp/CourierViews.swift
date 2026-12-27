@@ -508,6 +508,9 @@ struct CourierActive:View {
                     }else if let notice=gps.roadNotice,traveling{
                         statusPill(icon:"trafficlight",text:notice,warning:false)
                     }
+                    if gps.route?.usesVeloMaps==false{
+                        statusPill(icon:"map",text:"Резервный маршрут · OSM",warning:false)
+                    }
                     Spacer(minLength:0)
                 }.padding(.horizontal,13).padding(.top,8)
                 VStack(alignment:.trailing,spacing:10){

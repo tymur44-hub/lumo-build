@@ -26,6 +26,10 @@ precondition(AddressSearch.uniqueExact("Арбат 8",[exact,wrong])==nil)
 precondition(AddressSearch.uniqueExact("Арбат",[street,exact])==nil)
 let building=LocationResult(name:"Тверская, 12 с1",caption:"Москва",point:Point(55.76,37.6),street:"Тверская улица",house:"12 с1")
 precondition(AddressSearch.exact("Тверская, 12 строение 1",building))
+precondition(VeloMapsConfig.transientStatus(404) && VeloMapsConfig.transientStatus(503))
+precondition(!VeloMapsConfig.transientStatus(400) && !VeloMapsConfig.transientStatus(422))
+precondition(VeloMapsConfig.transientError(URLError(.timedOut)))
+precondition(!VeloMapsConfig.transientError(URLError(.cancelled)))
 print("Address matching: exact house, variants, ambiguous and street-only fixtures passed")
 '''
 cfg=s[s.index('enum VeloMapsConfig {'):s.index('struct MappedEntrance:')]

@@ -25,7 +25,7 @@ jobs:
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 35
     env:
-      VELO_MAPS_URL: ${{ vars.VELO_MAPS_URL }}
+      VELO_MAPS_URL: ${{ vars.VELO_MAPS_URL || 'https://velo-maps-production.up.railway.app' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

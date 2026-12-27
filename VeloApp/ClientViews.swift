@@ -572,7 +572,7 @@ struct AddressForm:View {
             if !results.isEmpty{VStack(spacing:0){ForEach(results){r in resultRow(r);if r.id != results.last?.id{Divider().padding(.leading,50)}}}.background(surface,in:RoundedRectangle(cornerRadius:19))}
             if let c=c{map(c)}
             if point != nil{addressSummary;mappedEntrancePicker;details}else{Text("Введите улицу и номер дома или выберите точку на карте.").font(.subheadline).foregroundStyle(.secondary)}
-            Text(VeloMapsConfig.base != nil ? "Velo Maps · © OpenStreetMap, ODbL":"Поиск адресов: OpenStreetMap · Photon, при ручном поиске — Nominatim.").font(.caption2).foregroundStyle(.secondary)
+            Text(VeloMapsConfig.base != nil ? "Velo Maps · © OpenStreetMap. Резервный поиск: Photon / Nominatim.":"Поиск адресов: OpenStreetMap · Photon, при ручном поиске — Nominatim.").font(.caption2).foregroundStyle(.secondary)
         }.padding(16)}.scrollDismissesKeyboard(.interactively).background(appBackground).toolbar(.hidden,for:.navigationBar)
         .safeAreaInset(edge:.bottom,spacing:0){VeloButton(title:"Сохранить адрес",icon:"checkmark",disabled:!valid){save()}.padding(14).background(surface)}
         .task(id:searchID){await runSearch()}

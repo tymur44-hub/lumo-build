@@ -249,13 +249,17 @@ enum RoadInfrastructure{
         if VeloMapsConfig.base != nil,let u=VeloMapsConfig.url("v1/infrastructure"){
             var req=URLRequest(url:u);req.httpMethod="POST";req.timeoutInterval=13;req.setValue("application/json",forHTTPHeaderField:"Content-Type")
             req.httpBody=try? JSONSerialization.data(withJSONObject:["points":samples.map{[$0.lat,$0.lon]}])
-            guard let (data,response)=try? await URLSession.shared.data(for:req),(response as? HTTPURLResponse)?.statusCode==200,let decoded=try? JSONDecoder().decode(VeloReply.self,from:data),!Task.isCancelled else{return []}
-            return decoded.features.compactMap{f in
-                guard let p=RouteProgress.locate(f.point,on:route),p.offset<=28 else{return nil}
-                let signal=f.kind=="signal"
-                let title=signal ? "Светофор":f.kind=="underpass" ? "Подземный переход":f.kind=="elevator" ? "Лифт":"Пешеходный переход"
-                return MapPin(id:"road-"+f.id,title:title+" · Velo Maps",point:f.point,symbol:signal ? "trafficlight":"figure.walk",orange:false)
-            }.prefix(30).map{$0}
+            do{
+                let (data,response)=try await VeloMapsConfig.request(req)
+                guard (response as? HTTPURLResponse)?.statusCode==200,let decoded=try? JSONDecoder().decode(VeloReply.self,from:data),!Task.isCancelled else{return []}
+                return decoded.features.compactMap{f in
+                    guard let p=RouteProgress.locate(f.point,on:route),p.offset<=28 else{return nil}
+                    let signal=f.kind=="signal"
+                    let title=signal ? "Светофор":f.kind=="underpass" ? "Подземный переход":f.kind=="elevator" ? "Лифт":"Пешеходный переход"
+                    return MapPin(id:"road-"+f.id,title:title+" · Velo Maps",point:f.point,symbol:signal ? "trafficlight":"figure.walk",orange:false)
+                }.prefix(30).map{$0}
+            }catch is VeloMapsConfig.Unavailable{if Task.isCancelled{return []}}
+            catch{return []}
         }
         let coordinates=samples.map{"\($0.lat),\($0.lon)"}.joined(separator:",")
         guard let url=URL(string:"https://overpass-api.de/api/interpreter")else{return []}
